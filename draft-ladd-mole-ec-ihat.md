@@ -37,6 +37,8 @@ author:
     email: dmohan@gatech.edu
 
 normative:
+  SIGMA: I-D.irtf-cfrg-sigma-protocols
+  FIATSHAMIR: I-D.irtf-cfrg-fiat-shamir
   ARCH: I-D.draft-jms-mole-architecture
   HASH2CURVE: RFC9380
   I2OSP: RFC8017
@@ -61,7 +63,6 @@ normative:
         org: Standards for Efficient Cryptography Group (SECG)
 
 informative:
-  SIGMA: I-D.irtf-cfrg-sigma-protocols-03
   DETSIGS: I-D.irtf-cfrg-det-sigs-with-noise
   CDS94:
     title: "Proofs of Partial Knowledge and Simplified Design of Witness Hiding Protocols"
@@ -1077,9 +1078,10 @@ logarithm, all over the base `B = G.Generator()`.
 
 Such a disjunction is classically composed with the technique of Cramer,
 Damgard and Schoenmakers {{CDS94}}, in which the Client answers the branch it
-can and simulates the others, sending one challenge and one response per
-branch. That proof is linear in `n`, and the Anchor Set is also the anonymity
-set ({{security-considerations}}). This document instead composes the branches
+can and simulates the others. Its response includes all branch responses
+and all but one branch challenge. That proof is linear in `n`, and the
+Anchor Set is also the anonymity set ({{security-considerations}}). This
+document instead composes the branches
 with the *stacking* technique of Goel, Green, Hall-Andersen and Kaptchuk
 {{STACKSIG}}, whose proof is logarithmic in `n`: the Client sends a single
 response, which every branch reuses, together with a commitment whose opening
@@ -1095,7 +1097,7 @@ Fiat-Shamir challenge and the proving and verification algorithms.
 Each branch is the discrete logarithm proof of {{SIGMA}}; this document
 specifies the composition, its transcript, and its encodings.
 
-### The Branch Proof {#branch}
+### The Discrete Logarithm Proof {#branch}
 
 The disjunction is proved over the statements
 
@@ -1105,23 +1107,17 @@ The disjunction is proved over the statements
 
 of which the Client can answer branch `index`, where `Y[index] = delta * B`.
 
-A single branch is proved by the usual three moves: the Client draws a nonce
-`r` and commits `T = r * B`; the verifier sends a challenge `proof_challenge`;
-the Client answers `response = r - proof_challenge * delta`; and the verifier
-checks that `T = proof_challenge * Y[index] + response * B`.
+Each branch instantiates the following relation, with `G` denoting the
+generator `B` in the notation of {{SIGMA}}:
 
-Read the other way round, that check determines the commitment from the
-challenge and the response:
+~~~
+Relation DL(Y):
+  Witness: delta
+  Equations:
+    Y = delta * G
+~~~
 
 ~~~python
-def BranchCommitment(
-    proof_challenge: Scalar,
-    response: Scalar,
-    Y: Element,
-) -> Element:
-    return proof_challenge * Y + G.ScalarMultGen(response)
-
-
 def Statements(
     anchor_set: Sequence[Element],
     X_hat: Element,
@@ -1129,20 +1125,9 @@ def Statements(
     return [X_hat - pkA for pkA in anchor_set]
 ~~~
 
-Two properties make this branch proof stackable in the sense of
-{{STACKSIG}}. First, a
-verifying commitment can be computed for any statement from a challenge and a
-response, by the function above, without knowing a witness; this is the
-extended honest-verifier zero-knowledge property. Second, the response is
-a fixed shift of the derived nonce `r`, and so is statistically close to
-uniform independently of the statement and witness; see
-{{security-considerations}}. One response can therefore be reused across
-branches without revealing which branch produced it.
-
-A Moderator given `proof_challenge` and one `response` can therefore compute
-an accepting commitment for every branch. Soundness comes from the commitment
-of {{pbvc}}: the Client fixes the commitment of one branch before the
-challenge exists and cannot change it afterwards.
+The simulator and statistically near-uniform response make this branch
+stackable {{STACKSIG}}. The partially binding commitment fixes one branch
+before the challenge, hiding which branch produced the shared response.
 
 ### Partially Binding Commitments {#pbvc}
 
@@ -1532,7 +1517,7 @@ permutations MUST be computed on each iteration of the selected walk.
 rerandomized key `X_hat`, the signature being presented (encoded by the
 endorsement), the issuance and redemption context, and the challenge digest. The
 Fiat-Shamir challenge covers it together with the first move of the proof, which
-is the commitment keys and the root of the tree.
+consists of the serialized commitment keys followed by the root of the tree.
 
 ~~~python
 def ProofStatement(
@@ -1575,32 +1560,23 @@ def ComputeProofChallenge(
     commitment_keys: Sequence[Element],
     root: bytes,
 ) -> Scalar:
-    ck_enc = b""
-    for j in range(len(commitment_keys)):
-        ck_enc += G.SerializeElement(commitment_keys[j])
+    ck_enc = Group.serialize(commitment_keys)
 
-    proof_transcript = (
-        ProofStatement(
-            anchor_set,
-            X_hat,
-            endorsement,
-            ctx_iss,
-            ctx_red,
-            challenge_digest,
-        )
-        + ck_enc
-        + root
-        + b"IssuerProof"
+    statement = ProofStatement(
+        anchor_set, X_hat, endorsement,
+        ctx_iss, ctx_red, challenge_digest,
     )
-
-    return G.HashToScalar(proof_transcript)
+    tag = ctx_proto + b"-IssuerProof-Stacked-Shake128"
+    sponge = DS.Init(DeriveSessionID(tag))
+    sponge.Absorb(statement)
+    sponge.Absorb(ck_enc + root)
+    return DecodeField(sponge.Squeeze(G.Ns + 16), G.Order(), 1)
 ~~~
 
 The length of the Anchor Set `n` is prefixed and `Element` encodings are
 fixed-length, so `anchor_set_enc` and `ck_enc` are unambiguous without length
 prefixes of their own; the number of commitment keys, `q = Depth(n)`, is
-determined by `n`. The label `"IssuerProof"` separates this transcript from the
-issuance transcript of {{challenge}}, which is hashed with the same function.
+determined by `n`.
 
 ### Proving {#prove-issuer}
 
@@ -1641,17 +1617,14 @@ def ProveIssuer(
     r = derived[0]
     trapdoors = derived[1 : q + 1]
     first_openings = derived[q + 1 :]
-    T = r * B
+    commitment, prover_state = ProverCommitment(
+        DL(Y[index]), [delta], NonceRng(r)
+    )
 
     commitment_keys = GenerateVecBind(index, trapdoors)
     # First move: commit along the binding path; other leaves empty.
-    root = CommitValAtPlace(
-        commitment_keys,
-        len(Y),
-        index,
-        G.SerializeElement(T),
-        first_openings,
-    )
+    leaf = Group.serialize(commitment)
+    root = CommitValAtPlace(commitment_keys, len(Y), index, leaf, first_openings)
 
     proof_challenge = ComputeProofChallenge(
         anchor_set,
@@ -1664,26 +1637,31 @@ def ProveIssuer(
         root,
     )
 
-    response = r - proof_challenge * delta
+    response = ProverResponse(prover_state, proof_challenge)
 
     V = []
     for i in range(len(Y)):
-        commitment = BranchCommitment(proof_challenge, response, Y[i])
-        V.append(G.SerializeElement(commitment))
+        commitment = SimulateCommitment(
+            DL(Y[i]), response, proof_challenge
+        )
+        leaf = Group.serialize(commitment)
+        V.append(leaf)
     openings = VecEquivocateFromZero(
         commitment_keys, trapdoors, first_openings, V, index
     )
 
-    return (proof_challenge, response, commitment_keys, openings)
+    return (proof_challenge, response[0], commitment_keys, openings)
 ~~~
 
 `ProveIssuer` derives the nonce `r`, the trapdoors of the `q` commitment
 keys, and the `q` openings of its first move with one call to
 `G.DeriveNonces` ({{derive-nonce}}), with `delta` and `index` as the secret
 and the proof statement as the instance.
+For `rng = NonceRng(r)`, the sole call to `Group.random_scalar(rng)` returns `r`.
 
-The first move commits only the path from leaf `index` to the root: at each
-level the Client commits the value it holds on one side and an empty value
+The stacked commitment is `(commitment_keys, root)` and its response is
+`(response, openings)`. The first move commits only the path from leaf
+`index` to the root: at each level the Client commits the value it holds on one side and an empty value
 on the other, having generated that level's key so that the other side is
 the equivocal one. The third move then computes the branch commitment of
 every statement from the single response, equivocates each level to the
@@ -1719,10 +1697,11 @@ def VerifyIssuer(
 
     V = []
     for i in range(n):
-        commitment = BranchCommitment(proof_challenge, response, Y[i])
-        if commitment.isIdentity():
-            return False
-        V.append(G.SerializeElement(commitment))
+        commitment = SimulateCommitment(
+            DL(Y[i]), [response], proof_challenge
+        )
+        leaf = Group.serialize(commitment)
+        V.append(leaf)
 
     root = VecCommit(V, commitment_keys, openings)
 
@@ -1746,28 +1725,15 @@ over. Neither the branch commitments nor the interior nodes are transmitted.
 `VerifyIssuer` returns `false` rather than raising an error, as `Verify`
 ({{verify}}) does. Its checks on the lengths of `commitment_keys` and
 `openings` repeat what deserialization enforces ({{redemption-wire}}), and an
-empty Anchor Set means the Moderator is misconfigured. It also
-rejects a branch commitment equal to the identity element, which
-`SerializeElement` cannot encode and which a Client can produce on its own
-branch by answering `response = -proof_challenge * delta`. An interior node
+empty Anchor Set means the Moderator is misconfigured. An interior node
 is the identity only for a Client that knows a discrete logarithm relation
 among `B`, `Q`, and `P(Q)` for the key `Q` of its level, which the binding
 property of {{pbvc}} rules out, so `VecCommit` does not check for it.
 
-A proof produced by `ProveIssuer` is accepted by `VerifyIssuer`. On branch
-`index`,
-
-~~~
-  proof_challenge * Y[index] + response * B
-    = proof_challenge * delta * B
-      + (r - proof_challenge * delta) * B
-    = r * B
-~~~
-
-This is the commitment the Client committed at the binding leaf, and every
-other leaf holds by definition the commitment the verifier recomputes. Each
-level then reproduces the node the Client committed: the binding side is
-unchanged, and the equivocal side was shifted to match.
+By the verification equation ({{Section 4.3 of SIGMA}}), `SimulateCommitment`
+({{Section 4.4 of SIGMA}}) recovers the original commitment on branch `index`.
+The Client opens every other leaf to its reconstructed commitment, so the
+Moderator recovers the root used to derive the challenge.
 
 Conversely, the binding leaf is fixed before `proof_challenge` exists and
 cannot be moved afterwards, so a Client that could produce an accepting proof
@@ -1899,6 +1865,9 @@ struct {
 } Redemption;
 ~~~
 
+The `response` field is the serialized third message of the branch proof,
+`Scalar.serialize([response])` in {{Section 5.4 of SIGMA}}.
+
 `shown_endorsement` uses the `Endorsement` structure of
 {{endorsement-encoding}}, with `s` carrying `s_hat`, but is rerandomized such
 that it verifies under `rerandomized_key` ({{rerandomization}}), not the
@@ -1921,9 +1890,9 @@ every derivation, is `Nseed = 48` bytes for the ciphersuite below.
 
 ## EC-IHAT(P-256, SHA-256)
 
-This ciphersuite uses P-256 (secp256r1) {{NISTCurves}} for the group and
-SHA-256 for the hash function, with `Nh = 32` and `s_in_bytes = 64`. The
-value of the ciphersuite identifier is `"P256-SHA256"`.
+This ciphersuite uses P-256 (secp256r1) {{NISTCurves}} and SHA-256, with
+`Nh = 32` and `s_in_bytes = 64`, and SHAKE128 for the issuer proof
+{{FIATSHAMIR}}. Its identifier is `"P256-SHA256"`.
 
 The interface of {{group}} is instantiated as follows.
 
