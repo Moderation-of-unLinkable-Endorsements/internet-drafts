@@ -150,6 +150,8 @@ def EncodeRedemption(redemption: Redemption) -> bytes:
 
 def DecodeRedemption(data: bytes, n: int) -> Redemption:
     """Decode a redemption against an Anchor Set of `n` keys."""
+    if not 1 <= n < 2**16:
+        raise DeserializeError("Anchor Set must contain 1 to 65535 keys")
     reader = Reader(data)
     X_hat = reader.element()
     shown = reader.endorsement()
