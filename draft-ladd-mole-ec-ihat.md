@@ -37,6 +37,8 @@ author:
     email: dmohan@gatech.edu
 
 normative:
+  SIGMA: I-D.irtf-cfrg-sigma-protocols
+  FIATSHAMIR: I-D.irtf-cfrg-fiat-shamir
   ARCH: I-D.draft-jms-mole-architecture
   HASH2CURVE: RFC9380
   I2OSP: RFC8017
@@ -61,35 +63,7 @@ normative:
         org: Standards for Efficient Cryptography Group (SECG)
 
 informative:
-  SIGMA: I-D.irtf-cfrg-sigma-protocols-03
   DETSIGS: I-D.irtf-cfrg-det-sigs-with-noise
-  CDS94:
-    title: "Proofs of Partial Knowledge and Simplified Design of Witness Hiding Protocols"
-    target: https://doi.org/10.1007/3-540-48658-5_19
-    date: 1994
-    seriesinfo:
-      "CRYPTO": "1994"
-    author:
-      -
-        ins: R. Cramer
-        name: Ronald Cramer
-      -
-        ins: I. Damgard
-        name: Ivan Damgard
-      -
-        ins: B. Schoenmakers
-        name: Berry Schoenmakers
-  DS15:
-    title: "Indifferentiability of 8-Round Feistel Networks"
-    target: https://eprint.iacr.org/2015/1069
-    date: 2015
-    author:
-      -
-        ins: Y. Dai
-        name: Yuanxi Dai
-      -
-        ins: J. Steinberger
-        name: John Steinberger
   FFKLLS26:
     title: "Issuer-Hiding Anonymous Tokens and Credentials from Key-Randomizable Signatures"
     target: https://eprint.iacr.org/2026/870
@@ -113,25 +87,6 @@ informative:
       -
         ins: M. Sefranek
         name: Marek Sefranek
-  STACKSIG:
-    title: "Stacking Sigmas: A Framework to Compose Sigma-Protocols for Disjunctions"
-    target: https://eprint.iacr.org/2021/422
-    date: 2022
-    seriesinfo:
-      "EUROCRYPT": "2022"
-    author:
-      -
-        ins: A. Goel
-        name: Aarushi Goel
-      -
-        ins: M. Green
-        name: Matthew Green
-      -
-        ins: M. Hall-Andersen
-        name: Mathias Hall-Andersen
-      -
-        ins: G. Kaptchuk
-        name: Gabriel Kaptchuk
   TESSZHU:
     title: "Short Pairing-Free Blind Signatures with Exponential Security"
     target: https://eprint.iacr.org/2022/047
@@ -171,10 +126,15 @@ Endorsement among the set of Anchors a Moderator accepts. Existing systems do
 not meet all of these needs. This document defines such a system, EC-IHAT,
 an Issuer-Hiding Anonymous Token (IHAT).
 
-EC-IHAT follows the construction described in Section 3.4 of {{FFKLLS26}},
-which in turn is based on the pairing-free partially blind signature of
-{{TESSZHU}}. An Anchor holds a signing key and issues, in three moves, a
-signature on a Client-chosen message that the Anchor never sees. Each
+Anyone can verify an Endorsement with the issuing Anchor's public key
+({{verify}}). The Moderator verifies redemption with its secret policy key
+({{verify-redemption}}) and can publish a receipt attesting to its acceptance
+({{receipts}}).
+
+Issuance follows Section 3.4 of {{FFKLLS26}}, based on the partially blind
+signature of {{TESSZHU}}. At redemption, the Client proves that the Moderator
+certified the issuing Anchor's key ({{redemption}}). In three moves, the
+Anchor issues a signature on a Client-chosen message it never sees. Each
 Endorsement is also bound at issuance time to two contexts. These may be used to
 limit the validity scope of each Endorsement, i.e., when and for whom it may
 later be used:
@@ -193,8 +153,9 @@ conventions and cryptographic preliminaries ({{preliminaries}}), we given an
 overview of issuance and specify some functionalities common to issuance and
 redemption {{scheme}}. {{issuance}} specifies the issuance flow, including
 message encodings and session handling. {{redemption}} specifies issuer-hiding
-redemption, including key rerandomization and the proof that the issuing Anchor
-belongs to the Moderator's Anchor Set. {{ciphersuites}} defines the supported
+redemption, including the Moderator's certification of its Anchor Set and the
+proof that the issuing Anchor's key is certified. {{ciphersuites}} defines
+the supported
 ciphersuites, and {{security-considerations}} discusses the construction's
 security and deployment considerations. {{iana}} covers IANA considerations, and
 {{test-vectors}} provides test vectors for the ciphersuites defined here.
@@ -220,8 +181,7 @@ read-only sequence.
 
 For any byte string `x`, `len(x)` denotes its length in bytes.
 
-For two byte strings `x` and `y`, `x + y` denotes their concatenation, and,
-if they are of equal length, `_xor(x, y)` denotes their bytewise exclusive or.
+For two byte strings `x` and `y`, `x + y` denotes their concatenation.
 
 For a byte string `x`, `x[i:j]` denotes the substring of `x` that begins at
 its byte with index `i` and ends just before its byte with index `j`, where
@@ -261,7 +221,7 @@ that can fail raises an error; the errors used in this document are listed in
 
 # Preliminaries {#preliminaries}
 
-The construction has two dependencies:
+The construction uses:
 
 Group:
 : A prime-order group implementing the interface in {{group}}. {{ciphersuites}}
@@ -338,12 +298,12 @@ DeserializeScalar(buf):
   `DeserializeError` if `buf` does not encode a `Scalar` in the range
   `[0, p-1]`.
 
-This document does not use the `RandomScalar()` member of
-{{Section 2.1 of OPRF}}. Every scalar that has to be unpredictable is instead
-obtained from `G.DeriveScalars` ({{derive-scalar}}), `G.DeriveNonces`
-({{derive-nonce}}), or `G.DeriveKeyPair` ({{keygen}}), each deterministic in
-its random input. Each algorithm is therefore a deterministic function of its
-random input, which the test vectors of {{test-vectors}} fix.
+`ScalarRng(p, random)` provides `random_scalar()`, which samples uniformly
+from `[0, p-1]`. Each attempt reads `ceil(log2(p) / 8)` bytes, interprets them
+as a big-endian integer, and rejects values outside that range. The byte
+source MUST be a CSPRNG. Other unpredictable scalars are derived with `G.DeriveScalars`,
+`G.DeriveNonces`, or `G.DeriveKeyPair`. The test vectors fix the random bytes
+consumed by each algorithm.
 
 ## Errors {#errors}
 
@@ -411,24 +371,15 @@ issuance and redemption contexts of {{context-binding}}: those are inputs to
 the protocol, chosen by its participants, whereas `ctx_proto` is fixed by the
 ciphersuite.
 
-Every hash this document computes, other than the round functions of the
-permutation `P` ({{permutation}}), is domain-separated by `ctx_proto`, which
-appears in its DST. `HashToGroup` and `HashToScalar` are so parameterized
-({{ciphersuites}}), as are `G.DeriveScalars` and `G.ExpandScalars`
-({{derive-scalar}}) and `G.DeriveNonces` ({{derive-nonce}}). Every algorithm
-below therefore depends
-on `ctx_proto`, even where it does not appear, and a value produced under one
-ciphersuite does not verify under another. The Python group instance `G`
-stores this context as `G.ctx_proto`. The group methods below use `self` for
-that instance, so the context is fixed when `G` is constructed.
+`ctx_proto` separates `HashToGroup`, `HashToScalar`, and the scalar and key
+derivations through their DSTs. The proofs of {{redemption}} include it in
+their tags ({{proofs}}). The Python group instance stores the context
+as `G.ctx_proto`; group methods use `self` for that instance.
 
 ## Deriving Scalars {#derive-scalar}
 
-The group method `G.DeriveScalars` derives `count` values in the scalar field
-of `G` from `Nseed` bytes of randomness `rand`. An algorithm that needs random
-scalars derives them all with one call, under an `info` string that names the
-algorithm. `rand` and `info` are hashed into a key, which is expanded into
-the scalars:
+`G.DeriveScalars` expands `Nseed` random bytes into `count` scalars under
+the algorithm's `info` label:
 
 ~~~python
 def DeriveScalars(
@@ -470,8 +421,7 @@ The two-stage derivation used here and in {{derive-nonce}} avoids the
 output-length limit of a single `hash_to_field` call using `expand_message_xmd`.
 XMD produces at most `255 * Nh` bytes per call, which allows at most 170 scalars
 with SHA-256 and `L = 48` (see `EC-IHAT(P-256, SHA-256)` {{ciphersuites}}).
-Although EC-IHAT's issuer-hiding proof needs fewer scalars, other protocols
-that share these methods need larger vectors.
+Protocols sharing these methods can require larger scalar vectors.
 
 ## Deriving Nonces {#derive-nonce}
 
@@ -882,16 +832,15 @@ def Verify(
     return c == ComputeChallenge(ctx_iss, commitment, m)
 ~~~
 
-A Moderator never runs `Verify` under an Anchor's public key: a redemption does
-not reveal which Anchor issued the Endorsement, so the Moderator runs it under a
-rerandomized key and checks an issuer-hiding proof alongside ({{redemption}}).
+A Moderator never runs `Verify`: a redemption does not reveal which Anchor
+issued the Endorsement, so the Moderator checks the challenge on a commitment
+the Client supplies, together with a proof that the commitment opens under a
+certified key ({{redemption}}).
 The Client MUST NOT reveal the Anchor's public key to the Moderator.
 
 `Verify` rejects a reconstructed `A` or `C` equal to the identity element, which
 `SerializeElement` cannot encode. Under an Anchor's key this happens with
-negligible probability, but the rerandomized key is the Client's choice, and a
-Client that knows its discrete logarithm `x` reaches the identity by setting
-`s = c * y * x`.
+negligible probability.
 
 An honestly produced Endorsement always verifies. Writing `gamma` for
 `gamma1 * ScalarInverse(gamma2)`, and `A_anchor` and `C_anchor` for the two
@@ -992,16 +941,18 @@ invalid Endorsement.
 A Client redeems an Endorsement at a Moderator.
 
 An Endorsement is single-use ({{context-binding}}), so redemption does not have
-to hide the signature: the Client reveals it, and the Moderator deduplicates on
-the nullifier. What redemption must hide is which Anchor issued it. The
+to hide the nullifier: the Client reveals it, and the Moderator deduplicates on
+it. What redemption must hide is which Anchor issued the Endorsement. The
 signature of {{issuance}} verifies under one Anchor's public key, so presenting
-it against that key would name the Anchor. Instead the Client rerandomizes the
-key ({{rerandomization}}) and proves in zero knowledge that the rerandomized key
-belongs to some Anchor in the Moderator's Anchor Set ({{issuer-proof}}).
+it against that key would name the Anchor. Instead the Moderator certifies
+each key of its Anchor Set ({{policy}}), and the Client proves in zero
+knowledge that its Endorsement verifies under a certified key, without
+revealing the key or its certificate ({{redeem}}).
 
-Redemption is one message from the Client, answering a challenge from the
-Moderator. The Moderator holds the ordered Anchor Set and carries it in that
-challenge; the Client learns it there and locates its own Anchor in it. Both
+The Moderator holds a policy key and publishes a policy: its public key, the
+ordered Anchor Set, and one row credential per Anchor. The Client validates
+the whole policy once and locates its own Anchor in it. Redemption is then
+one message from the Client, answering a challenge from the Moderator. Both
 parties input the two contexts.
 
 ~~~ aasvg
@@ -1009,7 +960,11 @@ parties input the two contexts.
 | Client |                                           | Moderator |
 +---+----+                                           +-----+-----+
     |                                                      |
-    |<----- challenge (anchor_set, challenge_digest) ------+
+    |                                               CertifyAnchorSet
+    |                                                      |
+    |<-------------- policy, rows, challenge --------------+
+    |                                                      |
+VerifyPolicy                                               |
     |                                                      |
 Redeem                                                     |
     |                                                      |
@@ -1021,9 +976,10 @@ Redeem                                                     |
 ~~~
 {: #fig-redemption title="Endorsement redemption overview"}
 
-`anchor_set` is the list of Anchor public keys the Moderator accepts. Both
-parties MUST use the same list in the same order. A proof computed over a
-different list or order will not verify.
+`policy` names the Moderator, its policy key, and the list of Anchor public
+keys the Moderator accepts; `rows` holds the row credential of each of those
+keys, in the same order. A proof computed under a different policy will not
+verify.
 
 `challenge_digest` binds the redemption to the challenge that triggered it.
 This document treats it as an opaque byte string. The Moderator SHOULD set it
@@ -1032,755 +988,321 @@ that a redemption produced for one challenge does not verify under another.
 Note that this challenge is the Moderator's, and has nothing to do with the issuance challenge of
 {{challenge}}.
 
-In the remainder, let `index` denote the index of the issuing Anchor in
-`anchor_set`.
+In the remainder, let `index` denote the index of the issuing Anchor in the
+policy's Anchor Set.
 
-## Key Rerandomization {#rerandomization}
+## Proofs of Knowledge {#proofs}
 
-The Client shifts the Anchor's public key by a secret scalar `delta` of its own
-choosing and adapts the signature to the shifted key. Writing `pkA` for
-`anchor_set[index]` and `(c, s, y, t, nf)` for the Endorsement:
+Every proof in this section is a non-interactive Sigma protocol for a linear
+relation, in the compact form of {{SIGMA}}: the challenge, derived with the
+duplex sponge of {{FIATSHAMIR}}, followed by one response per witness scalar.
+A proof for a relation with `k` witness scalars is `Ns * (k + 1)` bytes.
 
-~~~
-  X_hat = pkA + delta * B
-  s_hat = s + (c * y) * delta
-~~~
+Relations are declared in the relation notation of {{SIGMA}}, in which `G`
+denotes the group generator `B`. `DL(Y)` instantiates the discrete logarithm
+relation ({{key-registration}}). `RowRelation`, `ShowRelation`, and
+`DleqRelation` instantiate `Row` ({{certify}}), `CredentialShow` ({{redeem}}),
+and `Dleq` ({{receipts}}) as the `LinearRelation` of {{SIGMA}}.
+`ProveCompact` and `VerifyCompact` ({{Section 5.5 of SIGMA}}) derive the
+challenge internally and handle the compact proof encoding. `VerifyCompact`
+returns `false` for a proof of the wrong length or with a non-canonical scalar.
 
-Here `B` denotes the group's base point, i.e., `B = G.Generator()`.
-
-The result is an Endorsement `(c, s_hat, y, t, nf)` that verifies under `X_hat`
-exactly as the original verifies under `pkA`, because the shift cancels in the
-reconstruction of `A`:
-
-~~~
-  s_hat * B - (c * y) * X_hat
-    = (s + c * y * delta) * B - (c * y) * (pkA + delta * B)
-    = s * B - (c * y) * pkA
-~~~
-
-Every other value `Verify` recomputes is untouched, so a Moderator can check
-the signature by running `Verify` ({{verify}}) with `X_hat` in place of `pkA`.
-
-Because this shift is additive, issuance is left unmodified and the
-unforgeability of {{issuance}} carries over to the modified Endorsement
-({{security-considerations}}). But `X_hat` by itself provides no evidence that
-it was derived from an Anchor key. The Client therefore also proves knowledge
-of `delta` relating `X_hat` to a key in `anchor_set`, without revealing which
-key.
-
-## The Issuer-Hiding Proof {#issuer-proof}
-
-The Client proves knowledge of `delta` such that
-`X_hat - anchor_set[i] = delta * B` for at least one `i`, without revealing
-which. This is a one-out-of-`n` disjunction of proofs of knowledge of a discrete
-logarithm, all over the base `B = G.Generator()`.
-
-Such a disjunction is classically composed with the technique of Cramer,
-Damgard and Schoenmakers {{CDS94}}, in which the Client answers the branch it
-can and simulates the others, sending one challenge and one response per
-branch. That proof is linear in `n`, and the Anchor Set is also the anonymity
-set ({{security-considerations}}). This document instead composes the branches
-with the *stacking* technique of Goel, Green, Hall-Andersen and Kaptchuk
-{{STACKSIG}}, whose proof is logarithmic in `n`: the Client sends a single
-response, which every branch reuses, together with a commitment whose opening
-forces one branch to have been answered honestly.
-
-The proof takes the rerandomized key of {{rerandomization}} as its statement
-and leaves issuance and {{verify}} unchanged.
-
-The construction below first defines the branch proof, then builds a partially
-binding tree commitment over its branches. It finally specifies the
-Fiat-Shamir challenge and the proving and verification algorithms.
-
-Each branch is the discrete logarithm proof of {{SIGMA}}; this document
-specifies the composition, its transcript, and its encodings.
-
-### The Branch Proof {#branch}
-
-The disjunction is proved over the statements
-
-~~~
-  Y[i] = X_hat - anchor_set[i]   for i in range(n)
-~~~
-
-of which the Client can answer branch `index`, where `Y[index] = delta * B`.
-
-A single branch is proved by the usual three moves: the Client draws a nonce
-`r` and commits `T = r * B`; the verifier sends a challenge `proof_challenge`;
-the Client answers `response = r - proof_challenge * delta`; and the verifier
-checks that `T = proof_challenge * Y[index] + response * B`.
-
-Read the other way round, that check determines the commitment from the
-challenge and the response:
+Every proof is bound to a tag built by `Tag` from a label and a list of
+bindings:
 
 ~~~python
-def BranchCommitment(
-    proof_challenge: Scalar,
-    response: Scalar,
-    Y: Element,
-) -> Element:
-    return proof_challenge * Y + G.ScalarMultGen(response)
-
-
-def Statements(
-    anchor_set: Sequence[Element],
-    X_hat: Element,
-) -> list[Element]:
-    return [X_hat - pkA for pkA in anchor_set]
+def Tag(label: bytes, bindings: Sequence[bytes]) -> bytes:
+    tag = ctx_proto + b"-" + label + b"-CMPT-with-" + SIGMA_SUITE
+    for binding in bindings:
+        tag += U16Prefixed(binding)
+    return tag
 ~~~
 
-Two properties make this branch proof stackable in the sense of
-{{STACKSIG}}. First, a
-verifying commitment can be computed for any statement from a challenge and a
-response, by the function above, without knowing a witness; this is the
-extended honest-verifier zero-knowledge property. Second, the response is
-a fixed shift of the derived nonce `r`, and so is statistically close to
-uniform independently of the statement and witness; see
-{{security-considerations}}. One response can therefore be reused across
-branches without revealing which branch produced it.
+`SIGMA_SUITE` is the ciphersuite identifier `"sigma-proofs_Shake128_P256"` of
+{{SIGMA}}. The label names the proof, `CMPT` is the flavor marker of compact
+proofs, and the length prefixes keep the tag unambiguous. The tag carries
+what the relation does not: {{SIGMA}} absorbs the serialized relation, with
+its elements and public coefficients, after the session identifier derived
+from the tag.
 
-A Moderator given `proof_challenge` and one `response` can therefore compute
-an accepting commitment for every branch. Soundness comes from the commitment
-of {{pbvc}}: the Client fixes the commitment of one branch before the
-challenge exists and cannot change it afterwards.
+`ProveCompact` draws one nonce per witness scalar, in witness order,
+from `ScalarRng` ({{group}}).
+Each proof MUST consume fresh RNG output: a nonce used under two different
+challenges discloses the witness.
 
-### Partially Binding Commitments {#pbvc}
+## Anchor Key Registration {#key-registration}
 
-A *partially binding vector commitment* {{STACKSIG}} commits to a vector of
-values such that one position, chosen when the commitment key is generated and
-hidden from the Moderator, is binding, while every other position can afterwards
-be opened to any value. The Client commits the branch commitment of `index` at
-the binding position, and after the challenge is known it opens every other
-position to the branch commitment that the shared response determines. The
-branch at the binding position uses the actual witness and a commitment fixed
-before the challenge; the index of the branch remains hidden by the commitment
-key.
+An Anchor proves knowledge of its signing key when it registers its public
+key with a Moderator:
 
-This document uses the commitment of the appendix of {{STACKSIG}} over pairs,
-and then assembles them into a tree. The inputs to the commitments are arbitrary
-strings of bytes, and the outputs are compressed group elements.
-
-The commitment to a pair uses a permutation `P` on group elements. The
-inverse of this permutation is denoted `Pinv` ({{permutation}}).  The
-two values are hashed to scalars and committed under the bases `Q` and
-`P(Q)`:
-
-~~~python
-def CommitStep(
-    Q: Element,
-    left: bytes,
-    right: bytes,
-    randomness: Scalar,
-) -> bytes:
-    C = (
-        randomness * B
-        + G.HashToScalar(left) * Q
-        + G.HashToScalar(right) * G.P(Q)
-    )
-    return G.SerializeElement(C)
+~~~
+Relation DL(Y):
+  Witness: delta
+  Equations:
+    Y = delta * G
 ~~~
 
-The committer knows the discrete logarithm of one base, and that is the
-position it can later open to another value. A key that binds the `left`
-position is one whose `P(Q)` has the known logarithm, and vice versa:
+For `pkA = skA * B` and `rng = ScalarRng(G.Order(), random)`,
+`ProveKey(skA, registration)` returns
+`ProveCompact(Tag(b"Key", [registration]), DL(pkA), [skA], rng)`.
 
 ~~~python
-def GenerateStep(bind_left: bool, secret: Scalar) -> Element:
-    T = secret * B
-    (Q, _) = G.PermutationPair(T, bind_left)
-    return Q
-~~~
-
-`bind_left` is a secret boolean: true binds the left position and false
-binds the right. `G.PermutationPair` ({{permutation-pair}}) returns `(Q, P(Q))`,
-with `T = P(Q)` when binding left and `T = Q` when binding right. It walks
-the same permutation edge in either case, hiding which endpoint has the
-known logarithm. Its second output can be cached for use in `CommitStep`.
-
-The `secret` is the trapdoor: replacing the equivocal value shifts the
-opening by the difference of the hashes times the trapdoor, and the
-commitment is unchanged:
-
-~~~python
-def EquivocateStep(
-    oldb: bytes, newb: bytes, randomness: Scalar, secret: Scalar
-) -> Scalar:
-    old = G.HashToScalar(oldb)
-    new = G.HashToScalar(newb)
-    return randomness + (old - new) * secret
-~~~
-
-A vector `V[0], ..., V[n-1]` of byte strings is committed by pairing
-neighbours level by level. Each level has its own key and its own opening;
-a vector of odd length carries its last element up unchanged.
-
-~~~python
-def VecCommit(
-    V: Sequence[bytes],
-    commitment_keys: Sequence[Element],
-    openings: Sequence[Scalar],
-) -> bytes:
-    if len(V) == 1:
-        return V[0]
-
-    V_prime = []
-    for i in range(len(V) // 2):
-        V_prime.append(
-            CommitStep(
-                commitment_keys[0], V[2 * i], V[2 * i + 1], openings[0]
-            )
-        )
-
-    if len(V) % 2 == 1:
-        V_prime.append(V[-1])
-
-    return VecCommit(V_prime, commitment_keys[1:], openings[1:])
-~~~
-
-A vector of `n` values has `Depth(n)` levels, each with one key and one
-opening:
-
-~~~python
-def Depth(n: int) -> int:
-    q = 0
-    while 2**q < n:
-        q += 1
-    return q
-~~~
-
-Bit `j` of `index` is the side of its pair that the binding value is on
-at level `j`, which fixes the direction of that level's key; each key has
-its own trapdoor:
-
-~~~python
-def GenerateVecBind(
-    index: int, trapdoors: Sequence[Scalar]
-) -> list[Element]:
-    commitment_keys = []
-    for j in range(len(trapdoors)):
-        bind_left = ((index >> j) & 1) == 0
-        commitment_keys.append(GenerateStep(bind_left, trapdoors[j]))
-    return commitment_keys
-~~~
-
-The first move commits the value at `index` with every other leaf empty,
-under one opening per level:
-
-~~~python
-def CommitValAtPlace(
-    commitment_keys: Sequence[Element],
-    n: int,
-    index: int,
-    value: bytes,
-    openings: Sequence[Scalar],
-) -> bytes:
-    V = [b"" for _ in range(n)]
-    V[index] = value
-    return VecCommit(V, commitment_keys, openings)
-~~~
-
-Once the other leaves are known, each level's opening is shifted so that the
-sibling of the binding path takes its new value and the node above is
-unchanged. An odd last element on the binding path has no sibling and keeps
-its opening.
-
-~~~python
-def VecEquivocate(
-    commitment_keys: Sequence[Element],
-    trapdoors: Sequence[Scalar],
-    openings: Sequence[Scalar],
-    old: Sequence[bytes],
-    new: Sequence[bytes],
-    index: int,
-) -> list[Scalar]:
-    if len(old) != len(new):
-        raise ValueError("vectors must have the same length")
-    if old[index] != new[index]:
-        raise ValueError("the binding position cannot change")
-    if len(old) == 1:
-        return []
-
-    if index == len(old) - 1 and len(old) % 2 == 1:
-        opening = openings[0]
-    else:
-        partner = index - 1 if index % 2 == 1 else index + 1
-        opening = EquivocateStep(
-            old[partner], new[partner], openings[0], trapdoors[0]
-        )
-
-    old_prime = []
-    new_prime = []
-    for i in range(len(old) // 2):
-        Q = commitment_keys[0]
-        old_prime.append(
-            CommitStep(Q, old[2 * i], old[2 * i + 1], openings[0])
-        )
-        new_prime.append(
-            CommitStep(Q, new[2 * i], new[2 * i + 1], opening)
-        )
-    if len(old) % 2 == 1:
-        old_prime.append(old[-1])
-        new_prime.append(new[-1])
-
-    rest = VecEquivocate(
-        commitment_keys[1:],
-        trapdoors[1:],
-        openings[1:],
-        old_prime,
-        new_prime,
-        index // 2,
-    )
-    return [opening] + rest
-
-
-def VecEquivocateFromZero(
-    commitment_keys: Sequence[Element],
-    trapdoors: Sequence[Scalar],
-    openings: Sequence[Scalar],
-    new: Sequence[bytes],
-    index: int,
-) -> list[Scalar]:
-    V = [b"" for _ in new]
-    V[index] = new[index]
-    return VecEquivocate(
-        commitment_keys, trapdoors, openings, V, new, index
-    )
-~~~
-
-### The Permutation {#permutation}
-
-`P` is a permutation on the elements of `G`, computed on their compressed
-encodings by cycle walking: a permutation of the encoding space is applied
-until the result decodes to an element, and `Pinv` walks the same cycle
-backwards. Since a permutation partitions its domain into cycles, the two
-are inverse to each other.
-
-The following direct implementations define the permutation and its
-inverse for the P-256 group. Other ciphersuites MUST
-define the permutation to be used. They MAY be used on public points,
-including the commitment keys in `CommitStep`. Key generation instead
-uses `G.PermutationPair` ({{permutation-pair}}), which is designed to
-be side-channel resistant. In particular, its execution does not
-distinguish the two binding directions when its outputs are fixed.
-
-~~~python
-def P(self, element: Element) -> Element:
-    buf = bytearray(self.SerializeElement(element))
-    buf[0] = buf[0] - 0x02
-    while True:
-        buf = PermuteBytes(buf)
-        try:
-            return self.DeserializeElement(
-                bytes([buf[0] + 0x02]) + bytes(buf[1:])
-            )
-        except DeserializeError:
-            continue
-
-def Pinv(self, element: Element) -> Element:
-    buf = bytearray(self.SerializeElement(element))
-    buf[0] = buf[0] - 0x02
-    while True:
-        buf = UnpermuteBytes(buf)
-        try:
-            return self.DeserializeElement(
-                bytes([buf[0] + 0x02]) + bytes(buf[1:])
-            )
-        except DeserializeError:
-            continue
-~~~
-
-The permutation of the encoding space is an eight-round Feistel network over
-33-byte strings whose first byte is `0x02` or `0x03`, carried as its low
-bit. Each iteration of the loop below computes two rounds, one per half:
-
-~~~python
-def PermuteBytes(buf: bytearray) -> bytearray:
-    left, right = bytearray(buf[0:17]), bytearray(buf[17:33])
-    for i in range(4):
-        label = f"left round {i}".encode()
-        left = bytearray(_xor(left, _sha256(right + label)[0:17]))
-        left[0] = left[0] & 0x01
-        label = f"right round {i}".encode()
-        right = bytearray(_xor(right, _sha256(left + label)[0:16]))
-    return left + right
-
-def UnpermuteBytes(buf: bytearray) -> bytearray:
-    left, right = bytearray(buf[0:17]), bytearray(buf[17:33])
-    for i in reversed(range(4)):
-        label = f"right round {i}".encode()
-        right = bytearray(_xor(right, _sha256(left + label)[0:16]))
-        label = f"left round {i}".encode()
-        left = bytearray(_xor(left, _sha256(right + label)[0:17]))
-        left[0] = left[0] & 0x01
-    return left + right
-~~~
-
-The binding argument of {{security-considerations}} models `P` as a random
-permutation. An eight-round balanced Feistel network with independent random
-round functions is indifferentiable from a random permutation {{DS15}}. Here
-the round functions are SHA-256 separated by label, over halves of 129 and
-128 bits, an imbalance {{DS15}} does not cover.
-
-#### Walking a Permutation Edge {#permutation-pair}
-
-`G.PermutationPair(T, bind_left)` returns `(Q, P(Q))`. If `bind_left` is true,
-it walks backwards from `T = P(Q)` to `Q`. Otherwise it walks forwards from
-`T = Q` to `P(Q)`. At each iteration it computes both one-step byte
-permutations, selects the next encoding using the secret bit, and tests
-whether that encoding is valid. It selects the order of the endpoints before
-decoding them, so both final decodings operate on the same public values
-`Q` and `P(Q)`, in that order.
-
-~~~python
-def PermutationPair(
-    self, element: Element, bind_left: bool
-) -> tuple[Element, Element]:
-    if not isinstance(bind_left, bool):
-        raise ValueError("bind_left must be a boolean")
-    start = bytearray(self.SerializeElement(element))
-    start[0] -= 0x02
-    buf = start
-    while True:
-        forward = PermuteBytes(buf)
-        backward = UnpermuteBytes(buf)
-        buf = SelectBytes(forward, backward, bind_left)
-        if IsValidPermutationEncoding(buf):
-            break
-
-    left = SelectBytes(start, buf, bind_left)
-    right = SelectBytes(buf, start, bind_left)
-    Q = self.DeserializeElement(
-        bytes([left[0] + 0x02]) + bytes(left[1:])
-    )
-    PQ = self.DeserializeElement(
-        bytes([right[0] + 0x02]) + bytes(right[1:])
-    )
-    return (Q, PQ)
-
-
-def SelectBytes(
-    left: bytearray, right: bytearray, choose_right: bool
-) -> bytearray:
-    mask = -int(choose_right)
-    return bytearray(
-        (a & ~mask) | (b & mask)
-        for a, b in zip(left, right, strict=True)
-    )
-~~~
-
-`SelectBytes` takes equal-length inputs and selects `right` if its boolean
-argument is true, or `left` otherwise. Implementations MUST perform this
-selection without secret-dependent branches or memory accesses.
-
-For P-256, encoding validity can be tested without attempting a point
-decoding or raising exceptions. Here `FIELD_MODULUS`, `CURVE_A`, and
-`CURVE_B` are the P-256 field modulus and Weierstrass coefficients from
-{{NISTCurves}}. Since the field modulus is 3 modulo 4, the fixed exponent
-below computes a square-root candidate; squaring it tests whether a root
-exists. P-256 has prime, odd order, so an affine point with `y = 0` cannot
-occur. Each valid `x` therefore supports both sign bits. The identity has
-no affine encoding.
-
-~~~python
-def IsValidPermutationEncoding(buf: bytearray) -> bool:
-    if len(buf) != 33:
+def VerifyKey(pkA: Element, registration: bytes, pok: bytes) -> bool:
+    if pkA.isIdentity():
         return False
-    x = int.from_bytes(buf[1:], "big")
-    rhs = (
-        pow(x, 3, FIELD_MODULUS) + CURVE_A * x + CURVE_B
-    ) % FIELD_MODULUS
-    y = pow(rhs, (FIELD_MODULUS + 1) // 4, FIELD_MODULUS)
-    return (
-        ((buf[0] == 0) | (buf[0] == 1))
-        & (x < FIELD_MODULUS)
-        & (y * y % FIELD_MODULUS == rhs)
-    )
+    tag = Tag(b"Key", [registration])
+    return VerifyCompact(tag, DL(pkA), pok)
 ~~~
 
-The validity test MUST execute in constant time for all 33-byte candidates,
-including those with an out-of-range coordinate or no square root. Every
-condition is evaluated, so neither an exception-based decoder nor
-short-circuit evaluation may be used. The byte permutations, selections, initial
-serialization of `T`, and computation of `T = secret * B` MUST likewise
-have no secret-dependent timing or memory access patterns. The Python
-snippets specify the computation and operation schedule; Python integer
-arithmetic and the reference implementation's group operations do not
-provide these constant-time guarantees.
+`registration` is a byte string of at most `2^16 - 1` bytes that identifies
+the Anchor and the Moderator and carries a challenge the Moderator chose for
+this registration; its encoding is out of scope for this document. An Anchor
+MUST check that it names both parties before it calls `ProveKey`. A Moderator
+MUST NOT place a key in a policy unless it has verified such a proof for it.
+An Anchor MAY register one key with several Moderators, and one key MAY
+appear in several policies. See {{security-considerations}} for what the
+proof prevents.
 
-To see why the loop may stop at the first valid encoding, fix the public
-output `Q`. Let `k` be the number of applications of `PermuteBytes` needed
-to reach `P(Q)` from `Q`. None of the `k - 1` intermediate encodings is
-valid. Walking backwards from `P(Q)` therefore reaches `Q` after exactly
-`k` applications of `UnpermuteBytes`, with the same sequence of validity
-results: `k - 1` failures followed by one success. Each orientation executes
-one forward permutation, one inverse permutation, one selection, and one
-validity test per iteration. Thus the observable operation schedule depends
-only on `Q`, which is included in the proof, and can be reproduced from it.
-This argument also covers fixed points and does not assume that `P` is
-random.
+## Anchor Policy {#policy}
 
-Implementations MUST NOT optimize away the unused permutation direction.
-Calling `Pinv(T)` only for left binding leaks the direction directly.
-Computing `Pinv(T)` for both directions and selecting an endpoint afterwards
-also leaks: for a fixed public `Q`, its walk length describes the edge
-leaving `Q` in one case and the edge entering `Q` in the other. Both one-step
-permutations MUST be computed on each iteration of the selected walk.
+A policy is the Moderator's statement of the Anchor Set it accepts. It
+consists of:
 
-### Challenge Computation {#proof-challenge}
+moderator_id:
+: A byte string of at most `2^16 - 1` bytes identifying the Moderator.
 
-`ProofStatement` encodes the statement being proven: the Anchor Set, the
-rerandomized key `X_hat`, the signature being presented (encoded by the
-endorsement), the issuance and redemption context, and the challenge digest. The
-Fiat-Shamir challenge covers it together with the first move of the proof, which
-is the commitment keys and the root of the tree.
+epoch:
+: An integer in `[0, 2^64)` numbering the Moderator's successive policies.
+
+start, end:
+: The validity interval of the policy, as integers in `[0, 2^64)` counting
+  seconds since the Unix epoch. The policy is valid at time `now` if
+  `start <= now < end`.
+
+W:
+: The public key of the policy key pair `(x, W)`, with `W = x * B`.
+
+anchor_set:
+: Between 1 and `2^16 - 1` distinct Anchor public keys, in order.
+
+The Moderator generates the policy key pair with `G.GenerateKeyPair`
+({{keygen}}). It MUST generate a fresh pair for every policy and MUST NOT use
+`x` for anything else.
+
+A policy is identified by its digest:
 
 ~~~python
-def ProofStatement(
-    anchor_set: Sequence[Element],
-    X_hat: Element,
-    endorsement: Endorsement,
-    ctx_iss: bytes,
-    ctx_red: bytes,
-    challenge_digest: bytes,
-) -> bytes:
-    (c, s_hat, y, t, nf) = endorsement
+def PolicyDigest(policy: Policy) -> bytes:
+    (moderator_id, epoch, start, end, W, anchor_set) = policy
     n = len(anchor_set)
+    if not 1 <= n < 2**16:
+        raise ValueError("Anchor Set must contain 1 to 65535 keys")
 
     anchor_set_enc = b""
     for i in range(n):
         anchor_set_enc += G.SerializeElement(anchor_set[i])
 
-    return (
-        I2OSP(n, 2)
+    policy_input = (
+        U16Prefixed(moderator_id)
+        + I2OSP(epoch, 8)
+        + I2OSP(start, 8)
+        + I2OSP(end, 8)
+        + G.SerializeElement(W)
+        + I2OSP(n, 2)
         + anchor_set_enc
-        + G.SerializeElement(X_hat)
-        + G.SerializeScalar(c)
-        + G.SerializeScalar(s_hat)
-        + G.SerializeScalar(y)
-        + G.SerializeScalar(t)
-        + U16Prefixed(nf)
-        + U16Prefixed(ctx_iss)
-        + U16Prefixed(ctx_red)
-        + U16Prefixed(challenge_digest)
     )
-
-
-def ComputeProofChallenge(
-    anchor_set: Sequence[Element],
-    X_hat: Element,
-    endorsement: Endorsement,
-    ctx_iss: bytes,
-    ctx_red: bytes,
-    challenge_digest: bytes,
-    commitment_keys: Sequence[Element],
-    root: bytes,
-) -> Scalar:
-    ck_enc = b""
-    for j in range(len(commitment_keys)):
-        ck_enc += G.SerializeElement(commitment_keys[j])
-
-    proof_transcript = (
-        ProofStatement(
-            anchor_set,
-            X_hat,
-            endorsement,
-            ctx_iss,
-            ctx_red,
-            challenge_digest,
-        )
-        + ck_enc
-        + root
-        + b"IssuerProof"
+    return expand_message_xmd(
+        policy_input, b"PolicyDigest-" + ctx_proto, Nh
     )
-
-    return G.HashToScalar(proof_transcript)
 ~~~
 
-The length of the Anchor Set `n` is prefixed and `Element` encodings are
-fixed-length, so `anchor_set_enc` and `ck_enc` are unambiguous without length
-prefixes of their own; the number of commitment keys, `q = Depth(n)`, is
-determined by `n`. The label `"IssuerProof"` separates this transcript from the
-issuance transcript of {{challenge}}, which is hashed with the same function.
-
-### Proving {#prove-issuer}
+`expand_message_xmd` is that of {{derive-scalar}}. Two group elements are
+derived from the digest once the Anchor Set is fixed, so that no party knows
+their discrete logarithms relative to `B`, to each other, or to an Anchor
+key:
 
 ~~~python
-def ProveIssuer(
-    anchor_set: Sequence[Element],
-    index: int,
-    delta: Scalar,
-    X_hat: Element,
-    endorsement: Endorsement,
-    ctx_iss: bytes,
-    ctx_red: bytes,
-    challenge_digest: bytes,
-    rand: bytes,
-) -> tuple[Scalar, Scalar, Sequence[Element], Sequence[Scalar]]:
-    Y = Statements(anchor_set, X_hat)
-    q = Depth(len(anchor_set))
-    if not 0 <= index < len(anchor_set):
-        raise ValueError("index is outside the Anchor Set")
-    if len(rand) != Nseed:
-        raise ValueError("invalid issuer proof randomness length")
+def PolicyParameters(policy: Policy) -> tuple[bytes, Element, Element]:
+    policy_id = PolicyDigest(policy)
+    J = G.HashToGroup(U16Prefixed(policy_id) + b"PolicyOffset")
+    H_key = G.HashToGroup(U16Prefixed(policy_id) + b"KeyBlinder")
 
-    instance = ProofStatement(
-        anchor_set,
-        X_hat,
-        endorsement,
-        ctx_iss,
-        ctx_red,
-        challenge_digest,
-    )
-    derived = G.DeriveNonces(
-        G.SerializeScalar(delta) + I2OSP(index, 2),
-        b"ProveIssuer",
-        instance,
-        rand,
-        2 * q + 1,
-    )
-    r = derived[0]
-    trapdoors = derived[1 : q + 1]
-    first_openings = derived[q + 1 :]
-    T = r * B
+    if J.isIdentity() or H_key.isIdentity():
+        raise VerifyError
+    for (X, Y) in [(B, J), (B, H_key), (J, H_key)]:
+        if (X - Y).isIdentity() or (X + Y).isIdentity():
+            raise VerifyError
 
-    commitment_keys = GenerateVecBind(index, trapdoors)
-    # First move: commit along the binding path; other leaves empty.
-    root = CommitValAtPlace(
-        commitment_keys,
-        len(Y),
-        index,
-        G.SerializeElement(T),
-        first_openings,
-    )
+    seen = set()
+    for pkA in policy.anchor_set:
+        pkA_enc = G.SerializeElement(pkA)
+        if (J + pkA).isIdentity() or pkA_enc in seen:
+            raise VerifyError
+        seen.add(pkA_enc)
 
-    proof_challenge = ComputeProofChallenge(
-        anchor_set,
-        X_hat,
-        endorsement,
-        ctx_iss,
-        ctx_red,
-        challenge_digest,
-        commitment_keys,
-        root,
-    )
-
-    response = r - proof_challenge * delta
-
-    V = []
-    for i in range(len(Y)):
-        commitment = BranchCommitment(proof_challenge, response, Y[i])
-        V.append(G.SerializeElement(commitment))
-    openings = VecEquivocateFromZero(
-        commitment_keys, trapdoors, first_openings, V, index
-    )
-
-    return (proof_challenge, response, commitment_keys, openings)
+    return (policy_id, J, H_key)
 ~~~
 
-`ProveIssuer` derives the nonce `r`, the trapdoors of the `q` commitment
-keys, and the `q` openings of its first move with one call to
-`G.DeriveNonces` ({{derive-nonce}}), with `delta` and `index` as the secret
-and the proof statement as the instance.
+`J` offsets every Anchor key before it is certified ({{certify}}), and
+`H_key` blinds the key the Client presents ({{redeem}}). `PolicyParameters`
+rejects a policy with a repeated key, and one whose bases coincide up to sign
+or cancel an Anchor key. For honestly generated keys these happen with
+negligible probability; a Moderator whose unpublished policy is rejected
+starts over with a fresh policy key. The output depends only on the policy,
+and implementations will compute it once per policy.
 
-The first move commits only the path from leaf `index` to the root: at each
-level the Client commits the value it holds on one side and an empty value
-on the other, having generated that level's key so that the other side is
-the equivocal one. The third move then computes the branch commitment of
-every statement from the single response, equivocates each level to the
-value its sibling subtree now has, and rebuilds the tree with the
-equivocated openings. The root is unchanged, so the Moderator recomputes the
-same root.
+### Certification {#certify}
 
-### Verifying {#verify-issuer}
+The Moderator certifies each Anchor key `pkA` with a row credential `(A, e)`
+such that
+
+~~~
+  (x + e) * A = J + pkA
+~~~
+
+and proves knowledge of `x` satisfying both the row equation and `W = x * G`,
+with `e` public.
+
+~~~
+Relation Row(W, J, P, A, e):
+  Witness: x
+  Equations:
+    W = x * G
+    J + P - e * A = x * A
+~~~
 
 ~~~python
-def VerifyIssuer(
-    anchor_set: Sequence[Element],
-    X_hat: Element,
-    endorsement: Endorsement,
-    ctx_iss: bytes,
-    ctx_red: bytes,
-    challenge_digest: bytes,
-    proof_challenge: Scalar,
-    response: Scalar,
-    commitment_keys: Sequence[Element],
-    openings: Sequence[Scalar],
-) -> bool:
-    n = len(anchor_set)
-    if n == 0:
-        return False
+def CertifyAnchorSet(x: Scalar, policy: Policy) -> list[Row]:
+    if x.isZero() or G.ScalarMultGen(x) != policy.W:
+        raise ValueError("policy key does not match the policy")
+    (policy_id, J, _) = PolicyParameters(policy)
+    n = len(policy.anchor_set)
 
-    Y = Statements(anchor_set, X_hat)
-    q = Depth(n)
-    if len(commitment_keys) != q:
-        return False
-    if len(openings) != q:
-        return False
+    rand = random(Nseed)
+    exponents = G.DeriveScalars(rand, b"CertifyAnchorSet", n)
+    if len(set(exponents)) != n:
+        raise DeriveError
 
-    V = []
+    rng = ScalarRng(G.Order(), random)
+    rows = []
     for i in range(n):
-        commitment = BranchCommitment(proof_challenge, response, Y[i])
-        if commitment.isIdentity():
-            return False
-        V.append(G.SerializeElement(commitment))
-
-    root = VecCommit(V, commitment_keys, openings)
-
-    return proof_challenge == ComputeProofChallenge(
-        anchor_set,
-        X_hat,
-        endorsement,
-        ctx_iss,
-        ctx_red,
-        challenge_digest,
-        commitment_keys,
-        root,
-    )
+        e = exponents[i]
+        if (x + e).isZero():
+            raise DeriveError
+        pkA = policy.anchor_set[i]
+        A = G.ScalarInverse(x + e) * (J + pkA)
+        tag = Tag(b"Row", [policy_id, I2OSP(i, 2)])
+        relation = RowRelation(G, policy.W, J, pkA, A, e)
+        pok = ProveCompact(tag, relation, [x], rng)
+        rows.append(Row(A, e, pok))
+    return rows
 ~~~
 
-The Moderator computes a commitment for every branch from the single response,
-rebuilds the whole tree from those commitments and the openings it was given,
-and checks that the root it arrives at is the one the challenge was computed
-over. Neither the branch commitments nor the interior nodes are transmitted.
+A `Row` is a triple `(A, e, pok)`. The exponents are distinct and
+`x + e` is nonzero except with negligible probability, in which case
+`DeriveError` is raised and the Moderator calls `CertifyAnchorSet` again.
+Each row proof is bound to the policy digest and to the row's position.
+In what follows `V0` denotes `J + pkA - e * A`, which is `x * A` for a
+valid row.
 
-`VerifyIssuer` returns `false` rather than raising an error, as `Verify`
-({{verify}}) does. Its checks on the lengths of `commitment_keys` and
-`openings` repeat what deserialization enforces ({{redemption-wire}}), and an
-empty Anchor Set means the Moderator is misconfigured. It also
-rejects a branch commitment equal to the identity element, which
-`SerializeElement` cannot encode and which a Client can produce on its own
-branch by answering `response = -proof_challenge * delta`. An interior node
-is the identity only for a Client that knows a discrete logarithm relation
-among `B`, `Q`, and `P(Q)` for the key `Q` of its level, which the binding
-property of {{pbvc}} rules out, so `VecCommit` does not check for it.
+The Moderator publishes the policy and its rows together. They are public
+and reusable: every Client redeeming under the policy uses the same rows. A
+Moderator MUST certify only the keys of the Anchor Set it publishes.
 
-A proof produced by `ProveIssuer` is accepted by `VerifyIssuer`. On branch
-`index`,
+### Validation {#verify-policy}
 
+A Client validates a policy before redeeming under it:
+
+~~~python
+def VerifyPolicy(policy: Policy, rows: Sequence[Row]) -> None:
+    (policy_id, J, _) = PolicyParameters(policy)
+    n = len(policy.anchor_set)
+    if len(rows) != n:
+        raise VerifyError
+
+    seen = set()
+    for i in range(n):
+        (A, e, pok) = rows[i]
+        pkA = policy.anchor_set[i]
+        if A.isIdentity() or e in seen:
+            raise VerifyError
+        seen.add(e)
+        tag = Tag(b"Row", [policy_id, I2OSP(i, 2)])
+        if not VerifyCompact(
+            tag, RowRelation(G, policy.W, J, pkA, A, e), pok
+        ):
+            raise VerifyError
 ~~~
-  proof_challenge * Y[index] + response * B
-    = proof_challenge * delta * B
-      + (r - proof_challenge * delta) * B
-    = r * B
-~~~
 
-This is the commitment the Client committed at the binding leaf, and every
-other leaf holds by definition the commitment the verifier recomputes. Each
-level then reproduces the node the Client committed: the binding side is
-unchanged, and the equivocal side was shifted to match.
-
-Conversely, the binding leaf is fixed before `proof_challenge` exists and
-cannot be moved afterwards, so a Client that could produce an accepting proof
-for two different challenges would yield `delta` for that leaf's statement. The
-soundness of the proof rests on that alone; see {{security-considerations}}.
+A Client MUST obtain the policy and all of its rows over an authenticated
+channel and MUST run `VerifyPolicy` on all of them before it calls `Redeem`;
+it MUST also check that the policy is valid at the current time. Validating
+only the Client's own row is not sufficient, and fetching only that row
+reveals the Anchor: issuer hiding relies on every row having been certified
+under the same policy key ({{security-considerations}}). The result depends
+only on the policy and its rows, so a Client validates each policy once.
 
 ## Redemption {#redeem}
 
-The Client produces a redemption from an Endorsement it holds.
+The Client holds an Endorsement `(c, s, y, t, nf)` that verifies under
+`pkA`, the key at `index` in the Anchor Set, whose row is `(A, e)`. It
+reveals `c`, `y`, `t`, and `nf`, and in place of `s` the commitment
+`T = s * B - (c * y) * pkA` that `Verify` reconstructs ({{verify}}). It then
+blinds the key and randomizes the row credential:
+
+~~~
+  K = pkA + delta * H_key
+  U = r * A
+  V = r * V0 = x * U
+~~~
+
+`delta` and `r` are fresh nonzero scalars. The Client sends `K` and `U`; the
+Moderator computes `V` from `U` with its policy key. The Client proves that
+`K` blinds a key certified by `(U, V)` and that `T` opens under that same
+key, where `cy = c * y` is a public scalar:
+
+~~~
+Relation CredentialShow(J, K, V, U, H_key, T, cy):
+  Witness: r, e, rd, rs
+  Equations:
+    V = r * (J + K) - rd * H_key - e * U
+    r * (T + cy * K) = rs * G + cy * rd * H_key
+~~~
+
+with `rd = r * delta` and `rs = r * s`. The second equation has no constant
+term, so its image is the identity element. The proof's tag binds the policy
+digest, both contexts, the challenge digest, and the revealed part of the
+Endorsement:
+
+~~~python
+def ShowTag(
+    policy_id: bytes,
+    ctx_iss: bytes,
+    ctx_red: bytes,
+    challenge_digest: bytes,
+    c: Scalar,
+    T: Element,
+    y: Scalar,
+    t: Scalar,
+    nf: bytes,
+) -> bytes:
+    token_stub = (
+        G.SerializeScalar(c)
+        + G.SerializeElement(T)
+        + G.SerializeScalar(y)
+        + G.SerializeScalar(t)
+        + nf
+    )
+    return Tag(
+        b"Show",
+        [policy_id, ctx_iss, ctx_red, challenge_digest, token_stub],
+    )
+~~~
 
 ~~~python
 def Redeem(
-    anchor_set: Sequence[Element],
+    policy: Policy,
+    rows: Sequence[Row],
     index: int,
     endorsement: Endorsement,
     ctx_iss: bytes,
@@ -1788,126 +1310,305 @@ def Redeem(
     challenge_digest: bytes,
 ) -> Redemption:
     (c, s, y, t, nf) = endorsement
-    n = len(anchor_set)
-
-    if not 0 <= index < n:
+    (policy_id, J, H_key) = PolicyParameters(policy)
+    if len(rows) != len(policy.anchor_set):
+        raise ValueError("policy must have one row per Anchor")
+    if not 0 <= index < len(rows):
         raise ValueError("index is outside the Anchor Set")
 
-    rand = random(2 * Nseed)
-    (delta,) = G.DeriveScalars(Seed(rand, 0), b"delta", 1)
+    pkA = policy.anchor_set[index]
+    (A, e, _) = rows[index]
+    if not Verify(pkA, endorsement, ctx_iss, ctx_red):
+        raise VerifyError
 
-    X_hat = anchor_set[index] + delta * B
-    s_hat = s + (c * y) * delta
-    shown = Endorsement(c, s_hat, y, t, nf)
+    rand = random(Nseed)
+    (delta, r) = G.DeriveScalars(rand, b"Redeem", 2)
 
-    (proof_challenge, response, commitment_keys, openings) = ProveIssuer(
-        anchor_set,
-        index,
-        delta,
-        X_hat,
-        shown,
-        ctx_iss,
-        ctx_red,
-        challenge_digest,
-        Seed(rand, 1),
+    K = pkA + delta * H_key
+    if K.isIdentity():
+        raise DeriveError
+    U = r * A
+    V = r * (J + pkA - e * A)
+    T = G.ScalarMultGen(s) - (c * y) * pkA
+
+    relation = ShowRelation(G, J, K, V, U, H_key, T, c * y)
+    tag = ShowTag(
+        policy_id, ctx_iss, ctx_red, challenge_digest, c, T, y, t, nf
     )
+    rng = ScalarRng(G.Order(), random)
+    pok = ProveCompact(tag, relation, [r, e, r * delta, r * s], rng)
 
-    return Redemption(
-        X_hat,
-        shown,
-        proof_challenge,
-        response,
-        commitment_keys,
-        openings,
-    )
+    return Redemption(K, c, T, y, t, nf, U, pok)
+~~~
+
+`Redeem` first checks the Endorsement under `pkA`, so that a Client does not
+spend a redemption attempt on an Endorsement that cannot verify. `K` is the
+identity element with negligible probability, in which case `DeriveError` is
+raised and the Client calls `Redeem` again. The stored Endorsement, `pkA`,
+`delta`, and `r` MUST remain private, and the Client MUST NOT send `V`.
+
+An honestly produced redemption is accepted. With `V0 = x * A`,
+
+~~~
+  r * (J + K) - rd * H_key - e * U
+    = r * (J + pkA) - e * r * A
+    = r * ((x + e) * A - e * A)
+    = x * U
+
+  r * (T + cy * K)
+    = r * (s * B - cy * pkA + cy * pkA + cy * delta * H_key)
+    = rs * B + cy * rd * H_key
 ~~~
 
 ## Redemption Verification {#verify-redemption}
 
-The Moderator checks the signature under the rerandomized key and the proof
-against its Anchor Set.
+The Moderator computes `V` with its policy key and checks the redemption.
+The check itself needs only `V`:
+
+~~~python
+def VerifyShow(
+    policy: Policy,
+    V: Element,
+    redemption: Redemption,
+    ctx_iss: bytes,
+    ctx_red: bytes,
+    challenge_digest: bytes,
+) -> bool:
+    (K, c, T, y, t, nf, U, pok) = redemption
+
+    if len(nf) != Nn or c.isZero() or y.isZero():
+        return False
+    if K.isIdentity() or T.isIdentity() or U.isIdentity():
+        return False
+    if V.isIdentity():
+        return False
+
+    Z = CreateContextBase(ctx_iss)
+    m = Message(nf, ctx_red)
+
+    C = G.ScalarMultGen(t) + y * Z
+    if C.isIdentity():
+        return False
+    if c != ComputeChallenge(ctx_iss, Commitment(T, C), m):
+        return False
+
+    (policy_id, J, H_key) = PolicyParameters(policy)
+    relation = ShowRelation(G, J, K, V, U, H_key, T, c * y)
+    tag = ShowTag(
+        policy_id, ctx_iss, ctx_red, challenge_digest, c, T, y, t, nf
+    )
+    return VerifyCompact(tag, relation, pok)
+~~~
 
 ~~~python
 def VerifyRedemption(
-    anchor_set: Sequence[Element],
+    x: Scalar,
+    policy: Policy,
     redemption: Redemption,
     ctx_iss: bytes,
     ctx_red: bytes,
     challenge_digest: bytes,
 ) -> bytes:
-    (
-        X_hat,
-        shown,
-        proof_challenge,
-        response,
-        commitment_keys,
-        openings,
-    ) = redemption
+    V = x * redemption.U
 
-    if not Verify(X_hat, shown, ctx_iss, ctx_red):
-        raise VerifyError
-
-    if not VerifyIssuer(
-        anchor_set,
-        X_hat,
-        shown,
-        ctx_iss,
-        ctx_red,
-        challenge_digest,
-        proof_challenge,
-        response,
-        commitment_keys,
-        openings,
+    if not VerifyShow(
+        policy, V, redemption, ctx_iss, ctx_red, challenge_digest
     ):
         raise VerifyError
 
-    return shown.nf
+    return redemption.nf
 ~~~
 
-The first check is the endorsement verification of {{verify}}, run against the
-rerandomized key. Together the two checks establish that the Client holds an
-Endorsement issued under `ctx_iss` and `ctx_red` by one of the Anchors in
-`anchor_set`, and reveal nothing further about which one. On success,
-`VerifyRedemption` returns the nullifier; either failed check raises a
-`VerifyError`.
+`VerifyShow` recomputes the issuance challenge of {{challenge}} over the
+commitment `(T, C)` exactly as `Verify` does ({{verify}}), and then checks
+the proof. Together the two checks are meant to establish that the Client
+holds an Endorsement issued under `ctx_iss` and `ctx_red` by an Anchor whose
+key the Moderator certified in this policy, and to reveal nothing further
+about which one; {{security-considerations}} states what has and has not
+been shown. On success, `VerifyRedemption` returns the nullifier; a failed
+check raises a `VerifyError`. A Moderator MUST also check that the policy is
+the one it currently accepts for `ctx_iss` and that `challenge_digest` is
+that of a fresh challenge it issued.
 
 `VerifyRedemption` does not enforce single use. The nullifier `nf` is in the
 clear in the redemption, and a Moderator that accepts a redemption MUST reject
 it if it has already recorded that `nf`, and MUST record `nf` before granting
-anything on the strength of it. A Moderator SHOULD scope its nullifier store to
-the issuance context, since an Endorsement issued under a different `ctx_iss`
-does not verify anyway.
+anything on the strength of it. The check and the record MUST be one atomic
+operation across every replica that verifies redemptions, and a recorded
+nullifier MUST stay recorded when the Moderator changes its policy or policy
+key: an Endorsement can be redeemed under every policy that certifies its
+Anchor. A Moderator SHOULD scope its nullifier store to the issuance
+context, since an Endorsement issued under a different `ctx_iss` does not
+verify anyway. A redemption carries no secret of its holder: a party that
+copies one in transit can present it first.
 
-An Anchor Set of one key gives a tree of depth zero: the redemption carries
-no commitment keys or openings, and the issuer-hiding proof is a proof of
-knowledge of `delta` for that key. The redemption then names its Anchor, as
-the Anchor Set itself does; see {{security-considerations}}.
+The multiplication `x * U` MUST be constant-time in `x`. `V` is secret until
+the redemption is accepted: the rest of `VerifyShow` SHOULD be constant-time
+too, as {{SIGMA}} recommends for verifiers whose instance depends on a secret
+key, and a Moderator MUST NOT disclose `V` for a redemption it does not
+accept.
+
+An Anchor Set of one key gives a policy with one row. The redemption has the
+same form, and names its Anchor, as the Anchor Set itself does; see
+{{security-considerations}}.
+
+## Receipts {#receipts}
+
+Only the holder of the policy key can run `VerifyRedemption`. A Moderator
+MAY let others verify a redemption it has accepted by releasing a receipt:
+`V`, with a proof that `V = x * U` under the policy key, an equality of
+discrete logarithms:
+
+~~~
+Relation Dleq(W, A, V):
+  Witness: x
+  Equations:
+    W = x * G
+    V = x * A
+~~~
+
+~~~python
+def ReceiptTag(
+    policy_id: bytes,
+    redemption: Redemption,
+    ctx_iss: bytes,
+    ctx_red: bytes,
+    challenge_digest: bytes,
+) -> bytes:
+    (K, c, T, y, t, nf, U, pok) = redemption
+    body = (
+        G.SerializeElement(K)
+        + G.SerializeScalar(c)
+        + G.SerializeElement(T)
+        + G.SerializeScalar(y)
+        + G.SerializeScalar(t)
+        + nf
+        + G.SerializeElement(U)
+        + pok
+    )
+    return Tag(
+        b"Receipt",
+        [policy_id, ctx_iss, ctx_red, challenge_digest, body],
+    )
+~~~
+
+~~~python
+def IssueReceipt(
+    x: Scalar,
+    policy: Policy,
+    redemption: Redemption,
+    ctx_iss: bytes,
+    ctx_red: bytes,
+    challenge_digest: bytes,
+) -> Receipt:
+    U = redemption.U
+    V = x * U
+
+    if not VerifyShow(
+        policy, V, redemption, ctx_iss, ctx_red, challenge_digest
+    ):
+        raise VerifyError
+
+    policy_id = PolicyDigest(policy)
+    tag = ReceiptTag(
+        policy_id, redemption, ctx_iss, ctx_red, challenge_digest
+    )
+    rng = ScalarRng(G.Order(), random)
+    pok = ProveCompact(tag, DleqRelation(G, policy.W, U, V), [x], rng)
+
+    return Receipt(V, pok)
+~~~
+
+~~~python
+def VerifyReceipt(
+    policy: Policy,
+    redemption: Redemption,
+    receipt: Receipt,
+    ctx_iss: bytes,
+    ctx_red: bytes,
+    challenge_digest: bytes,
+) -> bool:
+    (V, pok) = receipt
+
+    if not VerifyShow(
+        policy, V, redemption, ctx_iss, ctx_red, challenge_digest
+    ):
+        return False
+
+    policy_id = PolicyDigest(policy)
+    tag = ReceiptTag(
+        policy_id, redemption, ctx_iss, ctx_red, challenge_digest
+    )
+    return VerifyCompact(
+        tag, DleqRelation(G, policy.W, redemption.U, V), pok
+    )
+~~~
+
+A `Receipt` is a pair `(V, pok)`. `IssueReceipt` verifies the redemption
+before it proves anything, so that it never returns `x * U` for a `U` of the
+caller's choice; a Moderator MUST NOT issue a receipt for a redemption it has
+not accepted. A receipt reports the Moderator's acceptance: it shows that the
+redemption verifies under the policy key. It does not show that the
+Moderator recorded the nullifier, and, because the holder of `x` can certify
+keys of its own, it does not convince a third party that an Anchor of the
+published Anchor Set issued the Endorsement.
 
 ## Encodings {#redemption-wire}
+
+A Moderator publishes the encoded `Policy` and one encoded `Row` per Anchor
+key, in the order of the Anchor Set:
+
+~~~ tls-presentation
+struct {
+  opaque moderator_id<V>;
+  uint64 epoch;
+  uint64 start;
+  uint64 end;
+  Element W;
+  Element anchor_set<V>;
+} Policy;
+
+struct {
+  Element A;
+  Scalar e;
+  opaque pok[2 * Ns];
+} Row;
+~~~
+
+The Anchor Set MUST contain between 1 and `2^16 - 1` keys, inclusive, and
+`moderator_id` at most `2^16 - 1` bytes, matching the two-byte prefixes in
+`PolicyDigest`; a recipient MUST raise a `DeserializeError` otherwise. A
+`Row` is 129 bytes for the ciphersuite of {{ciphersuites}}.
 
 A Client sends the encoded `Redemption` to the Moderator in the Redeem & Issue
 flow ({{ARCH}}).
 
 ~~~ tls-presentation
 struct {
-  Element rerandomized_key;
-  Endorsement shown_endorsement;
-  Scalar proof_challenge;
-  Scalar response;
-  Element commitment_keys<V>;
-  Scalar openings<V>;
+  Element K;
+  Scalar c;
+  Element T;
+  Scalar y;
+  Scalar t;
+  opaque nf[Nn];
+  Element U;
+  opaque pok[5 * Ns];
 } Redemption;
 ~~~
 
-`shown_endorsement` uses the `Endorsement` structure of
-{{endorsement-encoding}}, with `s` carrying `s_hat`, but is rerandomized such
-that it verifies under `rerandomized_key` ({{rerandomization}}), not the
-Endorsement the Client stored, which the Client MUST NOT send.
+A `Redemption` is 387 bytes and a `Receipt` 97 bytes for the ciphersuite of
+{{ciphersuites}}, whatever the size of the Anchor Set. The Client MUST NOT
+send the Endorsement it stored.
 
-A Moderator deserializes a `Redemption` against its Anchor Set of `n` keys, as
-in {{wire}}. It MUST raise a `DeserializeError` unless `commitment_keys` is
-`Depth(n) * Ne` bytes long and `openings` is `Depth(n) * Ns` bytes long
-({{pbvc}}).
+~~~ tls-presentation
+struct {
+  Element V;
+  opaque pok[2 * Ns];
+} Receipt;
+~~~
+
+These structures are deserialized as in {{wire}}. Each `pok` is a compact
+proof ({{proofs}}); its scalars are checked by `VerifyCompact`.
 
 # Ciphersuites {#ciphersuites}
 
@@ -1921,9 +1622,10 @@ every derivation, is `Nseed = 48` bytes for the ciphersuite below.
 
 ## EC-IHAT(P-256, SHA-256)
 
-This ciphersuite uses P-256 (secp256r1) {{NISTCurves}} for the group and
-SHA-256 for the hash function, with `Nh = 32` and `s_in_bytes = 64`. The
-value of the ciphersuite identifier is `"P256-SHA256"`.
+This ciphersuite uses P-256 (secp256r1) {{NISTCurves}} and SHA-256, with
+`Nh = 32` and `s_in_bytes = 64`, except for the proofs of {{proofs}}, which
+use the suite `sigma-proofs_Shake128_P256` of {{SIGMA}} with the SHAKE128
+transcript of {{FIATSHAMIR}}. Its identifier is `"P256-SHA256"`.
 
 The interface of {{group}} is instantiated as follows.
 
@@ -1966,21 +1668,15 @@ DeserializeScalar(buf):
   {{SEC1}}. Raise a `DeserializeError` if the result is not in
   `[0, Order()-1]`.
 
-P:
-: The SHA-256 Feistel permutation and cycle walk in {{permutation}}.
-  Compressed SEC1 prefixes are `0x02` and `0x03`; subtracting `0x02` gives
-  the one-bit prefix used by the byte permutation. `Pinv` reverses the
-  walk. `PermutationPair` ({{permutation-pair}}) is used during commitment
-  key generation. For a random encoding permutation, the walk takes about
-  two iterations on average.
-
 # Security Considerations {#security-considerations}
 
-The security of EC-IHAT is studied in {{FFKLLS26}}. The underlying blind
+The security of issuance is studied in {{FFKLLS26}}. The underlying blind
 signature is that of Tessaro and Zhu {{TESSZHU}}, instantiated with the public
 input set to the issuance context. Security is analysed in the random oracle
 model, and one-more unforgeability additionally in the algebraic group model
-under the discrete logarithm assumption.
+under the discrete logarithm assumption. Redemption ({{redemption}}) does not
+use the issuer-hiding proof of {{FFKLLS26}}; its analysis is less mature and
+is discussed separately below.
 
 
 Blindness:
@@ -2003,65 +1699,118 @@ One-more unforgeability:
   accepted Endorsement corresponds to exactly one grant by a trusted Anchor.
   This security guarantee holds even with concurrent sessions.
 
-Unforgeability under rerandomization:
-: Lemma 1 of {{FFKLLS26}} establishes strong key randomizability of {{TESSZHU}}.
-  Thus, Theorem 1 of {{FFKLLS26}} reduces issuer-hiding one-more unforgeability
-  to {{TESSZHU}}, provided the issuer-hiding proof is straight-line extractable.
+Redemption soundness:
+: An accepted redemption proves knowledge of scalars `r`, `e`, `rd`, and `rs`
+  satisfying `CredentialShow` ({{redeem}}) for `V = x * U`. If `r` is zero,
+  the second equation reads `rs * B + cy * rd * H_key = 0`, so
+  `rs = rd = 0`, because `cy` is nonzero and no discrete logarithm relation
+  between `B` and `H_key` is known; the first equation then reads
+  `x * U = -e * U` with `U` not the identity element, so `e = -x` and the
+  Client knows the discrete logarithm of `W`. Otherwise, writing
+  `delta = rd / r`, `s = rs / r`, `P = K - delta * H_key`, and `A = U / r`,
+  the Client knows `(A, e)` satisfying the row equation
+  `(x + e) * A = J + P` and a response `s` satisfying the Endorsement
+  verification equation `T = s * B - cy * P`. This argument has not
+  been independently reviewed.
 
-  Appendix C of {{FFKLLS26}} claims straight-line extractability for
-  {{SIGMA}}, but does not establish it for the stacked proof used here.
-  Applying Theorem 1 to this construction therefore remains an open
-  proof obligation.
+Unforgeability at redemption:
+: The soundness argument yields a credential for some `P`, and what remains
+  is that `P` is a key of the Anchor Set whose Anchor completed an issuance
+  session for this Endorsement. Row credentials alone do not give this:
+  from a row `(A, e)` for `pkA`, anyone computes `(k * A, e)`, a credential
+  for `(k - 1) * J + k * pkA`. Using it requires an Endorsement that
+  verifies under that point, whose discrete logarithm involves that of `J`;
+  `J` is derived from the policy after the Anchor Set is fixed ({{policy}}).
+  Unforgeability therefore rests on the certificate and the signature
+  jointly. That each accepted fresh
+  nullifier corresponds to a distinct completed session of an Anchor in the
+  policy, under the right issuance context, has been argued in the generic
+  group and random oracle models, assuming independently generated honest
+  Anchor keys, an honest Moderator, and independent policy keys; that
+  argument is not published. A row credential is a Boneh-Boyen style
+  authenticator on a group element, so the assumption involved is of the
+  strong Diffie-Hellman type in the number of rows, with the verification
+  oracle described below, rather than the discrete logarithm assumption
+  alone. A proof in
+  the algebraic group model, such as {{FFKLLS26}} gives for its
+  construction, is open, and Theorem 1 of {{FFKLLS26}} does not apply to the
+  redemption of this document.
+
+Correlated Anchor keys:
+: If two keys of an Anchor Set satisfy `pk_j = pk_i + d * B` for a known `d`,
+  an Endorsement `(c, s, y, t, nf)` under `pk_i` becomes one under `pk_j` by
+  replacing `s` with `s + c * y * d`. This breaks the attribution of
+  Endorsements to the Anchors a Moderator authorized, not issuer hiding. The
+  registration proof of {{key-registration}} prevents a party from
+  registering a key whose discrete logarithm it does not know, such as
+  another Anchor's key shifted by a known `d`. It does not prevent colluding
+  Anchors from registering related keys, and it is only as strong as the
+  `registration` string: unless that string names the Moderator and the
+  Anchor checks it, one Moderator can relay another's challenge.
+
+Key commitment:
+: With a uniform nonzero `delta`, `K = pkA + delta * H_key` statistically
+  hides `pkA`. It binds the Client to a scalar opening under the discrete
+  logarithm assumption, but not to a point: `(pkA + u * H_key, delta - u)` opens the same `K`. Unforgeability
+  therefore rests on the joint proof of {{redeem}} and not on `K` alone.
 
 Issuer hiding:
-: Theorem 2 of {{FFKLLS26}} establishes issuer-hiding blindness from perfect
-  blindness of issuance, strong key randomizability (as defined by {{FFKLLS26}}), and perfect zero knowledge
-  of the issuer-hiding proof, assuming uniform randomness. Up to a negligible
-  statistical distance, a redemption reveals nothing
-  about which Anchor in `anchor_set` issued the Endorsement, so a Moderator, an
-  Anchor, and the two colluding learn only that some key in `anchor_set` was
-  used. `X_hat` and the `response` of the single branch proof are
-  statistically close to uniform independently of the branch ({{branch}}),
-  and the commitment of {{pbvc}} hides which position it binds: a commitment
-  key is distributed independently of that position, and an opening
-  independently of whether the value it opens to was committed or
-  equivocated. The stacked composition is therefore witness indistinguishable
-  (appendix and Section 7 of {{STACKSIG}}).
+: For independent uniform nonzero `delta` and `r`, conditioned on
+  `K` passing the identity check, `K` is uniform over all group elements
+  except the identity and `pkA`. Its distributions for two distinct Anchor
+  keys have statistical distance `1 / (p - 2)`. For every row, `U = r * A`
+  is uniform over the nonidentity elements. The revealed
+  `(c, T, y, t, nf)` is independent of the Anchor by the blindness of
+  issuance, and the proof is zero knowledge. `V = x * U` is the same
+  function of `U` for every row, because each row proof shows `V0 = x * A`
+  for the `x` of the one policy key `W`. A redemption under a policy the
+  Client validated in full ({{verify-policy}}) therefore hides the issuing
+  Anchor up to negligible distinguishing advantage, even from a colluding
+  Moderator and Anchor that chose keys and rows passing validation.
+  This is a statement about uniform Client randomness.
+  `delta` and `r` are instead expanded from one seed ({{derive-scalar}}),
+  as the blinding factors of issuance are, which needs its own argument
+  bounded by the adversary's random oracle queries; the seed length alone is
+  not a privacy bound, and nothing is claimed against a party that learns
+  the Client's randomness. It is not an instance of Theorem 2 of
+  {{FFKLLS26}}.
 
-Partially binding commitments:
-: The soundness of the issuer-hiding proof rests on two things: the
-  commitment of {{pbvc}} binding one position of each node, and the
-  collision resistance of `HashToScalar` on the leaf and node encodings,
-  without which a position could be opened to a colliding value and no
-  discrete logarithm would be extractable. Binding is computational. A
-  Client that opens the value under base `Q` two ways knows the discrete
-  logarithm of `Q`, and one that opens the value under `P(Q)` two ways knows
-  that of `P(Q)`; the key generation gives it one of the two. Opening both
-  positions would require both logarithms. That a `Q` with both known is as
-  hard to find as a discrete logarithm when `P` is modelled as a random
-  permutation ({{permutation}}) is the assumption under which the pair
-  commitment of the appendix of {{STACKSIG}} binds.
+: A Client that skips the validation of any row loses this property: a
+  Moderator that certifies rows under different secrets recognizes, at
+  redemption, the row whose secret makes the proof verify. Policies that
+  differ between Clients, selective refusals, and metadata reduce the
+  anonymity set without violating any cryptographic property ({{ARCH}}).
 
-Constant-time proving:
-: `ProveIssuer` treats one leaf, and one side of each node on the path to it,
-  differently from the others, and that leaf is the secret the proof hides.
-  Implementations MUST NOT allow the binding path to be distinguished by
-  timing or memory access patterns.
-  The first
-  move places the real branch commitment at `index` and empty values at every
-  other leaf; both commitment passes visit every node of the tree. That
-  placement and the later equivocation MUST avoid observable secret-dependent
-  branches and memory accesses. The number of distinct node commitments at a
-  level of the first move depends on `index`, so an implementation that
-  computes each only once MUST compute the same number at every level for
-  every `index`.
+Policy key:
+: Verifying a redemption requires the policy key `x`, so every replica of
+  the Moderator that verifies redemptions holds it. Without a receipt
+  ({{receipts}}), no other party can verify a redemption. A Moderator can
+  certify keys it does not publish, and public validation of the policy
+  cannot detect this. `x` MUST be generated independently for every policy.
+  A Moderator that returned `x * U` for arbitrary `U` would give Clients a
+  static Diffie-Hellman oracle for `x`; it computes `V` only to verify, and
+  releases it only in the receipt of an accepted redemption. A party that
+  obtains `x` can make that Moderator accept redemptions and can produce
+  receipts under that policy; it learns nothing about which Anchor issued
+  an honest Client's Endorsement.
 
-: Commitment key generation uses the balanced walk of {{permutation-pair}}.
-  Its iteration count is determined by the published commitment key, and
-  both binding directions execute the same operation schedule for that key.
-  This addresses the permutation walk only: secret-index selection,
-  scalar arithmetic, and the rest of the proving algorithm still require
-  constant-time implementations.
+Verification oracle:
+: Whether a redemption is accepted tells its sender whether `(U / r, e)`,
+  for `U`, `r`, and `e` of its choosing, is a row credential under the
+  policy key for a key it can sign with; no Endorsement from an Anchor is
+  needed to ask. This is inherent in
+  verification with a secret key. A Moderator SHOULD limit the rate of
+  rejected redemptions.
+
+Proof nonces:
+: `ProveCompact` draws its nonces from the random number generator
+  ({{proofs}}) rather than deriving them with `G.DeriveNonces`
+  ({{derive-nonce}}). The row, receipt, and registration proofs have the
+  long-term secrets `x` and `skA` as their witnesses, and a Moderator that
+  issues receipts produces one proof under `x` per redemption: a repeated
+  or biased nonce in any one of them discloses the key. Implementations
+  MUST use a cryptographically secure generator for these proofs and MAY
+  additionally mix the witness into the nonces as {{derive-nonce}} does.
 
 Single-use sessions:
 : Implementations MUST ensure that the session state produced by `Commit` is
@@ -2348,6 +2097,11 @@ improvements to the protocol description.
 
 # Changelog
 {:numbered="false"}
+
+draft-ladd-mole-ec-ihat-01
+
+* Replace the stacked issuer-hiding proof of redemption with
+  Moderator-certified Anchor keys and a single Sigma proof.
 
 draft-ladd-mole-ec-ihat-00
 
