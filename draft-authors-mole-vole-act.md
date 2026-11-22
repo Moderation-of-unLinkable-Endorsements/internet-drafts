@@ -404,26 +404,79 @@ UOV map `P : F_q^n -> F_q^m` using the procedure in {{UOV}}, Figure 2.
 Likewise, we write `td := UOV.ExpandSK(csk)` to denote expansion of the secret
 key into the trapdoor `td` for `P`.
 
-We write `s := UOV.DerivePreimage(td, t)` to denote deriving the preimage of
-target `t` under `P`, i.e., an `s` for which `P(s) = t`. Similar to the UOV signing
-procedure (Figure 2 of {{UOV}}), the preimage is derived deterministically by
-hashing the target together with the secret key seed.
+We write `s := UOV.DerivePreimage(td, t)` to denote deriving a preimage `s` in
+`F_q^n` of target `t` in `F_q^m` under `P` (i.e., `P(s) = t`), or `INVALID` if
+no preimage is found within `256` attempts. Field operations over `F_256` use
+the polynomial basis specified in {{UOV}}, Section 2. Let
+`td = (seed_sk, O, {P_i^{(1)}, S_i}_{i in [m]})` be the expanded trapdoor
+returned by `UOV.ExpandSK(csk)` ({{UOV}}, Figure 2), and let `v_len = n - m`.
+`UOV.DerivePreimage(td, t)` follows `UOV.Sign` ({{UOV}}, Figure 2) directly on
+caller-supplied target `t`, deriving each candidate vinegar vector
+deterministically via `SHAKE256` {{FIPS202}} with domain separation string
+`"pqov-derive-preimage"`:
 
-> TODO(cjpatton) Define preimage sampling precisely. In UOV, the target is:
-> t := Hash(mu || salt)
->
-> To compute the preimage, we start by computing a vector v by:
-> v := Expand_v(mu || salt || seed_sk || ctr)
->
-> We instead would compute v as:
-> v := Expand_v(t || seed_sk || ctr)
+~~~~pseudocode
+UOV.DerivePreimage(td, t):
+  Input:
+    - td: expanded secret key (seed_sk, O, {P_i^{(1)}, S_i})
+    - t: target vector, in F_q^m
+  Output:
+    - s: preimage in F_q^n, or INVALID
 
-We write `PKDigest(P)` to denote the 32-byte SHAKE256 {{FIPS202}} digest of the
-compact public key `cpk` from which `P` was expanded, i.e., `SHAKE256(cpk)`
-truncated to 32 bytes. It is used to bind a public key to a proof.
+  Steps:
+    1.  for ctr in [256]:
+    2.    v := SHAKE256(t || seed_sk || "pqov-derive-preimage" || <ctr>_1)
+               truncated to v_len bytes
+    3.    A := 0^{m x m}
+    4.    for i in [m]:
+    5.      A[i] := v^T * S_i
+    6.    if A is invertible:
+    7.      y := 0^m
+    8.      for i in [m]:
+    9.        y[i] := v^T * P_i^{(1)} * v
+    10.     solve A * x = t - y for x in F_q^m
+    11.     s := (v + O * x) || x
+    12.     return s
+    13. return INVALID
+~~~~
 
-> NOTE The choice of `SHAKE256()` is for consistency with the XOF used with our
-> VOLEitH parameters {{FAEST}}.
+In step 5, `A[i]` denotes the `i`-th row of `A`; in step 10, subtraction in
+`F_256` is bitwise XOR. Because `seed_sk` is secret and uniform (modeling
+`SHAKE256` as a PRF), each candidate vinegar vector `v` is pseudorandom for any
+target `t`, including adversarially chosen targets. For an honestly generated
+key and a uniform nonzero `v`, `A` is singular with probability
+`1 - prod_{k=1}^{45}(1 - 256^{-k}) < 2^{-7.99}` (about `1/255`), so returning
+`INVALID` after `256` attempts occurs with probability `< 2^{-2045}`
+(accounting for the `2^{-592}` probability that `v = 0`). Implementations MUST
+execute all `F_256` operations in steps 4-11 (`v^T * S_i`, `v^T * P_i^{(1)} *
+v`, the invertibility check, Gaussian elimination on `A`, and `O * x`) in
+constant time with respect to `seed_sk`, `O`, `S_i`, `P_i^{(1)}`, and `v`
+(branching only on whether `A` is singular in step 6, which is public rejection
+sampling).
+
+> NOTE The domain separation label `"pqov-derive-preimage"` matches the `pqov`
+> patch used in `vole-mole` and should be coordinated with the {{UOV}} authors
+> before wire formats are frozen.
+
+A key pair used with `UOV.DerivePreimage()` MUST be single-purpose and MUST NOT
+be shared across `UOV.Sign()`, VOLE-IHAT, or VOLE-ACT. A preimage of
+`Hash(mu || salt)` is immediately a valid `UOV.Sign()` signature on `mu`, and
+sharing a key across VOLE-IHAT and VOLE-ACT exposes a second preimage oracle
+under the same trapdoor, invalidating each protocol's single-protocol
+`OneMore-UOV` reduction. The `"pqov-derive-preimage"` label additionally
+prevents sharing a vinegar vector across `UOV.Sign()` and
+`UOV.DerivePreimage()` on distinct targets, which would leak an oil vector.
+
+The compact public key `cpk` (`45.5 KiB`, `46,591` bytes for uov-Ip; see
+{{UOV}}, Table 4) is the canonical wire representation of a public key, and
+implementations retain `cpk` alongside the expanded map `P` (including in
+`KeyGen()`) so that `PKDigest(P)` is always directly computable. We write
+`PKDigest(P)` to denote the 32-byte SHAKE256 {{FIPS202}} digest of `cpk`, i.e.,
+`SHAKE256(cpk)` truncated to 32 bytes. `PKDigest(P)` is used to bind a public
+key to a proof.
+
+> NOTE The choice of `SHAKE256()` is for consistency with {{UOV}} (uov-Ip),
+> rather than Level-1 {{FAEST}} (which uses `SHAKE128()`).
 
 We consider UOV parameters over `F_256`. That is, for the remainder of this
 document, we let `q = 256`.
@@ -579,7 +632,7 @@ Each Issuer generates its public and secret key pair using the procedure below.
 ~~~~pseudocode
 KeyGen():
   Output:
-    - P: a public UOV map from F_q^n to F_q^m
+    - P: a public UOV map from F_q^n to F_q^m (retaining cpk for PKDigest(P))
     - td: a secret UOV trapdoor for P
 
   Steps:
@@ -671,7 +724,8 @@ IssueResponse(td, request, T_init, ctx_iss):
        )
     4. if v = 0: return INVALID
     5. s := UOV.DerivePreimage(td, Tag(c, 0))
-    6. return s
+    6. if s = INVALID: return INVALID
+    7. return s
 ~~~~
 
 ### Issue Finalization
@@ -819,8 +873,9 @@ SpendResponse(P, td, request, ctx_iss, x'):
        )
     5. if v = 0: return INVALID
     6. s' := UOV.DerivePreimage(td, Tag(c', x'))
-    7. response := (x', s')
-    8. return (response, nf, d)
+    7. if s' = INVALID: return INVALID
+    8. response := (x', s')
+    9. return (response, nf, d)
 ~~~~
 
 It is the caller's responsibility to enforce double spend protection. The caller
@@ -873,41 +928,63 @@ is the same as in TurboSHAKE. `Keccak-p[800,12]` is the permutation underlying
 MiniSHAKE {{MiniSHAKE}}, a family of Keccak instances defined by the designers
 of Keccak for applications that hash many very short messages.
 
-`Com()` reserves at least `128` bits of the initial state as constants, namely
-the domain separation tag and the zero padding. (Likewise for `Tag()`.) This
-ensures the following attack on binding is not feasible. The attacker's goal is
-to find a second opening of a commitment `c`, for example, a different
-nullifier for the same commitment, which would allow a token to be spent twice.
-Recall that `c` is the first 32 bytes of the final state, i.e., the output of
-the permutation; the remaining 68 bytes of the final state are discarded. The
-attacker sets the first 32 bytes of the final state to `c`, chooses the
-remaining 68 bytes arbitrarily, and applies the inverse of the permutation. The
-result is an initial state that maps to `c`, but it is an opening of `c` only
-if its reserved bits match the expected constants.
+`Com()` fixes `36` bytes (`288` bits) of its 100-byte initial state as
+constants, namely the 7-byte domain separation tag and `29` bytes of zero
+padding. This prevents the following permutation-inversion attack on binding.
+The attacker's goal is to find a second opening of a commitment `c`, for
+example, a different nullifier or credit value for the same commitment, which
+would allow a token to be spent twice or inflated. Recall that `c` is the first
+32 bytes of the final state, i.e., the output of the permutation; the remaining
+68 bytes of the final state are discarded. The attacker sets the first 32 bytes
+of the final state to `c`, chooses the remaining 68 bytes arbitrarily, and
+applies the inverse of the permutation. The result is an initial state that
+maps to `c`, but it is a valid opening of `c` only if all `B = 288` reserved
+constant bits match their expected values. Finding such a preimage requires
+roughly `2^B = 2^288` classical or `2^(B/2) = 2^144` quantum (Grover)
+evaluations of `KP800^{-1}` (and even if successful, yields only an opening for
+that commitment rather than any information about the Issuer's UOV secret key).
 
-> TODO(cjpatton) We may want to reserve more bits of the initial state as
-> constants, perhaps `>= 256`.
+The same reasoning applies to `Tag()`, whose output is the first `m = 45`
+bytes of the final state and whose initial state fixes `60` bytes (`480` bits)
+as constants (`~2^480` classical or `~2^240` quantum evaluations of
+`KP800^{-1}`). There, the attacker's goal is to find a commitment and refund
+`(c', x') != (c, x)` for which `Tag(c', x') = Tag(c, x)`, so that the Issuer's
+signature over one also certifies the other.
 
-The same reasoning applies to `Tag()`, whose output is the first `m` bytes
-of the final state. There, the attacker's goal is to find a commitment and
-refund `(c', x') != (c, x)` for which `Tag(c', x') = Tag(c, x)`, so that the
-Issuer's signature over one also certifies the other.
+The permutation-inversion bounds above are not the tightest attacks on `Com()`.
+First, because `r_len = 16` bytes (`128` bits), guessing the opening `r` to
+test whether an observed commitment matches a known `(nf, ctx_iss, t)` takes
+`2^128` classical or `2^64` quantum (Grover) evaluations of `Com()`; because
+each honest token embeds a fresh uniform nullifier `nf`, every commitment is
+uniquely salted, preventing cross-token multi-target speedup across `K` tokens.
+Second, because `Com()` outputs `32` bytes (`256` bits), finding a generic
+collision `Com(nf, ctx_iss, T_init, r) = Com(nf', ctx_iss, t, r')` takes
+`2^128` classical or `2^85.3` quantum (BHT, assuming `O(2^85.3)` QRAM, matching
+NIST Level 1) evaluations. If an attacker finds such a collision pre-issuance
+with `t > T_init`, it can obtain an Issuer signature on the `T_init` opening
+and later spend under the `t` opening, inflating its credit balance without
+inverting UOV.
 
 ## Proof status {#proof-status}
 
-A proof of unlinkability would need to reduce to the zero-knowledge property of
-the VOLEitH proof system and the hiding property of the commitment. A proof of
-one-more-unforgeability would need to use witness-extractability of VOLEitH,
-binding of the commitment, and a suitable unforgeability property of UOV. This
-document does not provide either reduction.
+Modeling `Com()` and `Tag()` as random oracles, a proof of unlinkability
+reduces to the zero-knowledge property of VOLEitH and the hiding property of
+`Com()`, and a proof of credit soundness (one-more-unforgeability) reduces to
+straight-line witness-extractability of VOLEitH, collision resistance of
+`Com()` and `Tag()`, and the random-target one-more-UOV assumption
+({{PoMFRIT}}, Definition 8). Because the Issuer-chosen refund `x'` enters the
+input of the random oracle `Tag(c', x')` rather than modifying its output, the
+reduction can program `Tag(c', x')` lazily to a fresh `OneMore-UOV` challenge
+target `t[i]` after `x'` is chosen, without guessing `x'`. This document does
+not include full written reductions.
 
-> NOTE A few observations we've made so far:
->
-> 1. One-more-UOV reduction likely treats `Com()` and `Tag()` as random
->    oracles.
->
-> 2. If we add a randomizer to `Tag()`, then we might even be able to reduce to
->    standard UOV rather than one-more-UOV.
+> NOTE Both VOLE-ACT and VOLE-IHAT can avoid the stronger one-more-UOV
+> assumption and reduce instead to the standard UOV problem ({{UOV}},
+> Definition 2) by adding an Issuer-chosen random salt to `Tag()` and signing
+> via `salt-UOV` ({{UOV}}, Appendix A): sampling a fresh random vinegar vector
+> `v` per issuance or spend and resampling `salt` until the linear system in
+> `Tag(c, x, salt)` is solvable, rather than retrying a deterministic counter
+> on a fixed target. This adds only the salt bytes to the spend witness.
 
 # IANA Considerations
 
