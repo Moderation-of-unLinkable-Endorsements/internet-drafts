@@ -437,22 +437,19 @@ configuration metadata are outside that claim.
 
 ### Redemption
 
-The type-specific `Redemption` payload is the encoding of `Redemption` in
-{{EC-IHAT}}. `RedeemRequest` derives `challenge_digest` as in
-{{challenge-binding}} and calls
-`Redeem(anchor_set, index, endorsement, ctx_iss, ctx_red, challenge_digest)`.
-The Client uses the Moderator's accepted Anchor set for the `ctx_iss` its
-Endorsement was issued under ({{key-rotation}}). `index` is the position of
-the entry whose key equals the issuing `pkA`. The Client fails if no set has
-that `ctx_iss` or the set omits its Anchor.
+The payload encodes an {{EC-IHAT}} `Redemption`. For the Endorsement's
+`ctx_iss` ({{key-rotation}}), the Client validates the Moderator's policy
+and rows with `VerifyPolicy` and finds the issuing `pkA` at `index`.
+It fails if the policy or key is missing. `RedeemRequest` derives
+`challenge_digest` ({{challenge-binding}}) and calls
+`Redeem(policy, rows, index, endorsement, ctx_iss, ctx_red, challenge_digest)`.
 
-The `Redemption` does not carry `ctx_iss`. `FinalizeRedeem` checks that the
-Moderator Challenge is accepted. Then, for each accepted Anchor set until one
-succeeds, it decodes the payload against that set, since the decoding depends
-on its size, and calls
-`VerifyRedemption(anchor_set, redemption, ctx_iss, ctx_red, challenge_digest)`.
-It returns `{nf}`, scoped to the matching `ctx_iss` in the Moderator's store,
-or `INVALID` if decoding or verification fails under every set.
+`Redemption` omits `ctx_iss`. After accepting the Moderator Challenge,
+`FinalizeRedeem` decodes the payload once and calls
+`VerifyRedemption(x, policy, redemption, ctx_iss, ctx_red, challenge_digest)`
+for each accepted policy with its key `x` until one verifies. It returns
+`{nf}` scoped to the matching `ctx_iss`, or `INVALID` on decoding failure
+or if no policy verifies.
 The common replay protection rules apply before Credential issuance. The
 same `nf` is exposed on repeated redemptions, including across Moderators;
 the scheme does not enforce global single use.
@@ -1160,7 +1157,8 @@ with byte strings truncated:
       "endorsement-type": 2,
       "ciphersuite": "P256-SHA256",
       "issuance-epoch": "MjAyNi0xMA",
-      "anchor-set": ["A8mT...", "Ao3L..."]
+      "anchor-policy": "CW1vZGVy...",
+      "anchor-rows": ["A8mT...", "Ao3L..."]
     }
   ],
   "credential-keys": [
@@ -1204,7 +1202,8 @@ $endorsement /= {
   "endorsement-type": 2,            ; EC-IHAT
   "ciphersuite": tstr,
   "issuance-epoch": bstr,           ; ctx_iss
-  "anchor-set": [+ bstr],           ; SerializeElement(pkA), in order
+  "anchor-policy": bstr,            ; Policy
+  "anchor-rows": [+ bstr],          ; Row, in Anchor Set order
   * tstr => any
 }
 
@@ -1234,11 +1233,10 @@ fragments. Other protocols,
 such as {{longfellow}}, add entries to the sockets. A Client ignores unknown
 members and skips entries of unknown types.
 
-`endorsements` lists the endorsement types the Moderator accepts. A
-EC-IHAT entry is one accepted Anchor set, with the `ctx_iss` shared by all
-its Anchors. A Moderator accepting several epochs publishes one entry per
-epoch. Order within `anchor-set` matters: EC-IHAT proof branches match
-Anchors by position.
+`endorsements` lists the types the Moderator accepts. Each EC-IHAT entry
+publishes one epoch's policy and rows in Anchor Set order ({{EC-IHAT}}).
+All Anchors in the entry share `ctx_iss`. The Client checks the policy's
+validity interval before redemption.
 
 EC-ACT nullifiers MUST remain recorded while their credential context is
 accepted for their key. A Moderator that publishes different configurations
