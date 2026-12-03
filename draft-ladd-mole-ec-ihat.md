@@ -1865,9 +1865,6 @@ struct {
 } Redemption;
 ~~~
 
-The `response` field is the serialized third message of the branch proof,
-`Scalar.serialize([response])` in {{Section 5.4 of SIGMA}}.
-
 `shown_endorsement` uses the `Endorsement` structure of
 {{endorsement-encoding}}, with `s` carrying `s_hat`, but is rerandomized such
 that it verifies under `rerandomized_key` ({{rerandomization}}), not the
