@@ -298,6 +298,8 @@ def ProofStatement(
 ) -> bytes:
     (c, s_hat, y, t, nf) = endorsement
     n = len(anchor_set)
+    if not 1 <= n < 2**16:
+        raise ValueError("Anchor Set must contain 1 to 65535 keys")
 
     anchor_set_enc = b""
     for i in range(n):
@@ -444,6 +446,8 @@ def ProveIssuer(
     challenge_digest: bytes,
     rand: bytes,
 ) -> tuple[Scalar, Scalar, Sequence[Element], Sequence[Scalar]]:
+    if not 1 <= len(anchor_set) < 2**16:
+        raise ValueError("Anchor Set must contain 1 to 65535 keys")
     Y = Statements(anchor_set, X_hat)
     q = Depth(len(anchor_set))
     if not 0 <= index < len(anchor_set):
@@ -518,7 +522,7 @@ def VerifyIssuer(
     openings: Sequence[Scalar],
 ) -> bool:
     n = len(anchor_set)
-    if n == 0:
+    if not 1 <= n < 2**16:
         return False
 
     Y = Statements(anchor_set, X_hat)
@@ -559,6 +563,8 @@ def Redeem(
 ) -> Redemption:
     (c, s, y, t, nf) = endorsement
     n = len(anchor_set)
+    if not 1 <= n < 2**16:
+        raise ValueError("Anchor Set must contain 1 to 65535 keys")
 
     if not 0 <= index < n:
         raise ValueError("index is outside the Anchor Set")
