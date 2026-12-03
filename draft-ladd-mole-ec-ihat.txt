@@ -5,10 +5,10 @@
 Network Working Group                                     S. Schlesinger
 Internet-Draft                                                Google LLC
 Intended status: Informational                                   W. Ladd
-Expires: 7 May 2027                                  Akamai Technologies
+Expires: 6 June 2027                                 Akamai Technologies
                                                              D. I. Mohan
                                          Georgia Institute of Technology
-                                                         3 November 2026
+                                                         3 December 2026
 
 
                 EC-IHAT: Issuer-Hiding Anonymous Tokens
@@ -55,7 +55,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 7 May 2027.
+   This Internet-Draft will expire on 6 June 2027.
 
 Copyright Notice
 
@@ -1469,6 +1469,8 @@ Table of Contents
    ) -> bytes:
        (c, s_hat, y, t, nf) = endorsement
        n = len(anchor_set)
+       if not 1 <= n < 2**16:
+           raise ValueError("Anchor Set must contain 1 to 65535 keys")
 
        anchor_set_enc = b""
        for i in range(n):
@@ -1539,6 +1541,8 @@ Table of Contents
        challenge_digest: bytes,
        rand: bytes,
    ) -> tuple[Scalar, Scalar, Sequence[Element], Sequence[Scalar]]:
+       if not 1 <= len(anchor_set) < 2**16:
+           raise ValueError("Anchor Set must contain 1 to 65535 keys")
        Y = Statements(anchor_set, X_hat)
        q = Depth(len(anchor_set))
        if not 0 <= index < len(anchor_set):
@@ -1628,7 +1632,7 @@ Table of Contents
        openings: Sequence[Scalar],
    ) -> bool:
        n = len(anchor_set)
-       if n == 0:
+       if not 1 <= n < 2**16:
            return False
 
        Y = Statements(anchor_set, X_hat)
@@ -1710,6 +1714,8 @@ Table of Contents
    ) -> Redemption:
        (c, s, y, t, nf) = endorsement
        n = len(anchor_set)
+       if not 1 <= n < 2**16:
+           raise ValueError("Anchor Set must contain 1 to 65535 keys")
 
        if not 0 <= index < n:
            raise ValueError("index is outside the Anchor Set")
@@ -1822,9 +1828,11 @@ Table of Contents
    stored, which the Client MUST NOT send.
 
    A Moderator deserializes a Redemption against its Anchor Set of n
-   keys, as in Section 5.6.  It MUST raise a DeserializeError unless
-   commitment_keys is Depth(n) * Ne bytes long and openings is Depth(n)
-   * Ns bytes long (Section 6.2.2).
+   keys, as in Section 5.6.  The Anchor Set MUST contain between 1 and
+   2^16 - 1 keys, inclusive, matching the two-byte count in
+   ProofStatement.  It MUST raise a DeserializeError for an out-of-range
+   count or unless commitment_keys is Depth(n) * Ne bytes long and
+   openings is Depth(n) * Ns bytes long (Section 6.2.2).
 
 7.  Ciphersuites
 

@@ -5,10 +5,10 @@
 Network Working Group                                           T. Zhang
 Internet-Draft                University of Illinois at Urbana-Champaign
 Intended status: Informational                                 C. Patton
-Expires: 7 May 2027                                           Cloudflare
+Expires: 6 June 2027                                          Cloudflare
                                                           S. Schlesinger
                                                                   Google
-                                                         3 November 2026
+                                                         3 December 2026
 
 
                                 VOLE-ACT
@@ -55,7 +55,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 7 May 2027.
+   This Internet-Draft will expire on 6 June 2027.
 
 Copyright Notice
 
