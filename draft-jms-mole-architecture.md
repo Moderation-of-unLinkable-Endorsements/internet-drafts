@@ -338,6 +338,23 @@ MOLE's security properties are intended to hold in the face of coordinated attac
 
 MOLE considers a CRQC for its privacy properties like Anchor-hiding and unlinkability, because a CRQC deployed in the future could be used to analyse protocol transcripts recorded today and so identify Clients. By contrast, MOLE's security properties hold until an attacker gains access to a CRQC; once they do, only future protocol sessions are affected.
 
+## Post-Quantum Privacy and Unforgeability Tradeoffs {#pq-tradeoffs}
+
+Concrete Endorsement and Credential protocols sit at different points in this
+CRQC threat model:
+
+* Elliptic-curve constructions can provide unconditional (information-theoretic)
+  Anchor-hiding and unlinkability under idealized randomness (with concrete
+  hash-derived randomness requiring analysis in the quantum random-oracle
+  model), while relying on classical hardness assumptions for unforgeability.
+* Post-quantum constructions based on symmetric commitments and zero-knowledge
+  proofs aim to provide post-quantum unforgeability against a live CRQC, but
+  rely on computational privacy at a fixed security level; Grover search halves
+  effective symmetric and proof-system privacy margins (for example, halving
+  128-bit Level-1 symmetric secrets to roughly 64 bits against Grover search),
+  and a future break of those primitives could retroactively link recorded
+  transcripts.
+
 # Flows
 
 ## Endorsement
@@ -588,6 +605,21 @@ Every successful presentation of a Credential reveals at least one bit of inform
 For example, consider a Credential Instantiation where the Moderator assigns each user a unique integer in their credential, a Presentation operation which checks the integer is > 0 and an Update operation which reduces the integer by 1. If the Moderator can repeatedly issue Presentations and Updates, it can recover each user's unique integer in a given context, allowing their sessions to be linked.
 
 Consequently, the Clients should limit the number of presentations they'll make in any given context. A context is determined by the boundary of information flow. For example, in a web context, a context is governed not only by the top level origin but also carries on through navigations to different sites as bounce tracking or use of tracking URLs can enable information to cross to new pages.
+
+## Publicly Verifiable Credentials and Non-Transferability {#public-verifiability}
+
+Credential protocols differ in whether verification requires the Moderator's
+secret key. In both keyed-verification and publicly verifiable Credential
+schemes, a Moderator holding the issuing secret key can simulate valid
+presentation transcripts itself. The difference lies in third-party
+verifiability: keyed-verification presentations cannot be verified without the
+Moderator's secret key and are therefore non-transferable to third parties,
+whereas publicly verifiable presentations allow any party holding the
+Moderator's public key to verify that either the Moderator or a holder of a
+valid Credential under that key produced the presentation. While public
+verifiability simplifies distributed verification without sharing secret key
+material, deployments that rely on keyed-verification non-transferability
+should account for this property when selecting a Credential protocol.
 
 # IANA Considerations
 
