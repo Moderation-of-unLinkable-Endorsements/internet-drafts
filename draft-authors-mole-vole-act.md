@@ -296,8 +296,11 @@ This document uses the following notation:
   i.e., `{0, 1}`. In this document, `q` is always a power of two so that `F_q`
   is an extension field of `F_2`.
 
-- `<t>_L`: The `L`-byte little-endian encoding of a non-negative integer `t <
-  2^(8*L)` as an element of `F_256^L` (equivalently `F_2^(8*L)`).
+- `<t>_L`: The `L`-byte little-endian encoding of a non-negative integer
+  `t < 2^(8*L)` as an element of `F_256^L` (equivalently `F_2^(8*L)`). When
+  viewed as an `8*L`-bit vector, bits are ordered least-significant bit first:
+  for `i in [8*L]`, bit `i` is `((<t>_L)[floor(i/8)] >> (i mod 8)) & 1`, so
+  that `t = sum_{i=0}^{8*L - 1} t_i * 2^i`.
 
 Each element of `F_256` has a natural representation as a byte. We sometimes
 write `F_256^k` to denote the set of length-`k` byte strings, e.g., `r <-
@@ -456,11 +459,15 @@ the equation is a polynomial of arbitrary degree. However, because the degree
 of the polynomial influences the size of the proof, the relation must be
 designed to balance the size of the witness with the degree of the constraints.
 
-Each witness variable is a vector over either `F_2` or `F_q`. In VOLEitH, the
-witness is committed bit by bit, and the proof implicitly checks that each
-committed value is in `F_2`. A variable in `F_q^k` is therefore committed as
-`8*k` bits, and the relation can use either these bits or the elements of
-`F_q` they encode.
+Each witness variable is a vector over either `F_2` or `F_q`. A variable in
+`F_q^k` is committed as `8*k` bit variables `w_0, ..., w_{8*k - 1}`, and the
+relation can use either these bits or the elements of `F_q` they encode. In
+{{FAEST}} (v3), the KOS VOLE consistency check operates over the extension
+field `F_{2^lambda}` and does not enforce that committed witness values lie in
+`F_2`; every relation MUST therefore include explicit binary witness
+constraints `w_i * (w_i + 1) = 0` for every committed witness bit `w_i` not
+already fixed to a constant in `F_2`. These binary constraints are omitted from
+the relation listings below for brevity.
 
 > TODO(cjpatton) Figure out how to cite {{FAEST}} more precisely. Ideally it
 > specifies a compiler of constraints into a proof, as in {{SIGMA}}, but this
@@ -499,7 +506,9 @@ VOLE-ACT uses the uov-Ip parameter set (NIST Level 1) from {{UOV}} and
 {{vole-act-parameters}}:
 
 - `L`: The credit length in bytes. It determines the largest credit value or
-  refund a token can carry, i.e., `t, x` in `[2^(8*L)]`.
+  refund a token can carry, i.e., `t, x` in `[2^(8*L)]`. (Note that {{EC-ACT}}
+  uses `L` to denote the balance width in bits rather than bytes; here `L = 8`
+  corresponds to 64-bit credit values.)
 
 - `nf_len`: The nullifier length in bytes.
 
@@ -631,11 +640,10 @@ IssueRequest(T_init, ctx_iss):
     - ctx_iss: issuance context, in F_q^ctx_len
 
   Output:
-    - pending_token: Client state
-    - request: issuance request, or INVALID
+    - (pending_token, request): Client state and issuance request, or INVALID
 
   Steps:
-    1. if T_init = 0: return INVALID
+    1. if T_init not in [1..2^(8*L)]: return INVALID
     2. nf <- F_q^nf_len
     3. r  <- F_q^r_len
     4. c  := Com(nf, ctx_iss, T_init, r)
@@ -666,7 +674,7 @@ IssueResponse(td, request, T_init, ctx_iss):
     - s: Issuer signature, in F_q^n, or INVALID
 
   Steps:
-    1. if T_init = 0: return INVALID
+    1. if T_init not in [1..2^(8*L)]: return INVALID
     2. (c, pf_iss) := request  // commitment, issuance proof
     3. v := VOLEitH.Verify(
          IssueRelation,         // relation
@@ -714,10 +722,12 @@ been spent. The Issuer may also grant a refund `x'`, which it binds to the
 updated state via the tag ({{tag}}).
 
 The witness for the spend proof is the current state, the signature that
-certifies it, and the updated state. The relation checks that the current state
-was certified by the Issuer (V1), that the updated state is consistent with the
-current state and the requested spend (V2 and V3), and that the updated state is
-valid (V4):
+certifies it, the updated state, and the carry bits for credit conservation
+(`2*L` additional witness bytes). The relation checks that the current state
+was certified by the Issuer (V1), that `c'` commits to the updated state (V2),
+and that credits are conserved over the integers (V3), with all committed
+witness bits in `F_2` ({{preliminaries}}), which guarantees that
+`t, x, t' in [2^(8*L)]` (V4):
 
 ~~~
 Relation SpendRelation(P, nf, d, c', ctx_iss):
@@ -736,18 +746,35 @@ Relation SpendRelation(P, nf, d, c', ctx_iss):
     - nf': nullifier of the updated state, in F_q^nf_len
     - t': credit of the updated state, in F_2^(8*L)
     - r': commitment opening of the updated state, in F_q^r_len
+    - k1: carry bits for t + x, (k1_1, ..., k1_{8*L}) in F_2^(8*L)
+    - k2: carry bits for t' + d, (k2_1, ..., k2_{8*L}) in F_2^(8*L)
+
+  Where:
+    - t_i, x_i, t'_i, d_i in F_2 are bit i of <t>_L, <x>_L, <t'>_L, <d>_L
+      for i in [8*L]
+    - k1_0 = 0, k2_0 = 0
+    - s1_i = t_i + x_i + k1_i, s2_i = t'_i + d_i + k2_i   for i in [8*L]
+    - s1_{8*L} = k1_{8*L}, s2_{8*L} = k2_{8*L}
 
   Constraints:
     - P(s) = Tag(Com(nf, ctx_iss, t, r), x)  // V1: current state was certified
     - c' = Com(nf', ctx_iss, t', r')         // V2: c' commits to updated state
-    - t' = t + x - d                         // V3: credits are conserved
-    - t', x, d in [2^(8*L)]                  // V4: credits are in range
+    - k1_{i+1} = t_i * x_i + t_i * k1_i + x_i * k1_i   for i in [8*L]  // V3
+    - k2_{i+1} = t'_i * d_i + t'_i * k2_i + d_i * k2_i for i in [8*L]  // V3
+    - s1_i = s2_i                            for i in [8*L + 1]        // V3
 ~~~
 
 Each credit value in the witness is the bit vector `<t>_L` (resp. `<x>_L`,
-`<t'>_L`), i.e., the `8*L` bits of its encoding. Thus V4 holds by
-construction. V3 is an equation over the integers, not `F_q`: it is checked
-bitwise as `t + x = t' + d`, with each sum computed by a ripple-carry adder.
+`<t'>_L`), i.e., the `8*L` LSB-first bits of its encoding ({{conventions}}),
+which together with `d in [2^(8*L)]` establishes `t, x, t', d in [2^(8*L)]`
+(V4). V3 enforces exact integer equality `t + x = t' + d` using two
+`(8*L + 1)`-bit ripple-carry adders: for two `8*L`-bit addends `a, b` with
+`k_0 = 0`, the majority constraints `k_{i+1} = a_i * b_i + a_i * k_i + b_i *
+k_i` and sum bits `s_i = a_i + b_i + k_i` (`i in [8*L]`), `s_{8*L} = k_{8*L}`
+compute the exact `(8*L + 1)`-bit integer sum `a + b`. Checking `s1_i = s2_i`
+for all `8*L + 1` bits, including the carry-out bit `k1_{8*L} = k2_{8*L}`,
+prevents wraparound credit forgery: omitting bit `8*L` checks conservation only
+modulo `2^(8*L)`.
 
 Note that the same `ctx_iss` appears in V1 and V2, so the updated token is
 necessarily bound to the context the token was issued under.
@@ -770,28 +797,34 @@ SpendRequest(P, token, d, ctx_iss):
     - ctx_iss: issuance context, in F_q^ctx_len
 
   Output:
-    - pending_spend: Client state
-    - request: spend request, or INVALID
+    - (pending_spend, request): Client state and spend request, or INVALID
 
   Steps:
-    1.  (nf, t, r, x, s) := token
-    2.  if P(s) != Tag(Com(nf, ctx_iss, t, r), x):
+    1.  if d not in [2^(8*L)]: return INVALID
+    2.  (nf, t, r, x, s) := token
+    3.  if P(s) != Tag(Com(nf, ctx_iss, t, r), x):
           return INVALID              // not issued by P for ctx_iss
-    3.  if d > t + x: return INVALID  // insufficient balance
-    4.  t'  := t + x - d              // credit of the updated state
-    5.  if t' >= 2^(8*L): return INVALID  // change overflows
-    6.  nf' <- F_q^nf_len             // nullifier of the updated state
-    7.  r'  <- F_q^r_len              // opening of the updated state
-    8.  c'  := Com(nf', ctx_iss, t', r')
-    9.  pf_spend := VOLEitH.Prove(
-          SpendRelation,              // relation
-          (P, nf, d, c', ctx_iss),    // instance
-          (t, r, x, s, nf', t', r'),  // witness
+    4.  if d > t + x: return INVALID  // insufficient balance (exact integer)
+    5.  t'  := t + x - d              // credit of the updated state (exact)
+    6.  if t' >= 2^(8*L): return INVALID  // change overflows
+    7.  nf' <- F_q^nf_len             // nullifier of the updated state
+    8.  r'  <- F_q^r_len              // opening of the updated state
+    9.  c'  := Com(nf', ctx_iss, t', r')
+    10. compute ripple-carry vectors k1, k2 in F_2^(8*L) for t + x and t' + d
+    11. pf_spend := VOLEitH.Prove(
+          SpendRelation,                      // relation
+          (P, nf, d, c', ctx_iss),            // instance
+          (t, r, x, s, nf', t', r', k1, k2),  // witness
         )
-    10. request := (nf, d, c', pf_spend)
-    11. pending_spend := (nf', t', r', c')
-    12. return (pending_spend, request)
+    12. request := (nf, d, c', pf_spend)
+    13. pending_spend := (nf', t', r', c')
+    14. return (pending_spend, request)
 ~~~~
+
+Steps 4 and 5 MUST be evaluated using exact (widening) integer arithmetic
+rather than `8*L`-bit modular arithmetic: because `t` and `x` each range up to
+`2^(8*L) - 1`, their sum `t + x` can reach `2^(8*L + 1) - 2`, which overflows
+an `8*L`-bit unsigned integer.
 
 ### Spend Response
 
@@ -809,9 +842,8 @@ SpendResponse(P, td, request, ctx_iss, x'):
     - x': granted refund, in [2^(8*L)]
 
   Output:
-    - response: spend response, or INVALID
-    - nf: nullifier of the spent token, in F_q^nf_len
-    - d: credits spent, in [2^(8*L)]
+    - (response, nf, d): spend response, spent nullifier in F_q^nf_len,
+      and credits spent in [2^(8*L)], or INVALID
 
   Steps:
     1. (nf, d, c', pf_spend) := request
@@ -860,7 +892,50 @@ FinalizeSpend(P, pending_spend, response):
     6. return token
 ~~~~
 
+Deployments MUST additionally enforce a balance-independent refund cap `X_max`
+in `FinalizeSpend()` before accepting `x'`; see {{refund-overflow}}.
+
 # Security Considerations {#security}
+
+## Public Verifiability and Privacy {#public-verifiability-and-privacy}
+
+Unlike {{EC-ACT}}, where verifying a spend requires the Issuer's secret key,
+VOLE-ACT spend proofs are publicly verifiable given only the Issuer's public
+key `P`. An Issuer holding `td` can still simulate valid spend transcripts by
+minting and spending tokens itself, so VOLE-ACT does not remove deniability
+against the Issuer; what is lost relative to keyed-verification {{EC-ACT}} is
+non-transferability: any party holding `P` can verify to a third party that
+either the Issuer or a holder of a valid token under `P` produced the spend
+for `(nf, d, c', ctx_iss)`. Deployments that rely on keyed-verification
+non-transferability MUST account for this difference.
+
+VOLE-ACT also trades unconditional privacy for post-quantum unforgeability.
+Under idealized randomness, {{EC-ACT}} achieves information-theoretic
+unlinkability against even a computationally unbounded adversary. By contrast,
+VOLE-ACT relies on the computational hiding of `Com()` and the computational
+zero-knowledge of NIST Level-1 {{FAEST}} (`lambda = 128`). Under Level-1 FAEST,
+Grover search over the 128-bit prover BAVC root seed caps the quantum privacy
+of a recorded proof at roughly `2^64` evaluations, and a future cryptanalytic
+break of `Keccak-p[800,12]` or of the symmetric primitives underlying Level-1
+VOLEitH could retroactively link recorded transcripts.
+
+## Refund Overflow and Balance Probing {#refund-overflow}
+
+Because `SpendRequest()` rejects a spend when the updated balance
+`t' = t + x - d` reaches or exceeds `2^(8*L)`, a malicious Issuer can probe a
+Client's hidden balance `t'` via an oversized refund: after a spend producing
+committed credit `t'`, returning `x' = 2^(8*L) - B` causes a subsequent spend
+with `d = 0` to fail `t' + x' >= 2^(8*L)` if and only if `t' >= B`. (Note
+that an Issuer can already probe `t + x >= B` directly by challenging for a
+spend of `d = B`.)
+
+Deployments MUST enforce a balance-independent policy cap `X_max` on refunds
+such that `T_max + X_max < 2^(8*L)` (where `T_max` is the policy maximum
+balance; with `L = 8`, practical caps sit far below `2^64`), and Clients MUST
+reject `x' > X_max` in `FinalizeSpend()` without inspecting `t'`. A future
+revision can also eliminate the overflow failure condition by changing
+`SpendRelation` to support saturating change
+`t' = min(t + x - d, 2^(8*L) - 1)`.
 
 ## Choice of `Keccak-p[800,12]` {#kp800-choice}
 
