@@ -1,6 +1,6 @@
 {
   "magic": "E!vIA5L86J2I",
-  "timestamp": "2026-12-01T15:00:30.985084+00:00",
+  "timestamp": "2026-12-04T00:20:47.570306+00:00",
   "repo": "Moderation-of-unLinkable-Endorsements/internet-drafts",
   "labels": [
     {
@@ -15316,7 +15316,7 @@
       "labels": [],
       "body": "## Summary\n\n- Commit the two values of a node in two Pedersen commitments, under the bases `G0 + Q` and `G0 - Q` with `G0 = HashToGroup(\"StackBase\")`. This is the commitment the draft used before #65.\n- Remove the permutation `P`: the Feistel network, the cycle walk, `PermutationPair`, and their constant-time rules.\n- Carry two openings per level instead of one. The reference code, its tests, and the test vectors are updated to match.\n\n## Why\n\n- **The current binding argument has a gap.** `r*B + h(left)*Q + h(right)*P(Q)` binds only if no one can find scalars `q` and `t` with `P(q*B) = t*B`. The draft models `P` as a random permutation, but [DS15] does not cover our 129/128-bit Feistel network, and its bound is vacuous at about 2^15 queries (#157).\n- **A break would be total.** One such pair, used as the top-level key, lets a Client open the root to anything, against every Moderator. It could then redeem an Endorsement signed under a key of its own.\n- **The two-commitment form needs no such assumption.** The bases sum to `G0 + G0`, so a Client that reopens both positions of a node knows the discrete logarithm of `G0`, whatever key it chose. Binding reduces tightly to the discrete logarithm problem.\n- **Issuer hiding is unchanged.** A key is `E - G0` or `G0 - E`, and is uniform either way.\n- **The specification gets simpler.** About 300 fewer lines across the draft, the code, and the tests. Key generation becomes a conditional negation.\n\n## Cost\n\nThis gives back the scalar per level that #65 saved, 32 bytes:\n\n| Anchors | Redemption before | Redemption after |\n|---|---|---|\n| 2 | 324 | 357 |\n| 5 | 456 | 552 |\n| 10 | 521 | 649 |\n| 64 | 651 | 843 |\n\nSizes are in bytes. The `Redemption` encoding and the test vectors change, so this is not wire-compatible with -00.\n\n## Notes for review\n\n- The two values stay in separate commitments on purpose. With a single commitment over both bases, a Client can choose `Q = u*G0 + v*B` and reopen both positions together. The text before #65 made the same point, and the security considerations say so again.\n- `VerifyIssuer` now rejects a node commitment equal to the identity, which a Client can produce at the equivocal position.\n- The [STACKSIG] section numbers (5.2 and 5.3) are restored from the text before #65. I have not rechecked them against the paper.\n- #157 proposed a per-redemption salt to contain a break of `P`. This removes the assumption instead.\n- Implementations of -00 need the matching change. None is included here.\n",
       "createdAt": "2026-11-22T07:26:21Z",
-      "updatedAt": "2026-11-22T07:26:21Z",
+      "updatedAt": "2026-12-02T16:44:12Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "8869b7255d8f595da79ab4e2edddb364c830978d",
@@ -15327,7 +15327,15 @@
       "mergedAt": null,
       "mergedBy": null,
       "mergeCommit": null,
-      "comments": [],
+      "comments": [
+        {
+          "author": "wbl",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Adding a salt would solve the total break issue, but if we're unsure about random permutation assumptions then happy to go back to this version.",
+          "createdAt": "2026-12-02T16:44:12Z",
+          "updatedAt": "2026-12-02T16:44:12Z"
+        }
+      ],
       "reviews": []
     },
     {
@@ -15335,26 +15343,55 @@
       "id": "PR_kwDOSX6krs8AAAABSoUy8w",
       "title": "fix(ec-ihat): reject bad anchor set sizes",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/193",
-      "state": "OPEN",
+      "state": "MERGED",
       "author": "mmaker",
-      "authorAssociation": "NONE",
+      "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
       "body": "There seems to be a missing validation step for the range of the set size of the anchor. \nI'm not particularly fond of this diff, but thought pertinent to report this missing corner case regardless.",
       "createdAt": "2026-11-28T22:30:51Z",
-      "updatedAt": "2026-11-28T22:47:24Z",
+      "updatedAt": "2026-12-03T17:38:11Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "8869b7255d8f595da79ab4e2edddb364c830978d",
       "headRepository": "mmaker/internet-drafts",
       "headRefName": "mu/fix-bounds",
       "headRefOid": "865cba3a49fbb082ba6ca24c4afd94b7e2205ce4",
-      "closedAt": null,
-      "mergedAt": null,
-      "mergedBy": null,
-      "mergeCommit": null,
+      "closedAt": "2026-12-03T17:38:11Z",
+      "mergedAt": "2026-12-03T17:38:11Z",
+      "mergedBy": "SamuelSchlesinger",
+      "mergeCommit": {
+        "oid": "40f51cca0105795c8060b053f1cf82172c785abb"
+      },
       "comments": [],
-      "reviews": []
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABbt_FAA",
+          "commit": {
+            "abbreviatedOid": "865cba3"
+          },
+          "author": "wbl",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "Thanks!",
+          "createdAt": "2026-12-02T16:43:12Z",
+          "updatedAt": "2026-12-02T16:43:12Z",
+          "comments": []
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABb3Gy2Q",
+          "commit": {
+            "abbreviatedOid": "865cba3"
+          },
+          "author": "SamuelSchlesinger",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "",
+          "createdAt": "2026-12-03T06:25:15Z",
+          "updatedAt": "2026-12-03T06:25:15Z",
+          "comments": []
+        }
+      ]
     },
     {
       "number": 194,
@@ -15363,23 +15400,31 @@
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/194",
       "state": "OPEN",
       "author": "mmaker",
-      "authorAssociation": "NONE",
+      "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
       "body": "Today, the IHAT specification re-specifies many of the sub-procedures that are already available via the sigma-proofs specification. \nThis PR shows how the proofs can rely on it. (Optimizations are in a separate PR)",
       "createdAt": "2026-11-28T22:30:56Z",
-      "updatedAt": "2026-11-30T19:33:19Z",
+      "updatedAt": "2026-12-03T00:26:45Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "8869b7255d8f595da79ab4e2edddb364c830978d",
       "headRepository": "mmaker/internet-drafts",
       "headRefName": "mu/sp-adoption",
-      "headRefOid": "cafeecf0c5365338d343679e88f0eaf3a914674c",
+      "headRefOid": "17db7e6e4415440651aa8b99f31fae2b2b670c84",
       "closedAt": null,
       "mergedAt": null,
       "mergedBy": null,
       "mergeCommit": null,
-      "comments": [],
+      "comments": [
+        {
+          "author": "mmaker",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Hi Watson,\n\nI\u2019ve removed the confusing sentence.\n\nI also asked Luna to implement the revised spec with a byte-oriented interface as a clarity check. The pseudocode and existing wire-format rules were enough to determine the response encoding without that sentence.\n\nLet me know if I'm missing something.\n",
+          "createdAt": "2026-12-03T00:24:51Z",
+          "updatedAt": "2026-12-03T00:24:51Z"
+        }
+      ],
       "reviews": [
         {
           "id": "PRR_kwDOSX6krs8AAAABbLrFWQ",
