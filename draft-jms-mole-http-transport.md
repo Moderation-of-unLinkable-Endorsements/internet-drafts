@@ -42,6 +42,12 @@ normative:
 
 informative:
   BASE64: RFC4648
+  VOLE-IHAT:
+    title: "VOLE-IHAT"
+    target: https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-vole-ihat.html
+  VOLE-ACT:
+    title: "VOLE-ACT"
+    target: https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-vole-act.html
 
 ...
 
@@ -341,6 +347,33 @@ TODO. The list to cover:
    provision for the payloads it offers, and the status returned before
    acceptance when a payload does not fit. A Moderator must not consume an
    Endorsement, or record `NoUpdate`, because a response would be too large.
+
+   Typical HTTP servers, proxies, and CDNs cap request headers at 8 to 16 KB.
+   Header-carried base64url payloads in `Authorization` fit compact classical
+   schemes, but post-quantum constructions exceed those limits: under
+   FAEST-EM-128f, a combined {{VOLE-IHAT}} `Redemption` and {{VOLE-ACT}}
+   `IssuanceRequest` is roughly 21 to 27 KB in base64url (early- vs
+   late-binding), and a {{VOLE-ACT}} spend presentation is roughly 23 to 24 KB.
+
+   * Redeem & Issue ({{redeem-issue}}) is already a `POST` to the Redeem &
+     Issue endpoint with an empty request body, so large endorsement/credential
+     combinations can be carried in the binary request body (analogous to
+     {{grant}}). Any body-carried profile must preserve `Cache-Control:
+     no-store` on responses, account for CORS `Content-Type` preflight on
+     cross-origin requests, and define explicit header-vs-body signaling for
+     hybrid deployments that offer both classical and post-quantum suites at
+     the same Redeem & Issue endpoint.
+
+   * Presentation ({{presentation}}) rides on arbitrary protected HTTP
+     requests, including `GET`, which has no defined request content semantics
+     ({{Section 9.3.1 of HTTP}}). Supporting post-quantum presentations on
+     `GET` requests therefore requires a dedicated Moderator presentation
+     endpoint that accepts the binary presentation in a `POST` body and returns
+     a compact clearance for the protected request. That split introduces an
+     extra round trip (+1 RTT), bearer/cookie replay and CDN-caching exposure
+     for the compact clearance, and deferred refund handling (since the
+     Moderator cannot condition an inline refund on the protected operation's
+     outcome without using `held-for-update` or signoff).
 2. Challenge caching and reuse: when a Client may reuse a cached challenge
    (same Moderator, type, key and context, scope), and that reuse never
    permits reuse of a spent Credential or Endorsement.
