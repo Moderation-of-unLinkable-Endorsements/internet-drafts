@@ -249,9 +249,10 @@ the Keccak permutation {{FIPS202}}. VOLE-ACT has higher bandwidth cost than
 1. the Issuer's public key is 45.5 KiB (46,591 bytes), which corresponds to the
    uov-Ip parameter set for UOV;
 
-1. the Client uploads 6.9 KB during initial issuance; and
+1. the Client uploads about 7.3 KB during initial issuance (under
+   FAEST-EM-128f); and
 
-1. the Client uploads 17.0 KB during a spend.
+1. the Client uploads about 17.8 KB during a spend (under FAEST-EM-128f).
 
 In both the initial issuance and a spend, the Issuer's reply is a single UOV
 signature, which is below a couple of hundred bytes.
@@ -282,6 +283,9 @@ This document uses the following notation:
 - `x := y`: Assignment of the value `y` to the variable `x`.
 
 - `x || y`: Concatenation of byte strings `x` and `y`.
+
+- `x XOR y`: Bitwise exclusive-OR of equal-length byte strings `x` and `y`
+  (equivalently, addition in `F_256^k`).
 
 - `x[i]`: The `i`-th element of byte string or vector `x`. Indexing begins at
   `0`, i.e., `x[0], ..., x[|x|-1]` are the elements of `x`.
@@ -545,13 +549,13 @@ the relation listings below for brevity.
 
 A global constant `VERSION` in `F_q` is defined. Its value SHALL be `1` (bumped
 from `0` in earlier `vole-mole` prototypes due to the wire-breaking transcript
-bindings below). This constant is used for domain separation and is meant to be
-kept in sync with revisions to this document. The overall 7-byte template for
-domain separation is as follows: the first four bytes are an ASCII protocol
-identifier (`"rata"`); the fifth byte is the raw document version (`VERSION`,
-i.e., `0x01`); the sixth byte is an ASCII usage indicator (`"c"` for commit,
-`"t"` for tag, `"i"` for the issuance relation, `"p"` for the spend relation);
-and the seventh byte is an ASCII index digit.
+bindings and commitment changes below). This constant is used for domain
+separation and is meant to be kept in sync with revisions to this document. The
+overall 7-byte template for domain separation is as follows: the first four
+bytes are an ASCII protocol identifier (`"rata"`); the fifth byte is the raw
+document version (`VERSION`, i.e., `0x01`); the sixth byte is an ASCII usage
+indicator (`"c"` for commit, `"t"` for tag, `"i"` for the issuance relation,
+`"p"` for the spend relation); and the seventh byte is an ASCII index digit.
 
 The rest of this section is organized as follows: {{parameters}} specifies the
 protocol parameters, commitment, and tagging functions; {{key-generation}}
@@ -581,9 +585,9 @@ VOLE-ACT uses the uov-Ip parameter set (NIST Level 1) from {{UOV}} and
 | Parameter                         | Value                   |
 |:----------------------------------|:------------------------|
 | `L` credit length                 | `8`                     |
-| `nf_len` nullifier length         | `24`                    |
+| `nf_len` nullifier length         | `32`                    |
 | `ctx_len` context length          | `16`                    |
-| `r_len` commitment opening length | `16`                    |
+| `r_len` commitment opening length | `24`                    |
 | `n` UOV signature length          | `119` ({{UOV}}, uov-Ip) |
 | `m` UOV target length             | `45` ({{UOV}}, uov-Ip)  |
 {: #vole-act-parameters title="VOLE-ACT Parameters" }
@@ -596,7 +600,8 @@ VOLE-ACT uses the uov-Ip parameter set (NIST Level 1) from {{UOV}} and
 ### Commitment {#commitment}
 
 Function `Com()` commits the Client to a nullifier, the issuance context, and a
-credit value:
+credit value using `Keccak-p[800,12]` with truncated permutation feed-forward
+(analogous to Davies-Meyer):
 
 ~~~~pseudocode
 Com(nf, ctx_iss, t, r):
@@ -609,12 +614,16 @@ Com(nf, ctx_iss, t, r):
     - c: commitment, in F_q^32
 
   Steps:
-    1. state := "rata" || VERSION || "c0" || r || 0^(25 - r_len) ||
-                ctx_iss || <t>_L || nf || 0^(68 - nf_len - ctx_len - L)
-    2. c := KP800(state)[0..32]
+    1. state := "rata" || VERSION || "c0" || r || 0^1 ||
+                ctx_iss || <t>_L || nf || 0^12
+    2. c := (KP800(state) XOR state)[0..32]
     3. return c
 ~~~~
 
+For the fixed parameters above (`r_len = 24`, `ctx_len = 16`, `L = 8`,
+`nf_len = 32`), `state` is `100` bytes: `DST (7) || r (24) || 0^1 (1) ||
+ctx_iss (16) || <t>_8 (8) || nf (32) || 0^12 (12)`, with `0^1` aligning
+`ctx_iss` at byte `32` and `0^12` padding to `100` bytes.
 The commitment is designed to be computationally hiding, meaning that for a
 random opening `r`, no efficient attacker can distinguish commitments to
 different values, and computationally binding, meaning that no efficient
@@ -622,7 +631,8 @@ attacker can open a commitment to two distinct values.
 
 ### Tag {#tag}
 
-Function `Tag()` binds a commitment to a refund and returns a UOV target:
+Function `Tag()` binds a commitment to a refund and returns a UOV target using
+`Keccak-p[800,12]` with truncated permutation feed-forward:
 
 ~~~~pseudocode
 Tag(c, x):
@@ -634,10 +644,13 @@ Tag(c, x):
 
   Steps:
     1. state := "rata" || VERSION || "t0" || 0^25 ||
-                c || <x>_L || 0^(36 - L)
-    2. y := KP800(state)[0..m]
+                c || <x>_L || 0^28
+    2. y := (KP800(state) XOR state)[0..m]
     3. return y
 ~~~~
+
+For `L = 8`, `state` is `100` bytes:
+`DST (7) || 0^25 (25) || c (32) || <x>_8 (8) || 0^28 (28)`.
 
 The Issuer signs `Tag(c, x)` with its UOV trapdoor, so a single signature binds
 both the contents committed by `c` and the refund `x`. The refund is an input to
@@ -1034,42 +1047,53 @@ is the same as in TurboSHAKE. `Keccak-p[800,12]` is the permutation underlying
 MiniSHAKE {{MiniSHAKE}}, a family of Keccak instances defined by the designers
 of Keccak for applications that hash many very short messages.
 
-`Com()` fixes `36` bytes (`288` bits) of its 100-byte initial state as
-constants, namely the 7-byte domain separation tag and `29` bytes of zero
-padding. This prevents the following permutation-inversion attack on binding.
-The attacker's goal is to find a second opening of a commitment `c`, for
-example, a different nullifier or credit value for the same commitment, which
-would allow a token to be spent twice or inflated. Recall that `c` is the first
-32 bytes of the final state, i.e., the output of the permutation; the remaining
-68 bytes of the final state are discarded. The attacker sets the first 32 bytes
-of the final state to `c`, chooses the remaining 68 bytes arbitrarily, and
-applies the inverse of the permutation. The result is an initial state that
-maps to `c`, but it is a valid opening of `c` only if all `B = 288` reserved
-constant bits match their expected values. Finding such a preimage requires
-roughly `2^B = 2^288` classical or `2^(B/2) = 2^144` quantum (Grover)
-evaluations of `KP800^{-1}` (and even if successful, yields only an opening for
-that commitment rather than any information about the Issuer's UOV secret key).
+Both `Com()` and `Tag()` apply truncated permutation feed-forward (analogous to
+Davies-Meyer), outputting `(KP800(state) XOR state)[0..out_len]` rather than
+`KP800(state)[0..out_len]`. Because XORing the degree-1 input `state` into the
+permutation output is linear over `F_2`, feed-forward adds zero witness bits,
+zero multiplication constraints, and zero proof bytes in the QuickSilver
+polynomial-check subprotocol of {{FAEST}}, while removing direct `KP800^{-1}`
+inversion from a fixed output.
 
-The same reasoning applies to `Tag()`, whose output is the first `m = 45`
-bytes of the final state and whose initial state fixes `60` bytes (`480` bits)
-as constants (`~2^480` classical or `~2^240` quantum evaluations of
-`KP800^{-1}`). There, the attacker's goal is to find a commitment and refund
-`(c', x') != (c, x)` for which `Tag(c', x') = Tag(c, x)`, so that the Issuer's
-signature over one also certifies the other.
-
-The permutation-inversion bounds above are not the tightest attacks on `Com()`.
-First, because `r_len = 16` bytes (`128` bits), guessing the opening `r` to
-test whether an observed commitment matches a known `(nf, ctx_iss, t)` takes
-`2^128` classical or `2^64` quantum (Grover) evaluations of `Com()`; because
-each honest token embeds a fresh uniform nullifier `nf`, every commitment is
-uniquely salted, preventing cross-token multi-target speedup across `K` tokens.
-Second, because `Com()` outputs `32` bytes (`256` bits), finding a generic
-collision `Com(nf, ctx_iss, T_init, r) = Com(nf', ctx_iss, t, r')` takes
+In the ideal-permutation model, truncated feed-forward gives preimage
+resistance governed by the output width: `2^256` classical or `2^128` quantum
+(Grover) evaluations for `Com()` (`32` bytes), and `2^360` classical or `2^180`
+quantum evaluations for `Tag()` (`m = 45` bytes). Generic collision bounds are
 `2^128` classical or `2^85.3` quantum (BHT, assuming `O(2^85.3)` QRAM, matching
-NIST Level 1) evaluations. If an attacker finds such a collision pre-issuance
-with `t > T_init`, it can obtain an Issuer signature on the `T_init` opening
-and later spend under the `t` opening, inflating its credit balance without
-inverting UOV.
+NIST Level 1) for `Com()`, and `2^180` classical or `2^120` quantum (BHT) for
+`Tag()`. Finding a pre-issuance `Com()` collision with `t > T_init` lets an
+attacker obtain a signature on `T_init` and spend under `t`, inflating credits
+without inverting UOV.
+
+Ideal-permutation preimage and collision bounds do not imply generic
+random-oracle indifferentiability up to the output length: indifferentiability
+of truncated feed-forward still depends on the fixed constant bits `B` in
+`state` (`B = 160` bits in `VOLE-ACT` `Com()`, rising to `288` bits for a fixed
+16-byte `ctx_iss`; the margin is tighter in VOLE-IHAT where `B = 96`). In
+addition, single-call truncated feed-forward over 12-round `Keccak-p[800,12]`
+does not automatically inherit the sponge security analysis of {{MiniSHAKE}} --
+for example, 12-round zero-sum distinguishers on `Keccak-p[800,12]` survive
+linear XOR feed-forward -- and requires dedicated cryptanalysis.
+
+With `r_len = 24` bytes (`192` bits), exhaustive search over `r` to test
+whether an observed commitment matches a known `(nf, ctx_iss, t)` takes `2^192`
+classical or `2^96` quantum (Grover) evaluations of `Com()`, and each honest
+token's fresh uniform nullifier `nf` salts `Com()` uniquely, preventing
+cross-token multi-target speedup. Under Level-1 {{FAEST}} (`lambda = 128`),
+however, Grover search over the 128-bit prover BAVC root seed already caps
+recorded-proof quantum privacy at roughly `2^64` evaluations
+({{public-verifiability-and-privacy}}); `r_len = 24` therefore hardens
+standalone commitments and future-proofs the commitment layout for Level-3
+VOLEitH (`lambda = 192`) rather than yielding `2^96` end-to-end quantum privacy
+under Level-1 FAEST.
+
+> NOTE In {{FAEST}} (FAEST v3), the consistency-check (CRT) witness-reuse
+> optimization requires `128` bits of secret entropy at witness offset `0`
+> (note that `SpendRelation` currently lists `t` before `r`, so witness reuse
+> would require placing `r` first or using separate CRT rows, which add `256`
+> bytes per proof). When the normative VOLEitH instantiation section is
+> specified, it must fix one choice for wire interoperability rather than
+> leaving witness reuse optional.
 
 ## Proof status {#proof-status}
 
@@ -1084,13 +1108,17 @@ reduction can program `Tag(c', x')` lazily to a fresh `OneMore-UOV` challenge
 target `t[i]` after `x'` is chosen, without guessing `x'`. This document does
 not include full written reductions.
 
-> NOTE Both VOLE-ACT and VOLE-IHAT can avoid the stronger one-more-UOV
-> assumption and reduce instead to the standard UOV problem ({{UOV}},
-> Definition 2) by adding an Issuer-chosen random salt to `Tag()` and signing
-> via `salt-UOV` ({{UOV}}, Appendix A): sampling a fresh random vinegar vector
-> `v` per issuance or spend and resampling `salt` until the linear system in
-> `Tag(c, x, salt)` is solvable, rather than retrying a deterministic counter
-> on a fixed target. This adds only the salt bytes to the spend witness.
+> NOTE Avoiding the stronger one-more-UOV assumption in favor of standard UOV
+> ({{UOV}}, Definition 2) remains an open design choice. Both VOLE-ACT and
+> VOLE-IHAT can reduce to standard UOV by signing via `salt-UOV` ({{UOV}},
+> Appendix A): sampling a fresh random vinegar vector `v` per issuance or spend
+> and resampling an Issuer-chosen random `salt` until the linear system is
+> solvable, rather than retrying a deterministic counter on a fixed target.
+> The cost is asymmetric: in VOLE-ACT, `salt` fits in the spare zero bytes of
+> `Tag()`, requiring zero extra `Keccak-p[800,12]` evaluations and adding only
+> the salt bytes to the spend witness, whereas VOLE-IHAT has no `Tag()` and
+> would require an additional `Keccak-p[800,12]` evaluation in the redemption
+> circuit.
 
 # IANA Considerations
 
