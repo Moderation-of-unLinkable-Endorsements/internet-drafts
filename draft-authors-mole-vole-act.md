@@ -160,6 +160,7 @@ informative:
         name: Ronny Van Keer
 
   ARCHITECTURE: I-D.draft-jms-mole-architecture
+  PROTOCOLS: I-D.draft-jms-mole-protocols
   EC-ACT:
     title: "EC-ACT: Anonymous Credit Tokens"
     target: https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-schlesinger-mole-ec-act.html
@@ -369,7 +370,9 @@ effective balance `t + x`:
    - the updated state is valid, i.e., `t'` is at least `0` but no greater than
      a maximum value specified by the parameters of the protocol.
 
-   Finally, the Client sends `nf, d, c', pf_spend` to the Issuer.
+   The proof `pf_spend` is bound to a 32-byte spend context `ctx_spend` agreed
+   upon out of band. Finally, the Client sends `nf, d, c', pf_spend` to the
+   Issuer.
 
 1. The Issuer checks that `nf` has not been spent and verifies `pf_spend`. It
    then chooses a refund `x'`, certifies the updated state by sampling a
@@ -443,11 +446,17 @@ same relation and instance, where the output `v` is a bit. The message `msg` is
 a byte string agreed upon by the prover and verifier out-of-band. This parameter
 is optional: if unspecified, it is implicitly defined to be the empty string.
 
-In addition to its constraints, each relation `R` specifies a domain separation
-tag and an encoding of the instance as a byte string. Internally, the prover
-binds the tag, instance, and the message to the proof such that the verifier
-must agree on their values in order to accept. This is analogous to how the
-message to be signed is bound to the proof in FAEST (Figure 8.2 of {{FAEST}}).
+In addition to its constraints, each relation `R` specifies a 7-byte domain
+separation tag `R.DST` and an unambiguous encoding `R.encodeInstance(X)` of the
+instance as a byte string. Internally, the prover derives the Fiat-Shamir
+binding digest from `R.encodeInstance(X)`, `msg`, and `R.DST` (analogous to
+how `mu` binds the public key and message in Figure 8.2 of {{FAEST}}), so the
+verifier must agree on all three values to accept. Every relation in this
+document and in VOLE-IHAT fixes both the length of `R.DST` (`7` bytes) and the
+length of `msg` (`0` bytes when omitted, or `32` bytes), and makes
+`R.encodeInstance(X)` unambiguously parseable (fixed-length, or self-delimited
+by `<N>_4` in VOLE-IHAT), avoiding concatenation ambiguity across
+`R.encodeInstance(X) || msg || R.DST`.
 
 > TODO(cjpatton) Define mu := H_2^0(R.encodeInstance(X) || msg || R.DST) and
 > how it's used in VOLEitH (Figure 8.2, Line 1 of {{FAEST}}).
@@ -485,14 +494,15 @@ the relation listings below for brevity.
 > would generate as input. This will make it easier to generate test vectors.
 > We'll also need to plumb this through VOLEitH proving and UOV signing.
 
-A global constant `VERSION` in `F_q` is defined. Its value SHALL be `0`. This
-constant is used for domain separation and is meant to be kept in sync with
-revisions to this document. The overall 7-byte template for domain separation
-is as follows: the first four bytes are an ASCII protocol identifier
-(`"rata"`); the fifth byte is the raw document version (`VERSION`, i.e.,
-`0x00`); the sixth byte is an ASCII usage indicator (`"c"` for commit, `"t"`
-for tag, `"i"` for the issuance relation, `"p"` for the spend relation); and
-the seventh byte is an ASCII index digit.
+A global constant `VERSION` in `F_q` is defined. Its value SHALL be `1` (bumped
+from `0` in earlier `vole-mole` prototypes due to the wire-breaking transcript
+bindings below). This constant is used for domain separation and is meant to be
+kept in sync with revisions to this document. The overall 7-byte template for
+domain separation is as follows: the first four bytes are an ASCII protocol
+identifier (`"rata"`); the fifth byte is the raw document version (`VERSION`,
+i.e., `0x01`); the sixth byte is an ASCII usage indicator (`"c"` for commit,
+`"t"` for tag, `"i"` for the issuance relation, `"p"` for the spend relation);
+and the seventh byte is an ASCII index digit.
 
 The rest of this section is organized as follows: {{parameters}} specifies the
 protocol parameters, commitment, and tagging functions; {{key-generation}}
@@ -611,8 +621,9 @@ and the credit balance `t = T_init`, and sends the commitment `c` to the Issuer.
 It also sends along a zero-knowledge proof of the following relation:
 
 ~~~
-Relation IssueRelation(c, T_init, ctx_iss):
+Relation IssueRelation(P, c, T_init, ctx_iss):
   Instance:
+    - P: Issuer public key
     - c: commitment, in F_q^32
     - T_init: agreed initial credit balance, in [1..2^(8*L)]
     - ctx_iss: issuance context, in F_q^ctx_len
@@ -626,16 +637,19 @@ Relation IssueRelation(c, T_init, ctx_iss):
 ~~~
 
 Let `"rata" || VERSION || "i0"` be the domain separation tag for this relation.
-The encoding of the instance is defined as `c || <T_init>_L || ctx_iss`.
+The encoding of the instance is defined as `PKDigest(P) || c || <T_init>_L ||
+ctx_iss`. Prepending `PKDigest(P)` adds zero proof bytes and binds the issuance
+proof to the intended Issuer, preventing cross-issuer proof transferability.
 
 ### Issue Request
 
 To request a VOLE-ACT token from the Issuer, the Client runs the following
-procedure.
+procedure using the Issuer's public key.
 
 ~~~~pseudocode
-IssueRequest(T_init, ctx_iss):
+IssueRequest(P, T_init, ctx_iss):
   Input:
+    - P: Issuer public key
     - T_init: initial credit balance, in [1..2^(8*L)]
     - ctx_iss: issuance context, in F_q^ctx_len
 
@@ -648,9 +662,9 @@ IssueRequest(T_init, ctx_iss):
     3. r  <- F_q^r_len
     4. c  := Com(nf, ctx_iss, T_init, r)
     5. pf_iss := VOLEitH.Prove(
-         IssueRelation,         // relation
-         (c, T_init, ctx_iss),  // instance
-         (nf, r),               // witness
+         IssueRelation,            // relation
+         (P, c, T_init, ctx_iss),  // instance
+         (nf, r),                  // witness
        )
     6. request := (c, pf_iss)
     7. pending_token := (nf, r, T_init, c)
@@ -659,12 +673,14 @@ IssueRequest(T_init, ctx_iss):
 
 ### Issue Response
 
-To issue a token, the Issuer runs the following procedure on the request, the
-trapdoor for its public key, and the agreed initial credit balance.
+To issue a token, the Issuer runs the following procedure on its public key,
+the trapdoor for its public key, the request, and the agreed initial credit
+balance.
 
 ~~~~pseudocode
-IssueResponse(td, request, T_init, ctx_iss):
+IssueResponse(P, td, request, T_init, ctx_iss):
   Input:
+    - P: Issuer public key
     - td: Issuer secret key
     - request: issuance request
     - T_init: initial credit balance, in [1..2^(8*L)]
@@ -677,8 +693,8 @@ IssueResponse(td, request, T_init, ctx_iss):
     1. if T_init not in [1..2^(8*L)]: return INVALID
     2. (c, pf_iss) := request  // commitment, issuance proof
     3. v := VOLEitH.Verify(
-         IssueRelation,         // relation
-         (c, T_init, ctx_iss),  // instance
+         IssueRelation,            // relation
+         (P, c, T_init, ctx_iss),  // instance
          pf_iss,
        )
     4. if v = 0: return INVALID
@@ -720,6 +736,17 @@ current state and the requested spend. The Issuer checks the proof and certifies
 the updated state; it is the responsibility of the caller to ensure `nf` has not
 been spent. The Issuer may also grant a refund `x'`, which it binds to the
 updated state via the tag ({{tag}}).
+
+The Client and Issuer also agree out of band on a 32-byte spend context
+`ctx_spend` in `F_q^32` (in MOLE, `SHA-256` of the encoded spend challenge;
+see {{PROTOCOLS}}). Passing `ctx_spend` as the `msg` input to `VOLEitH.Prove()`
+and `VOLEitH.Verify()` adds zero proof bytes; its fixed 32-byte length
+(alongside fixed-length `SpendRelation` instance encoding and 7-byte `R.DST`)
+avoids concatenation ambiguity ({{preliminaries}}). The resulting binding
+covers only what `ctx_spend` commits to: under a policy-scoped challenge with
+an empty `request_context` ({{PROTOCOLS}}), a spend remains a single-use bearer
+proof within that policy, whereas a request-bound challenge ties the spend to
+the specific request.
 
 The witness for the spend proof is the current state, the signature that
 certifies it, the updated state, and the carry bits for credit conservation
@@ -785,16 +812,17 @@ ctx_iss`.
 
 ### Spend Request
 
-To spend `d` credits from a token, the Client runs the following procedure using
-the Issuer's public key.
+To spend `d` credits from a token under spend context `ctx_spend`, the Client
+runs the following procedure using the Issuer's public key.
 
 ~~~~pseudocode
-SpendRequest(P, token, d, ctx_iss):
+SpendRequest(P, token, d, ctx_iss, ctx_spend):
   Input:
     - P: Issuer public key
     - token: the token to spend
     - d: credits to spend, in [2^(8*L)]
     - ctx_iss: issuance context, in F_q^ctx_len
+    - ctx_spend: spend context, in F_q^32
 
   Output:
     - (pending_spend, request): Client state and spend request, or INVALID
@@ -815,6 +843,7 @@ SpendRequest(P, token, d, ctx_iss):
           SpendRelation,                      // relation
           (P, nf, d, c', ctx_iss),            // instance
           (t, r, x, s, nf', t', r', k1, k2),  // witness
+          ctx_spend,                          // message
         )
     12. request := (nf, d, c', pf_spend)
     13. pending_spend := (nf', t', r', c')
@@ -829,16 +858,17 @@ an `8*L`-bit unsigned integer.
 ### Spend Response
 
 To process a spend, the Issuer runs the following procedure on its public key,
-the trapdoor for its public key, the request, the issuance context it expects,
-and the refund `x'` it grants.
+the trapdoor for its public key, the request, the issuance context and spend
+context it expects, and the refund `x'` it grants.
 
 ~~~~pseudocode
-SpendResponse(P, td, request, ctx_iss, x'):
+SpendResponse(P, td, request, ctx_iss, ctx_spend, x'):
   Input:
     - P: Issuer public key
     - td: Issuer secret key
     - request: spend request
     - ctx_iss: issuance context, in F_q^ctx_len
+    - ctx_spend: spend context, in F_q^32
     - x': granted refund, in [2^(8*L)]
 
   Output:
@@ -853,6 +883,7 @@ SpendResponse(P, td, request, ctx_iss, x'):
          SpendRelation,            // relation
          (P, nf, d, c', ctx_iss),  // instance
          pf_spend,
+         ctx_spend,                // message
        )
     5. if v = 0: return INVALID
     6. s' := UOV.DerivePreimage(td, Tag(c', x'))
@@ -906,8 +937,8 @@ minting and spending tokens itself, so VOLE-ACT does not remove deniability
 against the Issuer; what is lost relative to keyed-verification {{EC-ACT}} is
 non-transferability: any party holding `P` can verify to a third party that
 either the Issuer or a holder of a valid token under `P` produced the spend
-for `(nf, d, c', ctx_iss)`. Deployments that rely on keyed-verification
-non-transferability MUST account for this difference.
+for `(nf, d, c', ctx_iss)` under `ctx_spend`. Deployments that rely on
+keyed-verification non-transferability MUST account for this difference.
 
 VOLE-ACT also trades unconditional privacy for post-quantum unforgeability.
 Under idealized randomness, {{EC-ACT}} achieves information-theoretic
