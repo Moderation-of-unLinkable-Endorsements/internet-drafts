@@ -24,17 +24,17 @@ commitment is instantiated with  Keccak-p[800,12] .
 <!-- Generator version information:
   xml2rfc 3.35.0
     Python 3.14.10
-    ConfigArgParse 1.10.1
+    ConfigArgParse 1.10.2
     google-i18n-address 3.1.1
     intervaltree 3.2.1
     Jinja2 3.1.6
-    lxml 6.1.1
+    lxml 6.2.1
     natsort 8.4.0
-    platformdirs 4.14.7
+    platformdirs 4.14.9
     pycountry 24.6.1
-    PyYAML 6.0.3
-    requests 2.33.1
-    wcwidth 0.9.4
+    PyYAML 6.0.4
+    requests 2.34.2
+    wcwidth 0.9.6
 -->
 <link href="draft-authors-mole-vole-ihat.xml" rel="alternate" type="application/rfc+xml">
 <link href="#copyright" rel="license">
@@ -1050,11 +1050,11 @@ svg {
 <thead><tr>
 <td class="left">Internet-Draft</td>
 <td class="center">VOLE-IHAT</td>
-<td class="right">November 2026</td>
+<td class="right">December 2026</td>
 </tr></thead>
 <tfoot><tr>
 <td class="left">Zhang &amp; Patton</td>
-<td class="center">Expires 26 May 2027</td>
+<td class="center">Expires 8 June 2027</td>
 <td class="right">[Page]</td>
 </tr></tfoot>
 </table>
@@ -1067,12 +1067,12 @@ svg {
 <dd class="internet-draft">draft-authors-mole-vole-ihat-latest</dd>
 <dt class="label-published">Published:</dt>
 <dd class="published">
-<time datetime="2026-11-22" class="published">22 November 2026</time>
+<time datetime="2026-12-05" class="published">5 December 2026</time>
     </dd>
 <dt class="label-intended-status">Intended Status:</dt>
 <dd class="intended-status">Informational</dd>
 <dt class="label-expires">Expires:</dt>
-<dd class="expires"><time datetime="2027-05-26">26 May 2027</time></dd>
+<dd class="expires"><time datetime="2027-06-08">8 June 2027</time></dd>
 <dt class="label-authors">Authors:</dt>
 <dd class="authors">
 <div class="author">
@@ -1127,7 +1127,7 @@ commitment is instantiated with <code>Keccak-p[800,12]</code>.<a href="#section-
         time. It is inappropriate to use Internet-Drafts as reference
         material or to cite them other than as "work in progress."<a href="#section-boilerplate.1-3" class="pilcrow">¶</a></p>
 <p id="section-boilerplate.1-4">
-        This Internet-Draft will expire on 26 May 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
+        This Internet-Draft will expire on 8 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="copyright">
@@ -1280,8 +1280,8 @@ public key in the Anchor Set.<a href="#section-1-5" class="pilcrow">¶</a></p>
 <p id="section-1-6">VOLE-IHAT has significantly higher bandwidth cost compared to EC-IHAT:<a href="#section-1-6" class="pilcrow">¶</a></p>
 <ol start="1" type="1" class="normal type-1" id="section-1-7">
 <li id="section-1-7.1">
-          <p id="section-1-7.1.1">each Anchor public key is 45.5KB (this corresponds to the uov-Ip parameter
-set <span>[<a href="#UOV" class="cite xref">UOV</a>]</span>);<a href="#section-1-7.1.1" class="pilcrow">¶</a></p>
+          <p id="section-1-7.1.1">each Anchor public key is 45.5 KiB (46,591 bytes), corresponding to the
+uov-Ip parameter set <span>[<a href="#UOV" class="cite xref">UOV</a>]</span>;<a href="#section-1-7.1.1" class="pilcrow">¶</a></p>
 </li>
         <li id="section-1-7.2">
           <p id="section-1-7.2.1">the Client uploads 7.1KB during issuance; and<a href="#section-1-7.2.1" class="pilcrow">¶</a></p>
@@ -1466,7 +1466,7 @@ value <span class="bcp14">SHALL</span> be <code>64</code>.<a href="#section-5-3"
 <pre>
 KeyGen():
   Output:
-    - P: a public UOV map from F_q^n to F_q^m
+    - P: a public UOV map from F_q^n to F_q^m (retaining cpk for PKDigest(P))
     - td: a secret UOV trapdoor for P
 
   Steps:
@@ -1613,7 +1613,8 @@ IssueResponse(td, request, ctx_iss):
        )
     3. if v = 0: return INVALID
     4. s := UOV.DerivePreimage(td, t)
-    5. return s
+    5. if s = INVALID: return INVALID
+    6. return s
 </pre><a href="#section-5.3.2-2" class="pilcrow">¶</a>
 </div>
 </section>
@@ -1658,9 +1659,10 @@ FinalizeIssue(P, pending_token, s, ctx_iss, ctx_red):
 of a sequence of UOV public keys <code>P[0], ..., P[N-1]</code>. The Anchor Set <span class="bcp14">MUST NOT</span>
 be empty and <span class="bcp14">MUST NOT</span> have more than <code>MAX_ANCHORS</code> elements, that is, <code>0 &lt; N
 &lt;= MAX_ANCHORS</code>. They also agree on <code>challenge_digest</code>, which binds the
-redemption to the challenge that triggered it. It is computed from the
-Moderator's challenge as described in <span>[<a href="#EC-IHAT" class="cite xref">EC-IHAT</a>]</span>; this document treats
-it as an opaque byte string of length <code>32</code>.<a href="#section-5.4-1" class="pilcrow">¶</a></p>
+redemption to the challenge that triggered it. In MOLE, <code>challenge_digest</code> is
+computed as the 32-byte SHA-256 digest of the Moderator's encoded
+<code>RedemptionChallenge</code> (<span>[<a href="#PROTOCOLS" class="cite xref">PROTOCOLS</a>]</span>); this document treats it as an opaque
+byte string of length <code>32</code>.<a href="#section-5.4-1" class="pilcrow">¶</a></p>
 <p id="section-5.4-2">Let <code>i</code> in <code>[N]</code> be the index of the issuing Anchor. The witness for the
 redemption proof is the opening <code>r</code>, the signature <code>s</code>, and the selector vector
 <code>b</code> in <code>F_2^MAX_ANCHORS</code>, where <code>b[u] = 1</code> if <code>u = i</code> and <code>0</code> otherwise. The
@@ -1827,7 +1829,7 @@ zero-knowledge property of the VOLEitH proof system and the hiding property of
 our commitment. Both privacy properties hold even against malicious Moderators
 and malicious or colluding Anchors (within the anonymity set formed by the
 remaining honest Anchors in <code>P</code>).<a href="#section-6-2" class="pilcrow">¶</a></p>
-<p id="section-6-3">By contrast, one-more-unforgeability requires <strong>every</strong> public key in the
+<p id="section-6-3">By contrast, one-more-unforgeability requires every public key in the
 Moderator's Anchor Set <code>P[0..N-1]</code> to be honestly generated and uncompromised:
 because <code>RedeemRelation</code> hides which Anchor certified a redeemed token, a
 single rogue or compromised key in <code>P</code> allows its holder to mint arbitrarily
@@ -1836,9 +1838,12 @@ one-more-unforgeability in the random-oracle model for <code>Com()</code> reduce
 straight-line witness-extractability of VOLEitH, collision resistance (binding)
 of <code>Com()</code>, and the random-target one-more-UOV assumption (<span>[<a href="#PoMFRIT" class="cite xref">PoMFRIT</a>]</span>,
 Definition 8), with a factor-<code>N</code> (<code>N &lt;= MAX_ANCHORS = 64</code>, at most <code>6</code> bits)
-reduction loss on the one-more-UOV term. The one-more-UOV assumption is a
-stronger assumption than standard UOV (<span>[<a href="#UOV" class="cite xref">UOV</a>]</span>, Definition 2) that requires
-some scrutiny before we rely on it too heavily.<a href="#section-6-3" class="pilcrow">¶</a></p>
+reduction loss on the one-more-UOV term. Isolating issuance epochs by <code>ctx_iss</code>
+likewise relies on extracting valid <code>IssueRelation</code> witnesses during issuance
+so that a Client cannot obtain a signature on a commitment formed under a
+different <code>ctx_iss</code>. The one-more-UOV assumption is a stronger assumption than
+standard UOV (<span>[<a href="#UOV" class="cite xref">UOV</a>]</span>, Definition 2) that requires some scrutiny before we rely
+on it too heavily.<a href="#section-6-3" class="pilcrow">¶</a></p>
 <ul class="normal ulEmpty">
 <li class="normal ulEmpty" id="section-6-4.1">
           <p id="section-6-4.1.1">NOTE Here's a sketch of the reduction to one-more-UOV. The same idea seems to
@@ -1869,17 +1874,22 @@ queried. Because the <code>K + 1</code> nullifiers <code>nf_j</code> are distinc
 pairs <code>(nf_j, r_j) != (nf_k, r_k)</code> collide to the same <code>c_j = c_k</code>
 (breaking <code>Com()</code> binding), or the <code>K + 1</code> commitments <code>c_j</code> occupy <code>K + 1</code>
 distinct challenge slots <code>t[i_j]</code>, yielding <code>K + 1</code> valid UOV preimages
-after at most <code>K</code> calls to <code>DerivePreimage</code>.<a href="#section-6-4.1.4.3.1" class="pilcrow">¶</a></p>
+after at most <code>K</code> calls to <code>DerivePreimage</code>. (Because <code>P</code> is homogeneous
+quadratic, <code>P(0) = 0</code> holds trivially; the reduction requires every
+challenge target <code>t[i] != 0</code>, which holds except with probability at most
+<code>Q * 2^(-8*m)</code> for uniform targets in <code>F_q^m</code>.)<a href="#section-6-4.1.4.3.1" class="pilcrow">¶</a></p>
 </li>
           </ul>
 <p id="section-6-4.1.5">For an Anchor Set of <code>N &lt;= 64</code> honest Anchors, the reduction plants its
 challenge public key <code>P</code> at a uniformly chosen index <code>u* &lt;- [N]</code> and samples
 <code>(P[u], td[u]) &lt;- KeyGen()</code> for <code>u != u*</code> to answer their issuance queries
-directly. Because <code>RedeemRelation</code>'s prefix-orthogonality constraints force
-each extracted selector <code>b</code> to pick a unique index <code>u in [N]</code>, any run with
-no <code>Com()</code> collision in which total redemptions exceed total issuances across
-all <code>N</code> Anchors must overload at least one Anchor <code>u</code>, which equals <code>u*</code> with
-probability at least <code>1/N</code> (and does not affect UOV key-recovery security).<a href="#section-6-4.1.5" class="pilcrow">¶</a></p>
+directly. Because <code>RedeemRelation</code>'s parity constraints force each extracted
+selector <code>b</code> to pick a unique index <code>u in [N]</code>, any run with no <code>Com()</code>
+collision in which total redemptions exceed total issuances across all <code>N</code>
+Anchors must overload at least one Anchor <code>u</code>, which equals <code>u*</code> with
+probability at least <code>1/N</code>. This factor-<code>N</code> loss applies only to the
+one-more-unforgeability reduction; it does not reduce the hardness of
+recovering any individual Anchor's UOV secret key.<a href="#section-6-4.1.5" class="pilcrow">¶</a></p>
 </li>
       </ul>
 <ul class="normal ulEmpty">
@@ -1914,7 +1924,7 @@ adding the Anchor public key to the encoding of the instance, like we do for
 the redemption proof. (Likewise for VOLE-ACT.)<a href="#section-6-7.1.1" class="pilcrow">¶</a></p>
 </li>
       </ul>
-<div id="choice-of-keccak-p80012">
+<div id="kp800-choice">
 <section id="section-6.1">
         <h3 id="name-choice-of-keccak-p80012">
 <a href="#section-6.1" class="section-number selfRef">6.1. </a><a href="#name-choice-of-keccak-p80012" class="section-name selfRef">Choice of <code>Keccak-p[800,12]</code></a>
@@ -1929,6 +1939,12 @@ or <code>2^112</code> quantum (Grover) evaluations of <code>KP800^{-1}</code> (a
 bits, i.e., <code>~2^80</code> quantum evaluations per forged single-use token, if
 <code>nf_len</code> were increased to <code>32</code> bytes per <a href="#commitment" class="auto internal xref">Section 5.2</a>), without exposing any
 Anchor secret key.<a href="#section-6.1-1" class="pilcrow">¶</a></p>
+<p id="section-6.1-2">As in <span>[<a href="#VOLE-ACT" class="cite xref">VOLE-ACT</a>]</span>, the tighter bottleneck on privacy is the opening length
+<code>r_len = 16</code> bytes (<code>128</code> bits): testing whether an issuance commitment matches
+a redeemed <code>(nf, ctx_iss, ctx_red)</code> by searching over <code>r</code> takes <code>2^128</code>
+classical or <code>2^64</code> quantum (Grover) evaluations of <code>Com()</code>. Because each
+honest token embeds a fresh uniform nullifier <code>nf</code>, every commitment is
+uniquely salted, preventing cross-token multi-target speedup across <code>K</code> tokens.<a href="#section-6.1-2" class="pilcrow">¶</a></p>
 </section>
 </div>
 </section>
@@ -1964,10 +1980,6 @@ Anchor secret key.<a href="#section-6.1-1" class="pilcrow">¶</a></p>
         <dd>
 <span class="refAuthor">National Institute of Standards and Technology (NIST)</span>, <span class="refTitle">"SHA-3 Standard: Permutation-Based Hash and Extendable-Output Functions"</span>, <span class="seriesInfo">FIPS PUB 202</span>, <time datetime="2015-08" class="refDate">August 2015</time>, <span>&lt;<a href="https://doi.org/10.6028/NIST.FIPS.202">https://doi.org/10.6028/NIST.FIPS.202</a>&gt;</span>. </dd>
 <dd class="break"></dd>
-<dt id="MAYO">[MAYO]</dt>
-        <dd>
-<span class="refAuthor">Beullens, W.</span>, <span class="refAuthor">Campos, F.</span>, <span class="refAuthor">Celi, S.</span>, <span class="refAuthor">Hess, B.</span>, and <span class="refAuthor">M. J. Kannwischer</span>, <span class="refTitle">"MAYO: Practical Post-Quantum Signatures from Oil-and-Vinegar Maps"</span>, <span class="seriesInfo">NIST PQC Additional Digital Signatures Round 3 Submission</span>, <time datetime="2026-08-31" class="refDate">31 August 2026</time>, <span>&lt;<a href="https://csrc.nist.gov/csrc/media/Projects/pqc-dig-sig/documents/mayo_specification.pdf">https://csrc.nist.gov/csrc/media/Projects/pqc-dig-sig/documents/mayo_specification.pdf</a>&gt;</span>. </dd>
-<dd class="break"></dd>
 <dt id="RFC2119">[RFC2119]</dt>
         <dd>
 <span class="refAuthor">Bradner, S.</span>, <span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <span class="seriesInfo">DOI 10.17487/RFC2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc2119">https://www.rfc-editor.org/rfc/rfc2119</a>&gt;</span>. </dd>
@@ -2000,6 +2012,10 @@ Anchor secret key.<a href="#section-6.1-1" class="pilcrow">¶</a></p>
 <dt id="PoMFRIT">[PoMFRIT]</dt>
         <dd>
 <span class="refAuthor">Baum, C.</span>, <span class="refAuthor">Beckmann, M.</span>, <span class="refAuthor">Beullens, W.</span>, <span class="refAuthor">Mukherjee, S.</span>, and <span class="refAuthor">C. Rechberger</span>, <span class="refTitle">"Concretely Efficient Blind Signatures Based on VOLE-in-the-Head Proofs and the MAYO Trapdoor"</span>, <span class="seriesInfo">Cryptology ePrint Archive Paper 2026/109</span>, <time datetime="2026" class="refDate">2026</time>, <span>&lt;<a href="https://eprint.iacr.org/2026/109">https://eprint.iacr.org/2026/109</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="PROTOCOLS">[PROTOCOLS]</dt>
+        <dd>
+<span class="refAuthor">Schlesinger, S.</span>, <span class="refAuthor">Jackson, D.</span>, and <span class="refAuthor">T. Meunier</span>, <span class="refTitle">"MOLE Protocols"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-jms-mole-protocols-01</span>, <time datetime="2026-11-02" class="refDate">2 November 2026</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01">https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01</a>&gt;</span>. </dd>
 <dd class="break"></dd>
 <dt id="RFC9474">[RFC9474]</dt>
         <dd>

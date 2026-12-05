@@ -5,8 +5,8 @@
 Network Working Group                                           T. Zhang
 Internet-Draft                University of Illinois at Urbana-Champaign
 Intended status: Informational                                 C. Patton
-Expires: 26 May 2027                                          Cloudflare
-                                                        22 November 2026
+Expires: 8 June 2027                                          Cloudflare
+                                                         5 December 2026
 
 
                                VOLE-IHAT
@@ -52,7 +52,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 26 May 2027.
+   This Internet-Draft will expire on 8 June 2027.
 
 Copyright Notice
 
@@ -131,8 +131,8 @@ Table of Contents
    VOLE-IHAT has significantly higher bandwidth cost compared to EC-
    IHAT:
 
-   1.  each Anchor public key is 45.5KB (this corresponds to the uov-Ip
-       parameter set [UOV]);
+   1.  each Anchor public key is 45.5 KiB (46,591 bytes), corresponding
+       to the uov-Ip parameter set [UOV];
 
    2.  the Client uploads 7.1KB during issuance; and
 
@@ -288,7 +288,7 @@ Table of Contents
 
    KeyGen():
      Output:
-       - P: a public UOV map from F_q^n to F_q^m
+       - P: a public UOV map from F_q^n to F_q^m (retaining cpk for PKDigest(P))
        - td: a secret UOV trapdoor for P
 
      Steps:
@@ -410,7 +410,8 @@ Table of Contents
           )
        3. if v = 0: return INVALID
        4. s := UOV.DerivePreimage(td, t)
-       5. return s
+       5. if s = INVALID: return INVALID
+       6. return s
 
 5.3.3.  Finalization
 
@@ -441,9 +442,10 @@ Table of Contents
    Anchor Set MUST NOT be empty and MUST NOT have more than MAX_ANCHORS
    elements, that is, 0 < N <= MAX_ANCHORS.  They also agree on
    challenge_digest, which binds the redemption to the challenge that
-   triggered it.  It is computed from the Moderator's challenge as
-   described in [EC-IHAT]; this document treats it as an opaque byte
-   string of length 32.
+   triggered it.  In MOLE, challenge_digest is computed as the 32-byte
+   SHA-256 digest of the Moderator's encoded RedemptionChallenge
+   ([PROTOCOLS]); this document treats it as an opaque byte string of
+   length 32.
 
    Let i in [N] be the index of the issuing Anchor.  The witness for the
    redemption proof is the opening r, the signature s, and the selector
@@ -583,8 +585,8 @@ Table of Contents
    (within the anonymity set formed by the remaining honest Anchors in
    P).
 
-   By contrast, one-more-unforgeability requires *every* public key in
-   the Moderator's Anchor Set P[0..N-1] to be honestly generated and
+   By contrast, one-more-unforgeability requires every public key in the
+   Moderator's Anchor Set P[0..N-1] to be honestly generated and
    uncompromised: because RedeemRelation hides which Anchor certified a
    redeemed token, a single rogue or compromised key in P allows its
    holder to mint arbitrarily many valid tokens without attribution.
@@ -593,7 +595,10 @@ Table of Contents
    extractability of VOLEitH, collision resistance (binding) of Com(),
    and the random-target one-more-UOV assumption ([PoMFRIT], Definition
    8), with a factor-N (N <= MAX_ANCHORS = 64, at most 6 bits) reduction
-   loss on the one-more-UOV term.  The one-more-UOV assumption is a
+   loss on the one-more-UOV term.  Isolating issuance epochs by ctx_iss
+   likewise relies on extracting valid IssueRelation witnesses during
+   issuance so that a Client cannot obtain a signature on a commitment
+   formed under a different ctx_iss.  The one-more-UOV assumption is a
    stronger assumption than standard UOV ([UOV], Definition 2) that
    requires some scrutiny before we rely on it too heavily.
 
@@ -627,17 +632,23 @@ Table of Contents
          != (nf_k, r_k) collide to the same c_j = c_k (breaking Com()
          binding), or the K + 1 commitments c_j occupy K + 1 distinct
          challenge slots t[i_j], yielding K + 1 valid UOV preimages
-         after at most K calls to DerivePreimage.
+         after at most K calls to DerivePreimage.  (Because P is
+         homogeneous quadratic, P(0) = 0 holds trivially; the reduction
+         requires every challenge target t[i] != 0, which holds except
+         with probability at most Q * 2^(-8*m) for uniform targets in
+         F_q^m.)
 
       For an Anchor Set of N <= 64 honest Anchors, the reduction plants
       its challenge public key P at a uniformly chosen index u* <- [N]
       and samples (P[u], td[u]) <- KeyGen() for u != u* to answer their
-      issuance queries directly.  Because RedeemRelation's prefix-
-      orthogonality constraints force each extracted selector b to pick
-      a unique index u in [N], any run with no Com() collision in which
-      total redemptions exceed total issuances across all N Anchors must
+      issuance queries directly.  Because RedeemRelation's parity
+      constraints force each extracted selector b to pick a unique index
+      u in [N], any run with no Com() collision in which total
+      redemptions exceed total issuances across all N Anchors must
       overload at least one Anchor u, which equals u* with probability
-      at least 1/N (and does not affect UOV key-recovery security).
+      at least 1/N.  This factor-N loss applies only to the one-more-
+      unforgeability reduction; it does not reduce the hardness of
+      recovering any individual Anchor's UOV secret key.
 
       NOTE We previously looked at an alternative to the outer
       commitment in which c was "tagged" with issuance context x via
@@ -680,6 +691,14 @@ Table of Contents
    increased to 32 bytes per Section 5.2), without exposing any Anchor
    secret key.
 
+   As in [VOLE-ACT], the tighter bottleneck on privacy is the opening
+   length r_len = 16 bytes (128 bits): testing whether an issuance
+   commitment matches a redeemed (nf, ctx_iss, ctx_red) by searching
+   over r takes 2^128 classical or 2^64 quantum (Grover) evaluations of
+   Com().  Because each honest token embeds a fresh uniform nullifier
+   nf, every commitment is uniquely salted, preventing cross-token
+   multi-target speedup across K tokens.
+
 7.  IANA Considerations
 
    This document has no IANA actions.
@@ -705,13 +724,6 @@ Table of Contents
               "SHA-3 Standard: Permutation-Based Hash and Extendable-
               Output Functions", FIPS PUB 202, August 2015,
               <https://doi.org/10.6028/NIST.FIPS.202>.
-
-   [MAYO]     Beullens, W., Campos, F., Celi, S., Hess, B., and M. J.
-              Kannwischer, "MAYO: Practical Post-Quantum Signatures from
-              Oil-and-Vinegar Maps", NIST PQC Additional Digital
-              Signatures Round 3 Submission, 31 August 2026,
-              <https://csrc.nist.gov/csrc/media/Projects/pqc-dig-
-              sig/documents/mayo_specification.pdf>.
 
    [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
               Requirement Levels", BCP 14, RFC 2119,
@@ -745,6 +757,13 @@ Table of Contents
               Based on VOLE-in-the-Head Proofs and the MAYO Trapdoor",
               Cryptology ePrint Archive Paper 2026/109, 2026,
               <https://eprint.iacr.org/2026/109>.
+
+   [PROTOCOLS]
+              Schlesinger, S., Jackson, D., and T. Meunier, "MOLE
+              Protocols", Work in Progress, Internet-Draft, draft-jms-
+              mole-protocols-01, 2 November 2026,
+              <https://datatracker.ietf.org/doc/html/draft-jms-mole-
+              protocols-01>.
 
    [RFC9474]  Denis, F., Jacobs, F., and C. A. Wood, "RSA Blind
               Signatures", RFC 9474, DOI 10.17487/RFC9474, October 2023,
