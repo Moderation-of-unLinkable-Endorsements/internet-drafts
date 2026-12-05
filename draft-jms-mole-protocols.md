@@ -234,7 +234,12 @@ Finalize                          |
 {: #fig-endorsement-flow title="Endorsement grant and redemption"}
 
 The endorsement type determines how many exchanges are needed and the message
-at each step.
+at each step. An endorsement type's grant may require multiple exchanges (for
+example, {{ec-ihat}} uses two HTTP exchanges because the Anchor speaks first)
+or a single request/response exchange (two-move protocols where the Client
+speaks first, sending one or more issuance requests and receiving signatures in
+one HTTP `POST`). Both patterns use the same grant media types ({{iana}}), with
+the endorsement type defining the binary request and response formats.
 
 Every endorsement protocol defines a `Redemption` structure, sent with the
 issuance request in Redeem & Issue ({{credential-protocols}}).
@@ -1247,6 +1252,39 @@ to different Clients partitions them ({{ARCHITECTURE}}).
 The serialization, for instance JSON or CBOR, is to be defined with the
 configuration's authentication and consistency checks. In JSON, `bstr`
 values are unpadded base64url strings.
+
+## Large Public Keys and Post-Quantum Anchor Sets {#pq-anchor-sets}
+
+{{ec-ihat}} inlines 33-byte elliptic-curve public keys directly in
+`anchor-set`, which remains compact for dozens of Anchors. Post-quantum
+endorsement types can have much larger keys: for example, a UOV (`uov-Ip`)
+compact public key is 45.5 KiB (46,591 bytes) raw, so inlining 64 such keys in
+JSON Moderator configuration takes roughly 4 MB of base64url JSON per issuance
+epoch (and more when overlapping epochs are published).
+
+Future endorsement registrations with large public keys can instead reference
+keys in `anchor-set` by a fixed-length 32-byte collision-resistant digest
+(roughly 2.8 KB of base64url JSON for 64 Anchors), allowing Clients to cache
+immutable key bytes independently across epochs and Moderators while keeping
+exact key binding and ordering in the Moderator's configuration.
+
+Digest-referenced Anchor Sets introduce two deployment hazards that
+implementations need to handle carefully:
+
+* Negative-cache (`N - 1` cache-miss) oracle: a Client already holds its
+  issuing Anchor's public key `P[i]` from the Grant exchange. If the Client
+  fetches only uncached keys in `anchor-set` by digest at redemption time, it
+  requests the `N - 1` other keys and omits `P[i]`, leaking the issuing Anchor
+  by omission.
+
+* Per-Anchor-origin fetches: fetching public keys directly from each Anchor's
+  origin exposes IP and timing metadata, introduces `N`-way availability
+  fragility (a single unreachable Anchor stalls redemption), and incurs about
+  2.8 MiB (3 MB) of cold-load downloads before redemption for a 64-Anchor set.
+
+Proactively populating key caches from a shared consistency mirror or bundled
+key directory avoids both the negative-cache leak and per-Anchor fetch stalls
+({{ARCHITECTURE}}).
 
 TODO: define how a Client discovers the configuration URI, and the
 configuration media type, together with the serialization.
