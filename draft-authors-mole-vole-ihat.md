@@ -340,10 +340,12 @@ VOLE-IHAT also fixes the following parameters, named as in {{VOLE-ACT}}:
 > TODO Make all of these algorithms deterministic, passing any randomness they
 > would generate as input. This will make it easier to generate test vectors.
 
-A global constant `VERSION` in `F_q` is defined. Its value SHALL be `0`. This
-constant is used for domain separation and is meant to be kept in sync with
-revisions to this document. The template for domain separation is the same as
-{{VOLE-ACT}}.
+A global constant `VERSION` in `F_q` is defined. Its value SHALL be `1` (bumped
+from `0` in earlier `vole-mole` prototypes due to the wire-breaking issuance
+binding below). This constant is used for domain separation and is meant to be
+kept in sync with revisions to this document. The template for domain
+separation is the same as {{VOLE-ACT}} (with protocol identifier `"mous"` and
+usage indicators `"c"`, `"i"`, and `"r"`).
 
 A global constant `MAX_ANCHORS` defines the maximum size of an Anchor Set. Its
 value SHALL be `64`.
@@ -406,8 +408,9 @@ During issuance the Client proves knowledge of an opening of the commitment `t`
 that binds `t` to the issuance context observed by the Anchor:
 
 ~~~~
-Relation IssueRelation(t, ctx_iss):
+Relation IssueRelation(P, t, ctx_iss):
   Instance:
+    - P: Anchor public key
     - t: commitment, in F_q^m
     - ctx_iss: issuance context, in F_q^ctx_len
 
@@ -420,8 +423,10 @@ Relation IssueRelation(t, ctx_iss):
     - t = Com(nf, ctx_iss, ctx_red, r)
 ~~~~
 
-Let `"mous" || VERSION || "i0"` be the domain separation tag for this instance.
-The encoding of the instance is defined as `t || ctx_iss`.
+Let `"mous" || VERSION || "i0"` be the domain separation tag for this relation.
+The encoding of the instance is defined as `PKDigest(P) || t || ctx_iss`.
+Prepending `PKDigest(P)` adds zero proof bytes and binds the issuance proof to
+the intended Anchor, preventing cross-Anchor proof transferability.
 
 > TODO Expand `Com()` into a set of polynomial constraints. An optimization
 > that will be important for practice is to commit intermediate states of the
@@ -430,17 +435,17 @@ The encoding of the instance is defined as `t || ctx_iss`.
 ### Issue Request
 
 To request a VOLE-IHAT token from an Anchor, the Client runs the following
-procedure.
+procedure using the Anchor's public key.
 
 ~~~~pseudocode
-IssueRequest(ctx_iss, ctx_red):
+IssueRequest(P, ctx_iss, ctx_red):
   Input:
+    - P: Anchor public key
     - ctx_iss: issuance context, in F_q^ctx_len
     - ctx_red: redemption context, in F_q^ctx_len
 
   Output:
-    - pending_token: Client state
-    - request: issuance request
+    - (pending_token, request): Client state and issuance request
 
   Steps:
     1. nf <- F_q^nf_len
@@ -448,7 +453,7 @@ IssueRequest(ctx_iss, ctx_red):
     3. t  := Com(nf, ctx_iss, ctx_red, r)
     4. pf_iss := VOLEitH.Prove(
          IssueRelation,     // relation
-         (t, ctx_iss),      // instance
+         (P, t, ctx_iss),   // instance
          (nf, r, ctx_red),  // witness
        )
     5. request := (t, pf_iss)
@@ -458,12 +463,13 @@ IssueRequest(ctx_iss, ctx_red):
 
 ### Issue Response
 
-To issue a token, the Anchor runs the following procedure on the request, the
-trapdoor for its public key, and the issuance context.
+To issue a token, the Anchor runs the following procedure on its public key,
+the trapdoor for its public key, the request, and the issuance context.
 
 ~~~~pseudocode
-IssueResponse(td, request, ctx_iss):
+IssueResponse(P, td, request, ctx_iss):
   Input:
+    - P: Anchor public key
     - td: Anchor secret key
     - request: issuance request
     - ctx_iss: issuance context, in F_q^ctx_len
@@ -474,8 +480,8 @@ IssueResponse(td, request, ctx_iss):
   Steps:
     1. (t, pf_iss) := request  // commitment, issuance proof
     2. v := VOLEitH.Verify(
-         IssueRelation,  // relation
-         (t, ctx_iss),   // instance
+         IssueRelation,    // relation
+         (P, t, ctx_iss),  // instance
          pf_iss,
        )
     3. if v = 0: return INVALID
@@ -776,10 +782,6 @@ on it too heavily.
 > For VOLE-IHAT, the cost of this would be an additional hash evaluation in the
 > circuit. For VOLE-ACT, we would just need to add a salt to `Tag()`, which
 > adds a little bit to the witness.
-
-> NOTE Nothing ties the issuance of a token to the Anchor. We could consider
-> adding the Anchor public key to the encoding of the instance, like we do for
-> the redemption proof. (Likewise for VOLE-ACT.)
 
 ## Choice of `Keccak-p[800,12]` {#kp800-choice}
 
