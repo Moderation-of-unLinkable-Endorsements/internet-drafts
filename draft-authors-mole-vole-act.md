@@ -1020,7 +1020,7 @@ Ideal-permutation preimage and collision bounds do not imply generic
 random-oracle indifferentiability up to the output length: indifferentiability
 of truncated feed-forward still depends on the fixed constant bits `B` in
 `state` (`B = 160` bits in `VOLE-ACT` `Com()`, rising to `288` bits for a fixed
-16-byte `ctx_iss`; the margin is tighter in VOLE-IHAT where `B = 96`). In
+16-byte `ctx_iss`). In
 addition, single-call truncated feed-forward over 12-round `Keccak-p[800,12]`
 does not automatically inherit the sponge security analysis of {{MiniSHAKE}} --
 for example, 12-round zero-sum distinguishers on `Keccak-p[800,12]` survive

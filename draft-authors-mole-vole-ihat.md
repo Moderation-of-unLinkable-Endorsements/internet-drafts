@@ -214,9 +214,9 @@ VOLE-IHAT has significantly higher bandwidth cost compared to EC-IHAT:
 1. each Anchor public key is 45.5 KiB (46,591 bytes), corresponding to the
    uov-Ip parameter set {{UOV}};
 
-1. the Client uploads about 7.6 KB during issuance (under FAEST-EM-128f); and
+1. the Client uploads about 7.3 KB during issuance (under FAEST-EM-128f); and
 
-1. the Client uploads about 8.9 KB during redemption for an Anchor Set of up to
+1. the Client uploads about 12.9 KB during redemption for an Anchor Set of up to
    64 Anchors (under FAEST-EM-128f).
 
 > NOTE(tnyuzg) We might be able to reduce the size of both VOLEitH proofs (one
@@ -264,22 +264,26 @@ computed by hashing the message to be signed. The UOV secret key is a trapdoor
 for `P` that can be used to efficiently sample signatures for a given target.
 
 Issuance binds a token to an issuance context `ctx_iss` agreed upon by the
-Client, Anchor, and Moderator, and a redemption context `ctx_red` agreed upon
-by the Client and Moderator {{EC-IHAT}}. The protocol commits to both
-contexts during issuance: the Anchor verifies the `ctx_iss` binding during
-issuance, and the Moderator verifies both the `ctx_iss` and `ctx_red` binding
-during redemption. Note that VOLE-IHAT constrains how these values are chosen
-compared to {{EC-IHAT}}; see {{commitment}} for details.
+Client, Anchor, and Moderator, while deferring the redemption context `ctx_red`
+(agreed upon by the Client and Moderator) until redemption {{EC-IHAT}}. At
+issuance, the Client commits to a random nullifier-derivation key `nf_key` and
+`ctx_iss`, and the Anchor verifies the `ctx_iss` binding. At redemption, the
+Client derives a context-specific nullifier `nf = Derive(nf_key, ctx_red)` and
+proves both equations in zero knowledge. Deferring `ctx_red` allows a single
+token to be redeemed unlinkably across multiple Moderators with distinct
+`ctx_red` values while enforcing single use per `ctx_red`. Note that VOLE-IHAT
+constrains how `ctx_iss` and `ctx_red` are chosen compared to {{EC-IHAT}}; see
+{{commitment}} and {{late-binding-security}} for details.
 
 The issuance protocol is as follows:
 
 > TODO(cjpatton) Add an illustration of the issuance flow.
 
-1. The Client constructs a commitment `t = Com(nf, ctx_iss, ctx_red, r)` to a
-   nullifier `nf` and the intended issuance and redemption context, where `r`
-   is the opening. It also constructs a VOLEitH proof `pf_iss` of knowledge of
-   the `nf, r, ctx_red` from which `t` was computed, then sends `t, pf_iss` to
-   the Anchor.
+1. The Client constructs a commitment `t = Com(nf_key, ctx_iss, r)` to a
+   nullifier-derivation key `nf_key` and the issuance context `ctx_iss`, where
+   `r` is the opening. It also constructs a VOLEitH proof `pf_iss` of knowledge
+   of `(r, nf_key)` from which `t` was computed, then sends `t, pf_iss` to the
+   Anchor.
 
 1. The Anchor verifies `pf_iss`, samples a solution `s` to `P(s) = t`, then
    sends `s` to the Client.
@@ -291,29 +295,29 @@ difference is that the Anchor observes the signature `s` in plaintext. To
 ensure unlinkability, the Client must hide the signature from the Moderator
 during redemption.
 
-Let `P[0], ..., P[N-1]` denote the Anchor Set. To redeem a token, the Client
-presents the nullifier in plaintext along with a VOLEitH proof of knowledge of
-`i, s, r` for which `P[i](s) = t` without revealing `i`. In order to prove this
-statement with VOLEitH, we need to express it as a system of constraints over
-`F_q`.
+Let `P[0], ..., P[N-1]` denote the Anchor Set. To redeem a token under
+`ctx_red`, the Client derives `nf = Derive(nf_key, ctx_red)` and presents `nf`
+in plaintext along with a VOLEitH proof of knowledge of `i, r, nf_key, s` for
+which `P[i](s) = Com(nf_key, ctx_iss, r)` and `nf = Derive(nf_key, ctx_red)`
+without revealing `i` or `nf_key`. In order to prove this statement with
+VOLEitH, we need to express it as a system of constraints over `F_q`.
 
 The idea is to extend the witness with a "selector" vector of bits `b` for
 which `b[u] = 1` if `u = i` and `0` otherwise. The constraints then check that
-the public key selected by `b` maps `s` to `Com(nf, ctx_iss, ctx_red, r)` and
-that `b` is the indicator vector of a single Anchor. See {{redemption}} for
-details.
+the public key selected by `b` maps `s` to `Com(nf_key, ctx_iss, r)`, that
+`nf = Derive(nf_key, ctx_red)`, and that `b` is the indicator vector of a
+single Anchor. See {{redemption}} for details.
 
-The commitment `Com()` is instantiated with a single evaluation of the
+Both `Com()` and `Derive()` are instantiated with a single evaluation of the
 `Keccak-p[800,12]` permutation {{FIPS202}}. Similar to TurboSHAKE {{?RFC9861}},
 this parameterization of Keccak uses half as many rounds as SHA-3. However, its
 state is also half the size of the state used by either SHA-3 or TurboSHAKE.
 This helps reduce the size of the VOLEitH proof. See {{security}} for
 justification.
 
-> NOTE We can add multishow and late binding of redemption context by adding
-> another hash evaluation to the redemption proof. Basically, we would use
-> `Keccak-p[800,12]` to construct a PRF from which we derive the nullifier as
-> PRF(K, red_ctx) where K is a key committed to during issuance. See [issue
+> NOTE Per-context multishow redemption (spending a token up to a Moderator-set
+> limit under the same `ctx_red`) can be added by incorporating a bounded
+> counter into `Derive()` and proving its range in `RedeemRelation`. See [issue
 > 45](https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/45).
 
 # Preliminaries {#preliminaries}
@@ -327,6 +331,9 @@ document, let `n=119`, `m=45`, and `q=2^8`.
 VOLE-IHAT also fixes the following parameters, named as in {{VOLE-ACT}}:
 
 - `nf_len`: the nullifier length in bytes. Its value SHALL be `32`.
+
+- `nf_key_len`: the nullifier-derivation key length in bytes. Its value SHALL
+  be `32`.
 
 - `r_len`: the commitment opening length in bytes. Its value SHALL be `24`.
 
@@ -345,7 +352,7 @@ from `0` in earlier `vole-mole` prototypes due to the wire-breaking issuance
 binding and commitment changes below). This constant is used for domain
 separation and is meant to be kept in sync with revisions to this document. The
 template for domain separation is the same as {{VOLE-ACT}} (with protocol
-identifier `"mous"` and usage indicators `"c"`, `"i"`, and `"r"`).
+identifier `"mous"` and usage indicators `"c"`, `"d"`, `"i"`, and `"r"`).
 
 A global constant `MAX_ANCHORS` defines the maximum size of an Anchor Set. Its
 value SHALL be `64`.
@@ -367,19 +374,19 @@ KeyGen():
     4. return (P, td)
 ~~~~
 
-## Commitment {#commitment}
+## Commitment and Nullifier Derivation {#commitment}
 
-A VOLE-IHAT token commits the Client to a nullifier, an issuance context, and a
-redemption context using `Keccak-p[800,12]` with truncated permutation
-feed-forward (analogous to Davies-Meyer). The commitment is generated by
-sampling a randomizer `r <- F_q^r_len` and running the following procedure:
+A VOLE-IHAT token commits the Client to a secret nullifier-derivation key
+`nf_key` and an issuance context `ctx_iss`, and derives a per-context nullifier
+at redemption from `nf_key` and `ctx_red`. Both `Com()` and `Derive()` use
+`Keccak-p[800,12]` with truncated permutation feed-forward (analogous to
+Davies-Meyer):
 
 ~~~~pseudocode
-Com(nf, ctx_iss, ctx_red, r):
+Com(nf_key, ctx_iss, r):
   Input:
-    - nf: the nullifier, in F_q^nf_len
+    - nf_key: nullifier-derivation key, in F_q^nf_key_len
     - ctx_iss: issuance context, in F_q^ctx_len
-    - ctx_red: redemption context, in F_q^ctx_len
     - r: the commitment opening, in F_q^r_len
 
   Output:
@@ -387,23 +394,40 @@ Com(nf, ctx_iss, ctx_red, r):
 
   Steps:
     1. state := "mous" || VERSION || "c0" || r || 0^1 ||
-                ctx_iss || ctx_red || nf || 0^4
+                ctx_iss || nf_key || 0^20
     2. t := (KP800(state) XOR state)[0..m]
     3. return t
+
+Derive(nf_key, ctx_red):
+  Input:
+    - nf_key: nullifier-derivation key, in F_q^nf_key_len
+    - ctx_red: redemption context, in F_q^ctx_len
+
+  Output:
+    - nf: the derived nullifier, in F_q^nf_len
+
+  Steps:
+    1. state := "mous" || VERSION || "d0" || nf_key || 0^1 ||
+                ctx_red || 0^44
+    2. nf := (KP800(state) XOR state)[0..nf_len]
+    3. return nf
 ~~~~
 
-For the fixed parameters above (`r_len = 24`, `ctx_len = 16`, `nf_len = 32`),
-`state` is `100` bytes: `DST (7) || r (24) || 0^1 (1) || ctx_iss (16) ||
-ctx_red (16) || nf (32) || 0^4 (4)`, with `0^1` aligning `ctx_iss` at byte
-`32` and `0^4` padding to `100` bytes so that one evaluation of the permutation
-suffices. `nf_len` is `32` bytes (matching {{EC-IHAT}}), while `ctx_len` is
-fixed at `16` bytes (whereas {{EC-IHAT}} allows arbitrary byte strings; callers
-with longer contexts can hash and truncate them to `16` bytes).
+For the fixed parameters above (`r_len = 24`, `ctx_len = 16`,
+`nf_key_len = 32`, `nf_len = 32`), both states are `100` bytes so that a single
+permutation evaluation suffices for each: `DST (7) || r (24) || 0^1 (1) ||
+ctx_iss (16) || nf_key (32) || 0^20 (20)` for `Com()` (with `0^1` aligning
+`ctx_iss` at byte `32`), and `DST (7) || nf_key (32) || 0^1 (1) || ctx_red (16)
+|| 0^44 (44)` for `Derive()` (with `0^1` aligning `ctx_red` at byte `40`, a
+4-byte `Keccak-p[800]` lane boundary). `nf_len` is `32` bytes (matching
+{{EC-IHAT}}), while `ctx_len` is fixed at `16` bytes (whereas {{EC-IHAT}}
+allows arbitrary byte strings; callers with longer contexts can hash and
+truncate them to `16` bytes).
 
 ## Issuance
 
-During issuance the Client proves knowledge of an opening of the commitment `t`
-that binds `t` to the issuance context observed by the Anchor:
+During issuance the Client proves knowledge of an opening `(r, nf_key)` of the
+commitment `t` that binds `t` to the issuance context observed by the Anchor:
 
 ~~~~
 Relation IssueRelation(P, t, ctx_iss):
@@ -413,12 +437,11 @@ Relation IssueRelation(P, t, ctx_iss):
     - ctx_iss: issuance context, in F_q^ctx_len
 
   Witness:
-    - nf: nullifier, in F_q^nf_len
     - r: commitment opening, in F_q^r_len
-    - ctx_red: redemption context, in F_q^ctx_len
+    - nf_key: nullifier-derivation key, in F_q^nf_key_len
 
   Constraints:
-    - t = Com(nf, ctx_iss, ctx_red, r)
+    - t = Com(nf_key, ctx_iss, r)
 ~~~~
 
 Let `"mous" || VERSION || "i0"` be the domain separation tag for this relation.
@@ -436,26 +459,25 @@ To request a VOLE-IHAT token from an Anchor, the Client runs the following
 procedure using the Anchor's public key.
 
 ~~~~pseudocode
-IssueRequest(P, ctx_iss, ctx_red):
+IssueRequest(P, ctx_iss):
   Input:
     - P: Anchor public key
     - ctx_iss: issuance context, in F_q^ctx_len
-    - ctx_red: redemption context, in F_q^ctx_len
 
   Output:
     - (pending_token, request): Client state and issuance request
 
   Steps:
-    1. nf <- F_q^nf_len
-    2. r  <- F_q^r_len
-    3. t  := Com(nf, ctx_iss, ctx_red, r)
+    1. nf_key <- F_q^nf_key_len
+    2. r      <- F_q^r_len
+    3. t      := Com(nf_key, ctx_iss, r)
     4. pf_iss := VOLEitH.Prove(
-         IssueRelation,     // relation
-         (P, t, ctx_iss),   // instance
-         (nf, r, ctx_red),  // witness
+         IssueRelation,    // relation
+         (P, t, ctx_iss),  // instance
+         (r, nf_key),      // witness
        )
     5. request := (t, pf_iss)
-    6. pending_token := (nf, r)
+    6. pending_token := (nf_key, r)
     7. return (pending_token, request)
 ~~~~
 
@@ -494,21 +516,20 @@ To complete token issuance, the Client runs the following procedure using the
 Anchor's public key.
 
 ~~~~pseudocode
-FinalizeIssue(P, pending_token, s, ctx_iss, ctx_red):
+FinalizeIssue(P, pending_token, s, ctx_iss):
   Input:
     - P: Anchor public key
     - pending_token: Client state
     - s: Anchor signature, in F_q^n
     - ctx_iss: issuance context, in F_q^ctx_len
-    - ctx_red: redemption context, in F_q^ctx_len
 
   Output:
     - token: the issued token, or INVALID
 
   Steps:
-    1. (nf, r) := pending_token
-    2. if P(s) != Com(nf, ctx_iss, ctx_red, r): return INVALID
-    3. token := (nf, r, s)
+    1. (nf_key, r) := pending_token
+    2. if P(s) != Com(nf_key, ctx_iss, r): return INVALID
+    3. token := (nf_key, r, s)
     4. return token
 ~~~~
 
@@ -525,14 +546,18 @@ cannot prevent Sybil keys generated by a colluding party. Because the instance
 encoding commits to the ordered sequence `PKDigest(P[0]) || ... ||
 PKDigest(P[N-1])`, deployments MUST ensure a globally consistent canonical
 ordering of `P` across Clients so that permutations of `P` cannot partition
-Clients. They also agree on `challenge_digest`, which binds the
+Clients. Clients MUST derive `ctx_red` deterministically from a
+Client-authenticated Moderator identifier rather than trusting a
+Moderator-supplied value (see {{late-binding-security}}). They also agree on
+`challenge_digest`, which binds the
 redemption to the challenge that triggered it. In MOLE, `challenge_digest` is
 computed as the 32-byte SHA-256 digest of the Moderator's encoded
 `RedemptionChallenge` ({{PROTOCOLS}}); this document treats it as an opaque
 byte string of length `32`.
 
 Let `i` in `[N]` be the index of the issuing Anchor. The witness for the
-redemption proof is the opening `r`, the signature `s`, and the selector vector
+redemption proof is the opening `r`, the nullifier-derivation key `nf_key`, the
+signature `s`, and the selector vector
 `b` in `F_2^MAX_ANCHORS`, where `b[u] = 1` if `u = i` and `0` otherwise. The
 length of `b` is fixed so that the size of the witness does not depend on the
 size of the Anchor Set; entries `b[N], ..., b[MAX_ANCHORS-1]` are always `0`.
@@ -565,7 +590,8 @@ Select(b, P):
 (Each `b[u]` is in `F_2`, a subfield of `F_q`, so the product `b[u] *
 P[u][j]` is computed in `F_q`.)
 
-The first constraint is that `Q(s) = Com(nf, ctx_iss, ctx_red, r)`. The
+The first two constraints check that `Q(s) = Com(nf_key, ctx_iss, r)` and
+`nf = Derive(nf_key, ctx_red)` for the same `nf_key`. The
 remaining constraints prove that the selector vector is well-formed, that is,
 exactly one bit is set, and it is set for an Anchor in the Anchor Set. The
 padding constraints `b[u] = 0` for `u` in `[N..MAX_ANCHORS]` ensure the latter.
@@ -578,12 +604,13 @@ constraints, namely `sum(b[0..u+1]) * b[u+1] = 0` for all `u` in
 Relation RedeemRelation(P, nf, ctx_iss, ctx_red):
   Instance:
     - P: Anchor Set of length N
-    - nf: nullifier, in F_q^nf_len
+    - nf: derived nullifier, in F_q^nf_len
     - ctx_iss: issuance context, in F_q^ctx_len
     - ctx_red: redemption context, in F_q^ctx_len
 
   Witness:
     - r: F_q^r_len
+    - nf_key: F_q^nf_key_len
     - s: F_q^n
     - b: F_2^MAX_ANCHORS
 
@@ -591,7 +618,8 @@ Relation RedeemRelation(P, nf, ctx_iss, ctx_red):
     - Q = Select(b, P)
 
   Constraints:
-    - Q(s) = Com(nf, ctx_iss, ctx_red, r)
+    - Q(s) = Com(nf_key, ctx_iss, r)
+    - nf = Derive(nf_key, ctx_red)
     - b[u] = 0                               for u in [N..MAX_ANCHORS]
     - sum(b[0..u+1]) * b[u+1] = 0            for u in [MAX_ANCHORS-1]
     - sum(b) = 1
@@ -608,8 +636,8 @@ The encoding of the instance is defined as
 
 ### Redeem Request
 
-To redeem a token `token = (nf, r, s)` issued by Anchor `P[i]`, the Client runs
-the following procedure.
+To redeem a token `token = (nf_key, r, s)` issued by Anchor `P[i]`, the Client
+runs the following procedure.
 
 ~~~~pseudocode
 RedeemRequest(P, i, token, ctx_iss, ctx_red, challenge_digest):
@@ -625,27 +653,32 @@ RedeemRequest(P, i, token, ctx_iss, ctx_red, challenge_digest):
     - request: redemption request, or INVALID
 
   Steps:
-    1. if P is not a valid Anchor Set: return INVALID
-    2. if i not in [N]: return INVALID
-    3. (nf, r, s) := token
-    4. if P[i](s) != Com(nf, ctx_iss, ctx_red, r): return INVALID
-    5. b := 0^MAX_ANCHORS  // selector vector (constructed in constant time)
-    6. b[i] := 1
-    7. pf_red := VOLEitH.Prove(
-         RedeemRelation,             // relation
-         (P, nf, ctx_iss, ctx_red),  // instance
-         (r, s, b),                  // witness
-         challenge_digest,           // message
-       )
-    8. request := (nf, pf_red)
-    9. return request
+    1.  if P is not a valid Anchor Set: return INVALID
+    2.  if i not in [N]: return INVALID
+    3.  (nf_key, r, s) := token
+    4.  if P[i](s) != Com(nf_key, ctx_iss, r): return INVALID
+    5.  b := 0^MAX_ANCHORS  // selector vector (constructed in constant time)
+    6.  b[i] := 1
+    7.  nf := Derive(nf_key, ctx_red)
+    8.  pf_red := VOLEitH.Prove(
+          RedeemRelation,             // relation
+          (P, nf, ctx_iss, ctx_red),  // instance
+          (r, nf_key, s, b),          // witness
+          challenge_digest,           // message
+        )
+    9.  request := (nf, pf_red)
+    10. return request
 ~~~~
 
-Because `i` identifies the issuing Anchor, implementations MUST handle `i` in
-constant time across `P[i](s) = Com(...)` verification, selector construction
-(`b`), and `VOLEitH.Prove()` (`Select(b, P)`), without secret-dependent
-branches, early exits, or memory indexing even when malicious keys in `P` are
-zero or sparse.
+`RedeemRequest()` does not consume `token`: the Client retains `(nf_key, r, s)`
+for subsequent redemptions under distinct `ctx_red` values during the issuance
+epoch, and MUST use fresh, independent VOLEitH prover randomness on every call
+(reusing prover randomness across redemptions of the same token compromises
+zero knowledge). Because `i` identifies the issuing Anchor, implementations
+MUST handle `i` in constant time across `P[i](s) = Com(...)` verification,
+selector construction (`b`), and `VOLEitH.Prove()` (`Select(b, P)`), without
+secret-dependent branches, early exits, or memory indexing even when malicious
+keys in `P` are zero or sparse.
 
 ### Finalization
 
@@ -702,21 +735,25 @@ evaluations, and a future break of `Keccak-p[800,12]` or of the symmetric
 primitives underlying Level-1 VOLEitH could retroactively deanonymize recorded
 transcripts.
 
-By contrast, one-more-unforgeability requires every public key in the
-Moderator's Anchor Set `P[0..N-1]` to be honestly generated and uncompromised:
-because `RedeemRelation` hides which Anchor certified a redeemed token, a
-single rogue or compromised key in `P` allows its holder to mint arbitrarily
-many valid tokens without attribution. When all `N` Anchors in `P` are honest,
-one-more-unforgeability in the random-oracle model for `Com()` reduces to
-straight-line witness-extractability of VOLEitH, collision resistance (binding)
-of `Com()`, and the random-target one-more-UOV assumption ({{PoMFRIT}},
-Definition 8), with a factor-`N` (`N <= MAX_ANCHORS = 64`, at most `6` bits)
-reduction loss on the one-more-UOV term. Isolating issuance epochs by `ctx_iss`
-likewise relies on extracting valid `IssueRelation` witnesses during issuance
-so that a Client cannot obtain a signature on a commitment formed under a
-different `ctx_iss`. The one-more-UOV assumption is a stronger assumption than
-standard UOV ({{UOV}}, Definition 2) that requires some scrutiny before we rely
-on it too heavily.
+By contrast, per-`(ctx_iss, ctx_red)` one-more-unforgeability requires every
+public key in the Moderator's Anchor Set `P[0..N-1]` to be honestly generated
+and uncompromised: because `RedeemRelation` hides which Anchor certified a
+redeemed token, a single rogue or compromised key in `P` allows its holder to
+mint arbitrarily many valid tokens without attribution. When all `N` Anchors in
+`P` are honest, one-more-unforgeability for any fixed `(ctx_iss, ctx_red)` in
+the random-oracle model for `Com()` and `Derive()` reduces to straight-line
+witness-extractability of VOLEitH, collision resistance (binding) of `Com()`,
+and the random-target one-more-UOV assumption ({{PoMFRIT}}, Definition 8), with
+a factor-`N` (`N <= MAX_ANCHORS = 64`, at most `6` bits) reduction loss on the
+one-more-UOV term: because `Derive()` is deterministic, `K + 1` distinct
+nullifiers `nf_j` under `(ctx_iss, ctx_red)` force `K + 1` distinct extracted
+keys `nf_key_j`, yielding either a `Com()` collision or `K + 1` distinct
+commitments with valid UOV preimages after at most `K` issuances. Isolating
+issuance epochs by `ctx_iss` likewise relies on extracting valid
+`IssueRelation` witnesses during issuance so that a Client cannot obtain a
+signature on a commitment formed under a different `ctx_iss`. The one-more-UOV
+assumption is a stronger assumption than standard UOV ({{UOV}}, Definition 2)
+that requires some scrutiny before we rely on it too heavily.
 
 > NOTE Here's a sketch of the reduction to one-more-UOV. The same idea seems to
 > apply to {{VOLE-ACT}} as well.
@@ -778,30 +815,54 @@ on it too heavily.
 
 ## Choice of `Keccak-p[800,12]` {#kp800-choice}
 
-The commitment `Com()` uses `Keccak-p[800,12]` with truncated permutation
+Both `Com()` and `Derive()` use `Keccak-p[800,12]` with truncated permutation
 feed-forward (analogous to Davies-Meyer), outputting `(KP800(state) XOR
-state)[0..m]`, with zero extra constraints or proof bytes in VOLEitH; see
+state)[0..out_len]`, with zero extra constraints or proof bytes in VOLEitH; see
 {{VOLE-ACT}} for the general rationale, the cryptanalysis caveat on single-call
 12-round `Keccak-p[800,12]`, and the FAEST v3 CRT witness-reuse note.
 
 In the ideal-permutation model, feed-forward eliminates direct `KP800^{-1}`
-inversion from a fixed `t` and gives `2^360` classical / `2^180` quantum
-(Grover) preimage resistance and `2^180` classical / `2^120` quantum (BHT,
-assuming QRAM) collision resistance for `m = 45` bytes. Generic random-oracle
-indifferentiability is tighter, however: with `r_len = 24` and `nf_len = 32`,
-only `B = 12` bytes (`96` bits: the 7-byte tag plus `0^1` and `0^4`) are fixed
-constants, so generic indifferentiability degrades at `2^96` classical or
-`2^48` quantum evaluations (fixing the 16-byte issuance epoch `ctx_iss` raises
-valid-epoch hits to `224` bits, i.e., `2^224` classical or `2^112` quantum).
+inversion and gives `2^360` classical / `2^180` quantum (Grover) preimage
+resistance and `2^180` classical / `2^120` quantum (BHT, assuming QRAM)
+collision resistance for `Com()` (`m = 45` bytes), and `2^256` / `2^128`
+preimage and `2^128` / `2^85.3` collision resistance for `Derive()` (`32`
+bytes). For generic random-oracle indifferentiability, `Com()` fixes `B = 28`
+bytes (`224` constant bits, rising to `352` bits for a fixed `ctx_iss`) and
+`Derive()` fixes `B = 52` bytes (`416` constant bits).
 
-With `r_len = 24` bytes (`192` bits), searching over `r` to test whether an
-issuance commitment matches a redeemed `(nf, ctx_iss, ctx_red)` takes `2^192`
-classical or `2^96` quantum (Grover) evaluations of `Com()`, and each honest
-token's fresh uniform nullifier `nf` prevents cross-token multi-target speedup.
-As in {{VOLE-ACT}}, under Level-1 {{FAEST}} (`lambda = 128`), Grover search
-over the 128-bit prover BAVC root seed caps recorded-proof quantum privacy at
-roughly `2^64` evaluations, so `r_len = 24` hardens standalone commitments and
-future-proofs for Level-3 VOLEitH (`lambda = 192`).
+With `r_len = 24` bytes (`192` bits) and `nf_key_len = 32` bytes (`256` bits),
+searching over `r` to match an observed commitment takes `2^192` classical or
+`2^96` quantum evaluations, and multi-target key recovery on `Derive(nf_key,
+ctx_red)` across `K` tokens redeemed under the same `ctx_red` takes `2^256 / K`
+classical or `2^128 / sqrt(K)` quantum evaluations. As in {{VOLE-ACT}}, under
+Level-1 {{FAEST}} (`lambda = 128`), Grover search over the 128-bit prover BAVC
+root seed caps recorded-proof quantum privacy at roughly `2^64` evaluations, so
+`r_len = 24` and `nf_key_len = 32` harden standalone commitments/derivations
+and future-proof for Level-3 VOLEitH (`lambda = 192`).
+
+## Late-Binding and Multi-Show Considerations {#late-binding-security}
+
+Redeeming the same token at Moderators with distinct redemption contexts
+`ctx_red_1 != ctx_red_2` yields derived nullifiers `Derive(nf_key, ctx_red_1)`
+and `Derive(nf_key, ctx_red_2)` that are computationally indistinguishable from
+independent uniform 32-byte strings, keeping multi-Moderator redemptions
+unlinkable even under colluding Moderators and Anchors.
+
+Clients MUST derive `ctx_red` deterministically from a Client-authenticated
+Moderator identifier (for example, `SHAKE256("mous-ctx-red" || origin)[0..16]`
+from the Moderator's canonical HTTPS origin) and MUST NOT accept an arbitrary
+Moderator-supplied `ctx_red`, which would let colluding Moderators share a
+`ctx_red` and link Clients via identical nullifiers. Deployments SHOULD NOT
+fold arbitrary Moderator-chosen policy strings into a 16-byte `ctx_red`
+(collision cost `2^64` classical / `2^42.7` quantum BHT).
+
+Multi-show tokens also introduce an Anchor-Set intersection probing vector: a
+malicious Moderator (or colluding Moderators) that rotates `ctx_red` while
+shrinking or altering `P` across repeated redemptions of the same Client can
+binary-search the issuing Anchor index `i` in at most `ceil(log_2(64)) = 6`
+redemptions. Deployments MUST enforce globally consistent Anchor Sets across
+Clients per epoch and bound the number of distinct `ctx_red` values accepted
+per Moderator per epoch (ideally one per origin).
 
 # IANA Considerations
 
