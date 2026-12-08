@@ -1,6 +1,6 @@
 {
   "magic": "E!vIA5L86J2I",
-  "timestamp": "2026-12-06T06:32:13.590618+00:00",
+  "timestamp": "2026-12-08T10:18:28.353609+00:00",
   "repo": "Moderation-of-unLinkable-Endorsements/internet-drafts",
   "labels": [
     {
@@ -1678,6 +1678,24 @@
       "body": "MOLE currently collapses the moderator and origin of a site into one role, which I find confusing. Not only does it complicate the deployment story (who runs the moderator, and what is the relationship between them and the origin?), but from a protocol perspective, it means that trying to force the header-based solution for authorization reaches its limits. How do you express delayed updates and client-initiated termination via headers alone? How do you deal with header size limitations as we move closer to PQ credentials?\n\nI think the crux of this issue is that MOLE currently conflates moderation with redemption. If we split this out, we can address a number of issues:\n- We can use the existing PrivateToken redemption between client and origin, easing adoption.\n- We can implement a proper protocol between client and moderator for dealing with credential state management, including delayed updates, without having to awkwardly build a three-party protocol out of two-party protocol mechanics (cookies). \n- Build explicit delegation mechanisms that allows origins and moderators to work with one another, allowing for clear delineation of responsibilities.\n\nThis issue explores a way to split moderation and redemption to achieve these goals. It\u2019s just a strawman to get the conversation going.\n\nAt a high level, the split works as follows. Thanks to Claude for the sequence diagrams. Clients and origins interact using the standard PrivateToken-based redemption protocol managed with the [existing registry](https://www.iana.org/assignments/privacy-pass). When a client visits an origin, they receive a MOLE challenge (expressed as a token challenge). Similar to the existing token challenges, this carries information about how to obtain a token, which in this case is information about the moderator to interact with, as well as details about the cost details. (This assumes that the origin is responsible for choosing the spend amount and top-up values.) For example, this might list the name of the moderator (moderator.example), and then the moderator protocol defines a way to obtain a moderator configuration from this name, as Privacy Pass does. This configuration would list the API endpoints that all parties use for interacting with this moderator.\n\n<img width=\"1568\" height=\"1112\" alt=\"mole-01-challenge\" src=\"https://github.com/user-attachments/assets/91cb3e3d-7252-4cdf-ab6a-de1d0fabd311\" />\n\nThe client then uses this challenge to interact with the moderator. Specifically, there is a \u201cbegin moderation\u201d API that the client invokes using the challenge. This is equivalent to the current presentation flow. The moderator can apply the update immediately (if the origin\u2019s challenge says so), or it can return a handle for the moderation session that the client then uses for subsequent updates. \n\n<img width=\"1446\" height=\"1932\" alt=\"mole-02-begin-moderation\" src=\"https://github.com/user-attachments/assets/c6cc561a-fa20-4a5e-a277-dcad17fdef60\" />\n\nIf the client gets a handle, the client continues interacting with the origin as needed. It is expected to include the handle on its requests (in a designated header) between itself and the origin. If the origin then decides to close a moderation session, it indicates as such in a response to the client (via a similar designated header). The client then invokes an explicit close API with the moderator to get its update. \n\n<img width=\"1568\" height=\"1208\" alt=\"mole-03-pending-interaction\" src=\"https://github.com/user-attachments/assets/fbbbe807-03dc-4211-8120-7d9086485e67\" />\n\nThe client can also opportunistically invoke the close API without an origin signal, and the moderator can ask the origin for the origin\u2019s finalization decision on this result. \n\n<img width=\"1568\" height=\"1666\" alt=\"mole-04-close-moderation\" src=\"https://github.com/user-attachments/assets/8f1dac3c-bccc-4026-ac14-0c2ad8542a25\" />\n\nOnce the client gets an update, it then presents this back to the origin in a PrivateToken token, and the origin asks the moderator to verify it. \n\n<img width=\"1568\" height=\"918\" alt=\"mole-05-final-redemption\" src=\"https://github.com/user-attachments/assets/c329be82-56f0-4a97-a3ea-0986e8977463\" />\n",
       "createdAt": "2026-11-17T19:37:49Z",
       "updatedAt": "2026-11-17T19:37:49Z",
+      "closedAt": null,
+      "comments": []
+    },
+    {
+      "number": 201,
+      "id": "I_kwDOSX6krs8AAAABmGUxLw",
+      "title": "Nullifier store in the context of a distributed Moderator",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/201",
+      "state": "OPEN",
+      "author": "thibmeu",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [
+        "question"
+      ],
+      "body": "Both endorsement and credential expose a nullifier to the moderator for them to prevent double spend. The idea is that the client knows the nullifier, and would not send a token that contains a given nullifier twice (outside of retries). If it happens, it means they are trying to double spend.\n\nFor a moderator that is distributed over more than one server, it means there will be coordination involved. Cryptography can be performed locally, but not double spend prevention.\n\nWe would like to ensure that there are ways for moderators to reduce that overhead. If a client always ended on the same server, the problem would be solved. This is likely not the case (for instance, if the client used a VPN, or if alice.example and bob.example both used moderator.example and routed to different servers), and forcing it would reduce the client anonymity set.\n\nIt's worth noting that what matters to the moderator is to have its own nullifier store in a given location. It does not have to know the client location. Having the moderator server and the client collocated is nice as that provides speed, but is not essential from an operation perspective.\n\nWe should document how moderators can shard/route nullifier stores and possibly consider any protocol support for it, as well as the impact on the client anonymity set.",
+      "createdAt": "2026-12-07T17:08:09Z",
+      "updatedAt": "2026-12-07T17:08:09Z",
       "closedAt": null,
       "comments": []
     }
@@ -15226,7 +15244,7 @@
       "id": "PR_kwDOSX6krs8AAAABRAClzw",
       "title": "vole-act: remove VOLE-ACT-MQ and collapse VOLE-ACT-KP800 into VOLE-ACT",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/190",
-      "state": "OPEN",
+      "state": "MERGED",
       "author": "SamuelSchlesinger",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
@@ -15235,17 +15253,19 @@
       ],
       "body": "Remove the `VOLE-ACT-MQ` variant and fold `VOLE-ACT-KP800`'s parameters (`uov-Ip` and `Keccak-p[800,12]`), `Com()`, and `Tag()` directly into `VOLE-ACT`'s protocol specification, matching `VOLE-IHAT` and the `vole-mole` implementation.\n\n- Rebased onto `main`.\n- Inline `VOLE-ACT` parameters (`L = 8`, `nf_len = 24`, `ctx_len = 16`, `r_len = 16`, `n = 119`, `m = 45`) and the `Keccak-p[800,12]` `Com()` / `Tag()` definitions under `# Protocol Specification`, removing `# Instantiations`.\n- Rename `n_uov` / `m_uov` to `n` / `m` per review feedback to match `VOLE-IHAT`.\n- Remove MQ-only helpers (`SHAKE128` stream notation), unused references (`BFMRSV25`, `CryptEst`, `Fischlin`, `BNPS03`), and MQ-specific security discussion; clarify the 7-byte DST template and standardize `45.5 KiB (46,591 bytes)` and `Keccak-p[800,12]` notation.",
       "createdAt": "2026-11-22T04:44:59Z",
-      "updatedAt": "2026-12-05T02:33:12Z",
+      "updatedAt": "2026-12-07T19:17:46Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "40f51cca0105795c8060b053f1cf82172c785abb",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "remove-vole-act-mq",
       "headRefOid": "3f40247780ad8a48ee4dd147b9d8e56322cb1657",
-      "closedAt": null,
-      "mergedAt": null,
-      "mergedBy": null,
-      "mergeCommit": null,
+      "closedAt": "2026-12-07T17:27:04Z",
+      "mergedAt": "2026-12-07T17:27:04Z",
+      "mergedBy": "SamuelSchlesinger",
+      "mergeCommit": {
+        "oid": "2f5b82b3938b036b061b8b1c8fe154e6b2ccbf63"
+      },
       "comments": [
         {
           "author": "SamuelSchlesinger",
@@ -15301,49 +15321,166 @@
     {
       "number": 191,
       "id": "PR_kwDOSX6krs8AAAABRANyCg",
-      "title": "vole: specify UOV.DerivePreimage and tighten security considerations",
+      "title": "vole: add UOV.DerivePreimage TODO and tighten security considerations",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/191",
       "state": "OPEN",
       "author": "SamuelSchlesinger",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [],
-      "body": "Stacked on #190. Specify `UOV.DerivePreimage()` normatively and tighten the security considerations in `VOLE-ACT` and `VOLE-IHAT`:\n\n- **`UOV.DerivePreimage(td, t)` (both drafts):** Specify the 256-attempt preimage derivation matching `UOV` Figure 2 and `vole-mole`'s `ov_derive_preimage` (`SHAKE256(t || seed_sk || \"pqov-derive-preimage\" || <ctr>_1)`): rename the local matrix to `A` (avoiding collision with credit length `L`), initialize `y := 0^m`, cite `{{UOV}}` Section 2 for the `F_256` basis, derive exact singularity bounds (`< 2^{-7.99}` per attempt, `< 2^{-2045}` over 256 attempts for any target via secret `seed_sk`), mandate constant-time steps 4\u201311 (with public rejection on singularity), require single-purpose keys across `UOV.Sign()`, `VOLE-IHAT`, and `VOLE-ACT`, retain `cpk` (`46,591` bytes) alongside `P`, and handle `if s = INVALID` in `IssueResponse` and `SpendResponse`.\n- **Security bounds (both drafts):** Fix the `PKDigest(P)` `SHAKE256` rationale (citing `UOV` rather than Level-1 `FAEST`), quantify `Keccak-p[800,12]` classical and Grover constant-bit bounds alongside per-token `r_len = 16` hiding (`2^128` / `2^64`, uniquely salted by `nf`) and 32-byte `Com()` BHT collision resistance (`2^85.3` assuming QRAM), tighten the `OneMore-UOV` reduction sketches (including `Tag(c', x')` RO inputs and the factor-`N` multi-anchor loss), drop the unused `MAYO` reference, and cite `{{PROTOCOLS}}` for `challenge_digest`.\n- **Salted signatures note (both drafts):** Clarify that avoiding the one-more-UOV assumption requires `salt-UOV` signing (`UOV`, Appendix A) rather than deterministic counter retry on a fixed target.",
+      "labels": [
+        "crypto"
+      ],
+      "body": "Rebased onto `main` (post-#190). Simplifies `UOV.DerivePreimage()` to a concise TODO + `{{UOV}}` reference per review feedback while tightening security considerations in `VOLE-ACT` and `VOLE-IHAT`:\n\n- **`UOV.DerivePreimage(td, t)` (both drafts):** Keep high-level with a TODO referencing `{{UOV}}`, Figure 2 & Section 2 (rather than expanding the full algorithm now), require single-purpose keys across `UOV.Sign()`, `VOLE-IHAT`, and `VOLE-ACT`, retain `cpk` (`46,591` bytes) alongside `P`, and handle `if s = INVALID` in `IssueResponse` and `SpendResponse`.\n- **Security bounds & editorial (both drafts):** Fix the `PKDigest(P)` `SHAKE256` rationale (citing `UOV` rather than Level-1 `FAEST`), quantify `Keccak-p[800,12]` classical/Grover constant-bit bounds alongside per-token `r_len = 16` hiding and 32-byte `Com()` BHT collision resistance, tighten the `OneMore-UOV` reduction sketches (lazy `Tag(c', x')` programming and factor-`N` multi-anchor loss), clarify `salt-UOV` (`UOV`, Appendix A), drop the unused `MAYO` reference, and cite `{{PROTOCOLS}}` for `challenge_digest`.",
       "createdAt": "2026-11-22T05:16:20Z",
-      "updatedAt": "2026-12-05T02:27:19Z",
+      "updatedAt": "2026-12-08T00:00:06Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
-      "baseRefName": "remove-vole-act-mq",
-      "baseRefOid": "3f40247780ad8a48ee4dd147b9d8e56322cb1657",
+      "baseRefName": "main",
+      "baseRefOid": "2f5b82b3938b036b061b8b1c8fe154e6b2ccbf63",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "vole-security-and-preimage",
-      "headRefOid": "c4c330bb80aa0f853ae98417d5e88385b16b3ec1",
+      "headRefOid": "95f865bb900d5c8b51ac7104cbe192dadb73566e",
       "closedAt": null,
       "mergedAt": null,
       "mergedBy": null,
       "mergeCommit": null,
-      "comments": [],
-      "reviews": []
+      "comments": [
+        {
+          "author": "SamuelSchlesinger",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "@cjpatton Rebased onto `main` (post-#190) and updated per your review:\n- Replaced the detailed `UOV.DerivePreimage()` pseudocode with a concise TODO referencing `{{UOV}}`, Figure 2 & Section 2 so the spec stays small and high-level for now.\n- `_uov` was already dropped in the prior push.\n\nLet me know if you'd like the security-bounds text trimmed down further as well, or if this looks good to merge.",
+          "createdAt": "2026-12-07T19:17:46Z",
+          "updatedAt": "2026-12-07T19:17:46Z"
+        }
+      ],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABcWwe_w",
+          "commit": {
+            "abbreviatedOid": "c4c330b"
+          },
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "state": "COMMENTED",
+          "body": "Aiming to keep the \"spec\" small and high level for now: I don't think we should do this right now. Let's just add a TODO saying we need to fill it out in detail, and reference the part of the UOV spec that's relevant.",
+          "createdAt": "2026-12-04T22:41:16Z",
+          "updatedAt": "2026-12-07T14:29:24Z",
+          "comments": [
+            {
+              "originalPosition": 16,
+              "body": "good accept let's drop `_uov` per https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/190#issuecomment-7074594515",
+              "createdAt": "2026-12-04T22:41:16Z",
+              "updatedAt": "2026-12-07T14:29:24Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABc1nbFw",
+          "commit": {
+            "abbreviatedOid": "95f865b"
+          },
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "state": "COMMENTED",
+          "body": "Overall I think this more detail than we need for a human readable draft. Perhaps there are things we can do to signal to agents what we've already considered. See inline suggestions.",
+          "createdAt": "2026-12-07T21:50:08Z",
+          "updatedAt": "2026-12-07T23:20:12Z",
+          "comments": [
+            {
+              "originalPosition": 25,
+              "body": "The probability of `INVALID` is cryptographically negligible, so this probably can be ignored in this document. Could be worth noting in a NOTE block, if you think that would help guide agents.",
+              "createdAt": "2026-12-07T21:50:08Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            },
+            {
+              "originalPosition": 30,
+              "body": "More general, plus avoids the circular reference to VOLE-IHAT.\n\nTotally fine with this text, but for what it's worth, we have pretty good domain separation between VOLE-IHAT and VOLE-ACT. The only one I know is definitely a problem is using a PoMFRIT secret key across any other protocol.\n\n```suggestion\n`UOV.DerivePreimage()` MUST be single-purpose and MUST NOT be shared across\nany other protocol.\n```",
+              "createdAt": "2026-12-07T21:52:22Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            },
+            {
+              "originalPosition": 39,
+              "body": "```suggestion\nThe compact public key `cpk` (`45.5 KiB` for uov-Ip; see {{UOV}}, Table 4) is the canonical wire representation of a public key, and\n```",
+              "createdAt": "2026-12-07T21:53:04Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            },
+            {
+              "originalPosition": 105,
+              "body": "This text would be a bit more useful if we gave a lower bound for how many bits of initial state to reserve for constants. Here and below.\n\nIs 16 sufficient, or would you prefer 32?\n\n```suggestion\n`Com()` fixes at least 16 bytes (128 bits) of its 100-byte initial state as\n```",
+              "createdAt": "2026-12-07T21:57:56Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            },
+            {
+              "originalPosition": 119,
+              "body": "Let's focus on classical attacks.\n\nGrover's is generally regarded as impractical in comparison to Shor's.",
+              "createdAt": "2026-12-07T21:59:35Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            },
+            {
+              "originalPosition": 164,
+              "body": "nit: consistency \n```suggestion\nreduction can program `Tag(c', x')` lazily to a fresh `one-more-UOV` challenge\n```",
+              "createdAt": "2026-12-07T22:38:39Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            },
+            {
+              "originalPosition": 99,
+              "body": "The analysis below answers this question, but I think it's more detail than what belongs in the spec.\n\nIf you would like to retain it in some form -- perhaps it's useful for agents? -- Consider adding a single, short paragraph with a TL;DR (the lengths of constants and random inputs are chosen to provide 128 bits of classical securrity ...) then putting the analysis in a big NOTE quote block. That way it's clear to human readers what we intend for them to read.",
+              "createdAt": "2026-12-07T22:43:22Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            },
+            {
+              "originalPosition": 161,
+              "body": "This is a new term that would need to be defined. \n\n```suggestion\n`Com()` and `Tag()`, and the one-more-UOV assumption\n```",
+              "createdAt": "2026-12-07T22:44:07Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            },
+            {
+              "originalPosition": 166,
+              "body": "```suggestion\ntarget `t[i]` after `x'` is chosen, without guessing `x'`.\n```",
+              "createdAt": "2026-12-07T22:44:29Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            },
+            {
+              "originalPosition": 56,
+              "body": "```suggestion\n    - P: a public UOV map from F_q^n to F_q^m\n```",
+              "createdAt": "2026-12-07T22:45:28Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            },
+            {
+              "originalPosition": 53,
+              "body": "```suggestion\n    - P: a public UOV map from F_q^n to F_q^m\n```",
+              "createdAt": "2026-12-07T22:45:41Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            },
+            {
+              "originalPosition": 94,
+              "body": "I don't know why agents love to bring up this attack vector, but they do :)\n\nI think it's pretty obvious that any anchor can forge an endorsement for an anchor set that contains them. Not really worth mentioning IMO.",
+              "createdAt": "2026-12-07T23:15:19Z",
+              "updatedAt": "2026-12-07T23:20:12Z"
+            }
+          ]
+        }
+      ]
     },
     {
       "number": 192,
       "id": "PR_kwDOSX6krs8AAAABRBASPQ",
       "title": "ec-ihat: return to the two-commitment pair commitment",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/192",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "SamuelSchlesinger",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
       "body": "## Summary\n\n- Commit the two values of a node in two Pedersen commitments, under the bases `G0 + Q` and `G0 - Q` with `G0 = HashToGroup(\"StackBase\")`. This is the commitment the draft used before #65.\n- Remove the permutation `P`: the Feistel network, the cycle walk, `PermutationPair`, and their constant-time rules.\n- Carry two openings per level instead of one. The reference code, its tests, and the test vectors are updated to match.\n\n## Why\n\n- **The current binding argument has a gap.** `r*B + h(left)*Q + h(right)*P(Q)` binds only if no one can find scalars `q` and `t` with `P(q*B) = t*B`. The draft models `P` as a random permutation, but [DS15] does not cover our 129/128-bit Feistel network, and its bound is vacuous at about 2^15 queries (#157).\n- **A break would be total.** One such pair, used as the top-level key, lets a Client open the root to anything, against every Moderator. It could then redeem an Endorsement signed under a key of its own.\n- **The two-commitment form needs no such assumption.** The bases sum to `G0 + G0`, so a Client that reopens both positions of a node knows the discrete logarithm of `G0`, whatever key it chose. Binding reduces tightly to the discrete logarithm problem.\n- **Issuer hiding is unchanged.** A key is `E - G0` or `G0 - E`, and is uniform either way.\n- **The specification gets simpler.** About 300 fewer lines across the draft, the code, and the tests. Key generation becomes a conditional negation.\n\n## Cost\n\nThis gives back the scalar per level that #65 saved, 32 bytes:\n\n| Anchors | Redemption before | Redemption after |\n|---|---|---|\n| 2 | 324 | 357 |\n| 5 | 456 | 552 |\n| 10 | 521 | 649 |\n| 64 | 651 | 843 |\n\nSizes are in bytes. The `Redemption` encoding and the test vectors change, so this is not wire-compatible with -00.\n\n## Notes for review\n\n- The two values stay in separate commitments on purpose. With a single commitment over both bases, a Client can choose `Q = u*G0 + v*B` and reopen both positions together. The text before #65 made the same point, and the security considerations say so again.\n- `VerifyIssuer` now rejects a node commitment equal to the identity, which a Client can produce at the equivocal position.\n- The [STACKSIG] section numbers (5.2 and 5.3) are restored from the text before #65. I have not rechecked them against the paper.\n- #157 proposed a per-redemption salt to contain a break of `P`. This removes the assumption instead.\n- Implementations of -00 need the matching change. None is included here.\n",
       "createdAt": "2026-11-22T07:26:21Z",
-      "updatedAt": "2026-12-05T02:32:55Z",
+      "updatedAt": "2026-12-07T19:26:07Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "8869b7255d8f595da79ab4e2edddb364c830978d",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "ec-ihat-revert-pair-commitment",
       "headRefOid": "040b08efe2ddfef716d4822195ef570fddd38ff3",
-      "closedAt": null,
+      "closedAt": "2026-12-07T19:14:11Z",
       "mergedAt": null,
       "mergedBy": null,
       "mergeCommit": null,
@@ -15361,6 +15498,20 @@
           "body": "Given that we are thinking of abandoning the EC suite, not going to dedicate effort to this right now.",
           "createdAt": "2026-12-05T02:32:55Z",
           "updatedAt": "2026-12-05T02:32:55Z"
+        },
+        {
+          "author": "SamuelSchlesinger",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Closing as won't-do while we focus on the post-quantum VOLE suite rather than the EC suite. Can revisit if EC-IHAT is resumed.",
+          "createdAt": "2026-12-07T19:14:11Z",
+          "updatedAt": "2026-12-07T19:14:11Z"
+        },
+        {
+          "author": "wbl",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Leaving note for future: adding a fixed point also has a break once run anywhere problem.",
+          "createdAt": "2026-12-07T19:26:07Z",
+          "updatedAt": "2026-12-07T19:26:07Z"
         }
       ],
       "reviews": []
@@ -15511,22 +15662,75 @@
       "author": "SamuelSchlesinger",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [],
-      "body": "Stacked on #191. Applies `VERSION = 0` wire-compatible soundness, validation, and security fixes across `VOLE-ACT` and `VOLE-IHAT` without modifying any instance encodings or `Com()`/`Tag()` layouts:\n\n- **`VOLE-ACT` (`draft-authors-mole-vole-act.md`):**\n  - Define LSB-first bit ordering for `<t>_L` and mandate explicit binary witness constraints `w_i * (w_i + 1) = 0` required for soundness under FAEST v3's extension-field `F_{2^lambda}` KOS VOLE check.\n  - Normatively specify the `(8*L + 1)`-bit ripple-carry credit conservation constraints in `SpendRelation` (including carry-out `k1_{8*L} = k2_{8*L}` and `2*L` carry witness bytes), require widening integer arithmetic in `SpendRequest`, enforce `T_init in [1..2^(8*L)]` and `d in [2^(8*L)]` with single `INVALID` returns, and contrast `L` (bytes) with `EC-ACT`.\n  - Mandate an unconditional, balance-independent refund cap `X_max` in `FinalizeSpend()` (noting saturating change as a future option).\n  - Accurately state keyed-verification non-transferability (vs Moderator simulation) and Level-1 FAEST quantum privacy (`~2^64` over the 128-bit BAVC root seed).\n- **`VOLE-IHAT` (`draft-authors-mole-vole-ihat.md`):**\n  - Mandate `46,591`-byte canonical `cpk` validation, distinct Anchor keys, and globally consistent ordering of `P`.\n  - Validate `P[i](s) = t` in `RedeemRequest` with three-surface constant-time guidance (mask-selecting index `i` so degenerate `P[u] = 0` cannot leak or match falsely).\n  - Add normative atomic cross-Anchor-Set nullifier check-and-record requirements to `FinalizeRedeem()`, and state Level-1 computational privacy (`~2^64`) vs `EC-IHAT`.",
+      "labels": [
+        "crypto"
+      ],
+      "body": "Stacked on #191. Applies `VERSION = 0` wire-compatible soundness, validation, and security fixes across `VOLE-ACT` and `VOLE-IHAT` without modifying any instance encodings or `Com()`/`Tag()` layouts:\n\n- **`VOLE-ACT` (`draft-authors-mole-vole-act.md`):**\n  - Define LSB-first bit ordering for `<t>_L` and mandate explicit binary witness constraints `w_i * (w_i + 1) = 0` required for soundness under FAEST v3's extension-field `F_{2^lambda}` KOS VOLE check.\n  - Specify the `(8*L + 1)`-bit ripple-carry credit conservation constraints in `SpendRelation` (including carry-out `k1_{8*L} = k2_{8*L}` and `2*L` carry witness bytes), require widening integer arithmetic in `SpendRequest`, enforce `T_init in [1..2^(8*L)]` and `d in [2^(8*L)]` with single `INVALID` returns, and contrast `L` (bytes) with `EC-ACT`.\n  - Mandate an unconditional, balance-independent refund cap `X_max` in `FinalizeSpend()` (noting saturating change as a future option).\n  - Accurately state keyed-verification non-transferability (vs Moderator simulation) and Level-1 FAEST quantum privacy (`~2^64` over the 128-bit BAVC root seed).\n- **`VOLE-IHAT` (`draft-authors-mole-vole-ihat.md`):**\n  - Mandate `46,591`-byte canonical `cpk` validation, distinct Anchor keys, and globally consistent ordering of `P`, checked cleanly in `RedeemRequest` / `FinalizeRedeem`.\n  - Validate `P[i](s) = Com(...)` in `RedeemRequest` with concise constant-time `i` guidance across verification, selector construction, and `VOLEitH.Prove()`.\n  - Add normative atomic cross-Anchor-Set nullifier check-and-record requirements to `FinalizeRedeem()`, and state Level-1 computational privacy (`~2^64`) vs `EC-IHAT`.",
       "createdAt": "2026-12-05T02:27:47Z",
-      "updatedAt": "2026-12-05T02:27:47Z",
+      "updatedAt": "2026-12-08T00:00:07Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "vole-security-and-preimage",
-      "baseRefOid": "c4c330bb80aa0f853ae98417d5e88385b16b3ec1",
+      "baseRefOid": "95f865bb900d5c8b51ac7104cbe192dadb73566e",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "vole-soundness-and-validation",
-      "headRefOid": "21b72405838bc2f70fbeb795852898fa22ed79f9",
+      "headRefOid": "b8a8b27f575d9b63dc6821ab3e7be1940c0d9ab2",
       "closedAt": null,
       "mergedAt": null,
       "mergedBy": null,
       "mergeCommit": null,
       "comments": [],
-      "reviews": []
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABc2vAAw",
+          "commit": {
+            "abbreviatedOid": "b8a8b27"
+          },
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-07T23:25:32Z",
+          "updatedAt": "2026-12-07T23:56:26Z",
+          "comments": [
+            {
+              "originalPosition": 28,
+              "body": "Not normative for this document.\n\n```suggestion\n`F_2`; every relation must therefore include explicit binary witness\n```",
+              "createdAt": "2026-12-07T23:25:33Z",
+              "updatedAt": "2026-12-07T23:56:26Z"
+            },
+            {
+              "originalPosition": 31,
+              "body": "More detail than appropriate I think",
+              "createdAt": "2026-12-07T23:25:51Z",
+              "updatedAt": "2026-12-07T23:56:26Z"
+            },
+            {
+              "originalPosition": 211,
+              "body": "It would be much nicer to TL;DR this as an attack that designated verifier prevents",
+              "createdAt": "2026-12-07T23:46:24Z",
+              "updatedAt": "2026-12-07T23:56:26Z"
+            },
+            {
+              "originalPosition": 221,
+              "body": "This we also should TL;DR for humans. As I mentioned before, if you think there is information that is useful for agents, we should figure out a way to call it out as such. \n\nI previously suggested a NOTE quote block. What do you think about collecting known security findings in an AGENTS.md?",
+              "createdAt": "2026-12-07T23:52:07Z",
+              "updatedAt": "2026-12-07T23:56:26Z"
+            },
+            {
+              "originalPosition": 223,
+              "body": "This one is super useful",
+              "createdAt": "2026-12-07T23:52:44Z",
+              "updatedAt": "2026-12-07T23:56:26Z"
+            },
+            {
+              "originalPosition": 100,
+              "body": "Here again: more info than I think we need the reader to know.",
+              "createdAt": "2026-12-07T23:56:23Z",
+              "updatedAt": "2026-12-07T23:56:26Z"
+            }
+          ]
+        }
+      ]
     },
     {
       "number": 197,
@@ -15537,21 +15741,32 @@
       "author": "SamuelSchlesinger",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [],
+      "labels": [
+        "crypto",
+        "wire breaking"
+      ],
       "body": "Stacked on #196. Isolates wire-breaking transcript bindings from the `VERSION = 0` fixes and bumps `VERSION` from `0` to `1` in both `VOLE-ACT` and `VOLE-IHAT`:\n\n- Prepend `PKDigest(P)` to `IssueRelation`'s instance encoding in both drafts (0 extra proof bytes), updating `IssueRequest(P, ...)` / `IssueResponse(P, td, ...)` and resolving the open `VOLE-IHAT` note.\n- Add 32-byte `ctx_spend` as VOLEitH `msg` input in `VOLE-ACT` `SpendRequest` and `SpendResponse` (0 extra proof bytes), citing `{{PROTOCOLS}}` for challenge digest derivation, explaining why fixed-length `msg` prevents concatenation ambiguity, and qualifying policy-scoped vs request-bound challenge semantics.\n- Tighten `#preliminaries` injective VOLEitH transcript-binding wording across `R.encodeInstance(X) || msg || R.DST`.",
       "createdAt": "2026-12-05T02:27:49Z",
-      "updatedAt": "2026-12-05T02:27:49Z",
+      "updatedAt": "2026-12-08T00:10:08Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "vole-soundness-and-validation",
-      "baseRefOid": "21b72405838bc2f70fbeb795852898fa22ed79f9",
+      "baseRefOid": "b8a8b27f575d9b63dc6821ab3e7be1940c0d9ab2",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "vole-transcript-bindings",
-      "headRefOid": "4609ea0d2ac9d3378491b6db19b6a146c790024f",
+      "headRefOid": "006e5c204cd4f60c1c795ac784466d4add4fae6d",
       "closedAt": null,
       "mergedAt": null,
       "mergedBy": null,
       "mergeCommit": null,
-      "comments": [],
+      "comments": [
+        {
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "body": "What's the motivation for these changes? \r\n\r\nI had the same thought about incorporating the Anchor / Moderator key into the issuance request for both IHAT and ACT. This seems intuitively like a good idea to me, but I don't have a concrete attack in mind that it prevents. Do you?\r\n\r\nDoes it need to be part of the proof, or could we bind it to the Fiat-Shamir transcript, similar to what we do for the challenge digest in IHAT?\r\nhttps://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/blob/285619393c04575489ac2ffece3876e0c94e0580/src/ihat/mod.rs#L268\r\n\r\n3. Is `ctx_spend` the equivalent of the challenge digest in IHAT? Could we use that name instead? I like the idea of reserving the term \"context\" for things we stuff in a circuit (either as the instance or the witness).",
+          "createdAt": "2026-12-08T00:10:08Z",
+          "updatedAt": "2026-12-08T00:10:08Z"
+        }
+      ],
       "reviews": []
     },
     {
@@ -15563,48 +15778,89 @@
       "author": "SamuelSchlesinger",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [],
+      "labels": [
+        "crypto"
+      ],
       "body": "Stacked on #197 (`VERSION = 1`). Upgrades `Com()` in both drafts and `Tag()` in `VOLE-ACT` to truncated permutation feed-forward and widens `r_len` / `nf_len`:\n\n- Output `(KP800(state) XOR state)[0..out_len]` in `Com()` and `Tag()` (linear in QuickSilver: 0 additional witness bits, constraints, or proof bytes).\n- Bump `r_len = 24` and `nf_len = 32` with explicit 100-byte state layouts (including `Tag()`'s explicit `0^28` padding) and updated `FAEST-EM-128f` payload sizes (`~7.3 KB` / `~17.8 KB` ACT; `~7.6 KB` / `~8.9 KB` IHAT).\n- Update Security Considerations to distinguish ideal-permutation preimage/collision bounds from generic random-oracle indifferentiability (`B = 96` bits in `VOLE-IHAT` `Com()`, `224` bits with fixed `ctx_iss`), note that single-call 12-round `Keccak-p[800,12]` feed-forward does not inherit MiniSHAKE's sponge analysis, note the `~2^64` Level-1 FAEST BAVC root-seed ceiling alongside `r_len = 24`, replace the CRT `SHOULD` with a non-normative interoperability note (flagging `SpendRelation` witness ordering), and deduplicate the open `salt-UOV` note.",
       "createdAt": "2026-12-05T02:27:51Z",
-      "updatedAt": "2026-12-05T02:30:18Z",
+      "updatedAt": "2026-12-08T00:11:59Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "vole-transcript-bindings",
-      "baseRefOid": "4609ea0d2ac9d3378491b6db19b6a146c790024f",
+      "baseRefOid": "006e5c204cd4f60c1c795ac784466d4add4fae6d",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "vole-kp800-feed-forward",
-      "headRefOid": "7d08104c4f2e2019486a7ca645700876a0c663b0",
+      "headRefOid": "503a47fbcb4c50ee5ce69878201949f4f9467bb0",
       "closedAt": null,
       "mergedAt": null,
       "mergedBy": null,
       "mergeCommit": null,
-      "comments": [],
+      "comments": [
+        {
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "body": "This looks like a pretty substantive change, but I'd like to have a call so you can walk me through it\r\n",
+          "createdAt": "2026-12-08T00:11:59Z",
+          "updatedAt": "2026-12-08T00:11:59Z"
+        }
+      ],
       "reviews": []
     },
     {
       "number": 199,
       "id": "PR_kwDOSX6krs8AAAABUTuwzg",
-      "title": "vole-ihat: specify late-binding (Unbound) variant",
+      "title": "vole-ihat: switch to late-binding (unbound) nullifier derivation",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/199",
       "state": "OPEN",
       "author": "SamuelSchlesinger",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [],
-      "body": "Stacked on #198 (`VERSION = 1`). Normatively specifies the late-binding (`Unbound`) `VOLE-IHAT` variant matching `vole-mole`'s unbound mode with truncated permutation feed-forward, `nf_key_len = 32`, and `VERSION = 1` tags (`\"c1\"`, `\"d1\"`, `\"i1\"`, `\"r1\"`):\n\n- Define 100-byte `UnboundCom(nf_key, ctx_iss, r)` and `Derive(nf_key, ctx_red)` (explaining `0^1` lane alignment for `ctx_red` at byte 40), `UnboundIssueRelation`, `UnboundRedeemRelation` (witness `r` at offset 0, shared `nf_key`), and all issuance/redemption procedures with `46,591`-byte `cpk` validation, three-surface constant-time guidance, non-consuming token retention, fresh prover randomness, single-purpose key separation, and atomic cross-Anchor-Set nullifier recording.\n- Document `FAEST-EM-128f` sizes (`~7.3 KB` issue, `~12.9 KB` redeem), warn about the `v0` `vole-mole` `UNBOUND_VERSION = 1` tag overlap (prototype keys must not be carried over), and note the open WG variant-selection question.\n- Specify Client-authenticated `ctx_red` derivation (preventing colluding-Moderator linking and warning against policy-string grinding), per-`(ctx_iss, ctx_red)` one-more-unforgeability reduction, Anchor-Set intersection probing (`ceil(log_2(64)) = 6`), all three scoping modes, and 256-bit `nf_key` multi-target bounds alongside Level-1 FAEST's `~2^64` BAVC root-seed ceiling.",
+      "labels": [
+        "crypto"
+      ],
+      "body": "Stacked on #198 (`VERSION = 1`). Replaces early-binding `VOLE-IHAT` directly with late-binding (unbound) nullifier derivation\u2014matching [vole-mole-rs#3](https://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/issues/3) / [vole-mole-rs#1](https://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/pull/1) (which dropped early-bound IHAT) instead of specifying two parallel variants:\n\n- Update `Com(nf_key, ctx_iss, r)` (`\"c0\"`, `0^20` padding, `B = 224` constant bits) and add `Derive(nf_key, ctx_red)` (`\"d0\"`, `0^1` lane alignment for `ctx_red` at byte 40, `0^44` padding, `B = 416` constant bits), using `nf_key_len = 32` and truncated permutation feed-forward.\n- Update `IssueRelation` / `IssueRequest` / `FinalizeIssue` to omit `ctx_red` at issuance and commit `(r, nf_key)` with `\"i0\"`, and update `RedeemRelation` / `RedeemRequest` to derive `nf = Derive(nf_key, ctx_red)` with `\"r0\"`, non-consuming token retention, and fresh prover randomness per redemption.\n- Update `FAEST-EM-128f` sizes (`~7.3 KB` issue, `~12.9 KB` redeem), drop the now-obsolete `B = 96` tight-margin note in `VOLE-ACT`, and add concise security considerations for multi-Moderator unlinkability, Client-authenticated `ctx_red` derivation, per-`(ctx_iss, ctx_red)` one-more-unforgeability, Anchor-Set intersection probing (`ceil(log_2(64)) = 6`), and 256-bit `nf_key` multi-target bounds.",
       "createdAt": "2026-12-05T02:27:53Z",
-      "updatedAt": "2026-12-05T02:30:19Z",
+      "updatedAt": "2026-12-08T10:14:59Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "vole-kp800-feed-forward",
-      "baseRefOid": "7d08104c4f2e2019486a7ca645700876a0c663b0",
+      "baseRefOid": "503a47fbcb4c50ee5ce69878201949f4f9467bb0",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "vole-ihat-late-binding",
-      "headRefOid": "723b66c8095a29832ff8f42ecc816d2f829a4e9f",
+      "headRefOid": "655984c222e8b1d2c2a839932b6bff83767b6300",
       "closedAt": null,
       "mergedAt": null,
       "mergedBy": null,
       "mergeCommit": null,
-      "comments": [],
-      "reviews": []
+      "comments": [
+        {
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "body": "Heck yeah. Waiting to review until the stack burns down a bit.",
+          "createdAt": "2026-12-08T00:23:04Z",
+          "updatedAt": "2026-12-08T00:23:04Z"
+        }
+      ],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABc9VR2Q",
+          "commit": {
+            "abbreviatedOid": "655984c"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-08T10:14:58Z",
+          "updatedAt": "2026-12-08T10:14:59Z",
+          "comments": [
+            {
+              "originalPosition": 149,
+              "body": "as a consumer of this specification, I'd like to ensure we are overall ok with this API and that it won't change _much_ down the line.\n\nFor instance, in here, I am not sure sure how this allows for multishow within a given context (the presentation_limit of ARC)",
+              "createdAt": "2026-12-08T10:14:58Z",
+              "updatedAt": "2026-12-08T10:14:59Z"
+            }
+          ]
+        }
+      ]
     },
     {
       "number": 200,
@@ -15618,19 +15874,33 @@
       "labels": [],
       "body": "Orthogonal PR directly off `main` (zero changes to `-01` `EC-IHAT`/`EC-ACT` flows). Adds post-quantum readiness guidance across the three core MOLE drafts:\n\n- **`draft-jms-mole-http-transport.md`:** Expand the `# Security Considerations` header-size TODO for `21 to 27 KB` Redeem & Issue and `23 to 24 KB` `VOLE-ACT` spend base64url payloads (`FAEST-EM-128f`), covering binary body carriage at the Redeem & Issue endpoint (`Cache-Control`, CORS preflight, header-vs-body signaling) and dedicated presentation-endpoint tradeoffs for `GET` (`RFC 9110` Section 9.3.1, +1 RTT, clearance replay/caching, deferred refunds).\n- **`draft-jms-mole-protocols.md`:** Clarify 1-exchange (two-move, Client-speaks-first) grant compatibility, and add non-normative `#pq-anchor-sets` guidance for digest-referenced large Anchor Sets (`~4 MB` vs `~2.8 KB` base64url JSON for 64 `45.5 KiB` UOV keys), documenting the negative-cache `(N - 1)` omission oracle and per-Anchor-origin fetch hazards (`about 2.8 MiB (3 MB)` cold-load stall).\n- **`draft-jms-mole-architecture.md`:** Keep the document protocol-agnostic; add `#pq-tradeoffs` directly under `# Security Goals and Threat Model` (QROM caveat and 128-to-64-bit Grover halving), and clarify keyed-verification non-transferability vs third-party verifiability under `#public-verifiability`.",
       "createdAt": "2026-12-05T02:27:55Z",
-      "updatedAt": "2026-12-05T02:27:55Z",
+      "updatedAt": "2026-12-08T01:17:19Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
-      "baseRefOid": "40f51cca0105795c8060b053f1cf82172c785abb",
+      "baseRefOid": "2f5b82b3938b036b061b8b1c8fe154e6b2ccbf63",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "mole-pq-transport-and-arch",
-      "headRefOid": "4a1935f69ae478529745cad83accf3a63ae2a146",
+      "headRefOid": "3f7241f79f60528a797131302dba09dfdc355c7f",
       "closedAt": null,
       "mergedAt": null,
       "mergedBy": null,
       "mergeCommit": null,
       "comments": [],
-      "reviews": []
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABc3zMQQ",
+          "commit": {
+            "abbreviatedOid": "3f7241f"
+          },
+          "author": "ekovac",
+          "authorAssociation": "NONE",
+          "state": "APPROVED",
+          "body": "Approve for the transport doc text, though it's worth noting I'll have a PR for the moderator-specific transport doc soon. We'll fold the relevant parts into the new doc, though, so it's good to have this merged.",
+          "createdAt": "2026-12-08T01:17:19Z",
+          "updatedAt": "2026-12-08T01:17:19Z",
+          "comments": []
+        }
+      ]
     }
   ]
 }
