@@ -5,10 +5,10 @@
 Network Working Group                                     S. Schlesinger
 Internet-Draft                                                Google LLC
 Intended status: Informational                                D. Jackson
-Expires: 10 June 2027                                            Mozilla
+Expires: 12 June 2027                                            Mozilla
                                                               T. Meunier
                                                               Cloudflare
-                                                         7 December 2026
+                                                         9 December 2026
 
 
        Moderation of unLinkable Endorsements (MOLE) Architecture
@@ -61,7 +61,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 10 June 2027.
+   This Internet-Draft will expire on 12 June 2027.
 
 Copyright Notice
 
@@ -88,6 +88,7 @@ Table of Contents
    4.  Overview
    5.  Privacy Goals and Threat Model
    6.  Security Goals and Threat Model
+     6.1.  Post-Quantum Privacy and Unforgeability Tradeoffs
    7.  Flows
      7.1.  Endorsement
      7.2.  Redeem & Issue
@@ -108,6 +109,7 @@ Table of Contents
      11.3.  Side Channels
      11.4.  Multiple Presentations in Concurrent Contexts
      11.5.  Multiple Presentations in the Same Context
+     11.6.  Publicly Verifiable Credentials and Non-Transferability
    12. IANA Considerations
    13. References
      13.1.  Normative References
@@ -479,6 +481,26 @@ Table of Contents
    Clients.  By contrast, MOLE's security properties hold until an
    attacker gains access to a CRQC; once they do, only future protocol
    sessions are affected.
+
+6.1.  Post-Quantum Privacy and Unforgeability Tradeoffs
+
+   Concrete Endorsement and Credential protocols sit at different points
+   in this CRQC threat model:
+
+   *  Elliptic-curve constructions can provide unconditional
+      (information-theoretic) Anchor-hiding and unlinkability under
+      idealized randomness (with concrete hash-derived randomness
+      requiring analysis in the quantum random-oracle model), while
+      relying on classical hardness assumptions for unforgeability.
+
+   *  Post-quantum constructions based on symmetric commitments and
+      zero-knowledge proofs aim to provide post-quantum unforgeability
+      against a live CRQC, but rely on computational privacy at a fixed
+      security level; Grover search halves effective symmetric and
+      proof-system privacy margins (for example, halving 128-bit Level-1
+      symmetric secrets to roughly 64 bits against Grover search), and a
+      future break of those primitives could retroactively link recorded
+      transcripts.
 
 7.  Flows
 
@@ -952,6 +974,23 @@ Table of Contents
    context is governed not only by the top level origin but also carries
    on through navigations to different sites as bounce tracking or use
    of tracking URLs can enable information to cross to new pages.
+
+11.6.  Publicly Verifiable Credentials and Non-Transferability
+
+   Credential protocols differ in whether verification requires the
+   Moderator's secret key.  In both keyed-verification and publicly
+   verifiable Credential schemes, a Moderator holding the issuing secret
+   key can simulate valid presentation transcripts itself.  The
+   difference lies in third-party verifiability: keyed-verification
+   presentations cannot be verified without the Moderator's secret key
+   and are therefore non-transferable to third parties, whereas publicly
+   verifiable presentations allow any party holding the Moderator's
+   public key to verify that either the Moderator or a holder of a valid
+   Credential under that key produced the presentation.  While public
+   verifiability simplifies distributed verification without sharing
+   secret key material, deployments that rely on keyed-verification non-
+   transferability should account for this property when selecting a
+   Credential protocol.
 
 12.  IANA Considerations
 

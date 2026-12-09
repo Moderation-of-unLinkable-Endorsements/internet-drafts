@@ -1052,7 +1052,7 @@ svg {
 </tr></thead>
 <tfoot><tr>
 <td class="left">Schlesinger, et al.</td>
-<td class="center">Expires 10 June 2027</td>
+<td class="center">Expires 12 June 2027</td>
 <td class="right">[Page]</td>
 </tr></tfoot>
 </table>
@@ -1065,12 +1065,12 @@ svg {
 <dd class="internet-draft">draft-jms-mole-architecture-latest</dd>
 <dt class="label-published">Published:</dt>
 <dd class="published">
-<time datetime="2026-12-07" class="published">7 December 2026</time>
+<time datetime="2026-12-09" class="published">9 December 2026</time>
     </dd>
 <dt class="label-intended-status">Intended Status:</dt>
 <dd class="intended-status">Informational</dd>
 <dt class="label-expires">Expires:</dt>
-<dd class="expires"><time datetime="2027-06-10">10 June 2027</time></dd>
+<dd class="expires"><time datetime="2027-06-12">12 June 2027</time></dd>
 <dt class="label-authors">Authors:</dt>
 <dd class="authors">
 <div class="author">
@@ -1125,7 +1125,7 @@ svg {
         time. It is inappropriate to use Internet-Drafts as reference
         material or to cite them other than as "work in progress."<a href="#section-boilerplate.1-3" class="pilcrow">¶</a></p>
 <p id="section-boilerplate.1-4">
-        This Internet-Draft will expire on 10 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
+        This Internet-Draft will expire on 12 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="copyright">
@@ -1182,6 +1182,11 @@ svg {
 </li>
           <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6">
             <p id="section-toc.1-1.6.1"><a href="#section-6" class="auto internal xref">6</a>.  <a href="#name-security-goals-and-threat-m" class="internal xref">Security Goals and Threat Model</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.1">
+                <p id="section-toc.1-1.6.2.1.1"><a href="#section-6.1" class="auto internal xref">6.1</a>.  <a href="#name-post-quantum-privacy-and-un" class="internal xref">Post-Quantum Privacy and Unforgeability Tradeoffs</a></p>
+</li>
+            </ul>
 </li>
           <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7">
             <p id="section-toc.1-1.7.1"><a href="#section-7" class="auto internal xref">7</a>.  <a href="#name-flows" class="internal xref">Flows</a></p>
@@ -1248,6 +1253,9 @@ svg {
 </li>
               <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.11.2.5">
                 <p id="section-toc.1-1.11.2.5.1"><a href="#section-11.5" class="auto internal xref">11.5</a>.  <a href="#name-multiple-presentations-in-t" class="internal xref">Multiple Presentations in the Same Context</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.11.2.6">
+                <p id="section-toc.1-1.11.2.6.1"><a href="#section-11.6" class="auto internal xref">11.6</a>.  <a href="#name-publicly-verifiable-credent" class="internal xref">Publicly Verifiable Credentials and Non-Transferability</a></p>
 </li>
             </ul>
 </li>
@@ -1667,6 +1675,32 @@ Anchor in its Anchor Set provides no Anchor-hiding.<a href="#section-5-5" class=
 - Cannot violate the endorsement criteria of a Moderator's trusted Anchors but may control other Anchors.
 - Do not have access to a CRQC.<a href="#section-6-4" class="pilcrow">¶</a></p>
 <p id="section-6-5">MOLE considers a CRQC for its privacy properties like Anchor-hiding and unlinkability, because a CRQC deployed in the future could be used to analyse protocol transcripts recorded today and so identify Clients. By contrast, MOLE's security properties hold until an attacker gains access to a CRQC; once they do, only future protocol sessions are affected.<a href="#section-6-5" class="pilcrow">¶</a></p>
+<div id="pq-tradeoffs">
+<section id="section-6.1">
+        <h3 id="name-post-quantum-privacy-and-un">
+<a href="#section-6.1" class="section-number selfRef">6.1. </a><a href="#name-post-quantum-privacy-and-un" class="section-name selfRef">Post-Quantum Privacy and Unforgeability Tradeoffs</a>
+        </h3>
+<p id="section-6.1-1">Concrete Endorsement and Credential protocols sit at different points in this
+CRQC threat model:<a href="#section-6.1-1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-6.1-2.1">
+            <p id="section-6.1-2.1.1">Elliptic-curve constructions can provide unconditional (information-theoretic)
+Anchor-hiding and unlinkability under idealized randomness (with concrete
+hash-derived randomness requiring analysis in the quantum random-oracle
+model), while relying on classical hardness assumptions for unforgeability.<a href="#section-6.1-2.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-6.1-2.2">
+            <p id="section-6.1-2.2.1">Post-quantum constructions based on symmetric commitments and zero-knowledge
+proofs aim to provide post-quantum unforgeability against a live CRQC, but
+rely on computational privacy at a fixed security level; Grover search halves
+effective symmetric and proof-system privacy margins (for example, halving
+128-bit Level-1 symmetric secrets to roughly 64 bits against Grover search),
+and a future break of those primitives could retroactively link recorded
+transcripts.<a href="#section-6.1-2.2.1" class="pilcrow">¶</a></p>
+</li>
+        </ul>
+</section>
+</div>
 </section>
 </div>
 <div id="flows">
@@ -2072,6 +2106,25 @@ Clients and resistant to split views. A deployment can use a
 <p id="section-11.5-1">Every successful presentation of a Credential reveals at least one bit of information about a client. Answering Multiple presentations for the same or different moderators within one context can lead to greater inferences about the Client.<a href="#section-11.5-1" class="pilcrow">¶</a></p>
 <p id="section-11.5-2">For example, consider a Credential Instantiation where the Moderator assigns each user a unique integer in their credential, a Presentation operation which checks the integer is &gt; 0 and an Update operation which reduces the integer by 1. If the Moderator can repeatedly issue Presentations and Updates, it can recover each user's unique integer in a given context, allowing their sessions to be linked.<a href="#section-11.5-2" class="pilcrow">¶</a></p>
 <p id="section-11.5-3">Consequently, the Clients should limit the number of presentations they'll make in any given context. A context is determined by the boundary of information flow. For example, in a web context, a context is governed not only by the top level origin but also carries on through navigations to different sites as bounce tracking or use of tracking URLs can enable information to cross to new pages.<a href="#section-11.5-3" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="public-verifiability">
+<section id="section-11.6">
+        <h3 id="name-publicly-verifiable-credent">
+<a href="#section-11.6" class="section-number selfRef">11.6. </a><a href="#name-publicly-verifiable-credent" class="section-name selfRef">Publicly Verifiable Credentials and Non-Transferability</a>
+        </h3>
+<p id="section-11.6-1">Credential protocols differ in whether verification requires the Moderator's
+secret key. In both keyed-verification and publicly verifiable Credential
+schemes, a Moderator holding the issuing secret key can simulate valid
+presentation transcripts itself. The difference lies in third-party
+verifiability: keyed-verification presentations cannot be verified without the
+Moderator's secret key and are therefore non-transferable to third parties,
+whereas publicly verifiable presentations allow any party holding the
+Moderator's public key to verify that either the Moderator or a holder of a
+valid Credential under that key produced the presentation. While public
+verifiability simplifies distributed verification without sharing secret key
+material, deployments that rely on keyed-verification non-transferability
+should account for this property when selecting a Credential protocol.<a href="#section-11.6-1" class="pilcrow">¶</a></p>
 </section>
 </div>
 </section>

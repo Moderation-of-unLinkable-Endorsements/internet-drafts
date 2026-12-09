@@ -1055,7 +1055,7 @@ svg {
 </tr></thead>
 <tfoot><tr>
 <td class="left">Schlesinger, et al.</td>
-<td class="center">Expires 10 June 2027</td>
+<td class="center">Expires 12 June 2027</td>
 <td class="right">[Page]</td>
 </tr></tfoot>
 </table>
@@ -1068,12 +1068,12 @@ svg {
 <dd class="internet-draft">draft-jms-mole-http-transport-latest</dd>
 <dt class="label-published">Published:</dt>
 <dd class="published">
-<time datetime="2026-12-07" class="published">7 December 2026</time>
+<time datetime="2026-12-09" class="published">9 December 2026</time>
     </dd>
 <dt class="label-intended-status">Intended Status:</dt>
 <dd class="intended-status">Informational</dd>
 <dt class="label-expires">Expires:</dt>
-<dd class="expires"><time datetime="2027-06-10">10 June 2027</time></dd>
+<dd class="expires"><time datetime="2027-06-12">12 June 2027</time></dd>
 <dt class="label-authors">Authors:</dt>
 <dd class="authors">
 <div class="author">
@@ -1131,7 +1131,7 @@ the Anchor are defined per protocol in <span>[<a href="#PROTOCOLS" class="cite x
         time. It is inappropriate to use Internet-Drafts as reference
         material or to cite them other than as "work in progress."<a href="#section-boilerplate.1-3" class="pilcrow">¶</a></p>
 <p id="section-boilerplate.1-4">
-        This Internet-Draft will expire on 10 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
+        This Internet-Draft will expire on 12 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="copyright">
@@ -1740,6 +1740,37 @@ recorded empty update.<a href="#section-6.6-3" class="pilcrow">¶</a></p>
 provision for the payloads it offers, and the status returned before
 acceptance when a payload does not fit. A Moderator must not consume an
 Endorsement, or record <code>NoUpdate</code>, because a response would be too large.<a href="#section-7-3.1.1" class="pilcrow">¶</a></p>
+<p id="section-7-3.1.2">
+Typical HTTP servers, proxies, and CDNs cap request headers at 8 to 16 KB.
+Header-carried base64url payloads in <code>Authorization</code> fit compact classical
+schemes, but post-quantum constructions exceed those limits: under
+FAEST-EM-128f, a combined <span>[<a href="#VOLE-IHAT" class="cite xref">VOLE-IHAT</a>]</span> <code>Redemption</code> and <span>[<a href="#VOLE-ACT" class="cite xref">VOLE-ACT</a>]</span>
+            <code>IssuanceRequest</code> is roughly 21 to 27 KB in base64url (early- vs
+late-binding), and a <span>[<a href="#VOLE-ACT" class="cite xref">VOLE-ACT</a>]</span> spend presentation is roughly 23 to 24 KB.<a href="#section-7-3.1.2" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-7-3.1.3.1">
+              <p id="section-7-3.1.3.1.1">Redeem &amp; Issue (<a href="#redeem-issue" class="auto internal xref">Section 6.2</a>) is already a <code>POST</code> to the Redeem &amp;
+Issue endpoint with an empty request body, so large endorsement/credential
+combinations can be carried in the binary request body (analogous to
+<a href="#grant" class="auto internal xref">Section 6.1</a>). Any body-carried profile must preserve <code>Cache-Control:
+no-store</code> on responses, account for CORS <code>Content-Type</code> preflight on
+cross-origin requests, and define explicit header-vs-body signaling for
+hybrid deployments that offer both classical and post-quantum suites at
+the same Redeem &amp; Issue endpoint.<a href="#section-7-3.1.3.1.1" class="pilcrow">¶</a></p>
+</li>
+            <li class="normal" id="section-7-3.1.3.2">
+              <p id="section-7-3.1.3.2.1">Presentation (<a href="#presentation" class="auto internal xref">Section 6.3</a>) rides on arbitrary protected HTTP
+requests, including <code>GET</code>, which has no defined request content semantics
+(<span><a href="https://rfc-editor.org/rfc/rfc9110#section-9.3.1" class="relref">Section 9.3.1</a> of [<a href="#HTTP" class="cite xref">HTTP</a>]</span>). Supporting post-quantum presentations on
+<code>GET</code> requests therefore requires a dedicated Moderator presentation
+endpoint that accepts the binary presentation in a <code>POST</code> body and returns
+a compact clearance for the protected request. That split introduces an
+extra round trip (+1 RTT), bearer/cookie replay and CDN-caching exposure
+for the compact clearance, and deferred refund handling (since the
+Moderator cannot condition an inline refund on the protected operation's
+outcome without using <code>held-for-update</code> or signoff).<a href="#section-7-3.1.3.2.1" class="pilcrow">¶</a></p>
+</li>
+          </ul>
 </li>
         <li id="section-7-3.2">
           <p id="section-7-3.2.1">Challenge caching and reuse: when a Client may reuse a cached challenge
@@ -1829,8 +1860,16 @@ in this document.<a href="#section-8.2-2" class="pilcrow">¶</a></p>
         </h3>
 <dl class="references">
 <dt id="BASE64">[BASE64]</dt>
-      <dd>
+        <dd>
 <span class="refAuthor">Josefsson, S.</span>, <span class="refTitle">"The Base16, Base32, and Base64 Data Encodings"</span>, <span class="seriesInfo">RFC 4648</span>, <span class="seriesInfo">DOI 10.17487/RFC4648</span>, <time datetime="2006-10" class="refDate">October 2006</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc4648">https://www.rfc-editor.org/rfc/rfc4648</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="VOLE-ACT">[VOLE-ACT]</dt>
+        <dd>
+<span class="refTitle">"VOLE-ACT"</span>, <span>n.d.</span>, <span>&lt;<a href="https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-vole-act.html">https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-vole-act.html</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="VOLE-IHAT">[VOLE-IHAT]</dt>
+      <dd>
+<span class="refTitle">"VOLE-IHAT"</span>, <span>n.d.</span>, <span>&lt;<a href="https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-vole-ihat.html">https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-vole-ihat.html</a>&gt;</span>. </dd>
 <dd class="break"></dd>
 </dl>
 </section>
