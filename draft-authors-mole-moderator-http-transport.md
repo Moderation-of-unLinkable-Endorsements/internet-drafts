@@ -150,7 +150,7 @@ A "Suitable Endorsement" is defined as an Endorsement with the following propert
 
 Client implementations may have additional criteria in place to mitigate privacy risks. A Client MUST NOT proceed with an Endorsement which does not conform to these properties.
 
-If the Client does not have a Suitable Endorsement and has deferred handling of the content as described in {{#sync-mole-challenge}}, the Client MUST render or return the content as usual.
+If the Client does not have a Suitable Endorsement and has deferred handling of the content as described in {{sync-mole-challenge}}, the Client MUST render or return the content as usual.
 
 To begin issuance of a new Credential, the Client issues an empty POST request to the `issue_url` defined in the moderator's configuration.
 
@@ -182,7 +182,7 @@ Host: moderator.example
 <bytes of Redemption and IssuanceRequest>
 ~~~
 
-The Moderator then verifies the supplied Redemption as defined in {{xxx}}. If this verification succeeds, the Moderator MUST respond with an IssuanceRespone, serialized as follows:
+The Moderator then verifies the supplied Redemption as defined in VOLE-IHAT. If this verification succeeds, the Moderator MUST respond with an IssuanceRespone, serialized as follows:
 
 TODO: SERIALIZATION
 
@@ -193,7 +193,7 @@ Cache-Control: no-store
 <bytes of IssuanceResponse>
 ~~~
 
-The Client finalizes the response as defined in {{xxx}} and stores the result as a Credential.
+The Client finalizes the response as defined in VOLE-ACT and stores the result as a Credential.
 
 If the Redemption and IssuanceRequest are an incorrect size or otherwise malformed, the Moderator MUST respond with a `400 Bad Request` status code; if the Redemption fails to verify, the Moderator MUST respond with a `403 Forbidden` status code.
 
@@ -201,7 +201,7 @@ TODO(ekovac): Provide some optional debugging states? "If the Redemption corresp
 
 If issuance is accepted, the Client SHOULD select the new Credential and begin the Presentation flow.
 
-If issuance fails, the Client MUST render or return the content of the initial response from the Relying Party if it had been deferred as described in {{#sync-mole-challenge}}.
+If issuance fails, the Client MUST render or return the content of the initial response from the Relying Party if it had been deferred as described in {{sync-mole-challenge}}.
 
 # Presentation {#client-presentation-request}
 
@@ -245,7 +245,7 @@ TODO(ekovac): Provide some optional debugging states? "If the Redemption corresp
 
 If the Client receives a successful response with a `spend_proof` and an `update`, the Client finalizes and updates the Credential, storing it as a new Credential and removing the presented Credential from storage, then proceeds to {{response-to-relying-party}}.
 
-If the Client receives a successful response with a `spend_proof` but no `update,` the Client proceeds to Deferred Update {{}}.
+If the Client receives a successful response with a `spend_proof` but no `update`, the Client proceeds to Deferred Update ({{deferred-update}}).
 
 If the Client receives a 400-range error response, it MUST remove the presented Credential. If handling of the content from the initiating Relying Party response has been deferred as described in {{sync-mole-challenge}}, the client MUST render or return it.
 
@@ -358,7 +358,7 @@ All exchanges defined in this document MUST be carried over HTTPS.
 ## Authentication Scheme
 
 This document registers the `Mole` authentication scheme, as defined in
-{{http-authentication-scheme}}, in the "HTTP Authentication Schemes"
+{{sync-mole-challenge}}, in the "HTTP Authentication Schemes"
 registry.
 
 ## HTTP Field Names
