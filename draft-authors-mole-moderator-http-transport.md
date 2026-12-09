@@ -20,7 +20,7 @@ venue:
 #  mail: "public-antifraud@w3.org"
 #  arch: "https://lists.w3.org/Archives/Public/public-antifraud/"
   github: "Moderation-of-unLinkable-Endorsements/internet-drafts"
-  latest: "https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-jms-mole-http-transport.html"
+  latest: "https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-moderator-http-transport.html"
 
 author:
  -
@@ -51,7 +51,7 @@ informative:
 
 --- abstract
 
-MOLE targets browser deployments, so Clients, Anchors, and Moderators, and Relying Parties need an HTTP transport for the protocol flows defined by the architecture.
+MOLE targets various web user agents, such as web browsers, AI agents, and traditional automated HTTP clients. Because these all communicate using HTTP, Clients, Anchors, Moderators, and Relying Parties need an HTTP transport for the protocol flows defined by the architecture.
 
 This document defines how Clients, Moderators, and Relying Parties coordinate use of MOLE Credentials over HTTP. This covers a Relying Party requesting a spend operation from a client, a Client initiating a spend transaction with a Moderator, and a Client resolving the spend transaction with a Moderator. It also addresses how a Client should indicate, in its application requests, that a spend has been performed with the requested moderator. The underlying abstract protocol is described in further detail in {{PROTOCOLS}}.
 
@@ -77,7 +77,7 @@ TODO(ekovac) Should we define a .well-known here?
 }
 ~~~
 
-Moderator configuration SHOULD be retrieved by the client at any point before the Issuance or Presentation steps. 
+Moderator configuration SHOULD be retrieved by the client at any point before the Issuance or Presentation steps.
 
 ASIDE:
 Specific client implementations may decide, for privacy reasons, to not request moderator configurations on-the-fly to reduce round trip count and establish certain privacy guarantees, as outlined in Privacy Considerations.
@@ -126,7 +126,7 @@ FALLBACK CONTENT
 
 If the Relying Party opts to return a 401 in this manner, it SHOULD include content in the body of the response that directs the user or host process to an alternative means by which the client can access the underlying resource.
 
-The Client, upon receipt of a `WWW-Authenticate: Mole 0` and `Mole-Spend-Challenge`-bearing response, SHOULD defer use of the content until the operation has been retried after completing the Presentation flow.
+The Client, upon receipt of a `WWW-Authenticate: Mole 0` and `Mole-Spend-Challenge`-bearing response with a 401 status code, SHOULD defer use of the content until the operation has been retried after completing the Presentation flow.
 
 A "Suitable Credential" is defined as a Credential with the following properties:
 
@@ -256,7 +256,7 @@ Once the Client has a `spend_proof`, the Client issues a request to the `respons
 TODO(ekovac): This request should be able to set cookies for origin.example, and potentially should also send existing ones? In browser parlance, an authenticated request. Does that belong here?
 
 ~~~
-POST /challenge-response HTTP/1.1 
+POST /challenge-response HTTP/1.1
 Host: origin.example
 
 <bytes of spend_proof>
