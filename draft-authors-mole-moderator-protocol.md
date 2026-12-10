@@ -1,9 +1,9 @@
 ---
-title: "MOLE Moderator HTTP Transport"
-abbrev: "MOLE Moderator HTTP Transport"
+title: "The MOLE Moderator Protocol"
+abbrev: "The MOLE Moderator Protocol"
 category: info
 
-docname: draft-authors-mole-moderator-http-transport-latest
+docname: draft-authors-mole-moderator-protocol-latest
 submissiontype: IETF
 number:
 date:
@@ -105,7 +105,7 @@ Each Moderator publishes its configuration at a designated URI of their
 choosing. The resource is retrieved via HTTP `GET` over HTTPS and MUST be
 returned with a `200 OK` response and the
 `application/mole-moderator-configuration+json` media type (see
-{{#iana-well-known}} and {{#iana-media-type}}).
+{{iana-well-known}} and {{iana-media-type}}).
 
 Because Moderators are identified by origin, an operator hosting multiple
 independent Moderator configurations MUST serve each on a distinct origin (for
@@ -119,7 +119,7 @@ Moderators SHOULD include HTTP caching directives ({{HTTP-CACHING}}), such as
 Consumers (such as consistency mirrors, distribution services, or Clients in
 deployments that fetch configurations locally) SHOULD follow standard HTTP
 caching semantics ({{HTTP-CACHING}}) while enforcing minimum update cadences as
-described in {{#moderator-configuration-retrieval}}.
+described in {{moderator-configuration-retrieval}}.
 
 ## Configuration Format {#moderator-configuration-format}
 
@@ -148,27 +148,24 @@ credential-key = {
 Moderator configuration SHOULD be retrieved by the client at any point before the Issuance or Presentation steps.
 
 [[OPEN ISSUE: we haven't put the anchor set in here!]]
+[[OPEN ISSUE: we need a registry for the credential and endorsement types]]
 
-* `issue_url`, `present_url`, and optional `finalize_url` (present when
-  {{#deferred-update}} is supported): MUST be HTTPS URLs without userinfo, query
-  strings, or fragments.
+* `issue_url`, `present_url`, and optional `finalize_url`: MUST be HTTPS
+  URLs without userinfo, query strings, or fragments.
 * `credential_keys`: MUST be a non-empty array of active credential key entries.
   Each entry contains:
-  * `credential_type`: Two-byte unsigned integer identifying the MOLE Credential
-    Type registered in {{PROTOCOLS}} (for example, `1` for EC-ACT).
+  * `credential_type`: Two-byte unsigned integer identifying the MOLE Credential Type.
   * `ciphersuite`: String identifying the cryptographic parameter set and key
     format, scoped to `credential_type`, and defined by the corresponding
-    credential specification (for example, `"P256-SHA256"` for EC-ACT in
-    {{PROTOCOLS}}).
+    credential specification.
   * `public_key`: The Moderator's serialized public key for the specified
-    `credential_type` and `ciphersuite` (for example, `SerializeElement(pkM)`
-    for EC-ACT in {{PROTOCOLS}}), encoded using unpadded base64url (Section 5 of
-    {{BASE64}}, without padding).
+    `credential_type` and `ciphersuite`, encoded using unpadded base64url
+    ({{Section 5 of BASE64}}, without padding).
   * `credential_context`: Opaque byte string identifying the epoch or policy for
     Credentials under the key, encoded using unpadded base64url (Section 5 of
     {{BASE64}}, without padding). Clients MUST reject entries whose decoded
     `credential_context` exceeds the maximum length allowed by the credential
-    specification (for example, 65534 bytes for EC-ACT in {{PROTOCOLS}}).
+    specification.
   * `balance_width`: Integer `L` in `1..64`, fixed for the lifetime of the key
     and credential context.
   * `issuance`: Boolean indicating whether the entry is used for new Issuance.
@@ -177,7 +174,7 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
   MUST reject configurations that violate this. Moderators SHOULD normally
   publish a single issuance key overall and publish multiple issuance keys only
   during a bounded protocol or ciphersuite migration. When initiating a new
-  Issuance flow ({{#issuance}}), Clients MUST use an issuance key for a
+  Issuance flow ({{issuance}}), Clients MUST use an issuance key for a
   supported `(credential_type, ciphersuite)` (selecting by client preference if
   multiple supported issuance keys are present). Entries with `"issuance":
   false` are retiring keys that remain active for Presentation and updates of
@@ -186,9 +183,7 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
   `credential_keys` entries, and skip `credential_keys` entries with an
   unsupported `credential_type` or `ciphersuite`, for forward compatibility.
 * Clients MUST reject configurations that violate protocol-specific key
-  invariants for a supported `(credential_type, ciphersuite)` (for example,
-  colliding `truncated_key_id` values across active EC-ACT entries in
-  {{PROTOCOLS}}).
+  invariants for a supported `(credential_type, ciphersuite)`.
 * To rotate keys or credential contexts without immediately invalidating
   in-flight or stored Credentials during configuration rollout, a Moderator MAY
   publish both the retiring entry (`"issuance": false`) and the new issuance
@@ -236,7 +231,7 @@ Consistency and Partitioning Attacks" section of {{ARCHITECTURE}}) and SHOULD
 NOT fetch configurations directly from the Moderator on demand during a
 challenge. Avoiding on-demand fetches during a challenge also eliminates an
 extra synchronous round trip before completing a spend, in addition to the
-privacy protections in {{#privacy-considerations}}.
+privacy protections in {{privacy-considerations}}.
 
 A configuration distribution or consistency mechanism (such as a consistency
 mirror, transparency log, or vendor-distributed bundle) that retrieves
@@ -246,8 +241,7 @@ configurations from a Moderator for delivery to Clients MUST:
   validation.
 * Validate the configuration schema and bounds, including requiring HTTPS
   endpoint URLs, enforcing a small upper bound on `credential_keys`, and
-  verifying protocol-specific invariants (such as non-colliding
-  `truncated_key_id` values in {{PROTOCOLS}}).
+  verifying protocol-specific invariants.
 * Enforce a minimum update or caching cadence (rate-limiting how frequently
   updates from a Moderator are accepted and published) so a Moderator cannot
   rapidly churn keys or contexts to partition Clients.
@@ -317,7 +311,7 @@ spend capacity.
 The following sections detail each of the steps in the moderation protocol,
 starting with the spend challenge in {{spend-challenge}}, the issuance and
 presentation flows in {{issuance}} and {{presentation}}, respectively, and
-post-spend state management in {{spend-token}}.
+post-spend state management in {{update}}.
 
 # Spend Challenge
 
@@ -469,9 +463,8 @@ Client implementations may have additional criteria in place to mitigate privacy
 risks. A Client MUST NOT proceed with an Endorsement which does not conform to
 these properties.
 
-If the Client does not have a Suitable Endorsement and has deferred handling of
-the content as described in {{sync-mole-challenge}}, the Client MUST render or
-return the content as usual.
+If the Client does not have a suitable Endorsement and has deferred handling of
+the content, the Client MUST render or return the content as usual.
 
 To begin issuance of a new Credential, the Client selects a supported issuance
 key (`"issuance": true`) from the Moderator's `credential_keys` configuration
@@ -508,8 +501,8 @@ Host: moderator.example
 Content-Type: application/json
 
 {
-  "redemption": <b64 bytes of Redemption>,
-  "issuance_request": <b64 bytes of IssuanceRequest>
+  "redemption": <base64url-encoded of Redemption>,
+  "issuance_request": <base64url-encoded of IssuanceRequest>
 }
 ~~~
 
@@ -568,7 +561,7 @@ Content-Type: application/mole-presentation-and-update
   "origin": "origin.example",
   "spend": 2,
   "max_top_up": 1,
-  "spend_context": "abc..."
+  "spend_context": "<base64url-encoded spend_context>"
   "presentation": "<base64url-encoded PresentationAndUpdate>"
 }
 ~~~
@@ -585,27 +578,31 @@ the Moderator MUST return an HTTP 422 (Unprocessable Content) error to the
 Client.
 
 Otherwise, if the request is valid and the Moderator is willing to accept the
-presentation, it creates a Reciept and returns it to the Client. The Moderator
-MAY also include an Update for the client to immediately finalize and update its
-Credential locally.
+presentation, it creates a Reciept and returns it to the Client. The Receipt
+is used by the Relying Party as proof that the presentation corresponding
+to the spend challenge was valid. See {{receipts}} for more information.
 
-[[OPEN ISSUE: describe how Reciept and Update are generated]]
-[[OPEN ISSUE: Rename to Receipt and specify requirements]]
+The Moderator MAY also include an Update for the client to immediately finalize
+and update its Credential locally. The content type of this value is
+"application/mole-receipt-and-update". An example response with this value
+is shown below.
 
 ~~~
 HTTP/1.1 200
-Content-Type: application/json
+Content-Type: application/mole-receipt-and-update
 Cache-Control: no-store
+
 {
-  "update": <b64 bytes of Update>
-  "receipt": <b64 bytes of Reciept>
+  "update": <base64url-encoded of Update>
+  "receipt": <base64url-encoded of Reciept>
 }
 ~~~
 
+[[OPEN ISSUE: do we want to keep update here, or move it to purely delayed?]]
+
 If the Client receives a 400-range error response, it MUST remove the presented
 Credential. If handling of the content from the initiating Relying Party
-response has been deferred as described in {{sync-mole-challenge}}, the client
-MUST render or return it.
+response has been deferred, the client MUST render or return it.
 
 If the Client receives an update, it finalizes and updates its Credential
 locally like so:
@@ -632,13 +629,31 @@ The Relying Party verifies the Receipt using an implementation-defined
 mechanism; see {{receipts}}. If the receipt verifies successfully, the Relying
 Party can replace the Receipt with a cookie as state.
 
-## Spend Context
+## Receipts {#receipts}
 
-XXX(caw): writeme
+Similar to the spend context, a receipt is a deployment-specific value that is
+used by the Moderator and Relying Party to demonstrate that the Client's
+presentation was accepted for the spend challenge. Its exact construction
+is not specified.
 
-## Receipts
+The only requirement for the receipt is that it authenticates the spend
+challenge and presentation, including the spend context and presentation
+nullifier.
 
-XXX(caw): writeme
+[[TODO: extract nullifier from the presentation]]
+
+In the case where the Moderator and Relying Party are co-located, i.e., operated
+on the same host or same platform, one way to construct it is by producing a
+MAC that covers the spend parameters. For example:
+
+~~~
+input = len(spend_context) || spend_context || len(nullifier) || nullifier
+receipt = HMAC(k, input)
+~~~
+
+The Moderator, having the same shared key, can verify this spend context as
+needed before processing more information. Alternatives such as signing or
+using some out-of-band mechanism.
 
 # Update
 
@@ -654,7 +669,7 @@ request with a `Mole-Update` header. This is a structured header with the
 following key-value entries:
 
 - `receipt`: The receipt to which the update applies, a byte string.
-- `close_context`: Context for the update process, a byte string.
+- `refund_context`: Context for the update's refund, a byte string.
 
 The close context is an implementation and deployment specific field that is
 used to convey the update information; see {{close-context}} for more
@@ -664,7 +679,7 @@ An example response that carries this header is as follows.
 
 ~~~
 HTTP/1.1 200 OK
-Mole-Update: receipt=<bytestring spend_proof>; close_context=<bytestring of close_context>
+Mole-Update: receipt=<bytestring spend_proof>; refund_context=<bytestring of refund_context>
 
 <bytes of requested content>
 ~~~
@@ -685,17 +700,20 @@ Content-Type: application/mole-finalize
 Content-Length: <length of content>
 
 {
-  "spend_proof": <b64 bytes of Reciept>,
-  "close_context": <b64 encoding of close_context from server>
+  "receipt": <base64url-encoded of Reciept>,
+  "refund_context": <base64url-encoded of refund_context from server>
 }
 ~~~
 
-If the `receipt` and `close_context` are valid, the moderator responds with an
-update:
+If the `receipt` and `refund_context` are valid, the moderator responds with an
+update. The content type of this value is "application/mole-update". An example
+response with this value is shown below.
 
 ~~~
 HTTP/1.1 200 OK
 Cache-Control: no-store
+Content-Type: application/mole-update
+Content-Length: <length of update>
 
 <bytes of update>
 ~~~
@@ -704,7 +722,7 @@ Cache-Control: no-store
 
 <!-- TODO(ekovac): Expand this out a bit, probably these all have to be Bad
 Request with some optional debugging behavior. If the `spend_proof` or
-`close_context` are not valid, the moderator MUST respond with a 400-series
+`refund_context` are not valid, the moderator MUST respond with a 400-series
 code. -->
 
 On success, the Client finalizes the update into a new Credential, replaces the
@@ -731,14 +749,14 @@ POST /finalize HTTP/1.1
 Content-Type: application/json
 
 {
-  "spend_proof": <b64 bytes of Reciept>
+  "spend_proof": <base64url-encoded of Reciept>
 }
 ~~~
 
 The moderator will know if the Credential has been updated with a determined
 refund. If the Credential update is still outstanding, the moderator can reply
 with a default update value, or it can adjust the refund by coordinating with
-the origin. See {{receipt}} for more details.
+the origin. See {{receipts}} for more details.
 
 Once the refund amount is known, and if the `receipt` is valid, the moderator
 responds with an update:
@@ -752,14 +770,60 @@ Cache-Control: no-store
 
 The Client processes the update just as it does in {{rp-initiated-update}}.
 
-## Close Context {#close-context}
+## Refund Context {#close-context}
 
-[[OPEN ISSUE: requirements for close_context (it's the authenticated refund
-parameters)]]
+Similar to the spend context and receipt, the refund context is a
+deployment-specific value that is used by the Moderator and Relying Party
+to agree on the refund for the Credential update. Its exact construction
+is not specified.
+
+The only requirement for the refund context is that it authenticates the
+refund details (the refund amount) and the receipt, binding the two together.
+
+In the case where the Moderator and Relying Party are co-located, i.e., operated
+on the same host or same platform, one way to construct it is by producing a
+MAC that covers the spend parameters. For example:
+
+~~~
+input = I2OSP(refund_amount, 4) || len(receipt) || receipt
+receipt = HMAC(k, input)
+~~~
+
+The Moderator, having the same shared key, can verify this spend context as
+needed before processing more information. Alternatives such as signing or
+using some out-of-band mechanism.
 
 # Holdbacks
 
-XXX(caw): writeme
+MOLE is intended to improve abuse protection without making access to an otherwise
+open service contingent on obtaining an Endorsement. Holdbacks help limit harm to
+users without a suitable Anchor. In this context, a holdback is when the Client,
+with some probability, refuses to use its Credential when otherwise it could.
+
+Specifically, where a spend is optional, a Client that could obtain or present a
+suitable Credential SHOULD instead decline to satisfy a spend challenge with some
+non-trivial probability. This holdback gives Clients with usable Credentials the
+same default path as Clients that cannot obtain an Endorsement. It makes the
+absence of a spend proof an unreliable indication of whether a Client has an
+eligible Anchor and helps keep that default path in regular use.
+
+A Client SHOULD make its holdback decision before initiating issuance or presentation,
+including any on-demand request to the Moderator for that challenge. On the holdback
+path, it does not consume a Credential, obtain one solely to satisfy the challenge,
+or send a new spend proof to the Relying Party. It handles an otherwise successful
+response normally. For example, if the Relying Party supplied fallback content or
+another means of access with a challenge, the Client makes that alternative available
+instead of retrying with a proof. The Client SHOULD retain its decision for the same
+access attempt, so that a retry or repeated challenge does not turn a holdback into
+an automatic spend.
+
+The holdback probability is a matter of Client policy. Clients SHOULD make fresh,
+unpredictable decisions for distinct access attempts, rather than permanently
+assigning some users to a holdback group or varying the probability according to
+identifying information, Anchor choice, or Credential metadata. Relying Parties
+SHOULD provide the same useful default treatment whenever no proof is supplied
+and, where spending is optional, occasionally omit challenges to exercise that
+treatment.
 
 # Privacy Considerations {#privacy-considerations}
 
@@ -818,7 +882,7 @@ Change Controller:
 : IETF
 
 Specification Document(s):
-: This document ({{#moderator-configuration-discovery}})
+: This document ({{moderator-configuration}})
 
 Status:
 : permanent
@@ -847,7 +911,7 @@ Encoding considerations:
 : binary (UTF-8 encoded JSON)
 
 Security considerations:
-: See {{#security-considerations}} and {{#privacy-considerations}} of this
+: See {{security-considerations}} and {{privacy-considerations}} of this
   document.
 
 Interoperability considerations:
@@ -886,9 +950,8 @@ Change controller:
 
 ## Authentication Scheme
 
-This document registers the `Mole` authentication scheme, as defined in
-{{sync-mole-challenge}}, in the "HTTP Authentication Schemes"
-registry.
+This document registers the `Mole` authentication scheme
+in the "HTTP Authentication Schemes" registry.
 
 ## HTTP Field Names
 
