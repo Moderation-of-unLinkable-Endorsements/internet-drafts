@@ -1,0 +1,2593 @@
+<!DOCTYPE html>
+<html lang="en" class="Internet-Draft">
+<head>
+<meta charset="utf-8">
+<meta content="Common,Latin" name="scripts">
+<meta content="initial-scale=1.0" name="viewport">
+<title>The MOLE Moderator Protocol</title>
+<meta content="Erica Kovac" name="author">
+<meta content="Dennis Jackson" name="author">
+<meta content="Thibault Meunier" name="author">
+<meta content="Christopher A. Wood" name="author">
+<meta content="
+       This document defines an HTTP transport for the MOLE moderation protocol. It
+describes how Clients, Moderators, and Relying Parties coordinate the issuance,
+presentation, and update of MOLE Credentials over HTTP. The document also
+discusses privacy and security considerations specific to the HTTP binding. 
+    " name="description">
+<meta content="xml2rfc 3.35.0" name="generator">
+<meta content="moderation" name="keyword">
+<meta content="endorsement" name="keyword">
+<meta content="unlinkability" name="keyword">
+<meta content="privacy" name="keyword">
+<meta content="draft-authors-mole-moderator-protocol-latest" name="ietf.draft">
+<!-- Generator version information:
+  xml2rfc 3.35.0
+    Python 3.14.10
+    ConfigArgParse 1.10.2
+    google-i18n-address 3.1.1
+    intervaltree 3.2.1
+    Jinja2 3.1.6
+    lxml 6.2.1
+    natsort 8.4.0
+    platformdirs 4.14.9
+    pycountry 24.6.1
+    PyYAML 6.0.4
+    requests 2.34.2
+    wcwidth 0.9.6
+-->
+<link href="draft-authors-mole-moderator-protocol.xml" rel="alternate" type="application/rfc+xml">
+<link href="#copyright" rel="license">
+<style type="text/css">@font-face {
+  font-family: 'Lora';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Italic'), local('Lora-Italic'), url('https://martinthomson.github.io/rfc-css/fonts/lora-italic-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C88, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Italic'), local('Lora-Italic'), url('https://martinthomson.github.io/rfc-css/fonts/lora-italic-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Italic'), local('Lora-Italic'), url('https://martinthomson.github.io/rfc-css/fonts/lora-italic-vietnamese.woff2') format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Italic'), local('Lora-Italic'), url('https://martinthomson.github.io/rfc-css/fonts/lora-italic-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Italic'), local('Lora-Italic'), url('https://martinthomson.github.io/rfc-css/fonts/lora-italic-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Regular'), local('Lora-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/lora-regular-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C88, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Regular'), local('Lora-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/lora-regular-cyrillic.woff2') format('woff2');
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Regular'), local('Lora-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/lora-regular-vietnamese.woff2') format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Regular'), local('Lora-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/lora-regular-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Regular'), local('Lora-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/lora-regular-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: local('Lora Bold'), local('Lora-Bold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-bold-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C88, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: local('Lora Bold'), local('Lora-Bold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-bold-cyrillic.woff2') format('woff2');
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: local('Lora Bold'), local('Lora-Bold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-bold-vietnamese.woff2') format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: local('Lora Bold'), local('Lora-Bold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-bold-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: local('Lora Bold'), local('Lora-Bold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-bold-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local('Lora SemiBold'), local('Lora-SemiBold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-semibold-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Oxygen Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Oxygen Mono'), local('OxygenMono-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/oxygenmono-regular-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Oxygen Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Oxygen Mono'), local('OxygenMono-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/oxygenmono-regular-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: italic;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-italic-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: italic;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-italic-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: italic;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-italic-greek.woff2') format('woff2');
+  unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: italic;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-italic-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: italic;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-italic-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: normal;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-regular-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: normal;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-regular-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: normal;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-regular-greek.woff2') format('woff2');
+  unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: normal;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-regular-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: normal;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-regular-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  color-scheme: light dark;
+  --background-color: #fff;
+  --text-color: #222;
+  --title-color: #191919;
+  --link-color: #2a6496;
+  --highlight-color: #f9f9f9;
+  --line-color: #eee;
+  --pilcrow-weak: #ddd;
+  --pilcrow-strong: #bbb;
+  --small-font-size: 14.5px;
+  --font-mono: 'Oxygen Mono', monospace;
+  --font-title: "Sofia Sans Semi Condensed", sans-serif;
+  scrollbar-color: #bbb #eee;
+}
+body {
+  max-width: 600px;
+  margin: 75px auto;
+  padding: 0 5px;
+  color: var(--text-color);
+  background-color: var(--background-color);
+  font: 16px/22px "Lora", serif;
+  scroll-behavior: smooth;
+}
+
+.ears {
+  display: none;
+}
+
+/* headings */
+section {
+  clear: both;
+}
+.section-number {
+  padding-right: 0.5em;
+}
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-title);
+  font-weight: 680;
+  margin: 0.8em 0 0.3em;
+  font-size-adjust: 0.5;
+  color: var(--title-color);
+}
+h1 {
+  &#title {
+    font-size: 32px;
+    line-height: 40px;
+    clear: both;
+    margin: 1.5em 0 0.2em;
+  }
+  &#rfcnum {
+    margin: 1.5em 0 0.2em;
+    & + h1#title {
+      margin: 0.2em 0;
+    }
+  }
+}
+
+h1, h2, h3 {
+  font-size: 22px;
+  line-height: 27px;
+}
+h4, h5, h6 {
+  font-size: 20px;
+  line-height: 24px;
+}
+
+/* general structure */
+.author {
+  padding-bottom: 0.3em;
+  vertical-align: top;
+}
+#abstract+p {
+  font-size: 18px;
+  line-height: 24px;
+  & code, & samp, & tt {
+    font-size: 16px;
+    line-height: 0;
+  }
+}
+
+p {
+  padding: 0;
+  margin: 0.5em 0;
+  text-align: left;
+}
+div {
+  margin: 0;
+}
+.alignRight {
+  margin: 1em 0;
+  &.art-text {
+    background-color: var(--highlight-color);
+    border: 1px solid var(--line-color);
+    border-radius: 3px;
+    padding: 0.5em 1em 0;
+    margin-bottom: 0.5em;
+    & pre {
+      padding: 0;
+      width: auto;
+    }
+  }
+  & > *:first-child {
+    border: none;
+    margin: 0;
+    float: right;
+    clear: both;
+  }
+  & > *:nth-child(2) {
+    clear: both;
+    display: block;
+    border: none;
+  }
+}
+svg {
+  display: block;
+  /* font-family isn't space-separated, but =~ will have to do */
+  &[font-family~="monospace" i], & [font-family~="monospace" i] {
+    font-family: var(--font-mono);
+  }
+}
+.alignCenter {
+  margin: 1em 0;
+  &.art-text {
+    background-color: var(--highlight-color);
+    border: 1px solid var(--line-color);
+    border-radius: 3px;
+    padding: 0.5em 1em 0;
+    margin-bottom: 0.5em;
+    & pre {
+      padding: 0;
+      width: auto;
+    }
+  }
+  & > *:first-child {
+    border: none;
+    /* this isn't optimal, but it's an existence proof.  PrinceXML doesn't
+       support flexbox yet.
+    */
+    display: table;
+    margin: 0 auto;
+  }
+}
+
+/* lists */
+ol, ul {
+  padding: 0;
+  margin: 0 0 0.5em 2em;
+  & :is(ol, ul) {
+    margin-left: 1em;
+  }
+}
+li {
+  margin: 0 0 0.25em 0;
+}
+ul.empty, .ulEmpty {
+  list-style-type: none;
+  & li {
+    margin-top: 0.5em;
+  }
+}
+:is(ul, ol).compact, .ulCompact, .olCompact {
+  margin: 0 0 0 2em;
+  & li {
+    margin: 0;
+    & :first-child { margin-top: 0; }
+    & :last-child { margin-bottom: 0; }
+  }
+}
+
+/* definition lists */
+dl {
+  clear: left;
+  --indent: 3ch;
+  /* --indent: attr(indent ch); not supported in any browser, but we can dream */
+  &.olPercent {
+    --indent: 5ch;
+    & > dt {
+      min-width: calc(var(--indent) - 2ch);
+      float: none;
+    }
+  }
+
+  dl > dd > & {
+    margin-top: 0.5em;
+    margin-bottom: 0;
+  }
+
+  &:not(.dlNewline) > dt {
+    float: left;
+    margin-right: 2ch;
+    min-width: 8ch;
+  }
+  & > dd {
+    margin-bottom: .8em;
+    margin-left: var(--indent) !important; /* stupid element overrides */
+    min-height: 2ex;
+  }
+}
+:is(dl.compact, .dlCompact) > dd {
+  margin-bottom: 0;
+  & > :is(:first-child, .break:first-child + *) {
+    margin-top: 0;
+  }
+  & > :is(:last-child) {
+    margin-bottom: 0;
+  }
+}
+:is(dd, span).break {
+  display: none;
+}
+
+/* links */
+a {
+  text-decoration: none;
+  &[href] {
+    color: var(--link-color);
+    &:hover { text-decoration: underline; }
+    &.selfRef {
+      color: var(--text-color);
+      &:hover {
+        text-decoration: none;
+        background-color: var(--highlight-color);
+      }
+    }
+  }
+}
+.iref + a[href].internal {
+  color: var(--text-color);
+}
+a.xref:is(.cite, .auto), :is(#status-of-memo, #copyright) a {
+  white-space: nowrap;
+}
+
+/* Figures */
+tt, code, pre {
+  background-color: var(--highlight-color);
+  font: 14px/22px var(--font-mono);
+}
+tt, code {
+  /* changing the font for inline elements leads to different ascender
+     and descender heights; as we want to retain baseline alignment,
+     remove leading to avoid altering the final height of lines
+     note: this fails if these blocks take an entire line,
+     a different solution would be great */
+  line-height: 0;
+}
+:is(h1, h2, h3, h4, h5, h6) :is(tt, code) {
+  font-size: 84%;
+}
+pre {
+  border: 1px solid var(--line-color);
+  font-size: 13.5px;
+  line-height: 16px;
+  letter-spacing: -0.2px;
+  margin: 5px;
+  padding: 5px;
+}
+img {
+  max-width: 100%;
+}
+figure {
+  margin: 0.5em 0;
+  padding: 0;
+  & blockquote {
+    margin: 0.8em 0.4em 0.4em;
+  }
+}
+figcaption, caption {
+  font-style: italic;
+  margin: 0.5em 1.5em;
+  text-align: left;
+  caption-side: bottom;
+}
+@media screen {
+  /* Auto-collapse boilerplate. */
+  :is(#status-of-memo, #copyright) {
+    & p {
+      margin: -2px 0;
+      max-height: 0;
+      transition: max-height 2s ease, margin 0.5s ease 0.5s;
+      overflow: hidden;
+    }
+    &:hover p,
+    & h2:target ~ p {
+      margin: 0.5em 0;
+      max-height: 500px;
+      overflow: auto;
+    }
+  }
+  pre, svg {
+    display: inline-block;
+    /* In the horizontal direction, sometimes people make over-sized figures.
+       Scrollbars for those is therefore necessary: auto adds them as necessary..
+       In the vertical direction, the line-height can combine with the font
+       asender/descender height to produce scrollbars: hidden avoids that. */
+    overflow: auto hidden;
+  }
+  pre {
+    max-width: 100%;
+    width: calc(100% - 22px - 1em);
+  }
+  svg {
+    max-width: calc(100% - 22px - 1em);
+  }
+  figure pre {
+    display: block;
+    width: calc(100% - 25px);
+  }
+  :is(pre, svg) + .pilcrow {
+    display: inline-block;
+    vertical-align: text-bottom;
+    padding-bottom: 8px;
+  }
+}
+
+/* aside, blockquote */
+aside, blockquote {
+  margin-left: 0;
+  padding: 0 2em;
+  font-style: italic;
+}
+blockquote {
+  margin: 1em 0;
+  border-left: 2px var(--pilcrow-strong) solid;
+}
+cite {
+  display: block;
+  text-align: right;
+  font-style: italic;
+}
+
+/* tables */
+table {
+  width: auto;
+  max-width: 100%;
+  margin: 0 0 1em;
+  border-collapse: collapse;
+  &.right { margin-left: auto; }
+  &.center { margin-left: auto; margin-right: auto; }
+  &.left { margin-right: auto; }
+  & .text-left { text-align: left; }
+  & .text-center { text-align: center; }
+  & .text-right { text-align: right; }
+  & caption {
+    margin: 0;
+    padding: 3px 0 3px 1em;
+  }
+  & p { margin: 0; }
+}
+
+thead, tbody {
+  border: 1px solid var(--line-color);
+}
+th, td {
+  text-align: left;
+  vertical-align: top;
+  padding: 5px 10px;
+}
+th {
+  background-color: var(--line-color);
+}
+:is(tr:nth-child(2n), thead+tbody > tr:nth-child(2n+1)) > td {
+  background-color: var(--background-color);
+}
+:is(tr:nth-child(2n+1), thead+tbody > tr:nth-child(2n)) > td {
+  background-color: var(--highlight-color);
+}
+
+/* pilcrow */
+a.pilcrow {
+  margin-left: 3px;
+  opacity: 0.2;
+  user-select: none;
+  &[href] {
+    color: var(--pilcrow-weak);
+    &:hover { text-decoration: none; }
+  }
+  @media not print {
+    :hover > &, &:focus {
+      opacity: 1;
+    }
+    &[href]:hover {
+      color: var(--pilcrow-strong);
+      background-color: transparent;
+    }
+  }
+  @media print {
+    display: none;
+  }
+}
+
+/* misc */
+hr {
+  border: 0;
+  border-top: 1px solid var(--line-color);
+}
+.bcp14 {
+  font-variant: small-caps;
+  font-weight: 600;
+  font-size: var(--small-font-size);
+}
+.role {
+  font-variant: all-small-caps;
+}
+sub, sup {
+  line-height: 1;
+  font-size: 80%;
+}
+
+/* info block */
+#identifiers {
+  margin: 0;
+  font-size: var(--small-font-size);
+  line-height: 18px;
+  --identifier-width: 15ch;
+  & dt {
+    width: var(--identifier-width);
+    min-width: var(--identifier-width);
+    clear: left;
+    float: left;
+    text-align: right;
+    margin-right: 1ch;
+  }
+  & dd {
+    margin: 0;
+    margin-left: calc(1em + var(--identifier-width)) !important;
+    min-width: 5em;
+  }
+  & .authors {
+    & .author {
+      display: inline-block;
+      margin-right: 1.5em;
+    }
+    & .org {
+      font-style: italic;
+    }
+  }
+}
+
+/* The prepared/rendered info at the very bottom of the page */
+.docInfo {
+  color: #999;
+  font-size: 0.9em;
+  font-style: italic;
+  margin-top: 2em;
+  & .prepared {
+    float: right;
+  }
+}
+
+/* table of contents */
+#toc {
+  padding: 0.75em 0 2em 0;
+  margin-bottom: 1em;
+
+  & nav {
+    & ul {
+      margin: 0 0.5em 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    & li {
+      line-height: 1.3em;
+      margin: 2px 0;
+      padding-left: 1.2em;
+      text-indent: -1.2em;
+    }
+  }
+  & a.xref {
+    white-space: normal;
+  }
+}
+
+.references {
+  & > dt {
+    text-align: right;
+    font-weight: bold;
+    min-width: 10ch;
+    margin-right: 1.5ch;
+    &:target::before {
+      content: "⇒";
+      margin: 0 10px 0 -25px;
+    }
+  }
+  & > dd {
+    margin-left: 12ch !important;
+    overflow: visible;
+    & .refInstance {
+      margin-bottom: 0.8em;
+    }
+    & .ascii {
+      margin-bottom: 0.25em;
+    }
+  }
+}
+
+#rfc\.index\.index + ul {
+  margin-left: 0;
+}
+
+/* authors */
+address.vcard {
+  font-style: normal;
+  max-width: 20em;
+  margin: 1em auto 1em 0;
+
+  & .nameRole {
+    font-weight: 700;
+    margin-left: 0;
+  }
+  & .label {
+    margin: 0.5em 0;
+  }
+  & .type {
+    display: none;
+  }
+  & .alternative-contact {
+    margin: 0.5em 0 0.25em 0;
+  }
+  & .non-ascii {
+    margin: 0 0 0 2em;
+  }
+  & div.left {
+    text-align: left;
+  }
+  & div.right {
+    text-align: right;
+  }
+}
+
+hr.addr {
+  border-top: 1px dashed;
+  margin: 0;
+  color: #ddd;
+  max-width: calc(100% - 16px);
+}
+@media (min-width: 500px) {
+  #authors-addresses {
+    & > section {
+      column-count: 2;
+      column-gap: 20px;
+    }
+    & > section > h2 {
+      column-span: all;
+    }
+    /* hack for break-inside: avoid-column */
+    & address {
+      display: inline-block;
+      break-inside: avoid-column;
+    }
+  }
+}
+
+/* Comments */
+.rfcEditorRemove {
+  & p:first-of-type {
+    font-style: italic;
+  }
+}
+.cref {
+  background-color: rgba(249, 232, 105, 0.3);
+  padding: 2px 4px;
+}
+.crefSource {
+  font-style: italic;
+}
+
+@media screen {
+  #toc {
+    & nav {
+      font-family: var(--font-title);
+      font-weight: 360;
+      & > ul { margin-bottom: 2em; }
+      & ul {
+        margin: 0 0 0 4px;
+        & :is(p, li) {
+          margin: 2px 0;
+        }
+      }
+    }
+    & a.toplink {
+      float: right;
+    }
+  }
+}
+@media not screen {
+  #toc a.toplink {
+    display: none;
+  }
+}
+
+
+/* TOC layout for smaller screens */
+@media screen and (max-width: 929px) {
+  #toc {
+    position: fixed;
+    z-index: 2;
+    top: 0;
+    right: 0;
+    padding: 1px 0 0 0;
+    margin: 0;
+    border-bottom: 1px solid #ccc;
+    opacity: 0.6;
+    & h2 {
+      margin: 0;
+      padding: 2px 0 2px 6px;
+      padding-right: 1em;
+      font-size: 18px;
+      line-height: 24px;
+      min-width: 190px;
+      text-align: right;
+      background-color: #444;
+      color: white;
+      cursor: pointer;
+      &::before { /* css hamburger */
+        float: right;
+        position: relative;
+        width: 1em;
+        height: 1px;
+        left: -164px;
+        margin: 8px 0 0 0;
+        background: white none repeat scroll 0 0;
+        box-shadow: 0 4px 0 0 white, 0 8px 0 0 white;
+        content: "";
+      }
+    }
+    & nav {
+      display: none;
+      background-color: var(--background-color);
+      padding: 0.5em 1em 1em;
+      overflow: auto;
+      overscroll-behavior: contain;
+      height: calc(100vh - 48px);
+      border-left: 1px solid #ddd;
+    }
+    &.active {
+      opacity: 1;
+      & nav { display: block; }
+    }
+    /* Make the collapsed ToC header render white on gray also when it's a link */
+    & h2 a,
+    & h2 a:is(:link, :focus, :hover),
+    & a.toplink,
+    & a.toplink:hover {
+      color: white;
+      background-color: #444;
+      text-decoration: none;
+    }
+    & a.toplink {
+      margin: 2px 0.5em 0;
+    }
+  }
+}
+
+/* TOC layout for wide screens */
+@media screen and (min-width: 930px) {
+  body {
+    padding-right: 360px;
+    padding-right: calc(min(180px + 20%, 500px));
+  }
+  #toc {
+    position: fixed;
+    bottom: 0;
+    right: 0;
+    right: calc(50vw - 480px);
+    width: 312px;
+    margin: 0;
+    padding: 0;
+    z-index: 1;
+    & h2 {
+      margin: 0;
+      padding: 0.25em 1em 1em 0;
+    }
+    & nav {
+      display: block;
+      height: calc(90vh - 84px);
+      bottom: 0;
+      padding: 0.5em 0 2em;
+      overflow: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+    & a.toplink {
+      margin: 8px 0.5em 0;
+    }
+  }
+  img { /* future proofing */
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+/* pagination */
+@media print {
+  body {
+    width: 100%;
+  }
+  p {
+    orphans: 3;
+    widows: 3;
+  }
+  #n-copyright-notice {
+    border-bottom: none;
+  }
+  #toc {
+    page-break-before: always;
+    border-top: none;
+    padding-top: 0;
+  }
+  #n-introduction {
+    page-break-before: always;
+  }
+  figure, pre, .vcard {
+    page-break-inside: avoid;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    page-break-after: avoid;
+  }
+  :is(h2, h3, h4, h5, h6)+*, dd {
+    page-break-before: avoid;
+  }
+  pre {
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    font-size: 10pt;
+  }
+  table {
+    border: 1px solid #ddd;
+  }
+  td {
+    border-top: 1px solid #ddd;
+  }
+}
+
+@page :first {
+  padding-top: 0;
+  @top-left {
+    content: normal;
+    border: none;
+  }
+  @top-center {
+    content: normal;
+    border: none;
+  }
+  @top-right {
+    content: normal;
+    border: none;
+  }
+}
+
+@page {
+  size: A4;
+  margin-bottom: 45mm;
+  padding-top: 20px;
+}
+
+/* Dark mode. */
+@media (prefers-color-scheme: dark) {
+:root {
+  --background-color: #121212;
+  --text-color: #f0f0f0;
+  --title-color: #fff;
+  --link-color: #4da4f0;
+  --highlight-color: #282828;
+  --line-color: #444;
+  --pilcrow-weak: #444;
+  --pilcrow-strong: #666;
+  scrollbar-color: #777 #333;
+}
+}
+
+/* SVG Trick: a prefix match works because only black and white are allowed */
+svg {
+  & :is([stroke="black"], [stroke^="#000"]) {
+    stroke: var(--text-color);
+  }
+  & :is([stroke="white"], [stroke^="#fff"]) {
+    stroke: var(--background-color);
+  }
+  & :is([fill="black"], [fill^="#000"], :not([fill], [fill] *)) {
+    fill: var(--text-color);
+  }
+  & :is([fill="white"], [fill^="#fff"]) {
+    fill: var(--background-color);
+  }
+}
+</style>
+
+</head>
+<body class="xml2rfc">
+<table class="ears">
+<thead><tr>
+<td class="left">Internet-Draft</td>
+<td class="center">The MOLE Moderator Protocol</td>
+<td class="right">December 2026</td>
+</tr></thead>
+<tfoot><tr>
+<td class="left">Kovac, et al.</td>
+<td class="center">Expires 13 June 2027</td>
+<td class="right">[Page]</td>
+</tr></tfoot>
+</table>
+<div id="external-metadata" class="document-information"></div>
+<div id="internal-metadata" class="document-information">
+<dl id="identifiers">
+<dt class="label-workgroup">Workgroup:</dt>
+<dd class="workgroup">Network Working Group</dd>
+<dt class="label-internet-draft">Internet-Draft:</dt>
+<dd class="internet-draft">draft-authors-mole-moderator-protocol-latest</dd>
+<dt class="label-published">Published:</dt>
+<dd class="published">
+<time datetime="2026-12-10" class="published">10 December 2026</time>
+    </dd>
+<dt class="label-intended-status">Intended Status:</dt>
+<dd class="intended-status">Informational</dd>
+<dt class="label-expires">Expires:</dt>
+<dd class="expires"><time datetime="2027-06-13">13 June 2027</time></dd>
+<dt class="label-authors">Authors:</dt>
+<dd class="authors">
+<div class="author">
+      <div class="author-name">E. Kovac</div>
+<div class="org">Google LLC</div>
+</div>
+<div class="author">
+      <div class="author-name">D. Jackson</div>
+<div class="org">Mozilla</div>
+</div>
+<div class="author">
+      <div class="author-name">T. Meunier</div>
+<div class="org">Cloudflare</div>
+</div>
+<div class="author">
+      <div class="author-name">C. A. Wood</div>
+<div class="org">Cloudflare</div>
+</div>
+</dd>
+</dl>
+</div>
+<h1 id="title">The MOLE Moderator Protocol</h1>
+<section id="section-abstract">
+      <h2 id="abstract"><a href="#abstract" class="selfRef">Abstract</a></h2>
+<p id="section-abstract-1">This document defines an HTTP transport for the MOLE moderation protocol. It
+describes how Clients, Moderators, and Relying Parties coordinate the issuance,
+presentation, and update of MOLE Credentials over HTTP. The document also
+discusses privacy and security considerations specific to the HTTP binding.<a href="#section-abstract-1" class="pilcrow">¶</a></p>
+</section>
+<section class="note rfcEditorRemove" id="section-note.1">
+      <h2 id="name-about-this-document">
+<a href="#name-about-this-document" class="section-name selfRef">About This Document</a>
+      </h2>
+<p id="section-note.1-1">This note is to be removed before publishing as an RFC.<a href="#section-note.1-1" class="pilcrow">¶</a></p>
+<p id="section-note.1-2">
+        The latest revision of this draft can be found at <span><a href="https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-moderator-http-transport.html">https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-moderator-http-transport.html</a></span>.
+        Status information for this document may be found at <span><a href="https://datatracker.ietf.org/doc/draft-authors-mole-moderator-protocol/">https://datatracker.ietf.org/doc/draft-authors-mole-moderator-protocol/</a></span>.<a href="#section-note.1-2" class="pilcrow">¶</a></p>
+<p id="section-note.1-3">Source for this draft and an issue tracker can be found at
+        <span><a href="https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts">https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts</a></span>.<a href="#section-note.1-3" class="pilcrow">¶</a></p>
+</section>
+<div id="status-of-memo">
+<section id="section-boilerplate.1">
+        <h2 id="name-status-of-this-memo">
+<a href="#name-status-of-this-memo" class="section-name selfRef">Status of This Memo</a>
+        </h2>
+<p id="section-boilerplate.1-1">
+        This Internet-Draft is submitted in full conformance with the
+        provisions of BCP 78 and BCP 79.<a href="#section-boilerplate.1-1" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.1-2">
+        Internet-Drafts are working documents of the Internet Engineering Task
+        Force (IETF). Note that other groups may also distribute working
+        documents as Internet-Drafts. The list of current Internet-Drafts is
+        at <span><a href="https://datatracker.ietf.org/drafts/current/">https://datatracker.ietf.org/drafts/current/</a></span>.<a href="#section-boilerplate.1-2" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.1-3">
+        Internet-Drafts are draft documents valid for a maximum of six months
+        and may be updated, replaced, or obsoleted by other documents at any
+        time. It is inappropriate to use Internet-Drafts as reference
+        material or to cite them other than as "work in progress."<a href="#section-boilerplate.1-3" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.1-4">
+        This Internet-Draft will expire on 13 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="copyright">
+<section id="section-boilerplate.2">
+        <h2 id="name-copyright-notice">
+<a href="#name-copyright-notice" class="section-name selfRef">Copyright Notice</a>
+        </h2>
+<p id="section-boilerplate.2-1">
+            Copyright (c) 2026 IETF Trust and the persons identified as the
+            document authors. All rights reserved.<a href="#section-boilerplate.2-1" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.2-2">
+            This document is subject to BCP 78 and the IETF Trust's Legal
+            Provisions Relating to IETF Documents
+            (<span><a href="https://trustee.ietf.org/license-info">https://trustee.ietf.org/license-info</a></span>) in effect on the date of
+            publication of this document. Please review these documents
+            carefully, as they describe your rights and restrictions with
+            respect to this document. Code Components extracted from this
+            document must include Revised BSD License text as described in
+            Section 4.e of the Trust Legal Provisions and are provided without
+            warranty as described in the Revised BSD License.<a href="#section-boilerplate.2-2" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="toc">
+<section id="section-toc.1">
+        <a href="#" onclick="scroll(0,0)" class="toplink">▲</a><h2 id="name-table-of-contents">
+<a href="#name-table-of-contents" class="section-name selfRef">Table of Contents</a>
+        </h2>
+<nav class="toc"><ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.1">
+            <p id="section-toc.1-1.1.1" class="keepWithNext"><a href="#section-1" class="auto internal xref">1</a>.  <a href="#name-introduction" class="internal xref">Introduction</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.2">
+            <p id="section-toc.1-1.2.1" class="keepWithNext"><a href="#section-2" class="auto internal xref">2</a>.  <a href="#name-conventions-and-definitions" class="internal xref">Conventions and Definitions</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3">
+            <p id="section-toc.1-1.3.1"><a href="#section-3" class="auto internal xref">3</a>.  <a href="#name-moderator-configuration" class="internal xref">Moderator Configuration</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3.2.1">
+                <p id="section-toc.1-1.3.2.1.1" class="keepWithNext"><a href="#section-3.1" class="auto internal xref">3.1</a>.  <a href="#name-configuration-resource" class="internal xref">Configuration Resource</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3.2.2">
+                <p id="section-toc.1-1.3.2.2.1"><a href="#section-3.2" class="auto internal xref">3.2</a>.  <a href="#name-configuration-format" class="internal xref">Configuration Format</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3.2.3">
+                <p id="section-toc.1-1.3.2.3.1"><a href="#section-3.3" class="auto internal xref">3.3</a>.  <a href="#name-configuration-retrieval-and" class="internal xref">Configuration Retrieval and Consistency</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4">
+            <p id="section-toc.1-1.4.1"><a href="#section-4" class="auto internal xref">4</a>.  <a href="#name-moderation-protocol-overvie" class="internal xref">Moderation Protocol Overview</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.5">
+            <p id="section-toc.1-1.5.1"><a href="#section-5" class="auto internal xref">5</a>.  <a href="#name-spend-challenge" class="internal xref">Spend Challenge</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.5.2.1">
+                <p id="section-toc.1-1.5.2.1.1"><a href="#section-5.1" class="auto internal xref">5.1</a>.  <a href="#name-spend-context" class="internal xref">Spend Context</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6">
+            <p id="section-toc.1-1.6.1"><a href="#section-6" class="auto internal xref">6</a>.  <a href="#name-issuance" class="internal xref">Issuance</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7">
+            <p id="section-toc.1-1.7.1"><a href="#section-7" class="auto internal xref">7</a>.  <a href="#name-presentation" class="internal xref">Presentation</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.1">
+                <p id="section-toc.1-1.7.2.1.1"><a href="#section-7.1" class="auto internal xref">7.1</a>.  <a href="#name-receipts" class="internal xref">Receipts</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8">
+            <p id="section-toc.1-1.8.1"><a href="#section-8" class="auto internal xref">8</a>.  <a href="#name-update" class="internal xref">Update</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8.2.1">
+                <p id="section-toc.1-1.8.2.1.1"><a href="#section-8.1" class="auto internal xref">8.1</a>.  <a href="#name-relying-party-initiated" class="internal xref">Relying Party Initiated</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8.2.2">
+                <p id="section-toc.1-1.8.2.2.1"><a href="#section-8.2" class="auto internal xref">8.2</a>.  <a href="#name-client-initiated" class="internal xref">Client Initiated</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8.2.3">
+                <p id="section-toc.1-1.8.2.3.1"><a href="#section-8.3" class="auto internal xref">8.3</a>.  <a href="#name-refund-context" class="internal xref">Refund Context</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9">
+            <p id="section-toc.1-1.9.1"><a href="#section-9" class="auto internal xref">9</a>.  <a href="#name-holdbacks" class="internal xref">Holdbacks</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.10">
+            <p id="section-toc.1-1.10.1"><a href="#section-10" class="auto internal xref">10</a>. <a href="#name-privacy-considerations" class="internal xref">Privacy Considerations</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.11">
+            <p id="section-toc.1-1.11.1"><a href="#section-11" class="auto internal xref">11</a>. <a href="#name-security-considerations" class="internal xref">Security Considerations</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.12">
+            <p id="section-toc.1-1.12.1"><a href="#section-12" class="auto internal xref">12</a>. <a href="#name-iana-considerations" class="internal xref">IANA Considerations</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.12.2.1">
+                <p id="section-toc.1-1.12.2.1.1"><a href="#section-12.1" class="auto internal xref">12.1</a>.  <a href="#name-well-known-mole-moderator-c" class="internal xref">Well-Known "mole-moderator-configuration" URI</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.12.2.2">
+                <p id="section-toc.1-1.12.2.2.1"><a href="#section-12.2" class="auto internal xref">12.2</a>.  <a href="#name-media-type-application-mole" class="internal xref">Media Type: application/mole-moderator-configuration+json</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.12.2.3">
+                <p id="section-toc.1-1.12.2.3.1"><a href="#section-12.3" class="auto internal xref">12.3</a>.  <a href="#name-authentication-scheme" class="internal xref">Authentication Scheme</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.12.2.4">
+                <p id="section-toc.1-1.12.2.4.1"><a href="#section-12.4" class="auto internal xref">12.4</a>.  <a href="#name-http-field-names" class="internal xref">HTTP Field Names</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.13">
+            <p id="section-toc.1-1.13.1"><a href="#section-13" class="auto internal xref">13</a>. <a href="#name-references" class="internal xref">References</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.13.2.1">
+                <p id="section-toc.1-1.13.2.1.1"><a href="#section-13.1" class="auto internal xref">13.1</a>.  <a href="#name-normative-references" class="internal xref">Normative References</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.13.2.2">
+                <p id="section-toc.1-1.13.2.2.1"><a href="#section-13.2" class="auto internal xref">13.2</a>.  <a href="#name-informative-references" class="internal xref">Informative References</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.14">
+            <p id="section-toc.1-1.14.1"><a href="#appendix-A" class="auto internal xref"></a><a href="#name-acknowledgments" class="internal xref">Acknowledgments</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.15">
+            <p id="section-toc.1-1.15.1"><a href="#appendix-B" class="auto internal xref"></a><a href="#name-authors-addresses" class="internal xref">Authors' Addresses</a></p>
+</li>
+        </ul>
+</nav>
+</section>
+</div>
+<div id="introduction">
+<section id="section-1">
+      <h2 id="name-introduction">
+<a href="#section-1" class="section-number selfRef">1. </a><a href="#name-introduction" class="section-name selfRef">Introduction</a>
+      </h2>
+<p id="section-1-1">MOLE enables privacy-preserving access control in which a Moderator issues
+Credentials to Clients, allowing them to demonstrate spend capacity without
+revealing long-term identifiers. A Client bootstraps a relationship with a
+Moderator, managed through a Credential, by redeeming an Endorsement obtained
+from an Anchor, and then uses its Credential to prove that it can cover a
+request.<a href="#section-1-1" class="pilcrow">¶</a></p>
+<p id="section-1-2">This document specifies how those interactions are carried over HTTP. A Relying
+Party solicits a spend operation from a Client, the Client interacts with the
+Moderator to issue or present a Credential, and the Client subsequently proves
+completion of the spend to the Relying Party. Moderator configuration, spend
+challenges, receipts, and Credential updates are all expressed as HTTP
+resources, fields, and media types.<a href="#section-1-2" class="pilcrow">¶</a></p>
+<p id="section-1-3">The remainder of this document describes Moderator configuration, the moderation
+protocol overview and spend challenge, credential issuance and presentation, and
+the credential update flows, followed by privacy, security, and IANA
+considerations.<a href="#section-1-3" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="conventions-and-definitions">
+<section id="section-2">
+      <h2 id="name-conventions-and-definitions">
+<a href="#section-2" class="section-number selfRef">2. </a><a href="#name-conventions-and-definitions" class="section-name selfRef">Conventions and Definitions</a>
+      </h2>
+<p id="section-2-1">The key words "<span class="bcp14">MUST</span>", "<span class="bcp14">MUST NOT</span>", "<span class="bcp14">REQUIRED</span>", "<span class="bcp14">SHALL</span>", "<span class="bcp14">SHALL NOT</span>", "<span class="bcp14">SHOULD</span>", "<span class="bcp14">SHOULD NOT</span>", "<span class="bcp14">RECOMMENDED</span>", "<span class="bcp14">NOT RECOMMENDED</span>",
+"<span class="bcp14">MAY</span>", and "<span class="bcp14">OPTIONAL</span>" in this document are to be interpreted as
+described in BCP 14 <span>[<a href="#RFC2119" class="cite xref">RFC2119</a>]</span> <span>[<a href="#RFC8174" class="cite xref">RFC8174</a>]</span> when, and only when, they
+appear in all capitals, as shown here.<a href="#section-2-1" class="pilcrow">¶</a></p>
+<p id="section-2-2">The roles Client, Anchor, and Moderator, as well as the terms Endorsement and
+Credential, are defined in <span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>.<a href="#section-2-2" class="pilcrow">¶</a></p>
+<p id="section-2-3">This document defines the following additional term:<a href="#section-2-3" class="pilcrow">¶</a></p>
+<span class="break"></span><dl class="dlParallel" id="section-2-4">
+        <dt id="section-2-4.1">Relying Party:</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.2">
+          <p id="section-2-4.2.1">An HTTP origin or service hosting a protected resource that solicits MOLE
+spend operations from Clients and verifies the resulting spend proofs with a
+Moderator.<a href="#section-2-4.2.1" class="pilcrow">¶</a></p>
+</dd>
+      <dd class="break"></dd>
+</dl>
+</section>
+</div>
+<div id="moderator-configuration">
+<section id="section-3">
+      <h2 id="name-moderator-configuration">
+<a href="#section-3" class="section-number selfRef">3. </a><a href="#name-moderator-configuration" class="section-name selfRef">Moderator Configuration</a>
+      </h2>
+<p id="section-3-1">Moderators publish a configuration describing their service. This configuration
+consists of details and key material used for interacting with the service. This
+section describes how that resource is structured and served to clients for such
+interactions.<a href="#section-3-1" class="pilcrow">¶</a></p>
+<div id="moderator-configuration-resource">
+<section id="section-3.1">
+        <h3 id="name-configuration-resource">
+<a href="#section-3.1" class="section-number selfRef">3.1. </a><a href="#name-configuration-resource" class="section-name selfRef">Configuration Resource</a>
+        </h3>
+<p id="section-3.1-1">Each Moderator publishes its configuration at a designated URI of their
+choosing. The resource is retrieved via HTTP <code>GET</code> over HTTPS and <span class="bcp14">MUST</span> be
+returned with a <code>200 OK</code> response and the
+<code>application/mole-moderator-configuration+json</code> media type (see
+<a href="#iana-well-known" class="auto internal xref">Section 12.1</a> and <a href="#iana-media-type" class="auto internal xref">Section 12.2</a>).<a href="#section-3.1-1" class="pilcrow">¶</a></p>
+<p id="section-3.1-2">Because Moderators are identified by origin, an operator hosting multiple
+independent Moderator configurations <span class="bcp14">MUST</span> serve each on a distinct origin (for
+example, using distinct subdomains). The configuration resource <span class="bcp14">MUST NOT</span> require
+ambient credentials (such as cookies or HTTP authentication). The endpoints
+referenced in the configuration (<code>issue_url</code>, <code>present_url</code>, and <code>finalize_url</code>)
+<span class="bcp14">SHOULD</span> share the same origin as the configuration resource.<a href="#section-3.1-2" class="pilcrow">¶</a></p>
+<p id="section-3.1-3">Moderators <span class="bcp14">SHOULD</span> include HTTP caching directives (<span>[<a href="#HTTP-CACHING" class="cite xref">HTTP-CACHING</a>]</span>), such as
+<code>Cache-Control: max-age=86400</code>, aligned with their key rotation cadence.
+Consumers (such as consistency mirrors, distribution services, or Clients in
+deployments that fetch configurations locally) <span class="bcp14">SHOULD</span> follow standard HTTP
+caching semantics (<span>[<a href="#HTTP-CACHING" class="cite xref">HTTP-CACHING</a>]</span>) while enforcing minimum update cadences as
+described in <a href="#moderator-configuration-retrieval" class="auto internal xref">Section 3.3</a>.<a href="#section-3.1-3" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="moderator-configuration-format">
+<section id="section-3.2">
+        <h3 id="name-configuration-format">
+<a href="#section-3.2" class="section-number selfRef">3.2. </a><a href="#name-configuration-format" class="section-name selfRef">Configuration Format</a>
+        </h3>
+<p id="section-3.2-1">A Moderator configuration is a JSON object described in CDDL <span>[<a href="#CDDL" class="cite xref">CDDL</a>]</span>:<a href="#section-3.2-1" class="pilcrow">¶</a></p>
+<div class="lang-cddl sourcecode" id="section-3.2-2">
+<pre>
+moderator-configuration = {
+  "issue_url": tstr,
+  "present_url": tstr,
+  "finalize_url": tstr,
+  "credential_keys": [+ credential-key],
+  * tstr =&gt; any
+}
+
+credential-key = {
+  "credential_type": uint .size 2, ; MOLE Credential Type (e.g., 1 for EC-ACT)
+  "ciphersuite": tstr,             ; e.g., "P256-SHA256"
+  "public_key": tstr,              ; unpadded base64url serialized public key
+  "credential_context": tstr,      ; unpadded base64url opaque bytes
+  "balance_width": 1..64,          ; L
+  "issuance": bool,                ; true for the key used for new Issuance
+  * tstr =&gt; any
+}
+</pre><a href="#section-3.2-2" class="pilcrow">¶</a>
+</div>
+<p id="section-3.2-3">Moderator configuration <span class="bcp14">SHOULD</span> be retrieved by the client at any point before the Issuance or Presentation steps.<a href="#section-3.2-3" class="pilcrow">¶</a></p>
+<p id="section-3.2-4">[[OPEN ISSUE: we haven't put the anchor set in here!]]
+[[OPEN ISSUE: we need a registry for the credential and endorsement types]]<a href="#section-3.2-4" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-3.2-5.1">
+            <p id="section-3.2-5.1.1"><code>issue_url</code>, <code>present_url</code>, and optional <code>finalize_url</code>: <span class="bcp14">MUST</span> be HTTPS
+URLs without userinfo, query strings, or fragments.<a href="#section-3.2-5.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-3.2-5.2">
+            <p id="section-3.2-5.2.1"><code>credential_keys</code>: <span class="bcp14">MUST</span> be a non-empty array of active credential key entries.
+Each entry contains:<a href="#section-3.2-5.2.1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-3.2-5.2.2.1">
+                <p id="section-3.2-5.2.2.1.1"><code>credential_type</code>: Two-byte unsigned integer identifying the MOLE Credential Type.<a href="#section-3.2-5.2.2.1.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-3.2-5.2.2.2">
+                <p id="section-3.2-5.2.2.2.1"><code>ciphersuite</code>: String identifying the cryptographic parameter set and key
+format, scoped to <code>credential_type</code>, and defined by the corresponding
+credential specification.<a href="#section-3.2-5.2.2.2.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-3.2-5.2.2.3">
+                <p id="section-3.2-5.2.2.3.1"><code>public_key</code>: The Moderator's serialized public key for the specified
+<code>credential_type</code> and <code>ciphersuite</code>, encoded using unpadded base64url
+(<span><a href="https://rfc-editor.org/rfc/rfc4648#section-5" class="relref">Section 5</a> of [<a href="#BASE64" class="cite xref">BASE64</a>]</span>, without padding).<a href="#section-3.2-5.2.2.3.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-3.2-5.2.2.4">
+                <p id="section-3.2-5.2.2.4.1"><code>credential_context</code>: Opaque byte string identifying the epoch or policy for
+Credentials under the key, encoded using unpadded base64url (Section 5 of
+<span>[<a href="#BASE64" class="cite xref">BASE64</a>]</span>, without padding). Clients <span class="bcp14">MUST</span> reject entries whose decoded
+<code>credential_context</code> exceeds the maximum length allowed by the credential
+specification.<a href="#section-3.2-5.2.2.4.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-3.2-5.2.2.5">
+                <p id="section-3.2-5.2.2.5.1"><code>balance_width</code>: Integer <code>L</code> in <code>1..64</code>, fixed for the lifetime of the key
+and credential context.<a href="#section-3.2-5.2.2.5.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-3.2-5.2.2.6">
+                <p id="section-3.2-5.2.2.6.1"><code>issuance</code>: Boolean indicating whether the entry is used for new Issuance.<a href="#section-3.2-5.2.2.6.1" class="pilcrow">¶</a></p>
+</li>
+            </ul>
+</li>
+          <li class="normal" id="section-3.2-5.3">
+            <p id="section-3.2-5.3.1">A Moderator <span class="bcp14">MUST NOT</span> publish more than one entry with <code>"issuance": true</code> (an
+issuance key) for the same <code>(credential_type, ciphersuite)</code> pair, and Clients
+<span class="bcp14">MUST</span> reject configurations that violate this. Moderators <span class="bcp14">SHOULD</span> normally
+publish a single issuance key overall and publish multiple issuance keys only
+during a bounded protocol or ciphersuite migration. When initiating a new
+Issuance flow (<a href="#issuance" class="auto internal xref">Section 6</a>), Clients <span class="bcp14">MUST</span> use an issuance key for a
+supported <code>(credential_type, ciphersuite)</code> (selecting by client preference if
+multiple supported issuance keys are present). Entries with <code>"issuance":
+false</code> are retiring keys that remain active for Presentation and updates of
+existing Credentials and <span class="bcp14">MUST NOT</span> be used for new Issuance.<a href="#section-3.2-5.3.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-3.2-5.4">
+            <p id="section-3.2-5.4.1">Clients <span class="bcp14">MUST</span> ignore unknown members in the configuration object and in
+<code>credential_keys</code> entries, and skip <code>credential_keys</code> entries with an
+unsupported <code>credential_type</code> or <code>ciphersuite</code>, for forward compatibility.<a href="#section-3.2-5.4.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-3.2-5.5">
+            <p id="section-3.2-5.5.1">Clients <span class="bcp14">MUST</span> reject configurations that violate protocol-specific key
+invariants for a supported <code>(credential_type, ciphersuite)</code>.<a href="#section-3.2-5.5.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-3.2-5.6">
+            <p id="section-3.2-5.6.1">To rotate keys or credential contexts without immediately invalidating
+in-flight or stored Credentials during configuration rollout, a Moderator <span class="bcp14">MAY</span>
+publish both the retiring entry (<code>"issuance": false</code>) and the new issuance
+entry (<code>"issuance": true</code>) in <code>credential_keys</code> during a transition period and
+remove the old entry once the transition completes. Moderators <span class="bcp14">SHOULD</span> keep the
+number of active entries small (typically one in steady state and two during
+rotation), and Clients <span class="bcp14">SHOULD</span> enforce a small upper bound on the number of
+entries in <code>credential_keys</code> and reject configurations that exceed it, to
+avoid splitting the client anonymity set (see <a href="#privacy-considerations" class="auto internal xref">Section 10</a>).<a href="#section-3.2-5.6.1" class="pilcrow">¶</a></p>
+</li>
+        </ul>
+<p id="section-3.2-6">For example (non-normative):<a href="#section-3.2-6" class="pilcrow">¶</a></p>
+<div class="lang-http sourcecode" id="section-3.2-7">
+<pre>
+GET /mole-moderator-configuration HTTP/1.1
+Host: moderator.example
+</pre><a href="#section-3.2-7" class="pilcrow">¶</a>
+</div>
+<div class="lang-http sourcecode" id="section-3.2-8">
+<pre>
+HTTP/1.1 200 OK
+Content-Type: application/mole-moderator-configuration+json
+Cache-Control: max-age=86400
+
+{
+  "issue_url": "https://moderator.example/issue",
+  "present_url": "https://moderator.example/present",
+  "finalize_url": "https://moderator.example/finalize",
+  "credential_keys": [
+    {
+      "credential_type": 1,
+      "ciphersuite": "P256-SHA256",
+      "public_key": "AjRx...",
+      "credential_context": "bW9kZXJhdG9yLXYx",
+      "balance_width": 16,
+      "issuance": true
+    }
+  ]
+}
+</pre><a href="#section-3.2-8" class="pilcrow">¶</a>
+</div>
+</section>
+</div>
+<div id="moderator-configuration-retrieval">
+<section id="section-3.3">
+        <h3 id="name-configuration-retrieval-and">
+<a href="#section-3.3" class="section-number selfRef">3.3. </a><a href="#name-configuration-retrieval-and" class="section-name selfRef">Configuration Retrieval and Consistency</a>
+        </h3>
+<p id="section-3.3-1">Clients <span class="bcp14">SHOULD</span> obtain or verify Moderator configurations through a mechanism
+that provides configuration consistency across Clients (see the "Configuration
+Consistency and Partitioning Attacks" section of <span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>) and <span class="bcp14">SHOULD NOT</span> fetch configurations directly from the Moderator on demand during a
+challenge. Avoiding on-demand fetches during a challenge also eliminates an
+extra synchronous round trip before completing a spend, in addition to the
+privacy protections in <a href="#privacy-considerations" class="auto internal xref">Section 10</a>.<a href="#section-3.3-1" class="pilcrow">¶</a></p>
+<p id="section-3.3-2">A configuration distribution or consistency mechanism (such as a consistency
+mirror, transparency log, or vendor-distributed bundle) that retrieves
+configurations from a Moderator for delivery to Clients <span class="bcp14">MUST</span>:<a href="#section-3.3-2" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-3.3-3.1">
+            <p id="section-3.3-3.1.1">Fetch the Moderator configuration over HTTPS with strict TLS certificate
+validation.<a href="#section-3.3-3.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-3.3-3.2">
+            <p id="section-3.3-3.2.1">Validate the configuration schema and bounds, including requiring HTTPS
+endpoint URLs, enforcing a small upper bound on <code>credential_keys</code>, and
+verifying protocol-specific invariants.<a href="#section-3.3-3.2.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-3.3-3.3">
+            <p id="section-3.3-3.3.1">Enforce a minimum update or caching cadence (rate-limiting how frequently
+updates from a Moderator are accepted and published) so a Moderator cannot
+rapidly churn keys or contexts to partition Clients.<a href="#section-3.3-3.3.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-3.3-3.4">
+            <p id="section-3.3-3.4.1">Distribute a single globally consistent snapshot to Clients (for example, via
+a consistency mirror, transparency log such as Key Transparency or SCITT, or a
+signed out-of-band bundle; see <span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>).<a href="#section-3.3-3.4.1" class="pilcrow">¶</a></p>
+</li>
+        </ul>
+</section>
+</div>
+</section>
+</div>
+<div id="moderation-protocol-overview">
+<section id="section-4">
+      <h2 id="name-moderation-protocol-overvie">
+<a href="#section-4" class="section-number selfRef">4. </a><a href="#name-moderation-protocol-overvie" class="section-name selfRef">Moderation Protocol Overview</a>
+      </h2>
+<p id="section-4-1">The moderation protocol is an interaction between Client, Moderator, and Relying
+Party for the purposes of issuing and managing credential state to prove that
+the Client's credential has enough spend to cover a request.<a href="#section-4-1" class="pilcrow">¶</a></p>
+<p id="section-4-2">The moderator protocol begins with a spend challenge. This identifies the
+parameters of the spend request, such as how much capacity is required for a
+given challenge.<a href="#section-4-2" class="pilcrow">¶</a></p>
+<p id="section-4-3">There are then three flows that follow from a spend challenge. The first,
+credential issuance, is a challenge-response interaction used to exchange an
+Anchor endorsement (see [ENDORSEMENT]) for a Moderator credential. This flow is
+shown below.<a href="#section-4-3" class="pilcrow">¶</a></p>
+<span id="name-issuance-flow"></span><div id="fig-issuance-flow">
+<figure id="figure-1">
+        <div id="section-4-4.1">
+          <div class="alignLeft art-svg artwork" id="section-4-4.1.1">
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" height="176" width="424" viewBox="0 0 424 176" class="diagram" text-anchor="middle" font-family="monospace" font-size="13px" stroke-linecap="round">
+              <path d="M 8,32 L 8,64" fill="none" stroke="black"></path>
+              <path d="M 40,64 L 40,144" fill="none" stroke="black"></path>
+              <path d="M 80,32 L 80,64" fill="none" stroke="black"></path>
+              <path d="M 320,32 L 320,64" fill="none" stroke="black"></path>
+              <path d="M 368,64 L 368,160" fill="none" stroke="black"></path>
+              <path d="M 416,32 L 416,64" fill="none" stroke="black"></path>
+              <path d="M 8,32 L 80,32" fill="none" stroke="black"></path>
+              <path d="M 320,32 L 416,32" fill="none" stroke="black"></path>
+              <path d="M 8,64 L 80,64" fill="none" stroke="black"></path>
+              <path d="M 320,64 L 416,64" fill="none" stroke="black"></path>
+              <path d="M 40,96 L 64,96" fill="none" stroke="black"></path>
+              <path d="M 248,96 L 360,96" fill="none" stroke="black"></path>
+              <path d="M 48,112 L 112,112" fill="none" stroke="black"></path>
+              <path d="M 288,112 L 368,112" fill="none" stroke="black"></path>
+              <path d="M 40,128 L 64,128" fill="none" stroke="black"></path>
+              <path d="M 312,128 L 360,128" fill="none" stroke="black"></path>
+              <path d="M 48,144 L 128,144" fill="none" stroke="black"></path>
+              <path d="M 280,144 L 368,144" fill="none" stroke="black"></path>
+              <polygon class="arrowhead" points="368,128 356,122.4 356,133.6" fill="black" transform="rotate(0,360,128)"></polygon>
+              <polygon class="arrowhead" points="368,96 356,90.4 356,101.6" fill="black" transform="rotate(0,360,96)"></polygon>
+              <polygon class="arrowhead" points="56,144 44,138.4 44,149.6" fill="black" transform="rotate(180,48,144)"></polygon>
+              <polygon class="arrowhead" points="56,112 44,106.4 44,117.6" fill="black" transform="rotate(180,48,112)"></polygon>
+              <g class="text">
+                <text x="44" y="52">Client</text>
+                <text x="368" y="52">Moderator</text>
+                <text x="92" y="100">POST</text>
+                <text x="176" y="100">/&lt;issuance_url&gt;</text>
+                <text x="200" y="116">RedemptionChallenge</text>
+                <text x="116" y="132">Redemption</text>
+                <text x="168" y="132">+</text>
+                <text x="240" y="132">IssuanceRequest</text>
+                <text x="204" y="148">IssuanceResponse</text>
+                <text x="36" y="164">Finalize</text>
+              </g>
+            </svg><a href="#section-4-4.1.1" class="pilcrow">¶</a>
+</div>
+</div>
+<figcaption><a href="#figure-1" class="selfRef">Figure 1</a>:
+<a href="#name-issuance-flow" class="selfRef">Issuance flow</a>
+        </figcaption></figure>
+</div>
+<p id="section-4-5">The second, credential presentation, is used to prove spend capacity in response
+to a spend challenge. This flow runs after the client has obtained a Moderator
+credential. The flow is shown below (the spend challenge is omitted).<a href="#section-4-5" class="pilcrow">¶</a></p>
+<span id="name-presentation-flow"></span><div id="fig-presentation-flow">
+<figure id="figure-2">
+        <div id="section-4-6.1">
+          <div class="alignLeft art-svg artwork" id="section-4-6.1.1">
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" height="128" width="424" viewBox="0 0 424 128" class="diagram" text-anchor="middle" font-family="monospace" font-size="13px" stroke-linecap="round">
+              <path d="M 8,32 L 8,64" fill="none" stroke="black"></path>
+              <path d="M 40,64 L 40,112" fill="none" stroke="black"></path>
+              <path d="M 80,32 L 80,64" fill="none" stroke="black"></path>
+              <path d="M 320,32 L 320,64" fill="none" stroke="black"></path>
+              <path d="M 368,64 L 368,112" fill="none" stroke="black"></path>
+              <path d="M 416,32 L 416,64" fill="none" stroke="black"></path>
+              <path d="M 8,32 L 80,32" fill="none" stroke="black"></path>
+              <path d="M 320,32 L 416,32" fill="none" stroke="black"></path>
+              <path d="M 8,64 L 80,64" fill="none" stroke="black"></path>
+              <path d="M 320,64 L 416,64" fill="none" stroke="black"></path>
+              <path d="M 40,96 L 64,96" fill="none" stroke="black"></path>
+              <path d="M 240,96 L 360,96" fill="none" stroke="black"></path>
+              <path d="M 48,112 L 96,112" fill="none" stroke="black"></path>
+              <path d="M 176,112 L 368,112" fill="none" stroke="black"></path>
+              <polygon class="arrowhead" points="368,96 356,90.4 356,101.6" fill="black" transform="rotate(0,360,96)"></polygon>
+              <polygon class="arrowhead" points="56,112 44,106.4 44,117.6" fill="black" transform="rotate(180,48,112)"></polygon>
+              <g class="text">
+                <text x="44" y="52">Client</text>
+                <text x="368" y="52">Moderator</text>
+                <text x="92" y="100">POST</text>
+                <text x="172" y="100">/&lt;present_url&gt;</text>
+                <text x="136" y="116">Receipt</text>
+              </g>
+            </svg><a href="#section-4-6.1.1" class="pilcrow">¶</a>
+</div>
+</div>
+<figcaption><a href="#figure-2" class="selfRef">Figure 2</a>:
+<a href="#name-presentation-flow" class="selfRef">Presentation flow</a>
+        </figcaption></figure>
+</div>
+<p id="section-4-7">The third, credential update, is used to update the credential state based on a
+preceding receipt.<a href="#section-4-7" class="pilcrow">¶</a></p>
+<span id="name-update-flow"></span><div id="fig-update-flow">
+<figure id="figure-3">
+        <div id="section-4-8.1">
+          <div class="alignLeft art-svg artwork" id="section-4-8.1.1">
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" height="144" width="424" viewBox="0 0 424 144" class="diagram" text-anchor="middle" font-family="monospace" font-size="13px" stroke-linecap="round">
+              <path d="M 8,32 L 8,64" fill="none" stroke="black"></path>
+              <path d="M 40,64 L 40,112" fill="none" stroke="black"></path>
+              <path d="M 80,32 L 80,64" fill="none" stroke="black"></path>
+              <path d="M 320,32 L 320,64" fill="none" stroke="black"></path>
+              <path d="M 368,64 L 368,128" fill="none" stroke="black"></path>
+              <path d="M 416,32 L 416,64" fill="none" stroke="black"></path>
+              <path d="M 8,32 L 80,32" fill="none" stroke="black"></path>
+              <path d="M 320,32 L 416,32" fill="none" stroke="black"></path>
+              <path d="M 8,64 L 80,64" fill="none" stroke="black"></path>
+              <path d="M 320,64 L 416,64" fill="none" stroke="black"></path>
+              <path d="M 40,96 L 64,96" fill="none" stroke="black"></path>
+              <path d="M 248,96 L 360,96" fill="none" stroke="black"></path>
+              <path d="M 48,112 L 104,112" fill="none" stroke="black"></path>
+              <path d="M 176,112 L 368,112" fill="none" stroke="black"></path>
+              <polygon class="arrowhead" points="368,96 356,90.4 356,101.6" fill="black" transform="rotate(0,360,96)"></polygon>
+              <polygon class="arrowhead" points="56,112 44,106.4 44,117.6" fill="black" transform="rotate(180,48,112)"></polygon>
+              <g class="text">
+                <text x="44" y="52">Client</text>
+                <text x="368" y="52">Moderator</text>
+                <text x="92" y="100">POST</text>
+                <text x="176" y="100">/&lt;finalize_url&gt;</text>
+                <text x="140" y="116">Update</text>
+                <text x="36" y="132">Finalize</text>
+              </g>
+            </svg><a href="#section-4-8.1.1" class="pilcrow">¶</a>
+</div>
+</div>
+<figcaption><a href="#figure-3" class="selfRef">Figure 3</a>:
+<a href="#name-update-flow" class="selfRef">Update flow</a>
+        </figcaption></figure>
+</div>
+<p id="section-4-9">The client uses its spend token subsequently to demonstrate that it has proven
+spend capacity.<a href="#section-4-9" class="pilcrow">¶</a></p>
+<p id="section-4-10">The following sections detail each of the steps in the moderation protocol,
+starting with the spend challenge in <a href="#spend-challenge" class="auto internal xref">Section 5</a>, the issuance and
+presentation flows in <a href="#issuance" class="auto internal xref">Section 6</a> and <a href="#presentation" class="auto internal xref">Section 7</a>, respectively, and
+post-spend state management in <a href="#update" class="auto internal xref">Section 8</a>.<a href="#section-4-10" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="spend-challenge">
+<section id="section-5">
+      <h2 id="name-spend-challenge">
+<a href="#section-5" class="section-number selfRef">5. </a><a href="#name-spend-challenge" class="section-name selfRef">Spend Challenge</a>
+      </h2>
+<p id="section-5-1">The presentation flow uses as input a spend challenge. A spend challenge is an
+HTTP header which contains information about the presentation request, e.g., how
+much capacity the Client needs to prove, as well information needed to
+authenticate the spend challenge, called the spend context. The challenge is
+represented in a <code>Mole-Spend-Challenge</code> header, which is a structured field
+<span>[<a href="#RFC9651" class="cite xref">RFC9651</a>]</span> dictionary with the following key-value pairs:<a href="#section-5-1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-5-2.1">
+          <p id="section-5-2.1.1"><code>moderator_url</code>: A URL pointing to the Moderator configuration from
+<a href="#moderator-configuration" class="auto internal xref">Section 3</a>, a string.<a href="#section-5-2.1.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-5-2.2">
+          <p id="section-5-2.2.1"><code>response_url</code>: A URL pointing to the location used for establishing a session
+after spend completion, a string.<a href="#section-5-2.2.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-5-2.3">
+          <p id="section-5-2.3.1"><code>spend</code>: The spend amount, an integer.<a href="#section-5-2.3.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-5-2.4">
+          <p id="section-5-2.4.1"><code>max_top_up</code>: The max_top_up amount, an integer.<a href="#section-5-2.4.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-5-2.5">
+          <p id="section-5-2.5.1"><code>spend_context</code>: The context used to authenticate the spend challenge
+information, a byte string.<a href="#section-5-2.5.1" class="pilcrow">¶</a></p>
+</li>
+      </ul>
+<p id="section-5-3">The spend context is an implementation and deployment specific field that is
+used to authenticate the spend challenge parameters; see <a href="#spend-context" class="auto internal xref">Section 5.1</a> for
+more information.<a href="#section-5-3" class="pilcrow">¶</a></p>
+<p id="section-5-4">Clients obtain a spend challenge through normal interactions with the relying
+party. For example, the client may request some protected content like so:<a href="#section-5-4" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-5-5">
+<pre>
+GET /protected-content HTTP/1.1
+Host: origin.example
+</pre><a href="#section-5-5" class="pilcrow">¶</a>
+</div>
+<p id="section-5-6">In response, the relying party returns a response with the status code and
+content corresponding to the requested operation as defined in <span>[<a href="#HTTP" class="cite xref">HTTP</a>]</span>, along
+with a <code>Mole-Spend-Challenge</code> header.<a href="#section-5-6" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-5-7">
+<pre>
+HTTP/1.1 200
+Mole-Spend-Challenge:
+  moderator_url="https://moderator.example/.well-known/mole-moderator-config"
+  response_url="https://origin.example/challenge-response/"
+  spend=2
+  max_top_up=1,
+  spend_context="abc..."
+
+&lt;bytes of /protected-content resource&gt;
+</pre><a href="#section-5-7" class="pilcrow">¶</a>
+</div>
+<p id="section-5-8">A relying party might also want to challenge the client for a spend proof and
+have them retry a request after one is completed. In this case, they would use
+the normal 401 (Unauthorized) and WWW-Authenticate header with a <code>Mole</code> type to
+do this, like so:<a href="#section-5-8" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-5-9">
+<pre>
+HTTP/1.1 401
+WWW-Authenticate: Mole 0
+Mole-Spend-Challenge:
+  moderator_url="https://moderator.example/.well-known/mole-moderator-config"
+  response_url="https://origin.example/challenge-response/"
+  spend=2
+  max_top_up=1,
+  spend_context="abc..."
+
+&lt;bytes of fallback content&gt;
+</pre><a href="#section-5-9" class="pilcrow">¶</a>
+</div>
+<p id="section-5-10">[[TODO: check that "empty" WWW-authenticate is acceptable per the RFC]]<a href="#section-5-10" class="pilcrow">¶</a></p>
+<p id="section-5-11">If the Relying Party opts to return a 401 in this manner, it <span class="bcp14">SHOULD</span> include
+content in the body of the response that directs the client to an alternative
+means by which the client can access the underlying resource. Upon receipt of a
+<code>WWW-Authenticate: Mole 0</code> and <code>Mole-Spend-Challenge</code>-bearing response, a client
+<span class="bcp14">SHOULD</span> defer use of the content until the operation has been retried after
+completing the presentation flow.<a href="#section-5-11" class="pilcrow">¶</a></p>
+<p id="section-5-12">Clients use the spend challenge to determine next steps. The first possible
+branch depends on whether the client has a suitable credential for the spend
+challenge at all. In this context, a suitable credential is defined as a
+credential with the following properties:<a href="#section-5-12" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-5-13.1">
+          <p id="section-5-13.1.1">Not currently "in use" by another spend transaction.<a href="#section-5-13.1.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-5-13.2">
+          <p id="section-5-13.2.1">The issuer matches the <code>moderator_url</code>'s origin.<a href="#section-5-13.2.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-5-13.3">
+          <p id="section-5-13.3.1">Its <code>credential_type</code>, <code>ciphersuite</code>, key, and <code>credential_context</code> match an
+active entry in the Moderator's <code>credential_keys</code> configuration (whether its
+<code>issuance</code> flag is <code>true</code> or <code>false</code>).<a href="#section-5-13.3.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-5-13.4">
+          <p id="section-5-13.4.1">The current balance equals or exceeds <code>spend</code>.<a href="#section-5-13.4.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-5-13.5">
+          <p id="section-5-13.5.1">The current balance has sufficient headroom to accommodate <code>max_top_up</code>.<a href="#section-5-13.5.1" class="pilcrow">¶</a></p>
+</li>
+      </ul>
+<p id="section-5-14">Client implementations may have additional criteria in place to mitigate privacy
+risks. A Client <span class="bcp14">MUST NOT</span> proceed with a Credential which does not conform to
+these properties.<a href="#section-5-14" class="pilcrow">¶</a></p>
+<p id="section-5-15">If the Client does not have access to suitable credential, the Client begins the
+issuance flow in <a href="#issuance" class="auto internal xref">Section 6</a> to obtain one. Otherwise, the client
+probabilistically begins the presentation flow in <a href="#presentation" class="auto internal xref">Section 7</a> to satisfy
+the spend challenge. Probabilistically here means that, with some probability,
+the client <span class="bcp14">SHOULD</span> ignore the spend challenge and proceed as though it does not
+have a suitable credential. This is discussed in <a href="#holdbacks" class="auto internal xref">Section 9</a>.<a href="#section-5-15" class="pilcrow">¶</a></p>
+<p id="section-5-16">[[OPEN ISSUE: having RPs set spend context opens a channel between RP and
+moderator; we can possibly avoid this by having the client opportunistically
+offer a handle for spend to be relayed between parties, rather than having the
+server choose it.]]<a href="#section-5-16" class="pilcrow">¶</a></p>
+<div id="spend-context">
+<section id="section-5.1">
+        <h3 id="name-spend-context">
+<a href="#section-5.1" class="section-number selfRef">5.1. </a><a href="#name-spend-context" class="section-name selfRef">Spend Context</a>
+        </h3>
+<p id="section-5.1-1">The spend context is a deployment-specific value that is used by the Relying
+Party and Moderator to authenticate the spend challenge parameters. Without such
+a mechanism, Clients could tamper the spend parameters and cause the Relying
+Party to accept receipt for a different amount.<a href="#section-5.1-1" class="pilcrow">¶</a></p>
+<p id="section-5.1-2">The only requirement for the spend context is that it authenticates the spend
+parameters, including the <code>moderator_url</code>, <code>spend</code>, and <code>max_top_up</code>. This
+specification imposes no other constraints on its construction.<a href="#section-5.1-2" class="pilcrow">¶</a></p>
+<p id="section-5.1-3">In the case where the Moderator and Relying Party are co-located, i.e., operated
+on the same host or same platform, one way to construct it is by producing a
+MAC that covers the spend parameters. For example:<a href="#section-5.1-3" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-5.1-4">
+<pre>
+input = I2OSP(spend, 4) || I2OSP(max_top_up) || len(moderator_url) || moderator_url
+spend_context = HMAC(k, input)
+</pre><a href="#section-5.1-4" class="pilcrow">¶</a>
+</div>
+<p id="section-5.1-5">The Moderator, having the same shared key, can verify this spend context as
+needed before processing more information.<a href="#section-5.1-5" class="pilcrow">¶</a></p>
+<p id="section-5.1-6">If the Moderator and Relying Party are not co-located, they could replace the
+MAC with a suitable digital signature. Alternatively, if key management is
+an issue, it is also possible for Moderator and Relying Party to use an
+out-of-band mechanism to verify the spend parameters. For instance, the Relying
+Party could request spend parameters from the Moderator, and the Moderator could
+return a UUID for the parameters. The spend context could then be the UUID, which
+the Moderator uses to locate and identify the previously committed spend parameters
+for verification.<a href="#section-5.1-6" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="issuance">
+<section id="section-6">
+      <h2 id="name-issuance">
+<a href="#section-6" class="section-number selfRef">6. </a><a href="#name-issuance" class="section-name selfRef">Issuance</a>
+      </h2>
+<p id="section-6-1">Completing the issuance flow requires a suitable endorsement that the moderator
+would accept. In this context, a suitable endorsement is defined as an
+Endorsement with the following properties:<a href="#section-6-1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-6-2.1">
+          <p id="section-6-2.1.1">Accepted by the Moderator that the Client is interacting with.<a href="#section-6-2.1.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-6-2.2">
+          <p id="section-6-2.2.1">Not marked as "used" or "in use" for the current Moderator.<a href="#section-6-2.2.1" class="pilcrow">¶</a></p>
+</li>
+      </ul>
+<p id="section-6-3">Client implementations may have additional criteria in place to mitigate privacy
+risks. A Client <span class="bcp14">MUST NOT</span> proceed with an Endorsement which does not conform to
+these properties.<a href="#section-6-3" class="pilcrow">¶</a></p>
+<p id="section-6-4">If the Client does not have a suitable Endorsement and has deferred handling of
+the content, the Client <span class="bcp14">MUST</span> render or return the content as usual.<a href="#section-6-4" class="pilcrow">¶</a></p>
+<p id="section-6-5">To begin issuance of a new Credential, the Client selects a supported issuance
+key (<code>"issuance": true</code>) from the Moderator's <code>credential_keys</code> configuration
+(see <a href="#moderator-configuration" class="auto internal xref">Section 3</a>) and issues an empty POST request to
+the Moderator Issuance URL (<code>issue_url</code>) defined in the moderator's
+configuration.<a href="#section-6-5" class="pilcrow">¶</a></p>
+<p id="section-6-6">An example request for the URL <code>https://moderator.example/issue</code> is shown below.<a href="#section-6-6" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-7">
+<pre>
+POST /issue HTTP/1.1
+Host: moderator.example
+</pre><a href="#section-6-7" class="pilcrow">¶</a>
+</div>
+<p id="section-6-8">The Moderator then <span class="bcp14">MUST</span> respond with a <code>RedemptionChallenge</code> consisting of 32
+cryptographically random bytes. It <span class="bcp14">MUST</span> retain enough state to recognize this challenge
+when it is returned, and reject challenges it did not issue or that have expired.<a href="#section-6-8" class="pilcrow">¶</a></p>
+<p id="section-6-9">An example response is shown below.<a href="#section-6-9" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-10">
+<pre>
+HTTP/1.1 200
+Cache-Control: no-store
+
+&lt;bytes of RedemptionChallenge&gt;
+</pre><a href="#section-6-10" class="pilcrow">¶</a>
+</div>
+<p id="section-6-11">The Client constructs the encoded <code>IssuanceRequest</code> before the <code>Redemption</code>.
+For IHAT, both parties compute the 32-byte <code>challenge_digest</code> as follows:<a href="#section-6-11" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-12">
+<pre>
+challenge_digest = SHA-256(
+    "MOLE-Redemption-Issuance-v1" || 0x00 ||
+    redemption_challenge ||
+    I2OSP(len(issuance_request), 4) || issuance_request)
+</pre><a href="#section-6-12" class="pilcrow">¶</a>
+</div>
+<p id="section-6-13">The quoted label denotes ASCII bytes. <code>0x00</code> denotes one zero byte.
+<code>redemption_challenge</code> is the raw bytes of the Moderator's challenge.
+<code>issuance_request</code> is the exact encoded <code>IssuanceRequest</code> byte string, before
+base64url encoding. <code>I2OSP</code> encodes its length as four bytes in network
+byte order.<a href="#section-6-13" class="pilcrow">¶</a></p>
+<p id="section-6-14">Clients <span class="bcp14">MUST</span> reject requests whose length cannot be encoded in four bytes.
+Both parties <span class="bcp14">MUST</span> hash the same decoded request bytes, rather than hashing
+the JSON or reserializing the request.<a href="#section-6-14" class="pilcrow">¶</a></p>
+<p id="section-6-15">For example, with the ACT and IHAT APIs the Client performs
+(omitting configuration lookup and error handling):<a href="#section-6-15" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-16">
+<pre>
+(pending, issuance_request) = act::issue_request(&amp;ctx_iss_act, rng)
+challenge_digest = SHA-256(
+    "MOLE-Redemption-Issuance-v1" || 0x00 ||
+    redemption_challenge ||
+    I2OSP(len(issuance_request), 4) || issuance_request)
+redemption = endorsement.redeem_request(
+    &amp;redeem_config, &amp;challenge_digest, show_index, rng)
+</pre><a href="#section-6-16" class="pilcrow">¶</a>
+</div>
+<p id="section-6-17">The MOLE layer computes this digest; the IHAT API binds it into the
+redemption proof. The ACT issuance context <code>ctx_iss_act</code> and the contexts in
+<code>redeem_config</code> are separately selected from their respective configurations.
+The Client <span class="bcp14">MUST</span> use those same <code>issuance_request</code> bytes in the POST below.<a href="#section-6-17" class="pilcrow">¶</a></p>
+<p id="section-6-18">If the Client is unable to produce a Redemption and IssuanceRequest, it aborts
+and drops the corresponding spend challenge that led to this issuance flow.
+Otherwise, it provides these to the moderator in the issuance request, like so:<a href="#section-6-18" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-19">
+<pre>
+POST /issue HTTP/1.1
+Host: moderator.example
+Content-Type: application/json
+
+{
+  "redemption_challenge": &lt;base64url-encoded of RedemptionChallenge&gt;,
+  "redemption": &lt;base64url-encoded of Redemption&gt;,
+  "issuance_request": &lt;base64url-encoded of IssuanceRequest&gt;
+}
+</pre><a href="#section-6-19" class="pilcrow">¶</a>
+</div>
+<p id="section-6-20">The Moderator decodes all three fields, checks that <code>redemption_challenge</code>
+is an accepted challenge it issued, and computes <code>challenge_digest</code> from the
+decoded challenge and request using the definition above. It <span class="bcp14">MUST</span> use the
+same received <code>issuance_request</code> bytes for the digest and ACT issuance.
+With ACT and IHAT, its cryptographic processing is:<a href="#section-6-20" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-21">
+<pre>
+issuance_response = act::issue_response(
+    &amp;sk, &amp;issuance_request, &amp;ctx_iss_act, initial_credits)
+nullifier = ihat::finalize_redeem(
+    &amp;redeem_config, &amp;redemption, &amp;challenge_digest)
+atomically_record_if_absent(nullifier)
+return issuance_response
+</pre><a href="#section-6-21" class="pilcrow">¶</a>
+</div>
+<p id="section-6-22">The Moderator <span class="bcp14">MUST</span> reject a request if ACT issuance fails, IHAT redemption
+verification fails, or the nullifier is already recorded. It <span class="bcp14">MUST</span> atomically
+record each accepted nullifier within the scope of its redemption context and
+issuance context, and retain that record while the Endorsement can still be
+redeemed. It <span class="bcp14">MUST NOT</span> release <code>issuance_response</code> until the nullifier has been
+recorded successfully. An implementation <span class="bcp14">MAY</span> validate an ACT request before
+verifying IHAT redemption, so that a malformed request does not consume an
+Endorsement. Replacing the ACT request without generating a new, valid IHAT
+redemption for it makes redemption verification fail.<a href="#section-6-22" class="pilcrow">¶</a></p>
+<p id="section-6-23">If verification fails, the Moderator <span class="bcp14">MUST</span> return an HTTP 422 (Unprocessable
+Content) error to the Client. Otherwise, if the Moderator is willing to produce
+a credential for the Client, it returns the <code>issuance_response</code> computed above.<a href="#section-6-23" class="pilcrow">¶</a></p>
+<p id="section-6-24">The Moderator generates an HTTP response with status code 200 whose content
+consists of IssuanceResponse, with the content type set as
+"application/mole-issuance-response".<a href="#section-6-24" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-25">
+<pre>
+HTTP/1.1 200
+Cache-Control: no-store
+Content-Type: application/mole-issuance-response
+Content-Length: &lt;Length of IssuanceResponse&gt;
+
+&lt;bytes of IssuanceResponse&gt;
+</pre><a href="#section-6-25" class="pilcrow">¶</a>
+</div>
+<p id="section-6-26">If issuance fails, the Client <span class="bcp14">MUST</span> render or return the content of the initial
+response from the Relying Party if it had been deferred. Otherwise, with
+ACT, the Client calls
+<code>pending.finalize_issue(&amp;pk, &amp;ctx_iss_act, &amp;issuance_response)</code>. If
+finalization succeeds, the Client stores the result as a new Credential and
+begins the presentation flow as described in <a href="#presentation" class="auto internal xref">Section 7</a>. On failure,
+the Client discards the pending state.<a href="#section-6-26" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="presentation">
+<section id="section-7">
+      <h2 id="name-presentation">
+<a href="#section-7" class="section-number selfRef">7. </a><a href="#name-presentation" class="section-name selfRef">Presentation</a>
+      </h2>
+<p id="section-7-1">Presentation begins by the Client selecitng and atomically marking a selected
+Credential as in-use. The Client then constructs a PresentationAndUpdate from
+the selected Credential and spend challenge, as follows:<a href="#section-7-1" class="pilcrow">¶</a></p>
+<p id="section-7-2">[[TODO: PresentationAndUpdate construction]]<a href="#section-7-2" class="pilcrow">¶</a></p>
+<p id="section-7-3">The Client then generates an HTTP POST request to send to the Moderator
+Presentation URL, with the PresentationAndUpdate as the content. The media type
+for this request is "application/mole-presentation-and-update".<a href="#section-7-3" class="pilcrow">¶</a></p>
+<p id="section-7-4">An example request for the Moderator Presentation URL
+"https://moderator.example/present" is shown below.<a href="#section-7-4" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-7-5">
+<pre>
+POST /present HTTP/1.1
+Host: moderator.example
+Content-Type: application/mole-presentation-and-update
+
+{
+  "origin": "origin.example",
+  "spend": 2,
+  "max_top_up": 1,
+  "spend_context": "&lt;base64url-encoded spend_context&gt;"
+  "presentation": "&lt;base64url-encoded PresentationAndUpdate&gt;"
+}
+</pre><a href="#section-7-5" class="pilcrow">¶</a>
+</div>
+<p id="section-7-6">The Moderator first verifies the spend parameters using the spend context; see
+<a href="#spend-context" class="auto internal xref">Section 5.1</a> for more information. If this suceeds, the Moderator uses the
+supplied parameters to verify the Presentation, like so:<a href="#section-7-6" class="pilcrow">¶</a></p>
+<p id="section-7-7">[[TODO: describe how PresentationAndUpdate is verified and processed]]<a href="#section-7-7" class="pilcrow">¶</a></p>
+<p id="section-7-8">If verification fails, the Moderator <span class="bcp14">MUST</span> return an HTTP 422 (Unprocessable
+Content) error to the Client. If the request content is incomplete or malformed,
+the Moderator <span class="bcp14">MUST</span> return an HTTP 422 (Unprocessable Content) error to the
+Client.<a href="#section-7-8" class="pilcrow">¶</a></p>
+<p id="section-7-9">Otherwise, if the request is valid and the Moderator is willing to accept the
+presentation, it creates a Reciept and returns it to the Client. The Receipt
+is used by the Relying Party as proof that the presentation corresponding
+to the spend challenge was valid. See <a href="#receipts" class="auto internal xref">Section 7.1</a> for more information.<a href="#section-7-9" class="pilcrow">¶</a></p>
+<p id="section-7-10">The Moderator <span class="bcp14">MAY</span> also include an Update for the client to immediately finalize
+and update its Credential locally. The content type of this value is
+"application/mole-receipt-and-update". An example response with this value
+is shown below.<a href="#section-7-10" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-7-11">
+<pre>
+HTTP/1.1 200
+Content-Type: application/mole-receipt-and-update
+Cache-Control: no-store
+
+{
+  "update": &lt;base64url-encoded of Update&gt;
+  "receipt": &lt;base64url-encoded of Reciept&gt;
+}
+</pre><a href="#section-7-11" class="pilcrow">¶</a>
+</div>
+<p id="section-7-12">[[OPEN ISSUE: do we want to keep update here, or move it to purely delayed?]]<a href="#section-7-12" class="pilcrow">¶</a></p>
+<p id="section-7-13">If the Client receives a 400-range error response, it <span class="bcp14">MUST</span> remove the presented
+Credential. If handling of the content from the initiating Relying Party
+response has been deferred, the client <span class="bcp14">MUST</span> render or return it.<a href="#section-7-13" class="pilcrow">¶</a></p>
+<p id="section-7-14">If the Client receives an update, it finalizes and updates its Credential
+locally like so:<a href="#section-7-14" class="pilcrow">¶</a></p>
+<p id="section-7-15">[[TODO: show how to apply the update]]<a href="#section-7-15" class="pilcrow">¶</a></p>
+<p id="section-7-16">The Client then atomically unmarks the Credential as in-use.<a href="#section-7-16" class="pilcrow">¶</a></p>
+<p id="section-7-17">Otherwise, the client uses with the update flow <a href="#update" class="auto internal xref">Section 8</a> to turn this receipt
+into an Credential update.<a href="#section-7-17" class="pilcrow">¶</a></p>
+<p id="section-7-18">Until the update flow completes, the selected Credential is still marked as
+in-use, and the Client <span class="bcp14">MUST</span> attach its receipt to all subsequent Relying Party
+interactions until the Credential is updated or abandoned. This is done with the
+<code>Mole-Spend-Receipt</code> header, like so:<a href="#section-7-18" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-7-19">
+<pre>
+GET /another-protected-page HTTP/1.1
+Host: origin.example
+Mole-Spend-Receipt: receipt=&lt;bytestring for Receipt&gt;
+</pre><a href="#section-7-19" class="pilcrow">¶</a>
+</div>
+<p id="section-7-20">The Relying Party verifies the Receipt using an implementation-defined
+mechanism; see <a href="#receipts" class="auto internal xref">Section 7.1</a>. If the receipt verifies successfully, the Relying
+Party can replace the Receipt with a cookie as state.<a href="#section-7-20" class="pilcrow">¶</a></p>
+<div id="receipts">
+<section id="section-7.1">
+        <h3 id="name-receipts">
+<a href="#section-7.1" class="section-number selfRef">7.1. </a><a href="#name-receipts" class="section-name selfRef">Receipts</a>
+        </h3>
+<p id="section-7.1-1">Similar to the spend context, a receipt is a deployment-specific value that is
+used by the Moderator and Relying Party to demonstrate that the Client's
+presentation was accepted for the spend challenge. Its exact construction
+is not specified.<a href="#section-7.1-1" class="pilcrow">¶</a></p>
+<p id="section-7.1-2">The only requirement for the receipt is that it authenticates the spend
+challenge and presentation, including the spend context and presentation
+nullifier.<a href="#section-7.1-2" class="pilcrow">¶</a></p>
+<p id="section-7.1-3">[[TODO: extract nullifier from the presentation]]<a href="#section-7.1-3" class="pilcrow">¶</a></p>
+<p id="section-7.1-4">In the case where the Moderator and Relying Party are co-located, i.e., operated
+on the same host or same platform, one way to construct it is by producing a
+MAC that covers the spend parameters. For example:<a href="#section-7.1-4" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-7.1-5">
+<pre>
+input = len(spend_context) || spend_context || len(nullifier) || nullifier
+receipt = HMAC(k, input)
+</pre><a href="#section-7.1-5" class="pilcrow">¶</a>
+</div>
+<p id="section-7.1-6">The Moderator, having the same shared key, can verify this spend context as
+needed before processing more information. Alternatives such as signing or
+using some out-of-band mechanism.<a href="#section-7.1-6" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="update">
+<section id="section-8">
+      <h2 id="name-update">
+<a href="#section-8" class="section-number selfRef">8. </a><a href="#name-update" class="section-name selfRef">Update</a>
+      </h2>
+<p id="section-8-1">The purpose of the update flow is to turn a receipt into a Credential update.
+Either the Relying Party can initiate an update or the Client can initiate an
+update. This section describes both, starting with the Relying Party initiated
+flow.<a href="#section-8-1" class="pilcrow">¶</a></p>
+<div id="rp-initiated-update">
+<section id="section-8.1">
+        <h3 id="name-relying-party-initiated">
+<a href="#section-8.1" class="section-number selfRef">8.1. </a><a href="#name-relying-party-initiated" class="section-name selfRef">Relying Party Initiated</a>
+        </h3>
+<p id="section-8.1-1">When the Relying Party initiates update, it does so in response to a Client
+request with a <code>Mole-Update</code> header. This is a structured header with the
+following key-value entries:<a href="#section-8.1-1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-8.1-2.1">
+            <p id="section-8.1-2.1.1"><code>receipt</code>: The receipt to which the update applies, a byte string.<a href="#section-8.1-2.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-8.1-2.2">
+            <p id="section-8.1-2.2.1"><code>refund_context</code>: Context for the update's refund, a byte string.<a href="#section-8.1-2.2.1" class="pilcrow">¶</a></p>
+</li>
+        </ul>
+<p id="section-8.1-3">The close context is an implementation and deployment specific field that is
+used to convey the update information; see <a href="#close-context" class="auto internal xref">Section 8.3</a> for more
+information.<a href="#section-8.1-3" class="pilcrow">¶</a></p>
+<p id="section-8.1-4">An example response that carries this header is as follows.<a href="#section-8.1-4" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-8.1-5">
+<pre>
+HTTP/1.1 200 OK
+Mole-Update: receipt=&lt;bytestring spend_proof&gt;; refund_context=&lt;bytestring of refund_context&gt;
+
+&lt;bytes of requested content&gt;
+</pre><a href="#section-8.1-5" class="pilcrow">¶</a>
+</div>
+<p id="section-8.1-6">If the Client receives a response from the Relying Party that contains this
+header, the Client completes the update flow by constructing and sending a POST
+request to the Moderator Finalize URL, with the update parameters and close
+context as request content. The media type for this request is
+"application/mole-finalize".<a href="#section-8.1-6" class="pilcrow">¶</a></p>
+<p id="section-8.1-7">An example request for the Moderator Finalize URL
+"https://moderator.example/present" is shown below.<a href="#section-8.1-7" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-8.1-8">
+<pre>
+POST /finalize HTTP/1.1
+Host: moderator.example
+Content-Type: application/mole-finalize
+Content-Length: &lt;length of content&gt;
+
+{
+  "receipt": &lt;base64url-encoded of Reciept&gt;,
+  "refund_context": &lt;base64url-encoded of refund_context from server&gt;
+}
+</pre><a href="#section-8.1-8" class="pilcrow">¶</a>
+</div>
+<p id="section-8.1-9">If the <code>receipt</code> and <code>refund_context</code> are valid, the moderator responds with an
+update. The content type of this value is "application/mole-update". An example
+response with this value is shown below.<a href="#section-8.1-9" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-8.1-10">
+<pre>
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Type: application/mole-update
+Content-Length: &lt;length of update&gt;
+
+&lt;bytes of update&gt;
+</pre><a href="#section-8.1-10" class="pilcrow">¶</a>
+</div>
+<p id="section-8.1-11">[[OPEN ISSUE: content type for updates]]<a href="#section-8.1-11" class="pilcrow">¶</a></p>
+<p id="section-8.1-12">On success, the Client finalizes the update into a new Credential, replaces the
+presented Credential in storage, and unmarks the Credential as in-use. On an
+error, the Client <span class="bcp14">MUST</span> discard the presented Credential.<a href="#section-8.1-12" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="client-initiated">
+<section id="section-8.2">
+        <h3 id="name-client-initiated">
+<a href="#section-8.2" class="section-number selfRef">8.2. </a><a href="#name-client-initiated" class="section-name selfRef">Client Initiated</a>
+        </h3>
+<p id="section-8.2-1">If the Client is finished with its task, it can request an early update of the
+presented Credential by making a request to the Moderator Finalize URL as
+described in <a href="#rp-initiated-update" class="auto internal xref">Section 8.1</a>, except that it ommits the close context.<a href="#section-8.2-1" class="pilcrow">¶</a></p>
+<p id="section-8.2-2">An example request for the Moderator Finalize URL
+"https://moderator.example/present" is shown below.<a href="#section-8.2-2" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-8.2-3">
+<pre>
+POST /finalize HTTP/1.1
+Content-Type: application/json
+
+{
+  "spend_proof": &lt;base64url-encoded of Reciept&gt;
+}
+</pre><a href="#section-8.2-3" class="pilcrow">¶</a>
+</div>
+<p id="section-8.2-4">The moderator will know if the Credential has been updated with a determined
+refund. If the Credential update is still outstanding, the moderator can reply
+with a default update value, or it can adjust the refund by coordinating with
+the origin. See <a href="#receipts" class="auto internal xref">Section 7.1</a> for more details.<a href="#section-8.2-4" class="pilcrow">¶</a></p>
+<p id="section-8.2-5">Once the refund amount is known, and if the <code>receipt</code> is valid, the moderator
+responds with an update:<a href="#section-8.2-5" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-8.2-6">
+<pre>
+HTTP/1.1 200 OK
+Cache-Control: no-store
+
+&lt;bytes of update&gt;
+</pre><a href="#section-8.2-6" class="pilcrow">¶</a>
+</div>
+<p id="section-8.2-7">The Client processes the update just as it does in <a href="#rp-initiated-update" class="auto internal xref">Section 8.1</a>.<a href="#section-8.2-7" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="close-context">
+<section id="section-8.3">
+        <h3 id="name-refund-context">
+<a href="#section-8.3" class="section-number selfRef">8.3. </a><a href="#name-refund-context" class="section-name selfRef">Refund Context</a>
+        </h3>
+<p id="section-8.3-1">Similar to the spend context and receipt, the refund context is a
+deployment-specific value that is used by the Moderator and Relying Party
+to agree on the refund for the Credential update. Its exact construction
+is not specified.<a href="#section-8.3-1" class="pilcrow">¶</a></p>
+<p id="section-8.3-2">The only requirement for the refund context is that it authenticates the
+refund details (the refund amount) and the receipt, binding the two together.<a href="#section-8.3-2" class="pilcrow">¶</a></p>
+<p id="section-8.3-3">In the case where the Moderator and Relying Party are co-located, i.e., operated
+on the same host or same platform, one way to construct it is by producing a
+MAC that covers the spend parameters. For example:<a href="#section-8.3-3" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-8.3-4">
+<pre>
+input = I2OSP(refund_amount, 4) || len(receipt) || receipt
+receipt = HMAC(k, input)
+</pre><a href="#section-8.3-4" class="pilcrow">¶</a>
+</div>
+<p id="section-8.3-5">The Moderator, having the same shared key, can verify this spend context as
+needed before processing more information. Alternatives such as signing or
+using some out-of-band mechanism.<a href="#section-8.3-5" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="holdbacks">
+<section id="section-9">
+      <h2 id="name-holdbacks">
+<a href="#section-9" class="section-number selfRef">9. </a><a href="#name-holdbacks" class="section-name selfRef">Holdbacks</a>
+      </h2>
+<p id="section-9-1">MOLE is intended to improve abuse protection without making access to an otherwise
+open service contingent on obtaining an Endorsement. Holdbacks help limit harm to
+users without a suitable Anchor. In this context, a holdback is when the Client,
+with some probability, refuses to use its Credential when otherwise it could.<a href="#section-9-1" class="pilcrow">¶</a></p>
+<p id="section-9-2">Specifically, where a spend is optional, a Client that could obtain or present a
+suitable Credential <span class="bcp14">SHOULD</span> instead decline to satisfy a spend challenge with some
+non-trivial probability. This holdback gives Clients with usable Credentials the
+same default path as Clients that cannot obtain an Endorsement. It makes the
+absence of a spend proof an unreliable indication of whether a Client has an
+eligible Anchor and helps keep that default path in regular use.<a href="#section-9-2" class="pilcrow">¶</a></p>
+<p id="section-9-3">A Client <span class="bcp14">SHOULD</span> make its holdback decision before initiating issuance or presentation,
+including any on-demand request to the Moderator for that challenge. On the holdback
+path, it does not consume a Credential, obtain one solely to satisfy the challenge,
+or send a new spend proof to the Relying Party. It handles an otherwise successful
+response normally. For example, if the Relying Party supplied fallback content or
+another means of access with a challenge, the Client makes that alternative available
+instead of retrying with a proof. The Client <span class="bcp14">SHOULD</span> retain its decision for the same
+access attempt, so that a retry or repeated challenge does not turn a holdback into
+an automatic spend.<a href="#section-9-3" class="pilcrow">¶</a></p>
+<p id="section-9-4">The holdback probability is a matter of Client policy. Clients <span class="bcp14">SHOULD</span> make fresh,
+unpredictable decisions for distinct access attempts, rather than permanently
+assigning some users to a holdback group or varying the probability according to
+identifying information, Anchor choice, or Credential metadata. Relying Parties
+<span class="bcp14">SHOULD</span> provide the same useful default treatment whenever no proof is supplied
+and, where spending is optional, occasionally omit challenges to exercise that
+treatment.<a href="#section-9-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="privacy-considerations">
+<section id="section-10">
+      <h2 id="name-privacy-considerations">
+<a href="#section-10" class="section-number selfRef">10. </a><a href="#name-privacy-considerations" class="section-name selfRef">Privacy Considerations</a>
+      </h2>
+<ul class="normal">
+<li class="normal" id="section-10-1.1">
+          <p id="section-10-1.1.1">Configuration consistency and on-demand discovery: Fetching Moderator
+configurations dynamically during a navigation allows a malicious Moderator to
+serve distinct <code>public_key</code> or <code>credential_context</code> values to specific Clients
+(split-view partitioning that destroys unlinkability) and leaks visit timing
+to the Moderator even when the Client aborts. Client implementations <span class="bcp14">SHOULD</span>
+obtain or verify Moderator configurations in a globally consistent manner (see
+the "Configuration Consistency and Partitioning Attacks" section of
+<span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>) rather than fetching them directly on demand. (Non-browser
+deployments with weaker consistency requirements may manage configurations
+locally with strict update rate limits, as noted in the same section of
+<span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>.)<a href="#section-10-1.1.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-10-1.2">
+          <p id="section-10-1.2.1">Key and context rotation: Every active <code>(credential_type, ciphersuite,
+public_key, credential_context)</code> entry in <code>credential_keys</code> partitions the
+anonymity set of Clients holding Credentials under it. An adversarial
+Moderator could publish many distinct entries to isolate small subsets of
+Clients. Moderators <span class="bcp14">SHOULD</span> publish multiple entries only during bounded key,
+context, or algorithm migration windows (typically at most two), and Clients
+<span class="bcp14">SHOULD</span> enforce a small upper bound on the number of active entries (for
+example, rejecting configurations with more than a handful of keys).<a href="#section-10-1.2.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-10-1.3">
+          <p id="section-10-1.3.1">Uncredentialed Moderator requests (sidecar isolation): Background protocol
+requests from the Client to the Moderator (<code>issue_url</code>, <code>present_url</code>, and
+<code>finalize_url</code>) <span class="bcp14">MUST</span> omit ambient credentials (such as cookies, HTTP
+authentication headers, and client TLS certificates) and bypass shared HTTP
+caches so the Moderator cannot link an anonymous Credential operation to a
+logged-in session or cached identifier on the Moderator's origin.<a href="#section-10-1.3.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-10-1.4">
+          <p id="section-10-1.4.1">Connection and transport isolation (cross-site connection pooling): Clients
+<span class="bcp14">MUST NOT</span> reuse TCP connections, HTTP/2 or HTTP/3 streams, or TLS session
+tickets between normal traffic (to a Relying Party or to the Moderator's
+origin) and background MOLE protocol requests to the Moderator. Sharing
+transport-layer state across these contexts allows the Moderator to link
+anonymous Credential operations to identifying traffic.<a href="#section-10-1.4.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-10-1.5">
+          <p id="section-10-1.5.1">Protocol header isolation: Clients that host untrusted application code (such
+as web browsers executing page scripts) <span class="bcp14">SHOULD NOT</span> expose MOLE protocol
+headers (<code>Mole-Spend-Challenge</code>, <code>Mole-Update</code>, and <code>Mole-Spend-Proof</code>) to
+untrusted application code, to prevent script-level credential harvesting,
+tracking, or replay.<a href="#section-10-1.5.1" class="pilcrow">¶</a></p>
+</li>
+      </ul>
+</section>
+</div>
+<div id="security-considerations">
+<section id="section-11">
+      <h2 id="name-security-considerations">
+<a href="#section-11" class="section-number selfRef">11. </a><a href="#name-security-considerations" class="section-name selfRef">Security Considerations</a>
+      </h2>
+<p id="section-11-1">All exchanges defined in this document <span class="bcp14">MUST</span> be carried over HTTPS.<a href="#section-11-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="iana-considerations">
+<section id="section-12">
+      <h2 id="name-iana-considerations">
+<a href="#section-12" class="section-number selfRef">12. </a><a href="#name-iana-considerations" class="section-name selfRef">IANA Considerations</a>
+      </h2>
+<div id="iana-well-known">
+<section id="section-12.1">
+        <h3 id="name-well-known-mole-moderator-c">
+<a href="#section-12.1" class="section-number selfRef">12.1. </a><a href="#name-well-known-mole-moderator-c" class="section-name selfRef">Well-Known "mole-moderator-configuration" URI</a>
+        </h3>
+<p id="section-12.1-1">This document requests IANA to register the following entry in the "Well-Known
+URIs" registry (<span>[<a href="#WELL-KNOWN" class="cite xref">WELL-KNOWN</a>]</span>):<a href="#section-12.1-1" class="pilcrow">¶</a></p>
+<span class="break"></span><dl class="dlParallel" id="section-12.1-2">
+          <dt id="section-12.1-2.1">URI Suffix:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.1-2.2">
+            <p id="section-12.1-2.2.1"><code>mole-moderator-configuration</code><a href="#section-12.1-2.2.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.1-2.3">Change Controller:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.1-2.4">
+            <p id="section-12.1-2.4.1">IETF<a href="#section-12.1-2.4.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.1-2.5">Specification Document(s):</dt>
+          <dd style="margin-left: 1.5em" id="section-12.1-2.6">
+            <p id="section-12.1-2.6.1">This document (<a href="#moderator-configuration" class="auto internal xref">Section 3</a>)<a href="#section-12.1-2.6.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.1-2.7">Status:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.1-2.8">
+            <p id="section-12.1-2.8.1">permanent<a href="#section-12.1-2.8.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.1-2.9">Related Information:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.1-2.10">
+            <p id="section-12.1-2.10.1">None<a href="#section-12.1-2.10.1" class="pilcrow">¶</a></p>
+</dd>
+        <dd class="break"></dd>
+</dl>
+</section>
+</div>
+<div id="iana-media-type">
+<section id="section-12.2">
+        <h3 id="name-media-type-application-mole">
+<a href="#section-12.2" class="section-number selfRef">12.2. </a><a href="#name-media-type-application-mole" class="section-name selfRef">Media Type: application/mole-moderator-configuration+json</a>
+        </h3>
+<p id="section-12.2-1">This document requests IANA to register the following media type in the "Media
+Types" registry:<a href="#section-12.2-1" class="pilcrow">¶</a></p>
+<span class="break"></span><dl class="dlParallel" id="section-12.2-2">
+          <dt id="section-12.2-2.1">Type name:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.2">
+            <p id="section-12.2-2.2.1">application<a href="#section-12.2-2.2.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.3">Subtype name:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.4">
+            <p id="section-12.2-2.4.1">mole-moderator-configuration+json<a href="#section-12.2-2.4.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.5">Required parameters:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.6">
+            <p id="section-12.2-2.6.1">N/A<a href="#section-12.2-2.6.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.7">Optional parameters:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.8">
+            <p id="section-12.2-2.8.1">N/A<a href="#section-12.2-2.8.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.9">Encoding considerations:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.10">
+            <p id="section-12.2-2.10.1">binary (UTF-8 encoded JSON)<a href="#section-12.2-2.10.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.11">Security considerations:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.12">
+            <p id="section-12.2-2.12.1">See <a href="#security-considerations" class="auto internal xref">Section 11</a> and <a href="#privacy-considerations" class="auto internal xref">Section 10</a> of this
+document.<a href="#section-12.2-2.12.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.13">Interoperability considerations:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.14">
+            <p id="section-12.2-2.14.1">N/A<a href="#section-12.2-2.14.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.15">Published specification:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.16">
+            <p id="section-12.2-2.16.1">This document<a href="#section-12.2-2.16.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.17">Applications that use this media type:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.18">
+            <p id="section-12.2-2.18.1">Services implementing the MOLE Moderator role, configuration consistency or
+distribution services, and MOLE Clients.<a href="#section-12.2-2.18.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.19">Fragment identifier considerations:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.20">
+            <p id="section-12.2-2.20.1">N/A<a href="#section-12.2-2.20.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.21">Additional information:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.22">
+            <ul class="normal">
+<li class="normal" id="section-12.2-2.22.1.1">
+                <p id="section-12.2-2.22.1.1.1">Deprecated alias names for this type: N/A<a href="#section-12.2-2.22.1.1.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-12.2-2.22.1.2">
+                <p id="section-12.2-2.22.1.2.1">Magic number(s): N/A<a href="#section-12.2-2.22.1.2.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-12.2-2.22.1.3">
+                <p id="section-12.2-2.22.1.3.1">File extension(s): N/A<a href="#section-12.2-2.22.1.3.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-12.2-2.22.1.4">
+                <p id="section-12.2-2.22.1.4.1">Macintosh file type code(s): N/A<a href="#section-12.2-2.22.1.4.1" class="pilcrow">¶</a></p>
+</li>
+            </ul>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.23">Person &amp; email address to contact for further information:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.24">
+            <p id="section-12.2-2.24.1">See the Authors' Addresses section of this document.<a href="#section-12.2-2.24.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.25">Intended usage:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.26">
+            <p id="section-12.2-2.26.1">COMMON<a href="#section-12.2-2.26.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.27">Restrictions on usage:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.28">
+            <p id="section-12.2-2.28.1">N/A<a href="#section-12.2-2.28.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.29">Author:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.30">
+            <p id="section-12.2-2.30.1">See the Authors' Addresses section of this document.<a href="#section-12.2-2.30.1" class="pilcrow">¶</a></p>
+</dd>
+          <dd class="break"></dd>
+<dt id="section-12.2-2.31">Change controller:</dt>
+          <dd style="margin-left: 1.5em" id="section-12.2-2.32">
+            <p id="section-12.2-2.32.1">IETF<a href="#section-12.2-2.32.1" class="pilcrow">¶</a></p>
+</dd>
+        <dd class="break"></dd>
+</dl>
+</section>
+</div>
+<div id="authentication-scheme">
+<section id="section-12.3">
+        <h3 id="name-authentication-scheme">
+<a href="#section-12.3" class="section-number selfRef">12.3. </a><a href="#name-authentication-scheme" class="section-name selfRef">Authentication Scheme</a>
+        </h3>
+<p id="section-12.3-1">This document registers the <code>Mole</code> authentication scheme
+in the "HTTP Authentication Schemes" registry.<a href="#section-12.3-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="http-field-names">
+<section id="section-12.4">
+        <h3 id="name-http-field-names">
+<a href="#section-12.4" class="section-number selfRef">12.4. </a><a href="#name-http-field-names" class="section-name selfRef">HTTP Field Names</a>
+        </h3>
+<p id="section-12.4-1">This document registers the <code>Mole-Spend-Challenge</code>, <code>Mole-Spend-Proof</code>, and
+<code>Mole-Update</code> field names in the "Hypertext Transfer Protocol (HTTP) Field Name
+Registry".<a href="#section-12.4-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="sec-combined-references">
+<section id="section-13">
+      <h2 id="name-references">
+<a href="#section-13" class="section-number selfRef">13. </a><a href="#name-references" class="section-name selfRef">References</a>
+      </h2>
+<div id="sec-normative-references">
+<section id="section-13.1">
+        <h3 id="name-normative-references">
+<a href="#section-13.1" class="section-number selfRef">13.1. </a><a href="#name-normative-references" class="section-name selfRef">Normative References</a>
+        </h3>
+<dl class="references">
+<dt id="ARCHITECTURE">[ARCHITECTURE]</dt>
+        <dd>
+<span class="refAuthor">Schlesinger, S.</span>, <span class="refAuthor">Jackson, D.</span>, and <span class="refAuthor">T. Meunier</span>, <span class="refTitle">"Moderation of unLinkable Endorsements (MOLE) Architecture"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-jms-mole-architecture-01</span>, <time datetime="2026-11-02" class="refDate">2 November 2026</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-jms-mole-architecture-01">https://datatracker.ietf.org/doc/html/draft-jms-mole-architecture-01</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="CDDL">[CDDL]</dt>
+        <dd>
+<span class="refAuthor">Birkholz, H.</span>, <span class="refAuthor">Vigano, C.</span>, and <span class="refAuthor">C. Bormann</span>, <span class="refTitle">"Concise Data Definition Language (CDDL): A Notational Convention to Express Concise Binary Object Representation (CBOR) and JSON Data Structures"</span>, <span class="seriesInfo">RFC 8610</span>, <span class="seriesInfo">DOI 10.17487/RFC8610</span>, <time datetime="2019-06" class="refDate">June 2019</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc8610">https://www.rfc-editor.org/rfc/rfc8610</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="HTTP">[HTTP]</dt>
+        <dd>
+<span class="refAuthor">Fielding, R., Ed.</span>, <span class="refAuthor">Nottingham, M., Ed.</span>, and <span class="refAuthor">J. Reschke, Ed.</span>, <span class="refTitle">"HTTP Semantics"</span>, <span class="seriesInfo">STD 97</span>, <span class="seriesInfo">RFC 9110</span>, <span class="seriesInfo">DOI 10.17487/RFC9110</span>, <time datetime="2022-06" class="refDate">June 2022</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc9110">https://www.rfc-editor.org/rfc/rfc9110</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="HTTP-CACHING">[HTTP-CACHING]</dt>
+        <dd>
+<span class="refAuthor">Fielding, R., Ed.</span>, <span class="refAuthor">Nottingham, M., Ed.</span>, and <span class="refAuthor">J. Reschke, Ed.</span>, <span class="refTitle">"HTTP Caching"</span>, <span class="seriesInfo">STD 98</span>, <span class="seriesInfo">RFC 9111</span>, <span class="seriesInfo">DOI 10.17487/RFC9111</span>, <time datetime="2022-06" class="refDate">June 2022</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc9111">https://www.rfc-editor.org/rfc/rfc9111</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC2119">[RFC2119]</dt>
+        <dd>
+<span class="refAuthor">Bradner, S.</span>, <span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <span class="seriesInfo">DOI 10.17487/RFC2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc2119">https://www.rfc-editor.org/rfc/rfc2119</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC8174">[RFC8174]</dt>
+        <dd>
+<span class="refAuthor">Leiba, B.</span>, <span class="refTitle">"Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 8174</span>, <span class="seriesInfo">DOI 10.17487/RFC8174</span>, <time datetime="2017-05" class="refDate">May 2017</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc8174">https://www.rfc-editor.org/rfc/rfc8174</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC9651">[RFC9651]</dt>
+        <dd>
+<span class="refAuthor">Nottingham, M.</span> and <span class="refAuthor">P. Kamp</span>, <span class="refTitle">"Structured Field Values for HTTP"</span>, <span class="seriesInfo">RFC 9651</span>, <span class="seriesInfo">DOI 10.17487/RFC9651</span>, <time datetime="2024-09" class="refDate">September 2024</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc9651">https://www.rfc-editor.org/rfc/rfc9651</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="WELL-KNOWN">[WELL-KNOWN]</dt>
+      <dd>
+<span class="refAuthor">Nottingham, M.</span>, <span class="refTitle">"Well-Known Uniform Resource Identifiers (URIs)"</span>, <span class="seriesInfo">RFC 8615</span>, <span class="seriesInfo">DOI 10.17487/RFC8615</span>, <time datetime="2019-05" class="refDate">May 2019</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc8615">https://www.rfc-editor.org/rfc/rfc8615</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+</dl>
+</section>
+</div>
+<div id="sec-informative-references">
+<section id="section-13.2">
+        <h3 id="name-informative-references">
+<a href="#section-13.2" class="section-number selfRef">13.2. </a><a href="#name-informative-references" class="section-name selfRef">Informative References</a>
+        </h3>
+<dl class="references">
+<dt id="BASE64">[BASE64]</dt>
+      <dd>
+<span class="refAuthor">Josefsson, S.</span>, <span class="refTitle">"The Base16, Base32, and Base64 Data Encodings"</span>, <span class="seriesInfo">RFC 4648</span>, <span class="seriesInfo">DOI 10.17487/RFC4648</span>, <time datetime="2006-10" class="refDate">October 2006</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc4648">https://www.rfc-editor.org/rfc/rfc4648</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+</dl>
+</section>
+</div>
+</section>
+</div>
+<div id="acknowledgments">
+<section id="appendix-A">
+      <h2 id="name-acknowledgments">
+<a href="#name-acknowledgments" class="section-name selfRef">Acknowledgments</a>
+      </h2>
+<p id="appendix-A-1">TODO acknowledge.<a href="#appendix-A-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="authors-addresses">
+<section id="appendix-B">
+      <h2 id="name-authors-addresses">
+<a href="#name-authors-addresses" class="section-name selfRef">Authors' Addresses</a>
+      </h2>
+<address class="vcard">
+        <div dir="auto" class="left"><span class="fn nameRole">Erica Kovac</span></div>
+<div dir="auto" class="left"><span class="org">Google LLC</span></div>
+<div class="email">
+<span>Email:</span>
+<a href="mailto:ekovac-ietf@binaryden.net" class="email">ekovac-ietf@binaryden.net</a>
+</div>
+</address>
+<address class="vcard">
+        <div dir="auto" class="left"><span class="fn nameRole">Dennis Jackson</span></div>
+<div dir="auto" class="left"><span class="org">Mozilla</span></div>
+<div class="email">
+<span>Email:</span>
+<a href="mailto:ietf@dennis-jackson.uk" class="email">ietf@dennis-jackson.uk</a>
+</div>
+</address>
+<address class="vcard">
+        <div dir="auto" class="left"><span class="fn nameRole">Thibault Meunier</span></div>
+<div dir="auto" class="left"><span class="org">Cloudflare</span></div>
+<div class="email">
+<span>Email:</span>
+<a href="mailto:ot-ietf@thibault.uk" class="email">ot-ietf@thibault.uk</a>
+</div>
+</address>
+<address class="vcard">
+        <div dir="auto" class="left"><span class="fn nameRole">Christopher A. Wood</span></div>
+<div dir="auto" class="left"><span class="org">Cloudflare</span></div>
+<div class="email">
+<span>Email:</span>
+<a href="mailto:caw@heapingbits.net" class="email">caw@heapingbits.net</a>
+</div>
+</address>
+</section>
+</div>
+<script>const toc = document.getElementById("toc");
+toc.querySelector("h2").addEventListener("click", e => {
+  toc.classList.toggle("active");
+});
+toc.querySelector("nav").addEventListener("click", e => {
+  toc.classList.remove("active");
+});
+</script>
+</body>
+</html>
