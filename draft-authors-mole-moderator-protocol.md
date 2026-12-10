@@ -275,7 +275,7 @@ shown below.
     |<---------- IssuanceResponse -----------+
 Finalize                                     |
 ~~~
-{: #fig-credential-flow title="Issuance flow"}
+{: #fig-issuance-flow title="Issuance flow"}
 
 The second, credential presentation, is used to prove spend capacity in response
 to a spend challenge. This flow runs after the client has obtained a Moderator
@@ -289,7 +289,7 @@ credential. The flow is shown below (the spend challenge is omitted).
     +--- POST /<present_url> --------------->|
     |<------ Receipt ------------------------+
 ~~~
-{: #fig-credential-flow title="Presentation flow"}
+{: #fig-presentation-flow title="Presentation flow"}
 
 The third, credential update, is used to update the credential state based on a
 preceding receipt.
@@ -303,7 +303,7 @@ preceding receipt.
     |<------- Update ------------------------+
 Finalize                                     |
 ~~~
-{: #fig-credential-flow title="Presentation flow"}
+{: #fig-update-flow title="Update flow"}
 
 The client uses its spend token subsequently to demonstrate that it has proven
 spend capacity.
