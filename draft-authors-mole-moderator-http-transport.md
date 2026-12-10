@@ -50,27 +50,41 @@ informative:
 
 --- abstract
 
-This document specifies the MOLE moderation protocol
-
-This document defines how Clients, Moderators, and Relying Parties coordinate use of MOLE Credentials over HTTP. This covers a Relying Party requesting a spend operation from a client, a Client initiating a spend transaction with a Moderator, and a Client resolving the spend transaction with a Moderator. It also addresses how a Client should indicate, in its application requests, that a spend has been performed with the requested moderator. The underlying abstract protocol is described in further detail in {{PROTOCOLS}}.
+This document defines an HTTP transport for the MOLE moderation protocol.
+It describes how Clients, Moderators, and Relying Parties coordinate the
+issuance, presentation, and update of MOLE Credentials over HTTP. The
+document also discusses privacy and security considerations specific to
+the HTTP binding.
 
 --- middle
 
 # Introduction {#introduction}
 
-XXX(caw): better intro
+MOLE enables privacy-preserving access control in which a Moderator issues
+Credentials to Clients, allowing them to demonstrate spend capacity without
+revealing long-term identifiers. A Client bootstraps a relationship with a
+Moderator, managed through a Credential, by redeeming an Endorsement
+obtained from an Anchor, and then uses its Credential to prove that it can
+cover a request.
 
-{{PROTOCOLS}} defines the MOLE messages. This document carries them over
-HTTP. Spend challenges are initiated via a response header when the client requests a protected resource from the Relying Party. The client responds by issuing
-additional requests to the Moderator specified in the Spend solicitation. After the challenge is completed, the Client issues subsequent requests to the Relying Party with a header that the Relying Party can verify with the Moderator to establish that the spend challenge was completed successfully.
+This document specifies how those interactions are carried over HTTP. A Relying
+Party solicits a spend operation from a Client, the Client interacts with the
+Moderator to issue or present a Credential, and the Client subsequently proves
+completion of the spend to the Relying Party. Moderator configuration, spend
+challenges, receipts, and Credential updates are all expressed as HTTP
+resources, fields, and media types.
+
+The remainder of this document describes Moderator configuration, the moderation
+protocol overview and spend challenge, credential issuance and presentation, and
+the credential update flows, followed by privacy, security, and IANA
+considerations.
 
 # Conventions and Definitions {#conventions-and-definitions}
 
 {::boilerplate bcp14-tagged}
 
 The roles Client, Anchor, and Moderator, as well as the terms Endorsement and
-Credential, are defined in {{ARCHITECTURE}}. Underlying protocol messages and
-operations are defined in {{PROTOCOLS}}.
+Credential, are defined in {{ARCHITECTURE}}.
 
 This document defines the following additional term:
 
