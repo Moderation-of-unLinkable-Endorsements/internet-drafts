@@ -1,6 +1,6 @@
 {
   "magic": "E!vIA5L86J2I",
-  "timestamp": "2026-12-08T10:18:28.353609+00:00",
+  "timestamp": "2026-12-10T13:41:42.438062+00:00",
   "repo": "Moderation-of-unLinkable-Endorsements/internet-drafts",
   "labels": [
     {
@@ -1696,6 +1696,88 @@
       "body": "Both endorsement and credential expose a nullifier to the moderator for them to prevent double spend. The idea is that the client knows the nullifier, and would not send a token that contains a given nullifier twice (outside of retries). If it happens, it means they are trying to double spend.\n\nFor a moderator that is distributed over more than one server, it means there will be coordination involved. Cryptography can be performed locally, but not double spend prevention.\n\nWe would like to ensure that there are ways for moderators to reduce that overhead. If a client always ended on the same server, the problem would be solved. This is likely not the case (for instance, if the client used a VPN, or if alice.example and bob.example both used moderator.example and routed to different servers), and forcing it would reduce the client anonymity set.\n\nIt's worth noting that what matters to the moderator is to have its own nullifier store in a given location. It does not have to know the client location. Having the moderator server and the client collocated is nice as that provides speed, but is not essential from an operation perspective.\n\nWe should document how moderators can shard/route nullifier stores and possibly consider any protocol support for it, as well as the impact on the client anonymity set.",
       "createdAt": "2026-12-07T17:08:09Z",
       "updatedAt": "2026-12-07T17:08:09Z",
+      "closedAt": null,
+      "comments": []
+    },
+    {
+      "number": 204,
+      "id": "I_kwDOSX6krs8AAAABm0W2sA",
+      "title": "PQ-MOLE API",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/204",
+      "state": "OPEN",
+      "author": "SamuelSchlesinger",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "```rust\n/// Issuer-Hiding Anonymous Token (IHAT)\n/// Single-issuer AT (e.g., VOLE-AT) is |anchors| = 1; single-show is max_shows = 1, show_index = 0.\ntrait Ihat {\n    type SecretKey;\n    type PublicKey;\n    type AnchorSet;     // ordered set of Anchor public keys\n    type Context;       // issuance or redemption context\n    type Challenge;     // bound redemption challenge (e.g., RedemptionChallenge or H(Act::IssueRequest))\n    type Nullifier;\n    type PendingToken;\n    type Token;         // immutable, reusable across contexts / show indices\n    type IssueRequest;\n    type IssueResponse;\n    type RedeemRequest;\n    type Error;\n\n    fn keygen() -> (Self::SecretKey, Self::PublicKey);\n\n    // Issuance (Client <-> Anchor, 1-RTT)\n    fn issue_request(ctx_iss: &Self::Context) -> (Self::PendingToken, Self::IssueRequest);\n    fn issue_response(sk: &Self::SecretKey, req: &Self::IssueRequest, ctx_iss: &Self::Context) -> Result<Self::IssueResponse, Self::Error>;\n    fn finalize_issue(pending: Self::PendingToken, pk: &Self::PublicKey, ctx_iss: &Self::Context, resp: &Self::IssueResponse) -> Result<Self::Token, Self::Error>;\n\n    // Redemption (Client -> Moderator)\n    fn redeem_request(\n        token: &Self::Token,\n        anchors: &Self::AnchorSet,\n        ctx_iss: &Self::Context,\n        ctx_red: &Self::Context,\n        challenge: &Self::Challenge,\n        show_index: u64,\n        max_shows: u64,\n    ) -> Result<Self::RedeemRequest, Self::Error>;\n\n    fn finalize_redeem(\n        anchors: &Self::AnchorSet,\n        req: &Self::RedeemRequest,\n        ctx_iss: &Self::Context,\n        ctx_red: &Self::Context,\n        challenge: &Self::Challenge,\n        max_shows: u64,\n    ) -> Result<Self::Nullifier, Self::Error>;\n}\n\n/// Anonymous Credit Token (ACT)\ntrait Act {\n    type SecretKey;\n    type PublicKey;\n    type Context;       // issuance context (e.g., epoch)\n    type Challenge;     // per-spend context / challenge binding\n    type Credits;\n    type Nullifier;\n    type PendingToken;\n    type Token;         // one-shot (consumed on spend)\n    type PendingSpend;\n    type VerifiedSpend;\n    type IssueRequest;\n    type IssueResponse;\n    type SpendRequest;\n    type SpendResponse;\n    type Error;\n\n    fn keygen() -> (Self::SecretKey, Self::PublicKey);\n\n    // Issuance (Client <-> Issuer, 1-RTT)\n    fn issue_request(ctx_iss: &Self::Context) -> (Self::PendingToken, Self::IssueRequest);\n    fn issue_response(sk: &Self::SecretKey, req: &Self::IssueRequest, ctx_iss: &Self::Context, initial_credits: Self::Credits) -> Result<Self::IssueResponse, Self::Error>;\n    fn finalize_issue(pending: Self::PendingToken, pk: &Self::PublicKey, ctx_iss: &Self::Context, resp: &Self::IssueResponse) -> Result<Self::Token, Self::Error>;\n\n    // Spend & Refund (Client <-> Issuer, 1-RTT)\n    fn balance(token: &Self::Token) -> Self::Credits;\n    fn spend_request(token: Self::Token, pk: &Self::PublicKey, ctx_iss: &Self::Context, challenge: &Self::Challenge, spend: Self::Credits) -> Result<(Self::PendingSpend, Self::SpendRequest), Self::Error>;\n    fn verify_spend(sk: &Self::SecretKey, req: &Self::SpendRequest, ctx_iss: &Self::Context, challenge: &Self::Challenge) -> Result<(Self::Nullifier, Self::Credits, Self::VerifiedSpend), Self::Error>;\n    fn issue_refund(sk: &Self::SecretKey, verified: Self::VerifiedSpend, refund: Self::Credits) -> Result<Self::SpendResponse, Self::Error>;\n    fn finalize_spend(pending: Self::PendingSpend, pk: &Self::PublicKey, ctx_iss: &Self::Context, resp: &Self::SpendResponse) -> Result<Self::Token, Self::Error>;\n}\n```",
+      "createdAt": "2026-12-09T16:08:05Z",
+      "updatedAt": "2026-12-09T16:33:40Z",
+      "closedAt": null,
+      "comments": [
+        {
+          "author": "SamuelSchlesinger",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "This does not match the current spec or code, but reflects a version that I think is \"right\"er. The main difference from the current code is `challenge_digest`. cc @cjpatton ",
+          "createdAt": "2026-12-09T16:08:42Z",
+          "updatedAt": "2026-12-09T16:08:42Z"
+        },
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "this is too specific I think. We should aim for functions and their interface, not attributes.\n\nThere were some high level method on the [protocol draft](https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01#section-4.2).\n\nFor IHAT specifically:\n1. AnchorSet is the right abstraction (and we use [PublicKey] within the initial schemes)\n2. I feel there is a better way to spell out `redeem_config` (ARC had a better interface there)\n3. I would like `finalize_redeem` to be renamed `verify`\n",
+          "createdAt": "2026-12-09T16:15:30Z",
+          "updatedAt": "2026-12-09T16:15:30Z"
+        },
+        {
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "body": "can you make this a PR so we can review?",
+          "createdAt": "2026-12-09T16:17:08Z",
+          "updatedAt": "2026-12-09T16:17:08Z"
+        },
+        {
+          "author": "SamuelSchlesinger",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "to be clear, I was not intending this to be a contribution to the spec, I just thought people wanted to see directionally what we were giving them",
+          "createdAt": "2026-12-09T16:29:54Z",
+          "updatedAt": "2026-12-09T16:29:54Z"
+        },
+        {
+          "author": "SamuelSchlesinger",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "I agree it is way too specific for the spec, it is just my robot's attempt to communicate the shape",
+          "createdAt": "2026-12-09T16:30:22Z",
+          "updatedAt": "2026-12-09T16:30:22Z"
+        },
+        {
+          "author": "SamuelSchlesinger",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "I'm going to take one more round of edits on it here to get rid of the noise...",
+          "createdAt": "2026-12-09T16:31:11Z",
+          "updatedAt": "2026-12-09T16:31:11Z"
+        },
+        {
+          "author": "SamuelSchlesinger",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "De-noised.",
+          "createdAt": "2026-12-09T16:33:40Z",
+          "updatedAt": "2026-12-09T16:33:40Z"
+        }
+      ]
+    },
+    {
+      "number": 205,
+      "id": "I_kwDOSX6krs8AAAABm6KDsQ",
+      "title": "Consider adding \"Relying Party\" (Site) to Architecture doc",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/205",
+      "state": "OPEN",
+      "author": "ekovac",
+      "authorAssociation": "NONE",
+      "assignees": [],
+      "labels": [],
+      "body": "other question: relying party does not exist yet in https://datatracker.ietf.org/doc/html/draft-jms-mole-architecture-01. might be worth discussing\r\n\r\n_Originally posted by @thibmeu in https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/202#discussion_r4857472059_\r\n            ",
+      "createdAt": "2026-12-09T21:21:03Z",
+      "updatedAt": "2026-12-09T21:21:03Z",
       "closedAt": null,
       "comments": []
     }
@@ -15819,7 +15901,7 @@
       ],
       "body": "Stacked on #198 (`VERSION = 1`). Replaces early-binding `VOLE-IHAT` directly with late-binding (unbound) nullifier derivation\u2014matching [vole-mole-rs#3](https://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/issues/3) / [vole-mole-rs#1](https://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/pull/1) (which dropped early-bound IHAT) instead of specifying two parallel variants:\n\n- Update `Com(nf_key, ctx_iss, r)` (`\"c0\"`, `0^20` padding, `B = 224` constant bits) and add `Derive(nf_key, ctx_red)` (`\"d0\"`, `0^1` lane alignment for `ctx_red` at byte 40, `0^44` padding, `B = 416` constant bits), using `nf_key_len = 32` and truncated permutation feed-forward.\n- Update `IssueRelation` / `IssueRequest` / `FinalizeIssue` to omit `ctx_red` at issuance and commit `(r, nf_key)` with `\"i0\"`, and update `RedeemRelation` / `RedeemRequest` to derive `nf = Derive(nf_key, ctx_red)` with `\"r0\"`, non-consuming token retention, and fresh prover randomness per redemption.\n- Update `FAEST-EM-128f` sizes (`~7.3 KB` issue, `~12.9 KB` redeem), drop the now-obsolete `B = 96` tight-margin note in `VOLE-ACT`, and add concise security considerations for multi-Moderator unlinkability, Client-authenticated `ctx_red` derivation, per-`(ctx_iss, ctx_red)` one-more-unforgeability, Anchor-Set intersection probing (`ceil(log_2(64)) = 6`), and 256-bit `nf_key` multi-target bounds.",
       "createdAt": "2026-12-05T02:27:53Z",
-      "updatedAt": "2026-12-08T10:14:59Z",
+      "updatedAt": "2026-12-08T16:01:15Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "vole-kp800-feed-forward",
       "baseRefOid": "503a47fbcb4c50ee5ce69878201949f4f9467bb0",
@@ -15859,6 +15941,26 @@
               "updatedAt": "2026-12-08T10:14:59Z"
             }
           ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdDC-Eg",
+          "commit": {
+            "abbreviatedOid": "655984c"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-08T16:01:14Z",
+          "updatedAt": "2026-12-08T16:01:15Z",
+          "comments": [
+            {
+              "originalPosition": 275,
+              "body": "if we don't support interactive mode, we probably can get rid of moderator issued challenge, and simply use ctx_red for late binding",
+              "createdAt": "2026-12-08T16:01:15Z",
+              "updatedAt": "2026-12-08T16:01:15Z"
+            }
+          ]
         }
       ]
     },
@@ -15867,24 +15969,26 @@
       "id": "PR_kwDOSX6krs8AAAABUTuxyw",
       "title": "mole: document post-quantum transport, configuration, and architecture tradeoffs",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/200",
-      "state": "OPEN",
+      "state": "MERGED",
       "author": "SamuelSchlesinger",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
       "body": "Orthogonal PR directly off `main` (zero changes to `-01` `EC-IHAT`/`EC-ACT` flows). Adds post-quantum readiness guidance across the three core MOLE drafts:\n\n- **`draft-jms-mole-http-transport.md`:** Expand the `# Security Considerations` header-size TODO for `21 to 27 KB` Redeem & Issue and `23 to 24 KB` `VOLE-ACT` spend base64url payloads (`FAEST-EM-128f`), covering binary body carriage at the Redeem & Issue endpoint (`Cache-Control`, CORS preflight, header-vs-body signaling) and dedicated presentation-endpoint tradeoffs for `GET` (`RFC 9110` Section 9.3.1, +1 RTT, clearance replay/caching, deferred refunds).\n- **`draft-jms-mole-protocols.md`:** Clarify 1-exchange (two-move, Client-speaks-first) grant compatibility, and add non-normative `#pq-anchor-sets` guidance for digest-referenced large Anchor Sets (`~4 MB` vs `~2.8 KB` base64url JSON for 64 `45.5 KiB` UOV keys), documenting the negative-cache `(N - 1)` omission oracle and per-Anchor-origin fetch hazards (`about 2.8 MiB (3 MB)` cold-load stall).\n- **`draft-jms-mole-architecture.md`:** Keep the document protocol-agnostic; add `#pq-tradeoffs` directly under `# Security Goals and Threat Model` (QROM caveat and 128-to-64-bit Grover halving), and clarify keyed-verification non-transferability vs third-party verifiability under `#public-verifiability`.",
       "createdAt": "2026-12-05T02:27:55Z",
-      "updatedAt": "2026-12-08T01:17:19Z",
+      "updatedAt": "2026-12-09T01:44:45Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "2f5b82b3938b036b061b8b1c8fe154e6b2ccbf63",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "mole-pq-transport-and-arch",
       "headRefOid": "3f7241f79f60528a797131302dba09dfdc355c7f",
-      "closedAt": null,
-      "mergedAt": null,
-      "mergedBy": null,
-      "mergeCommit": null,
+      "closedAt": "2026-12-09T01:44:45Z",
+      "mergedAt": "2026-12-09T01:44:45Z",
+      "mergedBy": "SamuelSchlesinger",
+      "mergeCommit": {
+        "oid": "5c3b631771a298bccb3e2728a0dc3c8f6bd27941"
+      },
       "comments": [],
       "reviews": [
         {
@@ -15901,6 +16005,477 @@
           "comments": []
         }
       ]
+    },
+    {
+      "number": 202,
+      "id": "PR_kwDOSX6krs8AAAABVQzYFA",
+      "title": "Add moderator-only HTTP transport draft.",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/202",
+      "state": "OPEN",
+      "author": "ekovac",
+      "authorAssociation": "NONE",
+      "assignees": [],
+      "labels": [],
+      "body": "Work still to do:\n\n* Citation of appropriate RFCs and drafts.\n* Spell out error handling a little more clearly in a few places.\n* Some more prose to make the process a little clearer; fix the formatting for asides and TODOs. \n* Create some aasvg sequence diagrams for parts of the protocol.\n\nPlus all the numerous TODOs left in the file.",
+      "createdAt": "2026-12-08T21:43:23Z",
+      "updatedAt": "2026-12-09T22:30:39Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "2f5b82b3938b036b061b8b1c8fe154e6b2ccbf63",
+      "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "headRefName": "mole-http-moderator-transport",
+      "headRefOid": "e6fd08784b1811de0cc22d14fea4f0647e16384d",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [
+        {
+          "author": "sandormajor",
+          "authorAssociation": "NONE",
+          "body": "> skimmed over the draft. generally, i'd be pro merging it and iterating over an actual github file. we are seeing that there are forks already (in #203 for instance)\r\n> \r\n> i wonder if there is a way to have a shared editting that could sync github once a day for instance\r\n\r\n+1 to this! one note though is that #203 is not really a fork but an extension this to address a few todos blocking our implementation \u2013 I have no push rights in this repo to create a stacked PR so technically I had to fork the repo.\r\none thing we could do is to merge 203 into 202 to have a single PR to review. but I agree that 202 looks good enough to merge and iterate",
+          "createdAt": "2026-12-09T13:57:45Z",
+          "updatedAt": "2026-12-09T13:59:30Z"
+        },
+        {
+          "author": "ekovac",
+          "authorAssociation": "NONE",
+          "body": "Let me get this building, at least, then I'll mark it ready and we can merge it.",
+          "createdAt": "2026-12-09T20:06:42Z",
+          "updatedAt": "2026-12-09T20:06:42Z"
+        }
+      ],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdIhZHw",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "github-actions",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-08T21:44:02Z",
+          "updatedAt": "2026-12-08T21:44:02Z",
+          "comments": [
+            {
+              "originalPosition": 259,
+              "body": "````suggestion\nPOST /challenge-response HTTP/1.1\n````",
+              "createdAt": "2026-12-08T21:44:02Z",
+              "updatedAt": "2026-12-08T21:44:02Z"
+            },
+            {
+              "originalPosition": 80,
+              "body": "````suggestion\nModerator configuration SHOULD be retrieved by the client at any point before the Issuance or Presentation steps.\n````",
+              "createdAt": "2026-12-08T21:44:02Z",
+              "updatedAt": "2026-12-08T21:44:02Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdLuPNg",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "NONE",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T03:00:34Z",
+          "updatedAt": "2026-12-09T03:00:35Z",
+          "comments": [
+            {
+              "originalPosition": 112,
+              "body": "Was the `0` added for compatibility with older HTTP auth parsers that require a parameter after the scheme? It feels a bit like a magic placeholder without defined semantics.\n\nUnder RFC 9110 \u00a711.6.1, the part after auth-scheme is optional (see [#challenge](https://www.rfc-editor.org/info/rfc9110/#section-11.3)), so a few alternatives could be cleaner:\n1. Bare `WWW-Authenticate: Mole` \u2013 minimal, valid RFC 9110, avoids a meaningless sentinel value (if we don't need to cater to picky legacy parsers).\n1. An explicit auth-param like `WWW-Authenticate: Mole version=1` \u2013 keeps parsers that expect an auth-param happy while giving the parameter clear semantics and room for future versioning.\n1. A descriptive token68 like `WWW-Authenticate: Mole See-Mole-Header`.\n1. Reconciling directly with draft-jms-mole-http-transport (`WWW-Authenticate: Mole challenge-0001=\"<ec-act-challenge>\"`) on 401 responses.\n\nIf you'd prefer to keep the `0`, let's add a definition for it.\n\nI'd go with option 1 or 2.",
+              "createdAt": "2026-12-09T03:00:35Z",
+              "updatedAt": "2026-12-09T03:00:35Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdMwwwQ",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "NONE",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T05:14:33Z",
+          "updatedAt": "2026-12-09T05:14:33Z",
+          "comments": [
+            {
+              "originalPosition": 112,
+              "body": "Feel free to ignore this, I added a todo for this in https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/203 \u2013\u00a0this is probably a detail we can bikeshed on while moving forward with the other stuff",
+              "createdAt": "2026-12-09T05:14:33Z",
+              "updatedAt": "2026-12-09T05:14:33Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdSyb-A",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "bvandersloot-mozilla",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T13:12:35Z",
+          "updatedAt": "2026-12-09T13:12:36Z",
+          "comments": [
+            {
+              "originalPosition": 87,
+              "body": "What about later requests with the spend proof? Do we offer that before challenge?",
+              "createdAt": "2026-12-09T13:12:35Z",
+              "updatedAt": "2026-12-09T13:12:36Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdTVGvA",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "skimmed over the draft. generally, i'd be pro merging it and iterating over an actual github file. we are seeing that there are forks already (in #203 for instance)\n\ni wonder if there is a way to have a shared editting that could sync github once a day for instance",
+          "createdAt": "2026-12-09T13:47:03Z",
+          "updatedAt": "2026-12-09T13:51:17Z",
+          "comments": [
+            {
+              "originalPosition": 23,
+              "body": "```suggestion\n  latest: \"https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-moderator-http-transport.html\"\n```",
+              "createdAt": "2026-12-09T13:47:03Z",
+              "updatedAt": "2026-12-09T13:51:17Z"
+            },
+            {
+              "originalPosition": 54,
+              "body": "note: we'll need to rework that to not have browser as the main motivation for http, even though it's one of them. ai agents also rely on http, so do a lot of sites offering content online",
+              "createdAt": "2026-12-09T13:48:12Z",
+              "updatedAt": "2026-12-09T13:51:17Z"
+            },
+            {
+              "originalPosition": 54,
+              "body": "other question: relying party does not exist yet in https://datatracker.ietf.org/doc/html/draft-jms-mole-architecture-01. might be worth discussing",
+              "createdAt": "2026-12-09T13:49:05Z",
+              "updatedAt": "2026-12-09T13:51:17Z"
+            },
+            {
+              "originalPosition": 45,
+              "body": "we are going to bring the credential protocol bits here down the line",
+              "createdAt": "2026-12-09T13:49:30Z",
+              "updatedAt": "2026-12-09T13:51:17Z"
+            },
+            {
+              "originalPosition": 110,
+              "body": "i think we are going to move away from this one somehow. TBD.",
+              "createdAt": "2026-12-09T13:50:04Z",
+              "updatedAt": "2026-12-09T13:51:17Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdY5yzg",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "bvandersloot-mozilla",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T19:00:15Z",
+          "updatedAt": "2026-12-09T19:00:15Z",
+          "comments": [
+            {
+              "originalPosition": 129,
+              "body": "only for 401. a 200 should probably allow the response to proceed and just open the transaction.",
+              "createdAt": "2026-12-09T19:00:15Z",
+              "updatedAt": "2026-12-09T19:00:15Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdY-3Ew",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T19:05:16Z",
+          "updatedAt": "2026-12-09T19:05:17Z",
+          "comments": [
+            {
+              "originalPosition": 1,
+              "body": "do we expect to have diagrams here to present the defered update? if not, we should update the architecture accordingly",
+              "createdAt": "2026-12-09T19:05:16Z",
+              "updatedAt": "2026-12-09T19:05:17Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdZhufQ",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "ekovac",
+          "authorAssociation": "NONE",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T19:43:11Z",
+          "updatedAt": "2026-12-09T19:43:11Z",
+          "comments": [
+            {
+              "originalPosition": 87,
+              "body": "I'll add some clarification that this only applies if no MOLE transaction is active with the Relying Party. Or possibly remove it entirely? I don't think this adds much.",
+              "createdAt": "2026-12-09T19:43:11Z",
+              "updatedAt": "2026-12-09T19:43:11Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdZnDtQ",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "ekovac",
+          "authorAssociation": "NONE",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T19:48:56Z",
+          "updatedAt": "2026-12-09T19:48:57Z",
+          "comments": [
+            {
+              "originalPosition": 1,
+              "body": "As in, sequence diagrams for the deferred update process? I was planning on adding those in a followup.",
+              "createdAt": "2026-12-09T19:48:57Z",
+              "updatedAt": "2026-12-09T19:48:57Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdZnxUw",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "ekovac",
+          "authorAssociation": "NONE",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T19:49:43Z",
+          "updatedAt": "2026-12-09T19:49:43Z",
+          "comments": [
+            {
+              "originalPosition": 129,
+              "body": "Yep, that was the intention of this, I'll clarify a Client SHOULD only defer if there's a 401 status as well.",
+              "createdAt": "2026-12-09T19:49:43Z",
+              "updatedAt": "2026-12-09T19:49:43Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdZ4xnQ",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "bvandersloot-mozilla",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T20:08:07Z",
+          "updatedAt": "2026-12-09T20:08:08Z",
+          "comments": [
+            {
+              "originalPosition": 87,
+              "body": ">no MOLE transaction is active with the Relying Party.\r\n\r\nThat one.",
+              "createdAt": "2026-12-09T20:08:07Z",
+              "updatedAt": "2026-12-09T20:08:08Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdaFocw",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "ekovac",
+          "authorAssociation": "NONE",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T20:20:00Z",
+          "updatedAt": "2026-12-09T20:20:00Z",
+          "comments": [
+            {
+              "originalPosition": 112,
+              "body": "I'm actually thinking after rereading RFC9110 that we might be able to do away with Mole-Spend-Challenge entirely; RFC9110 doesn't prevent WWW-Authenticate from being on non-401 responses.",
+              "createdAt": "2026-12-09T20:20:00Z",
+              "updatedAt": "2026-12-09T20:20:00Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdbF9XQ",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "ekovac",
+          "authorAssociation": "NONE",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T21:25:59Z",
+          "updatedAt": "2026-12-09T21:25:59Z",
+          "comments": [
+            {
+              "originalPosition": 54,
+              "body": "Opened issue for this: https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/205",
+              "createdAt": "2026-12-09T21:25:59Z",
+              "updatedAt": "2026-12-09T21:25:59Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 203,
+      "id": "PR_kwDOSX6krs8AAAABVVvE8A",
+      "title": "Refine moderator configuration discovery and privacy considerations",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/203",
+      "state": "OPEN",
+      "author": "sandormajor",
+      "authorAssociation": "NONE",
+      "assignees": [],
+      "labels": [],
+      "body": "Stacked on #202. Expands Conventions and Definitions, Moderator Configuration Discovery, Privacy Considerations, and IANA Considerations (with minor cross-reference and wording fixes here and there).",
+      "createdAt": "2026-12-09T05:07:06Z",
+      "updatedAt": "2026-12-09T14:16:53Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "mole-http-moderator-transport",
+      "baseRefOid": "7bea92156428df9b46bf2b805fc6354fef0b205f",
+      "headRepository": "sandormajor/mole-internet-drafts",
+      "headRefName": "moderator-config-discovery-privacy",
+      "headRefOid": "95a636e7dadec0d565db577760a8965673b7788e",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdTdMYA",
+          "commit": {
+            "abbreviatedOid": "95a636e"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "i only looked at the moderator configuration as I have the same blob for the endorsement specification",
+          "createdAt": "2026-12-09T13:54:25Z",
+          "updatedAt": "2026-12-09T13:55:21Z",
+          "comments": [
+            {
+              "originalPosition": 162,
+              "body": "this will have to include the supported endorsement types and associated anchor set I think\n\nthe alternative is for the issue_url to serve this",
+              "createdAt": "2026-12-09T13:54:25Z",
+              "updatedAt": "2026-12-09T13:55:21Z"
+            },
+            {
+              "originalPosition": 174,
+              "body": "question: should this be a uri as well, similar to how jwks_uri is favored over keys",
+              "createdAt": "2026-12-09T13:55:00Z",
+              "updatedAt": "2026-12-09T13:55:21Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdToC-g",
+          "commit": {
+            "abbreviatedOid": "95a636e"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "NONE",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T14:04:35Z",
+          "updatedAt": "2026-12-09T14:04:35Z",
+          "comments": [
+            {
+              "originalPosition": 174,
+              "body": "we could do that too, I don't have strong preferences. one benefit of a separate file could be different cache windows. one downside could be that the URLs here are ones that you use on the fly, so there could be a split where we say this file is the commitment you fetch upfront, and the URLs are those you use on the fly \u2013\u00a0if we mix them then implementers might incorrectly try to fetch the keys on the fly too.",
+              "createdAt": "2026-12-09T14:04:35Z",
+              "updatedAt": "2026-12-09T14:04:35Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdTo_Xg",
+          "commit": {
+            "abbreviatedOid": "95a636e"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "NONE",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T14:05:17Z",
+          "updatedAt": "2026-12-09T14:05:17Z",
+          "comments": [
+            {
+              "originalPosition": 162,
+              "body": "yes I added a todo for anchors somewhere. I excluded that now because it's not needed for my very first implementation, but we'll need to add them for sure",
+              "createdAt": "2026-12-09T14:05:17Z",
+              "updatedAt": "2026-12-09T14:05:18Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdT2h-w",
+          "commit": {
+            "abbreviatedOid": "95a636e"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "NONE",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-09T14:16:52Z",
+          "updatedAt": "2026-12-09T14:16:53Z",
+          "comments": [
+            {
+              "originalPosition": 174,
+              "body": "actually, thinking more about this, I have a slight preference for having everything the client needs in one file. that would make our life easier: just get one thing, push it down to the client, done",
+              "createdAt": "2026-12-09T14:16:52Z",
+              "updatedAt": "2026-12-09T14:16:53Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 206,
+      "id": "PR_kwDOSX6krs8AAAABVv7NBg",
+      "title": "Flesh out remaining HTTP bits",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/206",
+      "state": "OPEN",
+      "author": "chris-wood",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "This builds in #202 and #203. It adds more words for the deployment-specific bits, tidies up some of the language, applies some renaming, and then tries to unify presentation a bit. ",
+      "createdAt": "2026-12-10T12:39:56Z",
+      "updatedAt": "2026-12-10T12:39:56Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "mole-http-moderator-transport",
+      "baseRefOid": "e6fd08784b1811de0cc22d14fea4f0647e16384d",
+      "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "headRefName": "caw/edits",
+      "headRefOid": "6080ba68f958c32cb5fb8a930f99c15fc1958933",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [],
+      "reviews": []
     }
   ]
 }
