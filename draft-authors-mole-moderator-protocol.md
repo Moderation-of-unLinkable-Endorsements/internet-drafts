@@ -469,14 +469,21 @@ the content, the Client MUST render or return the content as usual.
 To begin issuance of a new Credential, the Client selects a supported issuance
 key (`"issuance": true`) from the Moderator's `credential_keys` configuration
 (see {{moderator-configuration}}) and issues an empty POST request to
-the `issue_url` defined in the moderator's configuration.
+the Moderator Issuance URL (`issue_url`) defined in the moderator's
+configuration.
+
+An example request for the URL `https://moderator.example/issue` is shown below.
 
 ~~~
 POST /issue HTTP/1.1
 Host: moderator.example
 ~~~
 
-The Moderator then MUST respond with a Redemption Challenge:
+The Moderator then MUST respond with a `RedemptionChallenge` consisting of 32
+cryptographically random bytes. It MUST retain enough state to recognize this challenge
+when it is returned, and reject challenges it did not issue or that have expired.
+
+An example response is shown below.
 
 ~~~
 HTTP/1.1 200
@@ -485,11 +492,43 @@ Cache-Control: no-store
 <bytes of RedemptionChallenge>
 ~~~
 
-The Client then uses this challenge to construct a Redemption and
-IssuanceRequest.
+The Client constructs the encoded `IssuanceRequest` before the `Redemption`.
+For IHAT, both parties compute the 32-byte `challenge_digest` as follows:
 
-[[TODO: invoke crypto abstraction to produce Redemption and IssuanceRequest,
-both of which should be serialized already]]
+~~~
+challenge_digest = SHA-256(
+    "MOLE-Redemption-Issuance-v1" || 0x00 ||
+    redemption_challenge ||
+    I2OSP(len(issuance_request), 4) || issuance_request)
+~~~
+
+The quoted label denotes ASCII bytes. `0x00` denotes one zero byte.
+`redemption_challenge` is the raw bytes of the Moderator's challenge.
+`issuance_request` is the exact encoded `IssuanceRequest` byte string, before
+base64url encoding. `I2OSP` encodes its length as four bytes in network
+byte order.
+
+Clients MUST reject requests whose length cannot be encoded in four bytes.
+Both parties MUST hash the same decoded request bytes, rather than hashing
+the JSON or reserializing the request.
+
+For example, with the ACT and IHAT APIs the Client performs
+(omitting configuration lookup and error handling):
+
+~~~
+(pending, issuance_request) = act::issue_request(&ctx_iss_act, rng)
+challenge_digest = SHA-256(
+    "MOLE-Redemption-Issuance-v1" || 0x00 ||
+    redemption_challenge ||
+    I2OSP(len(issuance_request), 4) || issuance_request)
+redemption = endorsement.redeem_request(
+    &redeem_config, &challenge_digest, show_index, rng)
+~~~
+
+The MOLE layer computes this digest; the IHAT API binds it into the
+redemption proof. The ACT issuance context `ctx_iss_act` and the contexts in
+`redeem_config` are separately selected from their respective configurations.
+The Client MUST use those same `issuance_request` bytes in the POST below.
 
 If the Client is unable to produce a Redemption and IssuanceRequest, it aborts
 and drops the corresponding spend challenge that led to this issuance flow.
@@ -501,22 +540,40 @@ Host: moderator.example
 Content-Type: application/json
 
 {
+  "redemption_challenge": <base64url-encoded of RedemptionChallenge>,
   "redemption": <base64url-encoded of Redemption>,
   "issuance_request": <base64url-encoded of IssuanceRequest>
 }
 ~~~
 
-The Moderator then verifies the supplied Redemption.
+The Moderator decodes all three fields, checks that `redemption_challenge`
+is an accepted challenge it issued, and computes `challenge_digest` from the
+decoded challenge and request using the definition above. It MUST use the
+same received `issuance_request` bytes for the digest and ACT issuance.
+With ACT and IHAT, its cryptographic processing is:
 
-[[TODO: invoke crypto abstraction to produce Redemption and IssuanceRequest,
-both of which should be serialized already]]
+~~~
+issuance_response = act::issue_response(
+    &sk, &issuance_request, &ctx_iss_act, initial_credits)
+nullifier = ihat::finalize_redeem(
+    &redeem_config, &redemption, &challenge_digest)
+atomically_record_if_absent(nullifier)
+return issuance_response
+~~~
+
+The Moderator MUST reject a request if ACT issuance fails, IHAT redemption
+verification fails, or the nullifier is already recorded. It MUST atomically
+record each accepted nullifier within the scope of its redemption context and
+issuance context, and retain that record while the Endorsement can still be
+redeemed. It MUST NOT release `issuance_response` until the nullifier has been
+recorded successfully. An implementation MAY validate an ACT request before
+verifying IHAT redemption, so that a malformed request does not consume an
+Endorsement. Replacing the ACT request without generating a new, valid IHAT
+redemption for it makes redemption verification fail.
 
 If verification fails, the Moderator MUST return an HTTP 422 (Unprocessable
 Content) error to the Client. Otherwise, if the Moderator is willing to produce
-a credential for the Client, the Moderator completes the issuance flow by
-computing an IssuanceResponse like so:
-
-[[TODO: IssuanceResponse construction]]
+a credential for the Client, it returns the `issuance_response` computed above.
 
 The Moderator generates an HTTP response with status code 200 whose content
 consists of IssuanceResponse, with the content type set as
@@ -532,10 +589,12 @@ Content-Length: <Length of IssuanceResponse>
 ~~~
 
 If issuance fails, the Client MUST render or return the content of the initial
-response from the Relying Party if it had been deferred. Otherwise, the Client
-finalizes the response as defined in VOLE-ACT, stores the result as a new
-Credential, and begins the presentation flow as described in
-{{presentation}}.
+response from the Relying Party if it had been deferred. Otherwise, with
+ACT, the Client calls
+`pending.finalize_issue(&pk, &ctx_iss_act, &issuance_response)`. If
+finalization succeeds, the Client stores the result as a new Credential and
+begins the presentation flow as described in {{presentation}}. On failure,
+the Client discards the pending state.
 
 # Presentation
 
