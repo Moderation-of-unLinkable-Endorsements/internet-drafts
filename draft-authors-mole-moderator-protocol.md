@@ -351,7 +351,7 @@ with a `Mole-Spend-Challenge` header.
 HTTP/1.1 200
 Mole-Spend-Challenge:
   moderator_url="https://moderator.example/mole-moderator-configuration",
-  response_url="https://origin.example/challenge-response/",
+  response_url="https://origin.example/challenge-response",
   spend=2,
   max_top_up=1,
   spend_context=:YWJj...:
@@ -616,7 +616,7 @@ into a Credential update.
 
 Once the Client has obtained a Receipt, it delivers the Receipt to the Relying
 Party by sending an HTTP POST request to the `response_url` specified in the
-`Mole-Spend-Challenge` header, carrying the Receipt body:
+`Mole-Spend-Challenge` header, carrying the Receipt in the request body:
 
 ~~~
 POST /challenge-response HTTP/1.1
@@ -638,13 +638,13 @@ Cache-Control: no-store
 Set-Cookie: session=...; Secure; HttpOnly
 ~~~
 
-If handling of the content from the initiating Relying Party response was
-deferred (see {{spend-challenge}}), the Client MUST retry that request after
-completing the `response_url` exchange and handle the response as usual.
+If the initiating Relying Party response was a `401` challenge whose handling
+was deferred (see {{spend-challenge}}), the Client MUST retry that request
+after completing the `response_url` exchange and handle the response as usual.
 
 If the Moderator did not include an immediate update, the selected Credential
 remains marked as in-use until the update flow ({{update}}) completes, and the
-Client MUST also attach the `Mole-Spend-Receipt` header to subsequent Relying
+Client MUST attach the `Mole-Spend-Receipt` header to subsequent Relying
 Party interactions until the Credential is updated or abandoned, like so:
 
 ~~~
