@@ -1054,7 +1054,7 @@ svg {
 </tr></thead>
 <tfoot><tr>
 <td class="left">Kovac, et al.</td>
-<td class="center">Expires 13 June 2027</td>
+<td class="center">Expires 14 June 2027</td>
 <td class="right">[Page]</td>
 </tr></tfoot>
 </table>
@@ -1067,12 +1067,12 @@ svg {
 <dd class="internet-draft">draft-authors-mole-moderator-protocol-latest</dd>
 <dt class="label-published">Published:</dt>
 <dd class="published">
-<time datetime="2026-12-10" class="published">10 December 2026</time>
+<time datetime="2026-12-11" class="published">11 December 2026</time>
     </dd>
 <dt class="label-intended-status">Intended Status:</dt>
 <dd class="intended-status">Informational</dd>
 <dt class="label-expires">Expires:</dt>
-<dd class="expires"><time datetime="2027-06-13">13 June 2027</time></dd>
+<dd class="expires"><time datetime="2027-06-14">14 June 2027</time></dd>
 <dt class="label-authors">Authors:</dt>
 <dd class="authors">
 <div class="author">
@@ -1132,7 +1132,7 @@ discusses privacy and security considerations specific to the HTTP binding.<a hr
         time. It is inappropriate to use Internet-Drafts as reference
         material or to cite them other than as "work in progress."<a href="#section-boilerplate.1-3" class="pilcrow">¶</a></p>
 <p id="section-boilerplate.1-4">
-        This Internet-Draft will expire on 13 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
+        This Internet-Draft will expire on 14 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="copyright">
@@ -1527,47 +1527,38 @@ the Client's credential has enough spend to cover a request.<a href="#section-4-
 parameters of the spend request, such as how much capacity is required for a
 given challenge.<a href="#section-4-2" class="pilcrow">¶</a></p>
 <p id="section-4-3">There are then three flows that follow from a spend challenge. The first,
-credential issuance, is a challenge-response interaction used to exchange an
+credential issuance, is an interaction used to exchange an
 Anchor endorsement (see [ENDORSEMENT]) for a Moderator credential. This flow is
 shown below.<a href="#section-4-3" class="pilcrow">¶</a></p>
 <span id="name-issuance-flow"></span><div id="fig-issuance-flow">
 <figure id="figure-1">
         <div id="section-4-4.1">
           <div class="alignLeft art-svg artwork" id="section-4-4.1.1">
-<svg xmlns="http://www.w3.org/2000/svg" version="1.1" height="176" width="424" viewBox="0 0 424 176" class="diagram" text-anchor="middle" font-family="monospace" font-size="13px" stroke-linecap="round">
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" height="144" width="424" viewBox="0 0 424 144" class="diagram" text-anchor="middle" font-family="monospace" font-size="13px" stroke-linecap="round">
               <path d="M 8,32 L 8,64" fill="none" stroke="black"></path>
-              <path d="M 40,64 L 40,144" fill="none" stroke="black"></path>
+              <path d="M 40,64 L 40,112" fill="none" stroke="black"></path>
               <path d="M 80,32 L 80,64" fill="none" stroke="black"></path>
               <path d="M 320,32 L 320,64" fill="none" stroke="black"></path>
-              <path d="M 368,64 L 368,160" fill="none" stroke="black"></path>
+              <path d="M 368,64 L 368,128" fill="none" stroke="black"></path>
               <path d="M 416,32 L 416,64" fill="none" stroke="black"></path>
               <path d="M 8,32 L 80,32" fill="none" stroke="black"></path>
               <path d="M 320,32 L 416,32" fill="none" stroke="black"></path>
               <path d="M 8,64 L 80,64" fill="none" stroke="black"></path>
               <path d="M 320,64 L 416,64" fill="none" stroke="black"></path>
               <path d="M 40,96 L 64,96" fill="none" stroke="black"></path>
-              <path d="M 248,96 L 360,96" fill="none" stroke="black"></path>
-              <path d="M 48,112 L 112,112" fill="none" stroke="black"></path>
-              <path d="M 288,112 L 368,112" fill="none" stroke="black"></path>
-              <path d="M 40,128 L 64,128" fill="none" stroke="black"></path>
-              <path d="M 312,128 L 360,128" fill="none" stroke="black"></path>
-              <path d="M 48,144 L 128,144" fill="none" stroke="black"></path>
-              <path d="M 280,144 L 368,144" fill="none" stroke="black"></path>
-              <polygon class="arrowhead" points="368,128 356,122.4 356,133.6" fill="black" transform="rotate(0,360,128)"></polygon>
+              <path d="M 312,96 L 360,96" fill="none" stroke="black"></path>
+              <path d="M 48,112 L 128,112" fill="none" stroke="black"></path>
+              <path d="M 280,112 L 368,112" fill="none" stroke="black"></path>
               <polygon class="arrowhead" points="368,96 356,90.4 356,101.6" fill="black" transform="rotate(0,360,96)"></polygon>
-              <polygon class="arrowhead" points="56,144 44,138.4 44,149.6" fill="black" transform="rotate(180,48,144)"></polygon>
               <polygon class="arrowhead" points="56,112 44,106.4 44,117.6" fill="black" transform="rotate(180,48,112)"></polygon>
               <g class="text">
                 <text x="44" y="52">Client</text>
                 <text x="368" y="52">Moderator</text>
-                <text x="92" y="100">POST</text>
-                <text x="176" y="100">/&lt;issuance_url&gt;</text>
-                <text x="200" y="116">RedemptionChallenge</text>
-                <text x="116" y="132">Redemption</text>
-                <text x="168" y="132">+</text>
-                <text x="240" y="132">IssuanceRequest</text>
-                <text x="204" y="148">IssuanceResponse</text>
-                <text x="36" y="164">Finalize</text>
+                <text x="116" y="100">Redemption</text>
+                <text x="168" y="100">+</text>
+                <text x="240" y="100">IssuanceRequest</text>
+                <text x="204" y="116">IssuanceResponse</text>
+                <text x="36" y="132">Finalize</text>
               </g>
             </svg><a href="#section-4-4.1.1" class="pilcrow">¶</a>
 </div>
@@ -1837,85 +1828,82 @@ these properties.<a href="#section-6-3" class="pilcrow">¶</a></p>
 the content, the Client <span class="bcp14">MUST</span> render or return the content as usual.<a href="#section-6-4" class="pilcrow">¶</a></p>
 <p id="section-6-5">To begin issuance of a new Credential, the Client selects a supported issuance
 key (<code>"issuance": true</code>) from the Moderator's <code>credential_keys</code> configuration
-(see <a href="#moderator-configuration" class="auto internal xref">Section 3</a>) and issues an empty POST request to
-the Moderator Issuance URL (<code>issue_url</code>) defined in the moderator's
-configuration.<a href="#section-6-5" class="pilcrow">¶</a></p>
-<p id="section-6-6">An example request for the URL <code>https://moderator.example/issue</code> is shown below.<a href="#section-6-6" class="pilcrow">¶</a></p>
+(see <a href="#moderator-configuration" class="auto internal xref">Section 3</a>). No preliminary request to the Moderator is
+needed for Endorsement redemption. The Client derives the Moderator's
+presentation context locally from the configuration it already holds.<a href="#section-6-5" class="pilcrow">¶</a></p>
+<p id="section-6-6">Let <code>moderator_origin</code> be the ASCII serialization of the origin of the
+Moderator configuration resource as defined in <span>[<a href="#ORIGIN" class="cite xref">ORIGIN</a>]</span>. It <span class="bcp14">MUST</span> come from
+consistent configuration, not from a request header supplied by a peer. For
+VOLE-IHAT, the Client and Moderator derive the 16-byte redemption context:<a href="#section-6-6" class="pilcrow">¶</a></p>
 <div class="alignLeft art-text artwork" id="section-6-7">
 <pre>
-POST /issue HTTP/1.1
-Host: moderator.example
+ctx_red = SHA-256(
+    "MOLE-VOLE-IHAT-ctx_red-v1" || 0x00 ||
+    I2OSP(len(moderator_origin), 2) || moderator_origin)[0:16]
 </pre><a href="#section-6-7" class="pilcrow">¶</a>
 </div>
-<p id="section-6-8">The Moderator then <span class="bcp14">MUST</span> respond with a <code>RedemptionChallenge</code> consisting of 32
-cryptographically random bytes. It <span class="bcp14">MUST</span> retain enough state to recognize this challenge
-when it is returned, and reject challenges it did not issue or that have expired.<a href="#section-6-8" class="pilcrow">¶</a></p>
-<p id="section-6-9">An example response is shown below.<a href="#section-6-9" class="pilcrow">¶</a></p>
+<p id="section-6-8">The Client selects <code>ctx_red</code> when constructing <code>redeem_config</code>, after the
+Endorsement has been issued. The Moderator constructs the same configuration
+when verifying the redemption. The ordered Anchor Set, IHAT issuance context,
+and show limit <span class="bcp14">MUST</span> also agree and <span class="bcp14">MUST NOT</span> be selected adaptively per Client.<a href="#section-6-8" class="pilcrow">¶</a></p>
+<p id="section-6-9">The Client constructs the encoded <code>IssuanceRequest</code> before the <code>Redemption</code>.
+For IHAT, both parties compute the 32-byte <code>challenge_digest</code> as follows:<a href="#section-6-9" class="pilcrow">¶</a></p>
 <div class="alignLeft art-text artwork" id="section-6-10">
-<pre>
-HTTP/1.1 200
-Cache-Control: no-store
-
-&lt;bytes of RedemptionChallenge&gt;
-</pre><a href="#section-6-10" class="pilcrow">¶</a>
-</div>
-<p id="section-6-11">The Client constructs the encoded <code>IssuanceRequest</code> before the <code>Redemption</code>.
-For IHAT, both parties compute the 32-byte <code>challenge_digest</code> as follows:<a href="#section-6-11" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-6-12">
 <pre>
 challenge_digest = SHA-256(
     "MOLE-Redemption-Issuance-v1" || 0x00 ||
-    redemption_challenge ||
+    I2OSP(len(moderator_origin), 2) || moderator_origin ||
     I2OSP(len(issuance_request), 4) || issuance_request)
-</pre><a href="#section-6-12" class="pilcrow">¶</a>
+</pre><a href="#section-6-10" class="pilcrow">¶</a>
 </div>
-<p id="section-6-13">The quoted label denotes ASCII bytes. <code>0x00</code> denotes one zero byte.
-<code>redemption_challenge</code> is the raw bytes of the Moderator's challenge.
+<p id="section-6-11">The quoted label denotes ASCII bytes. <code>0x00</code> denotes one zero byte.
 <code>issuance_request</code> is the exact encoded <code>IssuanceRequest</code> byte string, before
-base64url encoding. <code>I2OSP</code> encodes its length as four bytes in network
-byte order.<a href="#section-6-13" class="pilcrow">¶</a></p>
-<p id="section-6-14">Clients <span class="bcp14">MUST</span> reject requests whose length cannot be encoded in four bytes.
+base64url encoding. <code>I2OSP</code> encodes each length in the indicated number of
+bytes in network byte order.<a href="#section-6-11" class="pilcrow">¶</a></p>
+<p id="section-6-12">Clients <span class="bcp14">MUST</span> reject inputs whose lengths cannot be encoded at these widths.
 Both parties <span class="bcp14">MUST</span> hash the same decoded request bytes, rather than hashing
-the JSON or reserializing the request.<a href="#section-6-14" class="pilcrow">¶</a></p>
-<p id="section-6-15">For example, with the ACT and IHAT APIs the Client performs
-(omitting configuration lookup and error handling):<a href="#section-6-15" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-6-16">
+the JSON or reserializing the request. This digest binds the redemption to
+the Moderator and to the issuance request without an interactive challenge.<a href="#section-6-12" class="pilcrow">¶</a></p>
+<p id="section-6-13">For example, with the ACT and IHAT APIs the Client performs
+(omitting configuration lookup and error handling):<a href="#section-6-13" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-14">
 <pre>
+redeem_config = ihat::RedeemConfig::new(
+    &amp;anchors, ctx_iss_ihat, ctx_red, max_shows).expect("valid configuration")
 (pending, issuance_request) = act::issue_request(&amp;ctx_iss_act, rng)
 challenge_digest = SHA-256(
     "MOLE-Redemption-Issuance-v1" || 0x00 ||
-    redemption_challenge ||
+    I2OSP(len(moderator_origin), 2) || moderator_origin ||
     I2OSP(len(issuance_request), 4) || issuance_request)
 redemption = endorsement.redeem_request(
     &amp;redeem_config, &amp;challenge_digest, show_index, rng)
-</pre><a href="#section-6-16" class="pilcrow">¶</a>
+</pre><a href="#section-6-14" class="pilcrow">¶</a>
 </div>
-<p id="section-6-17">The MOLE layer computes this digest; the IHAT API binds it into the
+<p id="section-6-15">The MOLE layer computes this digest; the IHAT API binds it into the
 redemption proof. The ACT issuance context <code>ctx_iss_act</code> and the contexts in
 <code>redeem_config</code> are separately selected from their respective configurations.
-The Client <span class="bcp14">MUST</span> use those same <code>issuance_request</code> bytes in the POST below.<a href="#section-6-17" class="pilcrow">¶</a></p>
-<p id="section-6-18">If the Client is unable to produce a Redemption and IssuanceRequest, it aborts
+The Client <span class="bcp14">MUST</span> use those same <code>issuance_request</code> bytes in the POST below.<a href="#section-6-15" class="pilcrow">¶</a></p>
+<p id="section-6-16">If the Client is unable to produce a Redemption and IssuanceRequest, it aborts
 and drops the corresponding spend challenge that led to this issuance flow.
-Otherwise, it provides these to the moderator in the issuance request, like so:<a href="#section-6-18" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-6-19">
+Otherwise, it provides these to the moderator in the issuance request, like so:<a href="#section-6-16" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-17">
 <pre>
 POST /issue HTTP/1.1
 Host: moderator.example
 Content-Type: application/json
 
 {
-  "redemption_challenge": &lt;base64url-encoded of RedemptionChallenge&gt;,
   "redemption": &lt;base64url-encoded of Redemption&gt;,
   "issuance_request": &lt;base64url-encoded of IssuanceRequest&gt;
 }
-</pre><a href="#section-6-19" class="pilcrow">¶</a>
+</pre><a href="#section-6-17" class="pilcrow">¶</a>
 </div>
-<p id="section-6-20">The Moderator decodes all three fields, checks that <code>redemption_challenge</code>
-is an accepted challenge it issued, and computes <code>challenge_digest</code> from the
-decoded challenge and request using the definition above. It <span class="bcp14">MUST</span> use the
-same received <code>issuance_request</code> bytes for the digest and ACT issuance.
-With ACT and IHAT, its cryptographic processing is:<a href="#section-6-20" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-6-21">
+<p id="section-6-18">The Moderator decodes both fields and computes <code>challenge_digest</code> using its
+own <code>moderator_origin</code> and the received issuance request. It <span class="bcp14">MUST</span> use the
+same received <code>issuance_request</code> bytes for the digest and ACT issuance, and
+the same <code>ctx_red</code> derived above when constructing <code>redeem_config</code>.
+With ACT and IHAT, its cryptographic processing is:<a href="#section-6-18" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-19">
 <pre>
 issuance_response = act::issue_response(
     &amp;sk, &amp;issuance_request, &amp;ctx_iss_act, initial_credits)
@@ -1923,9 +1911,9 @@ nullifier = ihat::finalize_redeem(
     &amp;redeem_config, &amp;redemption, &amp;challenge_digest)
 atomically_record_if_absent(nullifier)
 return issuance_response
-</pre><a href="#section-6-21" class="pilcrow">¶</a>
+</pre><a href="#section-6-19" class="pilcrow">¶</a>
 </div>
-<p id="section-6-22">The Moderator <span class="bcp14">MUST</span> reject a request if ACT issuance fails, IHAT redemption
+<p id="section-6-20">The Moderator <span class="bcp14">MUST</span> reject a request if ACT issuance fails, IHAT redemption
 verification fails, or the nullifier is already recorded. It <span class="bcp14">MUST</span> atomically
 record each accepted nullifier within the scope of its redemption context and
 issuance context, and retain that record while the Endorsement can still be
@@ -1933,14 +1921,14 @@ redeemed. It <span class="bcp14">MUST NOT</span> release <code>issuance_response
 recorded successfully. An implementation <span class="bcp14">MAY</span> validate an ACT request before
 verifying IHAT redemption, so that a malformed request does not consume an
 Endorsement. Replacing the ACT request without generating a new, valid IHAT
-redemption for it makes redemption verification fail.<a href="#section-6-22" class="pilcrow">¶</a></p>
-<p id="section-6-23">If verification fails, the Moderator <span class="bcp14">MUST</span> return an HTTP 422 (Unprocessable
+redemption for it makes redemption verification fail.<a href="#section-6-20" class="pilcrow">¶</a></p>
+<p id="section-6-21">If verification fails, the Moderator <span class="bcp14">MUST</span> return an HTTP 422 (Unprocessable
 Content) error to the Client. Otherwise, if the Moderator is willing to produce
-a credential for the Client, it returns the <code>issuance_response</code> computed above.<a href="#section-6-23" class="pilcrow">¶</a></p>
-<p id="section-6-24">The Moderator generates an HTTP response with status code 200 whose content
+a credential for the Client, it returns the <code>issuance_response</code> computed above.<a href="#section-6-21" class="pilcrow">¶</a></p>
+<p id="section-6-22">The Moderator generates an HTTP response with status code 200 whose content
 consists of IssuanceResponse, with the content type set as
-"application/mole-issuance-response".<a href="#section-6-24" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-6-25">
+"application/mole-issuance-response".<a href="#section-6-22" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-23">
 <pre>
 HTTP/1.1 200
 Cache-Control: no-store
@@ -1948,15 +1936,15 @@ Content-Type: application/mole-issuance-response
 Content-Length: &lt;Length of IssuanceResponse&gt;
 
 &lt;bytes of IssuanceResponse&gt;
-</pre><a href="#section-6-25" class="pilcrow">¶</a>
+</pre><a href="#section-6-23" class="pilcrow">¶</a>
 </div>
-<p id="section-6-26">If issuance fails, the Client <span class="bcp14">MUST</span> render or return the content of the initial
+<p id="section-6-24">If issuance fails, the Client <span class="bcp14">MUST</span> render or return the content of the initial
 response from the Relying Party if it had been deferred. Otherwise, with
 ACT, the Client calls
 <code>pending.finalize_issue(&amp;pk, &amp;ctx_iss_act, &amp;issuance_response)</code>. If
 finalization succeeds, the Client stores the result as a new Credential and
 begins the presentation flow as described in <a href="#presentation" class="auto internal xref">Section 7</a>. On failure,
-the Client discards the pending state.<a href="#section-6-26" class="pilcrow">¶</a></p>
+the Client discards the pending state.<a href="#section-6-24" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="presentation">
@@ -2499,6 +2487,10 @@ Registry".<a href="#section-12.4-1" class="pilcrow">¶</a></p>
 <dt id="HTTP-CACHING">[HTTP-CACHING]</dt>
         <dd>
 <span class="refAuthor">Fielding, R., Ed.</span>, <span class="refAuthor">Nottingham, M., Ed.</span>, and <span class="refAuthor">J. Reschke, Ed.</span>, <span class="refTitle">"HTTP Caching"</span>, <span class="seriesInfo">STD 98</span>, <span class="seriesInfo">RFC 9111</span>, <span class="seriesInfo">DOI 10.17487/RFC9111</span>, <time datetime="2022-06" class="refDate">June 2022</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc9111">https://www.rfc-editor.org/rfc/rfc9111</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="ORIGIN">[ORIGIN]</dt>
+        <dd>
+<span class="refAuthor">Barth, A.</span>, <span class="refTitle">"The Web Origin Concept"</span>, <span class="seriesInfo">RFC 6454</span>, <span class="seriesInfo">DOI 10.17487/RFC6454</span>, <time datetime="2011-12" class="refDate">December 2011</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc6454">https://www.rfc-editor.org/rfc/rfc6454</a>&gt;</span>. </dd>
 <dd class="break"></dd>
 <dt id="RFC2119">[RFC2119]</dt>
         <dd>
