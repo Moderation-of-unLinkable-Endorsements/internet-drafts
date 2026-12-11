@@ -2,10 +2,15 @@
 
 
 
-Network Working Group                                                TBD
-Internet-Draft                                          11 December 2026
-Intended status: Informational                                          
-Expires: 14 June 2027
+Network Working Group                                         T. Meunier
+Internet-Draft                                                Cloudflare
+Intended status: Informational                                D. Jackson
+Expires: 14 June 2027                                            Mozilla
+                                                                E. Kovac
+                                                              Google LLC
+                                                              C. A. Wood
+                                                              Cloudflare
+                                                        11 December 2026
 
 
                         The MOLE Anchor Protocol
@@ -96,7 +101,7 @@ Table of Contents
      11.1.  Normative References
      11.2.  Informative References
    Acknowledgments
-   Author's Address
+   Authors' Addresses
 
 1.  Introduction
 
@@ -797,6 +802,23 @@ Acknowledgments
 
    TODO acknowledge.
 
-Author's Address
+Authors' Addresses
 
-   TBD
+   Thibault Meunier
+   Cloudflare
+   Email: ot-ietf@thibault.uk
+
+
+   Dennis Jackson
+   Mozilla
+   Email: ietf@dennis-jackson.uk
+
+
+   Erica Kovac
+   Google LLC
+   Email: ekovac-ietf@binaryden.net
+
+
+   Christopher A. Wood
+   Cloudflare
+   Email: caw@heapingbits.net
