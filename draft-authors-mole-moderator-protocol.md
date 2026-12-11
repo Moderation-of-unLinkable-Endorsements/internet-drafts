@@ -547,7 +547,7 @@ the selected Credential and spend challenge, as follows:
 
 The Client then generates an HTTP POST request to send to the Moderator
 Presentation URL, with the PresentationAndUpdate as the content. The media type
-for this request is "application/mole-presentation-and-update".
+for this request is "application/mole-presentation-and-update+json".
 
 An example request for the Moderator Presentation URL
 "https://moderator.example/present" is shown below.
@@ -555,7 +555,7 @@ An example request for the Moderator Presentation URL
 ~~~
 POST /present HTTP/1.1
 Host: moderator.example
-Content-Type: application/mole-presentation-and-update
+Content-Type: application/mole-presentation-and-update+json
 
 {
   "origin": "origin.example",
@@ -584,12 +584,12 @@ to the spend challenge was valid. See {{receipts}} for more information.
 
 The Moderator MAY also include an Update for the client to immediately finalize
 and update its Credential locally. The content type of this value is
-"application/mole-receipt-and-update". An example response with this value
+"application/mole-receipt-and-update+json". An example response with this value
 is shown below.
 
 ~~~
 HTTP/1.1 200
-Content-Type: application/mole-receipt-and-update
+Content-Type: application/mole-receipt-and-update+json
 Cache-Control: no-store
 
 {
@@ -616,11 +616,14 @@ into a Credential update.
 
 Once the Client has obtained a Receipt, it delivers the Receipt to the Relying
 Party by sending an HTTP POST request to the `response_url` specified in the
-`Mole-Spend-Challenge` header, carrying the Receipt in the request body:
+`Mole-Spend-Challenge` header, carrying the Receipt in the request body with the
+media type "application/mole-receipt":
 
 ~~~
 POST /challenge-response HTTP/1.1
 Host: origin.example
+Content-Type: application/mole-receipt
+Content-Length: <length of Receipt>
 
 <bytes of Receipt>
 ~~~
@@ -712,7 +715,7 @@ If the Client receives a response from the Relying Party that contains this
 header, the Client completes the update flow by constructing and sending a POST
 request to the Moderator Finalize URL, with the update parameters and refund
 context as request content. The media type for this request is
-"application/mole-finalize".
+"application/mole-finalize+json".
 
 An example request for the Moderator Finalize URL
 "https://moderator.example/finalize" is shown below.
@@ -720,7 +723,7 @@ An example request for the Moderator Finalize URL
 ~~~
 POST /finalize HTTP/1.1
 Host: moderator.example
-Content-Type: application/mole-finalize
+Content-Type: application/mole-finalize+json
 Content-Length: <length of content>
 
 {
@@ -771,7 +774,7 @@ An example request for the Moderator Finalize URL
 ~~~
 POST /finalize HTTP/1.1
 Host: moderator.example
-Content-Type: application/mole-finalize
+Content-Type: application/mole-finalize+json
 
 {
   "receipt": "<base64url-encoded Receipt>"
