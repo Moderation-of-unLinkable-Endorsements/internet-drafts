@@ -41,6 +41,7 @@ normative:
   CDDL: RFC8610
   HTTP: RFC9110
   HTTP-CACHING: RFC9111
+  ORIGIN: RFC6454
   WELL-KNOWN: RFC8615
 
 informative:
@@ -260,7 +261,7 @@ parameters of the spend request, such as how much capacity is required for a
 given challenge.
 
 There are then three flows that follow from a spend challenge. The first,
-credential issuance, is a challenge-response interaction used to exchange an
+credential issuance, is an interaction used to exchange an
 Anchor endorsement (see [ENDORSEMENT]) for a Moderator credential. This flow is
 shown below.
 
@@ -269,8 +270,6 @@ shown below.
 | Client |                             | Moderator |
 +---+----+                             +-----+-----+
     |                                        |
-    +--- POST /<issuance_url> -------------->|
-    |<-------- RedemptionChallenge ----------+
     +--- Redemption + IssuanceRequest ------>|
     |<---------- IssuanceResponse -----------+
 Finalize                                     |
@@ -468,29 +467,25 @@ the content, the Client MUST render or return the content as usual.
 
 To begin issuance of a new Credential, the Client selects a supported issuance
 key (`"issuance": true`) from the Moderator's `credential_keys` configuration
-(see {{moderator-configuration}}) and issues an empty POST request to
-the Moderator Issuance URL (`issue_url`) defined in the moderator's
-configuration.
+(see {{moderator-configuration}}). No preliminary request to the Moderator is
+needed for Endorsement redemption. The Client derives the Moderator's
+presentation context locally from the configuration it already holds.
 
-An example request for the URL `https://moderator.example/issue` is shown below.
-
-~~~
-POST /issue HTTP/1.1
-Host: moderator.example
-~~~
-
-The Moderator then MUST respond with a `RedemptionChallenge` consisting of 32
-cryptographically random bytes. It MUST retain enough state to recognize this challenge
-when it is returned, and reject challenges it did not issue or that have expired.
-
-An example response is shown below.
+Let `moderator_origin` be the ASCII serialization of the origin of the
+Moderator configuration resource as defined in {{ORIGIN}}. It MUST come from
+consistent configuration, not from a request header supplied by a peer. For
+VOLE-IHAT, the Client and Moderator derive the 16-byte redemption context:
 
 ~~~
-HTTP/1.1 200
-Cache-Control: no-store
-
-<bytes of RedemptionChallenge>
+ctx_red = SHA-256(
+    "MOLE-VOLE-IHAT-ctx_red-v1" || 0x00 ||
+    I2OSP(len(moderator_origin), 2) || moderator_origin)[0:16]
 ~~~
+
+The Client selects `ctx_red` when constructing `redeem_config`, after the
+Endorsement has been issued. The Moderator constructs the same configuration
+when verifying the redemption. The ordered Anchor Set, IHAT issuance context,
+and show limit MUST also agree and MUST NOT be selected adaptively per Client.
 
 The Client constructs the encoded `IssuanceRequest` before the `Redemption`.
 For IHAT, both parties compute the 32-byte `challenge_digest` as follows:
@@ -498,28 +493,30 @@ For IHAT, both parties compute the 32-byte `challenge_digest` as follows:
 ~~~
 challenge_digest = SHA-256(
     "MOLE-Redemption-Issuance-v1" || 0x00 ||
-    redemption_challenge ||
+    I2OSP(len(moderator_origin), 2) || moderator_origin ||
     I2OSP(len(issuance_request), 4) || issuance_request)
 ~~~
 
 The quoted label denotes ASCII bytes. `0x00` denotes one zero byte.
-`redemption_challenge` is the raw bytes of the Moderator's challenge.
 `issuance_request` is the exact encoded `IssuanceRequest` byte string, before
-base64url encoding. `I2OSP` encodes its length as four bytes in network
-byte order.
+base64url encoding. `I2OSP` encodes each length in the indicated number of
+bytes in network byte order.
 
-Clients MUST reject requests whose length cannot be encoded in four bytes.
+Clients MUST reject inputs whose lengths cannot be encoded at these widths.
 Both parties MUST hash the same decoded request bytes, rather than hashing
-the JSON or reserializing the request.
+the JSON or reserializing the request. This digest binds the redemption to
+the Moderator and to the issuance request without an interactive challenge.
 
 For example, with the ACT and IHAT APIs the Client performs
 (omitting configuration lookup and error handling):
 
 ~~~
+redeem_config = ihat::RedeemConfig::new(
+    &anchors, ctx_iss_ihat, ctx_red, max_shows).expect("valid configuration")
 (pending, issuance_request) = act::issue_request(&ctx_iss_act, rng)
 challenge_digest = SHA-256(
     "MOLE-Redemption-Issuance-v1" || 0x00 ||
-    redemption_challenge ||
+    I2OSP(len(moderator_origin), 2) || moderator_origin ||
     I2OSP(len(issuance_request), 4) || issuance_request)
 redemption = endorsement.redeem_request(
     &redeem_config, &challenge_digest, show_index, rng)
@@ -540,16 +537,15 @@ Host: moderator.example
 Content-Type: application/json
 
 {
-  "redemption_challenge": <base64url-encoded of RedemptionChallenge>,
   "redemption": <base64url-encoded of Redemption>,
   "issuance_request": <base64url-encoded of IssuanceRequest>
 }
 ~~~
 
-The Moderator decodes all three fields, checks that `redemption_challenge`
-is an accepted challenge it issued, and computes `challenge_digest` from the
-decoded challenge and request using the definition above. It MUST use the
-same received `issuance_request` bytes for the digest and ACT issuance.
+The Moderator decodes both fields and computes `challenge_digest` using its
+own `moderator_origin` and the received issuance request. It MUST use the
+same received `issuance_request` bytes for the digest and ACT issuance, and
+the same `ctx_red` derived above when constructing `redeem_config`.
 With ACT and IHAT, its cryptographic processing is:
 
 ~~~
