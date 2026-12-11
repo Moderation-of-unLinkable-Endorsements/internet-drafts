@@ -620,7 +620,7 @@ Party by sending an HTTP POST request to the `response_url` specified in the
 header:
 
 ~~~
-POST /challenge-response/ HTTP/1.1
+POST /challenge-response HTTP/1.1
 Host: origin.example
 Mole-Spend-Receipt: receipt=:<base64-encoded Receipt>:
 ~~~
