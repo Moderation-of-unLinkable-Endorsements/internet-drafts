@@ -369,7 +369,7 @@ HTTP/1.1 401
 WWW-Authenticate: Mole 0
 Mole-Spend-Challenge:
   moderator_url="https://moderator.example/mole-moderator-configuration",
-  response_url="https://origin.example/challenge-response/",
+  response_url="https://origin.example/challenge-response",
   spend=2,
   max_top_up=1,
   spend_context=:YWJj...:
