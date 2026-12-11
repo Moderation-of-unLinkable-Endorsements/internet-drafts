@@ -622,7 +622,8 @@ header:
 ~~~
 POST /challenge-response HTTP/1.1
 Host: origin.example
-Mole-Spend-Receipt: receipt=:<base64-encoded Receipt>:
+
+<bytes of Receipt>
 ~~~
 
 The Relying Party verifies the Receipt using an implementation-defined
