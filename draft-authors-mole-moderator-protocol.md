@@ -616,8 +616,7 @@ into a Credential update.
 
 Once the Client has obtained a Receipt, it delivers the Receipt to the Relying
 Party by sending an HTTP POST request to the `response_url` specified in the
-`Mole-Spend-Challenge` header, carrying the Receipt in the `Mole-Spend-Receipt`
-header:
+`Mole-Spend-Challenge` header, carrying the Receipt body:
 
 ~~~
 POST /challenge-response HTTP/1.1
