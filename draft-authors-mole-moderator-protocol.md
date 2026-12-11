@@ -323,6 +323,9 @@ represented in a `Mole-Spend-Challenge` header, which is a structured field
 
 - `moderator_url`: A URL pointing to the Moderator configuration from
   {{moderator-configuration}}, a string.
+- `response_url`: A URL on the Relying Party pointing to the location used for
+  establishing a session after spend completion, a string. It MUST share the
+  same origin as the Relying Party that issued the spend challenge.
 - `spend`: The spend amount, an integer.
 - `max_top_up`: The max_top_up amount, an integer.
 - `spend_context`: The context used to authenticate the spend challenge
@@ -348,6 +351,7 @@ with a `Mole-Spend-Challenge` header.
 HTTP/1.1 200
 Mole-Spend-Challenge:
   moderator_url="https://moderator.example/mole-moderator-configuration",
+  response_url="https://origin.example/challenge-response/",
   spend=2,
   max_top_up=1,
   spend_context=:YWJj...:
@@ -365,6 +369,7 @@ HTTP/1.1 401
 WWW-Authenticate: Mole 0
 Mole-Spend-Challenge:
   moderator_url="https://moderator.example/mole-moderator-configuration",
+  response_url="https://origin.example/challenge-response/",
   spend=2,
   max_top_up=1,
   spend_context=:YWJj...:
@@ -609,20 +614,44 @@ The Client then atomically unmarks the Credential as in-use.
 Otherwise, the Client uses the update flow ({{update}}) to turn this receipt
 into a Credential update.
 
-Until the update flow completes, the selected Credential is still marked as
-in-use, and the Client MUST attach its receipt to all subsequent Relying Party
-interactions until the Credential is updated or abandoned. This is done with the
-`Mole-Spend-Receipt` header, like so:
+Once the Client has obtained a Receipt, it delivers the Receipt to the Relying
+Party by sending an HTTP POST request to the `response_url` specified in the
+`Mole-Spend-Challenge` header, carrying the Receipt in the `Mole-Spend-Receipt`
+header:
+
+~~~
+POST /challenge-response/ HTTP/1.1
+Host: origin.example
+Mole-Spend-Receipt: receipt=:<base64-encoded Receipt>:
+~~~
+
+The Relying Party verifies the Receipt using an implementation-defined
+mechanism; see {{receipts}}. If the Receipt verifies successfully, the Relying
+Party MUST send a successful (`2xx`) response with `Cache-Control: no-store`,
+and MAY establish session state (for example, by setting a cookie) so that
+subsequent requests from the Client are authorized without re-presenting the
+Receipt:
+
+~~~
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Set-Cookie: session=...; Secure; HttpOnly
+~~~
+
+If handling of the content from the initiating Relying Party response was
+deferred (see {{spend-challenge}}), the Client MUST retry that request after
+completing the `response_url` exchange and handle the response as usual.
+
+If the Moderator did not include an immediate update, the selected Credential
+remains marked as in-use until the update flow ({{update}}) completes, and the
+Client MUST also attach the `Mole-Spend-Receipt` header to subsequent Relying
+Party interactions until the Credential is updated or abandoned, like so:
 
 ~~~
 GET /another-protected-page HTTP/1.1
 Host: origin.example
 Mole-Spend-Receipt: receipt=:<base64-encoded Receipt>:
 ~~~
-
-The Relying Party verifies the Receipt using an implementation-defined
-mechanism; see {{receipts}}. If the receipt verifies successfully, the Relying
-Party can replace the Receipt with a cookie as state.
 
 ## Receipts {#receipts}
 
