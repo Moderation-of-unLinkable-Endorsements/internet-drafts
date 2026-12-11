@@ -647,8 +647,10 @@ after completing the `response_url` exchange and handle the response as usual.
 
 If the Moderator did not include an immediate update, the selected Credential
 remains marked as in-use until the update flow ({{update}}) completes, and the
-Client MUST attach the `Mole-Spend-Receipt` header to subsequent Relying
-Party interactions until the Credential is updated or abandoned, like so:
+Client MUST attach the `Mole-Spend-Receipt` header (a structured field
+{{!RFC9651}} dictionary containing a `receipt` byte sequence member) to
+subsequent Relying Party interactions until the Credential is updated or
+abandoned, like so:
 
 ~~~
 GET /another-protected-page HTTP/1.1
@@ -692,8 +694,8 @@ flow.
 ## Relying Party Initiated {#rp-initiated-update}
 
 When the Relying Party initiates update, it does so in response to a Client
-request with a `Mole-Update` header. This is a structured header with the
-following key-value entries:
+request with a `Mole-Update` header, which is a structured field {{!RFC9651}}
+dictionary with the following key-value entries:
 
 - `receipt`: The receipt to which the update applies, a byte string.
 - `refund_context`: Context for the update's refund, a byte string.
@@ -899,10 +901,12 @@ All exchanges defined in this document MUST be carried over HTTPS.
 
 # IANA Considerations {#iana-considerations}
 
-## Media Type: application/mole-moderator-configuration+json {#iana-media-type}
+## Media Types {#iana-media-types}
 
-This document requests IANA to register the following media type in the "Media
+This document requests IANA to register the following media types in the "Media
 Types" registry:
+
+### application/mole-moderator-configuration+json {#iana-media-type}
 
 Type name:
 : application
@@ -927,7 +931,7 @@ Interoperability considerations:
 : N/A
 
 Published specification:
-: This document
+: This document ({{moderator-configuration}})
 
 Applications that use this media type:
 : Services implementing the MOLE Moderator role, configuration consistency or
@@ -957,16 +961,355 @@ Author:
 Change controller:
 : IETF
 
+### application/mole-issuance-response
+
+Type name:
+: application
+
+Subtype name:
+: mole-issuance-response
+
+Required parameters:
+: N/A
+
+Optional parameters:
+: N/A
+
+Encoding considerations:
+: binary
+
+Security considerations:
+: See {{security-considerations}} and {{privacy-considerations}} of this
+  document.
+
+Interoperability considerations:
+: N/A
+
+Published specification:
+: This document ({{issuance}})
+
+Applications that use this media type:
+: Services implementing the MOLE Moderator role and MOLE Clients.
+
+Fragment identifier considerations:
+: N/A
+
+Additional information:
+: * Deprecated alias names for this type: N/A
+  * Magic number(s): N/A
+  * File extension(s): N/A
+  * Macintosh file type code(s): N/A
+
+Person & email address to contact for further information:
+: See the Authors' Addresses section of this document.
+
+Intended usage:
+: COMMON
+
+Restrictions on usage:
+: N/A
+
+Author:
+: See the Authors' Addresses section of this document.
+
+Change controller:
+: IETF
+
+### application/mole-presentation-and-update+json
+
+Type name:
+: application
+
+Subtype name:
+: mole-presentation-and-update+json
+
+Required parameters:
+: N/A
+
+Optional parameters:
+: N/A
+
+Encoding considerations:
+: binary (UTF-8 encoded JSON)
+
+Security considerations:
+: See {{security-considerations}} and {{privacy-considerations}} of this
+  document.
+
+Interoperability considerations:
+: N/A
+
+Published specification:
+: This document ({{presentation}})
+
+Applications that use this media type:
+: Services implementing the MOLE Moderator role and MOLE Clients.
+
+Fragment identifier considerations:
+: N/A
+
+Additional information:
+: * Deprecated alias names for this type: N/A
+  * Magic number(s): N/A
+  * File extension(s): N/A
+  * Macintosh file type code(s): N/A
+
+Person & email address to contact for further information:
+: See the Authors' Addresses section of this document.
+
+Intended usage:
+: COMMON
+
+Restrictions on usage:
+: N/A
+
+Author:
+: See the Authors' Addresses section of this document.
+
+Change controller:
+: IETF
+
+### application/mole-receipt-and-update+json
+
+Type name:
+: application
+
+Subtype name:
+: mole-receipt-and-update+json
+
+Required parameters:
+: N/A
+
+Optional parameters:
+: N/A
+
+Encoding considerations:
+: binary (UTF-8 encoded JSON)
+
+Security considerations:
+: See {{security-considerations}} and {{privacy-considerations}} of this
+  document.
+
+Interoperability considerations:
+: N/A
+
+Published specification:
+: This document ({{presentation}})
+
+Applications that use this media type:
+: Services implementing the MOLE Moderator role and MOLE Clients.
+
+Fragment identifier considerations:
+: N/A
+
+Additional information:
+: * Deprecated alias names for this type: N/A
+  * Magic number(s): N/A
+  * File extension(s): N/A
+  * Macintosh file type code(s): N/A
+
+Person & email address to contact for further information:
+: See the Authors' Addresses section of this document.
+
+Intended usage:
+: COMMON
+
+Restrictions on usage:
+: N/A
+
+Author:
+: See the Authors' Addresses section of this document.
+
+Change controller:
+: IETF
+
+### application/mole-receipt
+
+Type name:
+: application
+
+Subtype name:
+: mole-receipt
+
+Required parameters:
+: N/A
+
+Optional parameters:
+: N/A
+
+Encoding considerations:
+: binary
+
+Security considerations:
+: See {{security-considerations}} and {{privacy-considerations}} of this
+  document.
+
+Interoperability considerations:
+: N/A
+
+Published specification:
+: This document ({{presentation}})
+
+Applications that use this media type:
+: Services implementing the MOLE Moderator and Relying Party roles, and MOLE
+  Clients.
+
+Fragment identifier considerations:
+: N/A
+
+Additional information:
+: * Deprecated alias names for this type: N/A
+  * Magic number(s): N/A
+  * File extension(s): N/A
+  * Macintosh file type code(s): N/A
+
+Person & email address to contact for further information:
+: See the Authors' Addresses section of this document.
+
+Intended usage:
+: COMMON
+
+Restrictions on usage:
+: N/A
+
+Author:
+: See the Authors' Addresses section of this document.
+
+Change controller:
+: IETF
+
+### application/mole-finalize+json
+
+Type name:
+: application
+
+Subtype name:
+: mole-finalize+json
+
+Required parameters:
+: N/A
+
+Optional parameters:
+: N/A
+
+Encoding considerations:
+: binary (UTF-8 encoded JSON)
+
+Security considerations:
+: See {{security-considerations}} and {{privacy-considerations}} of this
+  document.
+
+Interoperability considerations:
+: N/A
+
+Published specification:
+: This document ({{update}})
+
+Applications that use this media type:
+: Services implementing the MOLE Moderator role and MOLE Clients.
+
+Fragment identifier considerations:
+: N/A
+
+Additional information:
+: * Deprecated alias names for this type: N/A
+  * Magic number(s): N/A
+  * File extension(s): N/A
+  * Macintosh file type code(s): N/A
+
+Person & email address to contact for further information:
+: See the Authors' Addresses section of this document.
+
+Intended usage:
+: COMMON
+
+Restrictions on usage:
+: N/A
+
+Author:
+: See the Authors' Addresses section of this document.
+
+Change controller:
+: IETF
+
+### application/mole-update
+
+Type name:
+: application
+
+Subtype name:
+: mole-update
+
+Required parameters:
+: N/A
+
+Optional parameters:
+: N/A
+
+Encoding considerations:
+: binary
+
+Security considerations:
+: See {{security-considerations}} and {{privacy-considerations}} of this
+  document.
+
+Interoperability considerations:
+: N/A
+
+Published specification:
+: This document ({{update}})
+
+Applications that use this media type:
+: Services implementing the MOLE Moderator role and MOLE Clients.
+
+Fragment identifier considerations:
+: N/A
+
+Additional information:
+: * Deprecated alias names for this type: N/A
+  * Magic number(s): N/A
+  * File extension(s): N/A
+  * Macintosh file type code(s): N/A
+
+Person & email address to contact for further information:
+: See the Authors' Addresses section of this document.
+
+Intended usage:
+: COMMON
+
+Restrictions on usage:
+: N/A
+
+Author:
+: See the Authors' Addresses section of this document.
+
+Change controller:
+: IETF
+
 ## Authentication Scheme
 
-This document registers the `Mole` authentication scheme
-in the "HTTP Authentication Schemes" registry.
+This document requests IANA to register the following entry in the "HTTP
+Authentication Schemes" registry ({{HTTP}}):
+
+| Authentication Scheme Name | Reference | Notes |
+|:---------------------------|:----------|:------|
+| Mole | {{spend-challenge}} | |
+{: #iana-auth-scheme-table title="HTTP Authentication Scheme Registration"}
 
 ## HTTP Field Names
 
-This document registers the `Mole-Spend-Challenge`, `Mole-Spend-Receipt`, and
-`Mole-Update` field names in the "Hypertext Transfer Protocol (HTTP) Field Name
-Registry".
+This document requests IANA to register the following entries in the "Hypertext
+Transfer Protocol (HTTP) Field Name Registry" ({{HTTP}}):
+
+| Field Name | Status | Structured Type | Reference |
+|:-----------|:-------|:----------------|:----------|
+| Mole-Spend-Challenge | permanent | Dictionary | {{spend-challenge}} |
+| Mole-Spend-Receipt | permanent | Dictionary | {{presentation}} |
+| Mole-Update | permanent | Dictionary | {{rp-initiated-update}} |
+{: #iana-http-fields-table title="HTTP Field Name Registrations"}
+
+[[OPEN ISSUE: Register or reference the MOLE Credential Type and Endorsement
+Type registries once finalized (see {{moderator-configuration-format}}).]]
 
 --- back
 
