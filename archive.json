@@ -1,6 +1,6 @@
 {
   "magic": "E!vIA5L86J2I",
-  "timestamp": "2026-12-10T13:41:42.438062+00:00",
+  "timestamp": "2026-12-13T12:21:46.442228+00:00",
   "repo": "Moderation-of-unLinkable-Endorsements/internet-drafts",
   "labels": [
     {
@@ -1670,16 +1670,31 @@
       "id": "I_kwDOSX6krs8AAAABgJrYGQ",
       "title": "Split moderation and redemption",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/188",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "chris-wood",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
       "body": "MOLE currently collapses the moderator and origin of a site into one role, which I find confusing. Not only does it complicate the deployment story (who runs the moderator, and what is the relationship between them and the origin?), but from a protocol perspective, it means that trying to force the header-based solution for authorization reaches its limits. How do you express delayed updates and client-initiated termination via headers alone? How do you deal with header size limitations as we move closer to PQ credentials?\n\nI think the crux of this issue is that MOLE currently conflates moderation with redemption. If we split this out, we can address a number of issues:\n- We can use the existing PrivateToken redemption between client and origin, easing adoption.\n- We can implement a proper protocol between client and moderator for dealing with credential state management, including delayed updates, without having to awkwardly build a three-party protocol out of two-party protocol mechanics (cookies). \n- Build explicit delegation mechanisms that allows origins and moderators to work with one another, allowing for clear delineation of responsibilities.\n\nThis issue explores a way to split moderation and redemption to achieve these goals. It\u2019s just a strawman to get the conversation going.\n\nAt a high level, the split works as follows. Thanks to Claude for the sequence diagrams. Clients and origins interact using the standard PrivateToken-based redemption protocol managed with the [existing registry](https://www.iana.org/assignments/privacy-pass). When a client visits an origin, they receive a MOLE challenge (expressed as a token challenge). Similar to the existing token challenges, this carries information about how to obtain a token, which in this case is information about the moderator to interact with, as well as details about the cost details. (This assumes that the origin is responsible for choosing the spend amount and top-up values.) For example, this might list the name of the moderator (moderator.example), and then the moderator protocol defines a way to obtain a moderator configuration from this name, as Privacy Pass does. This configuration would list the API endpoints that all parties use for interacting with this moderator.\n\n<img width=\"1568\" height=\"1112\" alt=\"mole-01-challenge\" src=\"https://github.com/user-attachments/assets/91cb3e3d-7252-4cdf-ab6a-de1d0fabd311\" />\n\nThe client then uses this challenge to interact with the moderator. Specifically, there is a \u201cbegin moderation\u201d API that the client invokes using the challenge. This is equivalent to the current presentation flow. The moderator can apply the update immediately (if the origin\u2019s challenge says so), or it can return a handle for the moderation session that the client then uses for subsequent updates. \n\n<img width=\"1446\" height=\"1932\" alt=\"mole-02-begin-moderation\" src=\"https://github.com/user-attachments/assets/c6cc561a-fa20-4a5e-a277-dcad17fdef60\" />\n\nIf the client gets a handle, the client continues interacting with the origin as needed. It is expected to include the handle on its requests (in a designated header) between itself and the origin. If the origin then decides to close a moderation session, it indicates as such in a response to the client (via a similar designated header). The client then invokes an explicit close API with the moderator to get its update. \n\n<img width=\"1568\" height=\"1208\" alt=\"mole-03-pending-interaction\" src=\"https://github.com/user-attachments/assets/fbbbe807-03dc-4211-8120-7d9086485e67\" />\n\nThe client can also opportunistically invoke the close API without an origin signal, and the moderator can ask the origin for the origin\u2019s finalization decision on this result. \n\n<img width=\"1568\" height=\"1666\" alt=\"mole-04-close-moderation\" src=\"https://github.com/user-attachments/assets/8f1dac3c-bccc-4026-ac14-0c2ad8542a25\" />\n\nOnce the client gets an update, it then presents this back to the origin in a PrivateToken token, and the origin asks the moderator to verify it. \n\n<img width=\"1568\" height=\"918\" alt=\"mole-05-final-redemption\" src=\"https://github.com/user-attachments/assets/c329be82-56f0-4a97-a3ea-0986e8977463\" />\n",
       "createdAt": "2026-11-17T19:37:49Z",
-      "updatedAt": "2026-11-17T19:37:49Z",
-      "closedAt": null,
-      "comments": []
+      "updatedAt": "2026-12-11T18:47:07Z",
+      "closedAt": "2026-12-11T18:47:06Z",
+      "comments": [
+        {
+          "author": "ekovac",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Can we mark this closed? I think the current state of the draft covers (a version of) this.",
+          "createdAt": "2026-12-10T19:41:02Z",
+          "updatedAt": "2026-12-10T19:41:02Z"
+        },
+        {
+          "author": "ekovac",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Closing this out as implemented by #202 and other subsequent PRs.",
+          "createdAt": "2026-12-11T18:47:07Z",
+          "updatedAt": "2026-12-11T18:47:07Z"
+        }
+      ]
     },
     {
       "number": 201,
@@ -1780,6 +1795,30 @@
       "updatedAt": "2026-12-09T21:21:03Z",
       "closedAt": null,
       "comments": []
+    },
+    {
+      "number": 207,
+      "id": "I_kwDOSX6krs8AAAABnMfGaw",
+      "title": "Refine `Mole` auth scheme details",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/207",
+      "state": "OPEN",
+      "author": "ekovac",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "Was the `0` added for compatibility with older HTTP auth parsers that require a parameter after the scheme? It feels a bit like a magic placeholder without defined semantics.\r\n\r\nUnder RFC 9110 \u00a711.6.1, the part after auth-scheme is optional (see [#challenge](https://www.rfc-editor.org/info/rfc9110/#section-11.3)), so a few alternatives could be cleaner:\r\n1. Bare `WWW-Authenticate: Mole` \u2013 minimal, valid RFC 9110, avoids a meaningless sentinel value (if we don't need to cater to picky legacy parsers).\r\n1. An explicit auth-param like `WWW-Authenticate: Mole version=1` \u2013 keeps parsers that expect an auth-param happy while giving the parameter clear semantics and room for future versioning.\r\n1. A descriptive token68 like `WWW-Authenticate: Mole See-Mole-Header`.\r\n1. Reconciling directly with draft-jms-mole-http-transport (`WWW-Authenticate: Mole challenge-0001=\"<ec-act-challenge>\"`) on 401 responses.\r\n\r\nIf you'd prefer to keep the `0`, let's add a definition for it.\r\n\r\nI'd go with option 1 or 2.\r\n\r\n_Originally posted by @sandormajor in https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/202#discussion_r4850999846_\r\n            ",
+      "createdAt": "2026-12-10T16:34:08Z",
+      "updatedAt": "2026-12-11T15:38:24Z",
+      "closedAt": null,
+      "comments": [
+        {
+          "author": "ekovac",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Copying from the comment thread: I'm actually thinking after rereading RFC9110 that we might be able to do away with Mole-Spend-Challenge entirely; RFC9110 doesn't [prevent WWW-Authenticate from being present on non-401 responses](https://datatracker.ietf.org/doc/html/rfc9110#name-www-authenticate): \n\n`A server MAY generate a WWW-Authenticate header field in other response messages to indicate that supplying credentials (or different credentials) might affect the response.`",
+          "createdAt": "2026-12-11T15:38:24Z",
+          "updatedAt": "2026-12-11T15:38:24Z"
+        }
+      ]
     }
   ],
   "pulls": [
@@ -15829,7 +15868,7 @@
       ],
       "body": "Stacked on #196. Isolates wire-breaking transcript bindings from the `VERSION = 0` fixes and bumps `VERSION` from `0` to `1` in both `VOLE-ACT` and `VOLE-IHAT`:\n\n- Prepend `PKDigest(P)` to `IssueRelation`'s instance encoding in both drafts (0 extra proof bytes), updating `IssueRequest(P, ...)` / `IssueResponse(P, td, ...)` and resolving the open `VOLE-IHAT` note.\n- Add 32-byte `ctx_spend` as VOLEitH `msg` input in `VOLE-ACT` `SpendRequest` and `SpendResponse` (0 extra proof bytes), citing `{{PROTOCOLS}}` for challenge digest derivation, explaining why fixed-length `msg` prevents concatenation ambiguity, and qualifying policy-scoped vs request-bound challenge semantics.\n- Tighten `#preliminaries` injective VOLEitH transcript-binding wording across `R.encodeInstance(X) || msg || R.DST`.",
       "createdAt": "2026-12-05T02:27:49Z",
-      "updatedAt": "2026-12-08T00:10:08Z",
+      "updatedAt": "2026-12-12T05:12:03Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "vole-soundness-and-validation",
       "baseRefOid": "b8a8b27f575d9b63dc6821ab3e7be1940c0d9ab2",
@@ -15847,6 +15886,13 @@
           "body": "What's the motivation for these changes? \r\n\r\nI had the same thought about incorporating the Anchor / Moderator key into the issuance request for both IHAT and ACT. This seems intuitively like a good idea to me, but I don't have a concrete attack in mind that it prevents. Do you?\r\n\r\nDoes it need to be part of the proof, or could we bind it to the Fiat-Shamir transcript, similar to what we do for the challenge digest in IHAT?\r\nhttps://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/blob/285619393c04575489ac2ffece3876e0c94e0580/src/ihat/mod.rs#L268\r\n\r\n3. Is `ctx_spend` the equivalent of the challenge digest in IHAT? Could we use that name instead? I like the idea of reserving the term \"context\" for things we stuff in a circuit (either as the instance or the witness).",
           "createdAt": "2026-12-08T00:10:08Z",
           "updatedAt": "2026-12-08T00:10:08Z"
+        },
+        {
+          "author": "SamuelSchlesinger",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Split the VOLE-ACT spend `challenge_digest` binding out into #211 (directly onto `main`, renamed from `ctx_spend` to `challenge_digest` per your feedback above, matching `draft-authors-mole-vole-ihat.md` and `vole-mole-rs#36`), so this PR stays focused on the `IssueRelation` `PKDigest(P)` binding and `VERSION` bump.",
+          "createdAt": "2026-12-12T05:12:03Z",
+          "updatedAt": "2026-12-12T05:12:03Z"
         }
       ],
       "reviews": []
@@ -16011,35 +16057,37 @@
       "id": "PR_kwDOSX6krs8AAAABVQzYFA",
       "title": "Add moderator-only HTTP transport draft.",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/202",
-      "state": "OPEN",
+      "state": "MERGED",
       "author": "ekovac",
-      "authorAssociation": "NONE",
+      "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
       "body": "Work still to do:\n\n* Citation of appropriate RFCs and drafts.\n* Spell out error handling a little more clearly in a few places.\n* Some more prose to make the process a little clearer; fix the formatting for asides and TODOs. \n* Create some aasvg sequence diagrams for parts of the protocol.\n\nPlus all the numerous TODOs left in the file.",
       "createdAt": "2026-12-08T21:43:23Z",
-      "updatedAt": "2026-12-09T22:30:39Z",
+      "updatedAt": "2026-12-10T18:33:28Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "2f5b82b3938b036b061b8b1c8fe154e6b2ccbf63",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "mole-http-moderator-transport",
-      "headRefOid": "e6fd08784b1811de0cc22d14fea4f0647e16384d",
-      "closedAt": null,
-      "mergedAt": null,
-      "mergedBy": null,
-      "mergeCommit": null,
+      "headRefOid": "8cb8a96bfa8d8a0a1878aed1aefbddf8ba486305",
+      "closedAt": "2026-12-10T18:33:28Z",
+      "mergedAt": "2026-12-10T18:33:28Z",
+      "mergedBy": "chris-wood",
+      "mergeCommit": {
+        "oid": "df3f48e8485224fec71a3a8730b76e748e9b3308"
+      },
       "comments": [
         {
           "author": "sandormajor",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "body": "> skimmed over the draft. generally, i'd be pro merging it and iterating over an actual github file. we are seeing that there are forks already (in #203 for instance)\r\n> \r\n> i wonder if there is a way to have a shared editting that could sync github once a day for instance\r\n\r\n+1 to this! one note though is that #203 is not really a fork but an extension this to address a few todos blocking our implementation \u2013 I have no push rights in this repo to create a stacked PR so technically I had to fork the repo.\r\none thing we could do is to merge 203 into 202 to have a single PR to review. but I agree that 202 looks good enough to merge and iterate",
           "createdAt": "2026-12-09T13:57:45Z",
           "updatedAt": "2026-12-09T13:59:30Z"
         },
         {
           "author": "ekovac",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "body": "Let me get this building, at least, then I'll mark it ready and we can merge it.",
           "createdAt": "2026-12-09T20:06:42Z",
           "updatedAt": "2026-12-09T20:06:42Z"
@@ -16078,7 +16126,7 @@
             "abbreviatedOid": "7bea921"
           },
           "author": "sandormajor",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "state": "COMMENTED",
           "body": "",
           "createdAt": "2026-12-09T03:00:34Z",
@@ -16098,7 +16146,7 @@
             "abbreviatedOid": "7bea921"
           },
           "author": "sandormajor",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "state": "COMMENTED",
           "body": "",
           "createdAt": "2026-12-09T05:14:33Z",
@@ -16222,7 +16270,7 @@
             "abbreviatedOid": "7bea921"
           },
           "author": "ekovac",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "state": "COMMENTED",
           "body": "",
           "createdAt": "2026-12-09T19:43:11Z",
@@ -16242,7 +16290,7 @@
             "abbreviatedOid": "7bea921"
           },
           "author": "ekovac",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "state": "COMMENTED",
           "body": "",
           "createdAt": "2026-12-09T19:48:56Z",
@@ -16262,7 +16310,7 @@
             "abbreviatedOid": "7bea921"
           },
           "author": "ekovac",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "state": "COMMENTED",
           "body": "",
           "createdAt": "2026-12-09T19:49:43Z",
@@ -16302,7 +16350,7 @@
             "abbreviatedOid": "7bea921"
           },
           "author": "ekovac",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "state": "COMMENTED",
           "body": "",
           "createdAt": "2026-12-09T20:20:00Z",
@@ -16322,7 +16370,7 @@
             "abbreviatedOid": "7bea921"
           },
           "author": "ekovac",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "state": "COMMENTED",
           "body": "",
           "createdAt": "2026-12-09T21:25:59Z",
@@ -16335,6 +16383,89 @@
               "updatedAt": "2026-12-09T21:25:59Z"
             }
           ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdo80Gw",
+          "commit": {
+            "abbreviatedOid": "7bea921"
+          },
+          "author": "ekovac",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-10T16:34:30Z",
+          "updatedAt": "2026-12-10T16:34:31Z",
+          "comments": [
+            {
+              "originalPosition": 112,
+              "body": "resolving for now, filed #207 ",
+              "createdAt": "2026-12-10T16:34:31Z",
+              "updatedAt": "2026-12-10T16:34:31Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdoTECA",
+          "commit": {
+            "abbreviatedOid": "e6fd087"
+          },
+          "author": "bvandersloot-mozilla",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "A few MUSTs probably shouldn't. You can take them or not. Let's merge though",
+          "createdAt": "2026-12-10T15:56:33Z",
+          "updatedAt": "2026-12-10T17:03:20Z",
+          "comments": [
+            {
+              "originalPosition": 151,
+              "body": "rephrase to a single MAY",
+              "createdAt": "2026-12-10T15:56:33Z",
+              "updatedAt": "2026-12-10T17:03:20Z"
+            },
+            {
+              "originalPosition": 153,
+              "body": "s/MUST/SHOULD/",
+              "createdAt": "2026-12-10T15:59:13Z",
+              "updatedAt": "2026-12-10T17:03:20Z"
+            },
+            {
+              "originalPosition": 174,
+              "body": "s/MUST/SHOULD/ ?\n\nWhat if it doesn't have one?",
+              "createdAt": "2026-12-10T16:01:42Z",
+              "updatedAt": "2026-12-10T17:03:20Z"
+            },
+            {
+              "originalPosition": 204,
+              "body": "s/MUST/SHOULD/",
+              "createdAt": "2026-12-10T16:02:32Z",
+              "updatedAt": "2026-12-10T17:03:20Z"
+            },
+            {
+              "originalPosition": 250,
+              "body": "s/MUST/SHOULD/",
+              "createdAt": "2026-12-10T16:05:02Z",
+              "updatedAt": "2026-12-10T17:03:20Z"
+            },
+            {
+              "originalPosition": 299,
+              "body": "s/MUST/SHOULD/",
+              "createdAt": "2026-12-10T16:06:56Z",
+              "updatedAt": "2026-12-10T17:03:20Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdpdA-Q",
+          "commit": {
+            "abbreviatedOid": "e6fd087"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "good as a first version. there are a few PRs to iterate over it already, makes sense to merge",
+          "createdAt": "2026-12-10T17:04:52Z",
+          "updatedAt": "2026-12-10T17:04:52Z",
+          "comments": []
         }
       ]
     },
@@ -16343,25 +16474,33 @@
       "id": "PR_kwDOSX6krs8AAAABVVvE8A",
       "title": "Refine moderator configuration discovery and privacy considerations",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/203",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "sandormajor",
-      "authorAssociation": "NONE",
+      "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
       "body": "Stacked on #202. Expands Conventions and Definitions, Moderator Configuration Discovery, Privacy Considerations, and IANA Considerations (with minor cross-reference and wording fixes here and there).",
       "createdAt": "2026-12-09T05:07:06Z",
-      "updatedAt": "2026-12-09T14:16:53Z",
+      "updatedAt": "2026-12-10T19:25:52Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "mole-http-moderator-transport",
       "baseRefOid": "7bea92156428df9b46bf2b805fc6354fef0b205f",
       "headRepository": "sandormajor/mole-internet-drafts",
       "headRefName": "moderator-config-discovery-privacy",
       "headRefOid": "95a636e7dadec0d565db577760a8965673b7788e",
-      "closedAt": null,
+      "closedAt": "2026-12-10T18:33:47Z",
       "mergedAt": null,
       "mergedBy": null,
       "mergeCommit": null,
-      "comments": [],
+      "comments": [
+        {
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Merged into #202 -- closing!",
+          "createdAt": "2026-12-10T18:33:47Z",
+          "updatedAt": "2026-12-10T18:33:47Z"
+        }
+      ],
       "reviews": [
         {
           "id": "PRR_kwDOSX6krs8AAAABdTdMYA",
@@ -16395,7 +16534,7 @@
             "abbreviatedOid": "95a636e"
           },
           "author": "sandormajor",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "state": "COMMENTED",
           "body": "",
           "createdAt": "2026-12-09T14:04:35Z",
@@ -16415,7 +16554,7 @@
             "abbreviatedOid": "95a636e"
           },
           "author": "sandormajor",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "state": "COMMENTED",
           "body": "",
           "createdAt": "2026-12-09T14:05:17Z",
@@ -16435,7 +16574,7 @@
             "abbreviatedOid": "95a636e"
           },
           "author": "sandormajor",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "state": "COMMENTED",
           "body": "",
           "createdAt": "2026-12-09T14:16:52Z",
@@ -16456,20 +16595,443 @@
       "id": "PR_kwDOSX6krs8AAAABVv7NBg",
       "title": "Flesh out remaining HTTP bits",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/206",
-      "state": "OPEN",
+      "state": "MERGED",
       "author": "chris-wood",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
       "body": "This builds in #202 and #203. It adds more words for the deployment-specific bits, tidies up some of the language, applies some renaming, and then tries to unify presentation a bit. ",
       "createdAt": "2026-12-10T12:39:56Z",
-      "updatedAt": "2026-12-10T12:39:56Z",
+      "updatedAt": "2026-12-10T18:32:57Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "mole-http-moderator-transport",
       "baseRefOid": "e6fd08784b1811de0cc22d14fea4f0647e16384d",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "caw/edits",
       "headRefOid": "6080ba68f958c32cb5fb8a930f99c15fc1958933",
+      "closedAt": "2026-12-10T18:32:57Z",
+      "mergedAt": "2026-12-10T18:32:57Z",
+      "mergedBy": "chris-wood",
+      "mergeCommit": {
+        "oid": "8cb8a96bfa8d8a0a1878aed1aefbddf8ba486305"
+      },
+      "comments": [],
+      "reviews": []
+    },
+    {
+      "number": 208,
+      "id": "PR_kwDOSX6krs8AAAABV2a9bA",
+      "title": "Add MOLE Anchor Protocol draft (draft-authors-mole-anchor-protocol)",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/208",
+      "state": "OPEN",
+      "author": "thibmeu",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [
+        "thibmeu"
+      ],
+      "labels": [],
+      "body": "I'll refine some part. For now, this is mostly a placeholder based on what I had locally",
+      "createdAt": "2026-12-10T19:14:28Z",
+      "updatedAt": "2026-12-12T00:59:45Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "df3f48e8485224fec71a3a8730b76e748e9b3308",
+      "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "headRefName": "thibmeu/anchor-protocol",
+      "headRefOid": "4d205321f1ae7e3af2ce81f876310ddb3a403c8b",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeAotgQ",
+          "commit": {
+            "abbreviatedOid": "4d20532"
+          },
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "state": "APPROVED",
+          "body": "I reviewed the AT/IHAT call sites and this looks correct to me. Two high level comments:\n\n1. @SamuelSchlesinger suggested adding a `challenge_digest` to AT redemption, which we can do quite cheaply. See https://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/pull/43.\n\n3. Here AT has the same syntax as a blind signature. AT could just be a thin wrapper around a blind signature that, in particular encodes the message to be signed (and adds a challenge_digest if we take Sam's suggestion).",
+          "createdAt": "2026-12-12T00:30:22Z",
+          "updatedAt": "2026-12-12T00:59:45Z",
+          "comments": [
+            {
+              "originalPosition": 149,
+              "body": "Just a heads up: we're going to need to be able to version IHAT/ACT/AT so that we can make breaking changes along the way.",
+              "createdAt": "2026-12-12T00:30:22Z",
+              "updatedAt": "2026-12-12T00:59:45Z"
+            },
+            {
+              "originalPosition": 502,
+              "body": "I would probably not bother putting this in the protocol spec and just have an implementation note in prose.",
+              "createdAt": "2026-12-12T00:34:55Z",
+              "updatedAt": "2026-12-12T00:59:45Z"
+            },
+            {
+              "originalPosition": 254,
+              "body": "`nonce` is for double spend protection, correct? I would prefer to call it a nullifier, for consistency with ACT/IHAT.",
+              "createdAt": "2026-12-12T00:45:23Z",
+              "updatedAt": "2026-12-12T00:59:45Z"
+            },
+            {
+              "originalPosition": 261,
+              "body": "We now just call this \"issue_request\" in https://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/pull/33.",
+              "createdAt": "2026-12-12T00:46:49Z",
+              "updatedAt": "2026-12-12T00:59:45Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 209,
+      "id": "PR_kwDOSX6krs8AAAABV4JVBA",
+      "title": "Add pseudocode for crypto",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/209",
+      "state": "OPEN",
+      "author": "chris-wood",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "Builds on the latest API in https://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/pull/30. \n\nOne thing I added was binding between issuance request and redemption, in order to prevent weird cases where an intermediary swaps its own issuance request with a redemption.\n\ncc @ekovac @SamuelSchlesinger @cjpatton @thibmeu ",
+      "createdAt": "2026-12-10T21:08:50Z",
+      "updatedAt": "2026-12-12T01:02:58Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "df3f48e8485224fec71a3a8730b76e748e9b3308",
+      "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "headRefName": "caw/pseudocode",
+      "headRefOid": "d96c959a31d71a0ce2d663cc48a4bb8721b2d2c2",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdvohnQ",
+          "commit": {
+            "abbreviatedOid": "f25ba90"
+          },
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "state": "APPROVED",
+          "body": "",
+          "createdAt": "2026-12-11T00:57:07Z",
+          "updatedAt": "2026-12-11T01:14:45Z",
+          "comments": [
+            {
+              "originalPosition": 37,
+              "body": "nit: instead of mixing rust with the usual pseucode we're accustomed to, why not lean in to Rust? This could be\n\n```rust\nlet challenge_digest = TurboShake128::new()\n   .absorb(b\"MOLE-Redemption-Issuance-v1\")\n   .absorb(0x00)\n   .absorb(redemption_challenge)\n   .absorb(u32_prefixed(issuance_request)\n   .squeeze(32);\n```\n\nMuch more readable IMO :)",
+              "createdAt": "2026-12-11T00:57:07Z",
+              "updatedAt": "2026-12-11T01:14:45Z"
+            },
+            {
+              "originalPosition": 56,
+              "body": "nits: Make variable names more distinctive:\n\n1. pending -> pending_token. We're going to have other \"pending\" states in these docs.\n2. @SamuelSchlesinger had the idea of calling the ACT context the \"credential context\", which I think is spot on. It's useful way to distinguish from HAT issuance and redemption contexts.\n3. More Rusty!\n\n```suggestion\nlet (pending_token, act_issuance_request) = act::issue_request(&ctx_cred, rng);\n```",
+              "createdAt": "2026-12-11T01:01:11Z",
+              "updatedAt": "2026-12-11T01:14:45Z"
+            },
+            {
+              "originalPosition": 62,
+              "body": "FWIW we created [`RedeemConfig`](https://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/blob/7b44f38e02b92fa3727b67ee08220e93e135e31e/src/ihat/mod.rs#L405-L410) to make clippy happy (too many arguments). Here it might be worth spelling these out.",
+              "createdAt": "2026-12-11T01:06:33Z",
+              "updatedAt": "2026-12-11T01:14:45Z"
+            },
+            {
+              "originalPosition": 56,
+              "body": "In the current version of VOLE-ACT, the Client knows `initial_credits` so that it can commit to the initial credit count immediately. To support this, we would need to pass `initial_credits` into `act::issue_request()`.\n\nHowever, from a cryptographic perspective, this isn't necessary: we can easily move the initial credit count out of the commitment and into the refund tag supplied by the Moderator. There would be know difference in cost whatsoever. The only question is whether it's useful for the Client to request the initial count or have the Moderator assign it unilaterally. \n\nIf this is the desired API, then we would be happy to adjust the implementation to match it. Just let us know what you need. cc @SamuelSchlesinger ",
+              "createdAt": "2026-12-11T01:13:31Z",
+              "updatedAt": "2026-12-11T01:14:45Z"
+            },
+            {
+              "originalPosition": 95,
+              "body": "nit: I would probably handle the IHAT redemption first, then issue ACT.",
+              "createdAt": "2026-12-11T01:14:26Z",
+              "updatedAt": "2026-12-11T01:14:45Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdzofwQ",
+          "commit": {
+            "abbreviatedOid": "f25ba90"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-11T08:16:04Z",
+          "updatedAt": "2026-12-11T08:16:04Z",
+          "comments": [
+            {
+              "originalPosition": 37,
+              "body": "i have to say i find the pseudocode more readable",
+              "createdAt": "2026-12-11T08:16:04Z",
+              "updatedAt": "2026-12-11T08:16:04Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABd5VXZg",
+          "commit": {
+            "abbreviatedOid": "f25ba90"
+          },
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-11T15:18:47Z",
+          "updatedAt": "2026-12-11T15:18:48Z",
+          "comments": [
+            {
+              "originalPosition": 37,
+              "body": "I'm cool with the pseudocode, this isn't a strongly held opinion.\n\nBy the way I shuck TurboSHAKE in there without thinking about it much. SHA256 is totally fine of course.",
+              "createdAt": "2026-12-11T15:18:48Z",
+              "updatedAt": "2026-12-11T15:19:47Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABd6-a7A",
+          "commit": {
+            "abbreviatedOid": "d96c959"
+          },
+          "author": "ekovac",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-11T17:06:50Z",
+          "updatedAt": "2026-12-11T17:06:51Z",
+          "comments": [
+            {
+              "originalPosition": 56,
+              "body": "I can't imagine a scenario where the client requesting a specific initial count is desirable? Creating an additional scenario where issuance might fail (because the moderator rejects the initial credit value) feels like adding a lot of complexity.",
+              "createdAt": "2026-12-11T17:06:50Z",
+              "updatedAt": "2026-12-11T17:06:51Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABd7BbdA",
+          "commit": {
+            "abbreviatedOid": "d96c959"
+          },
+          "author": "ekovac",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-11T17:09:50Z",
+          "updatedAt": "2026-12-11T17:11:42Z",
+          "comments": [
+            {
+              "originalPosition": 134,
+              "body": "as a practical matter, we should always treat an endorsement that has been sent already as consumed (both the client and the server should record it as such.) I'm not 100% on the privacy properties here, but if the moderator can manipulate the client to get it to present the same endorsement multiple times across sessions then doesn't that present a linking risk in a cross-site-same-moderator context?",
+              "createdAt": "2026-12-11T17:09:50Z",
+              "updatedAt": "2026-12-11T17:11:42Z"
+            },
+            {
+              "originalPosition": 134,
+              "body": "Or does the late-binding use a client defined nonce that prevents that from being feasible?",
+              "createdAt": "2026-12-11T17:10:22Z",
+              "updatedAt": "2026-12-11T17:11:42Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABd8kRDg",
+          "commit": {
+            "abbreviatedOid": "d96c959"
+          },
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-11T18:55:39Z",
+          "updatedAt": "2026-12-11T18:55:44Z",
+          "comments": [
+            {
+              "originalPosition": 134,
+              "body": "The Client will have to ensure that it doesn't use a particular `show_index` more than once. This is sufficient to ensure it never sends the same nullifier (i.e., nonce) more than once.\n\nBeyond that: A malicious Moderator can play games with the maximum number of shows it allows. Just like the anchor set, ideally this information is published somewhere it can be audited.\n\n\n",
+              "createdAt": "2026-12-11T18:55:39Z",
+              "updatedAt": "2026-12-11T18:55:44Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABd8k-Rg",
+          "commit": {
+            "abbreviatedOid": "f25ba90"
+          },
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-11T18:56:20Z",
+          "updatedAt": "2026-12-11T18:56:21Z",
+          "comments": [
+            {
+              "originalPosition": 56,
+              "body": "Sounds good. I'll bring this up for discussion in the crypto sync on Monday. We should be able to settle this quickly.",
+              "createdAt": "2026-12-11T18:56:21Z",
+              "updatedAt": "2026-12-11T18:56:21Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeA3m4Q",
+          "commit": {
+            "abbreviatedOid": "d96c959"
+          },
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-12T01:02:57Z",
+          "updatedAt": "2026-12-12T01:02:58Z",
+          "comments": [
+            {
+              "originalPosition": 56,
+              "body": "https://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/pull/42",
+              "createdAt": "2026-12-12T01:02:57Z",
+              "updatedAt": "2026-12-12T01:02:58Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 210,
+      "id": "PR_kwDOSX6krs8AAAABV8F0Yg",
+      "title": "Clean up moderator protocol draft after #206",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/210",
+      "state": "OPEN",
+      "author": "sandormajor",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "Follow-up cleanup to #206 on `draft-authors-mole-moderator-protocol.md` (and adds the draft to `README.md`):\n\n* Remove leftover `.well-known` configuration URI references, `WELL-KNOWN` normative ref, and the IANA Well-Known URI registration.\n* Keep `response_url` in `Mole-Spend-Challenge` (same-origin) and specify the `POST response_url` exchange carrying the Receipt in the request body to establish session state (e.g., `Set-Cookie`).\n* Align `finalize_url` prose with the required CDDL field.\n* Fix leftover renames (`Mole-Spend-Proof` -> `Mole-Spend-Receipt`, `spend_proof` -> `receipt`, `close context` -> `refund context`, `/present` -> `/finalize`, `/<issuance_url>` -> `/<issue_url>`, `venue.latest`, `spend token` -> `receipt`), copy-paste errors in `Spend Context`/`Receipts`/`Refund Context`, JSON/RFC 9651 syntax, and typos.",
+      "createdAt": "2026-12-11T02:38:40Z",
+      "updatedAt": "2026-12-11T23:14:51Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "df3f48e8485224fec71a3a8730b76e748e9b3308",
+      "headRepository": "sandormajor/mole-internet-drafts",
+      "headRefName": "moderator-protocol-cleanup",
+      "headRefOid": "cf2f63e580dcbcea8e73f5080d728962b8c53424",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABd9XU_Q",
+          "commit": {
+            "abbreviatedOid": "db973c6"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "CHANGES_REQUESTED",
+          "body": "Thanks! Only one question regarding the retry semantics. ",
+          "createdAt": "2026-12-11T19:55:12Z",
+          "updatedAt": "2026-12-11T19:58:18Z",
+          "comments": [
+            {
+              "originalPosition": 207,
+              "body": "```suggestion\n`Mole-Spend-Challenge` header, carrying the Receipt body:\n```",
+              "createdAt": "2026-12-11T19:55:12Z",
+              "updatedAt": "2026-12-11T19:58:18Z"
+            },
+            {
+              "originalPosition": 214,
+              "body": "```suggestion\n\n<bytes of Receipt>\n```",
+              "createdAt": "2026-12-11T19:55:23Z",
+              "updatedAt": "2026-12-11T19:58:18Z"
+            },
+            {
+              "originalPosition": 211,
+              "body": "```suggestion\nPOST /challenge-response HTTP/1.1\n```",
+              "createdAt": "2026-12-11T19:55:32Z",
+              "updatedAt": "2026-12-11T19:58:18Z"
+            },
+            {
+              "originalPosition": 109,
+              "body": "```suggestion\n  response_url=\"https://origin.example/challenge-response\",\n```",
+              "createdAt": "2026-12-11T19:55:39Z",
+              "updatedAt": "2026-12-11T19:58:18Z"
+            },
+            {
+              "originalPosition": 234,
+              "body": "I don't think this is the mechanic we want. Instead, if the serer returned a 401, the client ought to retry after it completes this process. Is that what's meant here?",
+              "createdAt": "2026-12-11T19:56:46Z",
+              "updatedAt": "2026-12-11T19:58:18Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABd_mNag",
+          "commit": {
+            "abbreviatedOid": "db973c6"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-11T22:42:37Z",
+          "updatedAt": "2026-12-11T22:42:37Z",
+          "comments": [
+            {
+              "originalPosition": 234,
+              "body": "Yes I think that was called the \"deferred\" case in a previous version of the draft. It now lives under \"Spend Challenge\":\r\n> A relying party might also want to challenge the client for a spend proof and have them retry a request after one is completed. In this case, they would use the normal 401 [...]\r\n\r\nSo this section is basically just reiterating on this, saying if your content handling was deferred (401) then at this stage the client must retry the request.",
+              "createdAt": "2026-12-11T22:42:37Z",
+              "updatedAt": "2026-12-11T22:45:18Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABd_7Y_g",
+          "commit": {
+            "abbreviatedOid": "cf2f63e"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-11T23:14:51Z",
+          "updatedAt": "2026-12-11T23:14:51Z",
+          "comments": [
+            {
+              "originalPosition": 234,
+              "body": "I rephrased it, please take a look",
+              "createdAt": "2026-12-11T23:14:51Z",
+              "updatedAt": "2026-12-11T23:14:51Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 211,
+      "id": "PR_kwDOSX6krs8AAAABWQBKbA",
+      "title": "vole-act: bind 32-byte challenge_digest in spend proofs",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/211",
+      "state": "OPEN",
+      "author": "SamuelSchlesinger",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "Adds a 32-byte `challenge_digest` (in `F_q^32`) as the VOLEitH `msg` input to `SpendRequest` and `SpendResponse` in `draft-authors-mole-vole-act.md`, matching `draft-authors-mole-vole-ihat.md` and `vole-mole-rs#36` (zero extra circuit gates or proof bytes).\n\nSplit out from #197 and renamed from `ctx_spend` to `challenge_digest` per @cjpatton's feedback on #197, keeping this decoupled from the `IssueRelation` `PKDigest(P)` / `VERSION` bump discussion.",
+      "createdAt": "2026-12-12T05:11:55Z",
+      "updatedAt": "2026-12-12T05:11:55Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "df3f48e8485224fec71a3a8730b76e748e9b3308",
+      "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "headRefName": "vole-act-challenge-digest",
+      "headRefOid": "969d5a9ebd6b8115e03ada91b922b49aa3515a8e",
       "closedAt": null,
       "mergedAt": null,
       "mergedBy": null,
