@@ -549,11 +549,11 @@ the same `ctx_red` derived above when constructing `redeem_config`.
 With ACT and IHAT, its cryptographic processing is:
 
 ~~~
-issuance_response = act::issue_response(
-    &sk, &issuance_request, &ctx_iss_act, initial_credits)
 nullifier = ihat::finalize_redeem(
     &redeem_config, &redemption, &challenge_digest)
 atomically_record_if_absent(nullifier)
+issuance_response = act::issue_response(
+    &sk, &issuance_request, &ctx_iss_act, initial_credits)
 return issuance_response
 ~~~
 
