@@ -332,17 +332,20 @@ Token type `0x7014` (`VOLE-IHAT`, {{VOLE-IHAT}}) defines a publicly verifiable,
 issuer-hiding (`Issuer-Hiding: Y`) MOLE Endorsement protocol over `uov-Ip-pkc`.
 Only the 16-octet issuance context `ctx_iss` is bound at issuance; the Anchor
 Set, presentation context `ctx_red`, `challenge_digest`, and `show_index` are
-bound at presentation time.
+bound at presentation time. Because `ctx_iss` is known to both the Anchor and
+the Moderator, it MUST be a coarse-grained value shared across Clients and
+Anchors (such as a global issuance epoch) so colluding Anchors and Moderators
+cannot link presentations.
 
 ## Endorsement Issuance {#issuance}
 
 ### Client-to-Anchor Request {#vole-ihat-request}
 
-Given `ctx_iss` (16 octets) and the Anchor's `pk`, the Client generates an
-issuance request and retains `pending`:
+Given `ctx_iss` (16 octets) and the Anchor's `pk`, the Client generates a
+blinded issuance request and retains `pending`:
 
 ~~~ rust
-let (pending, encoded_request) = ihat::issue_request(&ctx_iss, rng);
+let (pending, blinded_request) = ihat::issue_request(&ctx_iss, rng);
 ~~~
 
 The Client constructs `TokenRequest` and sends it via HTTP `POST` ({{HTTP}}) to
@@ -352,7 +355,7 @@ the Anchor's `issuer-request-uri`:
 struct {
     uint16_t token_type = 0x7014; /* Type VOLE-IHAT */
     uint8_t truncated_token_key_id;
-    uint8_t encoded_request[6909];
+    uint8_t blinded_request[6909];
 } TokenRequest;
 ~~~
 
@@ -369,12 +372,12 @@ Content-Length: <Length of TokenRequest>
 ### Anchor-to-Client Response {#vole-ihat-response}
 
 The Anchor validates `Content-Type`, `token_type == 0x7014`,
-`truncated_token_key_id`, and `encoded_request` length (6,909 octets), then
+`truncated_token_key_id`, and `blinded_request` length (6,909 octets), then
 verifies the issuance proof and signs:
 
 ~~~ rust
 let encoded_response =
-    ihat::issue_response(&sk, &encoded_request, &ctx_iss);
+    ihat::issue_response(&sk, &blinded_request, &ctx_iss);
 ~~~
 
 If validation, proof verification, or signing fails, the Anchor MUST return HTTP
