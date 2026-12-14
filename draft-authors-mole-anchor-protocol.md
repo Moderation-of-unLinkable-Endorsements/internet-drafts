@@ -91,6 +91,7 @@ informative:
   BINARY-SF: I-D.nottingham-binary-structured-headers
   ARC: I-D.draft-ietf-privacypass-arc-protocol
   REVERSE-FLOW: I-D.draft-meunier-privacypass-reverse-flow
+  PROTOCOLS: I-D.draft-jms-mole-protocols
 
 ...
 
@@ -248,7 +249,10 @@ Because verification requires the single issuing key (`Issuer-Hiding: N`),
 
 Given `challenge` (`TokenChallenge`) and the Issuer public key `pk` with key
 identifier `token_key_id`, the Client samples a 32-octet random `nonce`, forms
-`token_input`, and generates the blinded request:
+`token_input`, and generates the blinded request. In Privacy Pass
+({{PRIVACYPASS-AUTH}}), `nonce` serves as the double-spend prevention
+identifier—the same role played by the `nullifier` in `VOLE-IHAT`
+({{vole-ihat}}) and MOLE Credentials ({{MODERATOR}}).
 
 ~~~
 nonce = random(32)
@@ -258,11 +262,10 @@ token_input = concat(0x7013, nonce, challenge_digest, token_key_id)
 
 ~~~ rust
 let (pending, blinded_msg) =
-    at::issue_request_for_msg(&pk, &token_input, rng);
+    blind_sign::issue_request(&pk, &token_input, rng);
 ~~~
 
-The Client retains `nonce`, `token_input`, and `pending`, and constructs a
-`TokenRequest`:
+The Client retains `nonce` and `pending`, and constructs a `TokenRequest`:
 
 ~~~ tls-presentation
 struct {
@@ -285,7 +288,7 @@ MUST return HTTP `422 (Unprocessable Content)` (or `415 (Unsupported Media
 Type)` for an unsupported media type). If willing to issue, the Issuer computes:
 
 ~~~ rust
-let blind_sig = at::issue_response(&sk, &blinded_msg);
+let blind_sig = blind_sign::issue_response(&sk, &blinded_msg);
 ~~~
 
 and returns `TokenResponse` in a `200 OK` response with
@@ -304,8 +307,7 @@ Upon receiving a `2xx` `application/private-token-response`, the Client
 finalizes the 5,643-octet PoMFRIT signature:
 
 ~~~ rust
-let authenticator =
-    pending.finalize_issue(&pk, &token_input, &blind_sig);
+let authenticator = pending.finalize_issue(&pk, &blind_sig);
 ~~~
 
 On failure, the Client discards `pending` and aborts. Otherwise, it constructs
@@ -315,14 +317,14 @@ the {{Section 2.2 of PRIVACYPASS-AUTH}} `Token` (`token_type = 0x7013`, `nonce`,
 To verify a presented `Token` ({{PRIVACYPASS-AUTH}}), the verifier looks up `pk`
 for `Token.token_key_id`, checks that `Token.nonce` has not been spent, forms
 `token_authenticator_input = concat(Token.token_type, Token.nonce,
-Token.challenge_digest, Token.token_key_id)`, and checks:
+Token.challenge_digest, Token.token_key_id)`, and verifies the signature:
 
 ~~~ rust
-let valid = at::verify(
+blind_sign::verify(
     &pk, &token_authenticator_input, &authenticator);
 ~~~
 
-If `valid` is true, the verifier atomically records `Token.nonce`.
+If verification succeeds, the verifier atomically records `Token.nonce`.
 
 # VOLE-IHAT Endorsement Protocol {#vole-ihat}
 
@@ -401,8 +403,7 @@ finalizes and stores the reusable `endorsement` associated with `(pk, ctx_iss)`
 (discarding `pending` whether finalization succeeds or fails):
 
 ~~~ rust
-let endorsement =
-    pending.finalize_issue(&pk, &ctx_iss, &encoded_response);
+let endorsement = pending.finalize_issue(&pk, &encoded_response);
 ~~~
 
 ## Endorsement Presentation {#presentation}
@@ -496,11 +497,6 @@ let anchors = ihat::AnchorSet::new(&anchor_pks);
 let redeem_config = ihat::RedeemConfig::new(
     &anchors, ctx_iss, ctx_red, presentation_limit);
 
-// Optional read-only pre-check before proof verification:
-let unverified_nf = ihat::parse_unverified_redeem_request(
-    &redeem_config, &presentation);
-reject_if_recorded(unverified_nf);
-
 let nullifier = ihat::finalize_redeem(
     &redeem_config, &presentation, &challenge_digest);
 atomically_record_if_absent(nullifier);
@@ -510,7 +506,16 @@ If verification fails or `nullifier` is already recorded, the Moderator MUST
 return HTTP `422 (Unprocessable Content)`. Otherwise, it MUST atomically record
 `nullifier`—scoped to `(ctx_iss, ctx_red)` across all accepted Anchor Sets for
 as long as those contexts remain active—before returning the Moderator
-`IssuanceResponse` ({{MODERATOR}}).
+`IssuanceResponse` ({{MODERATOR}}). As an implementation optimization, a
+Moderator MAY inspect the unverified nullifier prefix of `Token.presentation` to
+perform a read-only replay lookup before proof verification, provided it does
+not record the nullifier until verification succeeds (see
+{{security-considerations}}).
+
+# Longfellow Endorsement Protocol {#longfellow}
+
+TODO: Migrate the Longfellow Endorsement protocol from
+{{Section 4.5 of PROTOCOLS}}.
 
 # Presentation within POST HTTP Content {#post-content-presentation}
 
@@ -563,11 +568,11 @@ returned, and how subsequent interactions proceed.
 * Request binding: `VOLE-IHAT` binds `challenge_digest` (covering
   `issuance_request`) into the presentation proof so an intermediary cannot
   substitute its own `IssuanceRequest` onto a Client's Endorsement presentation.
-* Nullifier store integrity: When using `ihat::parse_unverified_redeem_request`
-  to reject replayed nullifiers before proof verification, verifiers MUST
-  perform a read-only lookup and MUST NOT record a nullifier until
-  `ihat::finalize_redeem` succeeds, preventing unauthenticated requests from
-  poisoning valid nullifiers or exhausting storage.
+* Nullifier store integrity: Verifiers that inspect the unverified nullifier in
+  a presentation to reject replays before proof verification MUST perform a
+  read-only lookup and MUST NOT record a nullifier until proof verification
+  succeeds, preventing unauthenticated requests from poisoning valid nullifiers
+  or exhausting storage.
 * Atomic Client persistence: Clients MUST atomically persist the incremented
   `show_index` before transmitting a `VOLE-IHAT` presentation so retries or
   crash recovery never reuse a `(ctx_red, show_index)` pair.
