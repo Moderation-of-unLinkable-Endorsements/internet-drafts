@@ -5,11 +5,11 @@
 Network Working Group                                           E. Kovac
 Internet-Draft                                                Google LLC
 Intended status: Informational                                D. Jackson
-Expires: 13 June 2027                                            Mozilla
+Expires: 17 June 2027                                            Mozilla
                                                               T. Meunier
                                                               C. A. Wood
                                                               Cloudflare
-                                                        10 December 2026
+                                                        14 December 2026
 
 
                       The MOLE Moderator Protocol
@@ -29,9 +29,9 @@ About This Document
 
    The latest revision of this draft can be found at https://moderation-
    of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-
-   mole-moderator-http-transport.html.  Status information for this
-   document may be found at https://datatracker.ietf.org/doc/draft-
-   authors-mole-moderator-protocol/.
+   mole-moderator-protocol.html.  Status information for this document
+   may be found at https://datatracker.ietf.org/doc/draft-authors-mole-
+   moderator-protocol/.
 
    Source for this draft and an issue tracker can be found at
    https://github.com/Moderation-of-unLinkable-Endorsements/internet-
@@ -52,7 +52,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 13 June 2027.
+   This Internet-Draft will expire on 17 June 2027.
 
 Copyright Notice
 
@@ -90,10 +90,16 @@ Table of Contents
    10. Privacy Considerations
    11. Security Considerations
    12. IANA Considerations
-     12.1.  Well-Known "mole-moderator-configuration" URI
-     12.2.  Media Type: application/mole-moderator-configuration+json
-     12.3.  Authentication Scheme
-     12.4.  HTTP Field Names
+     12.1.  Media Types
+       12.1.1.  application/mole-moderator-configuration+json
+       12.1.2.  application/mole-issuance-response
+       12.1.3.  application/mole-presentation-and-update+json
+       12.1.4.  application/mole-receipt-and-update+json
+       12.1.5.  application/mole-receipt
+       12.1.6.  application/mole-finalize+json
+       12.1.7.  application/mole-update
+     12.2.  Authentication Scheme
+     12.3.  HTTP Field Names
    13. References
      13.1.  Normative References
      13.2.  Informative References
@@ -151,8 +157,7 @@ Table of Contents
    Each Moderator publishes its configuration at a designated URI of
    their choosing.  The resource is retrieved via HTTP GET over HTTPS
    and MUST be returned with a 200 OK response and the application/mole-
-   moderator-configuration+json media type (see Section 12.1 and
-   Section 12.2).
+   moderator-configuration+json media type (see Section 12.1.1).
 
    Because Moderators are identified by origin, an operator hosting
    multiple independent Moderator configurations MUST serve each on a
@@ -198,8 +203,8 @@ Table of Contents
    [[OPEN ISSUE: we haven't put the anchor set in here!]] [[OPEN ISSUE:
    we need a registry for the credential and endorsement types]]
 
-   *  issue_url, present_url, and optional finalize_url: MUST be HTTPS
-      URLs without userinfo, query strings, or fragments.
+   *  issue_url, present_url, and finalize_url: MUST be HTTPS URLs
+      without userinfo, query strings, or fragments.
 
    *  credential_keys: MUST be a non-empty array of active credential
       key entries.  Each entry contains:
@@ -331,14 +336,14 @@ Table of Contents
 
    There are then three flows that follow from a spend challenge.  The
    first, credential issuance, is a challenge-response interaction used
-   to exchange an Anchor endorsement (see [ENDORSEMENT]) for a Moderator
-   credential.  This flow is shown below.
+   to exchange an Anchor endorsement (see [ARCHITECTURE]) for a
+   Moderator credential.  This flow is shown below.
 
    +--------+                             +-----------+
    | Client |                             | Moderator |
    +---+----+                             +-----+-----+
        |                                        |
-       +--- POST /<issuance_url> -------------->|
+       +--- POST /<issue_url> ----------------->|
        |<-------- RedemptionChallenge ----------+
        +--- Redemption + IssuanceRequest ------>|
        |<---------- IssuanceResponse -----------+
@@ -373,8 +378,8 @@ Table of Contents
 
                            Figure 3: Update flow
 
-   The client uses its spend token subsequently to demonstrate that it
-   has proven spend capacity.
+   The client uses its receipt subsequently to demonstrate that it has
+   proven spend capacity.
 
    The following sections detail each of the steps in the moderation
    protocol, starting with the spend challenge in Section 5, the
@@ -394,8 +399,10 @@ Table of Contents
    *  moderator_url: A URL pointing to the Moderator configuration from
       Section 3, a string.
 
-   *  response_url: A URL pointing to the location used for establishing
-      a session after spend completion, a string.
+   *  response_url: A URL on the Relying Party pointing to the location
+      used for establishing a session after spend completion, a string.
+      It MUST share the same origin as the Relying Party that issued the
+      spend challenge.
 
    *  spend: The spend amount, an integer.
 
@@ -421,11 +428,11 @@ Table of Contents
 
 HTTP/1.1 200
 Mole-Spend-Challenge:
-  moderator_url="https://moderator.example/.well-known/mole-moderator-config"
-  response_url="https://origin.example/challenge-response/"
-  spend=2
+  moderator_url="https://moderator.example/mole-moderator-configuration",
+  response_url="https://origin.example/challenge-response",
+  spend=2,
   max_top_up=1,
-  spend_context="abc..."
+  spend_context=:YWJj...:
 
 <bytes of /protected-content resource>
 
@@ -437,11 +444,11 @@ Mole-Spend-Challenge:
 HTTP/1.1 401
 WWW-Authenticate: Mole 0
 Mole-Spend-Challenge:
-  moderator_url="https://moderator.example/.well-known/mole-moderator-config"
-  response_url="https://origin.example/challenge-response/"
-  spend=2
+  moderator_url="https://moderator.example/mole-moderator-configuration",
+  response_url="https://origin.example/challenge-response",
+  spend=2,
   max_top_up=1,
-  spend_context="abc..."
+  spend_context=:YWJj...:
 
 <bytes of fallback content>
 
@@ -479,13 +486,13 @@ Mole-Spend-Challenge:
    mitigate privacy risks.  A Client MUST NOT proceed with a Credential
    which does not conform to these properties.
 
-   If the Client does not have access to suitable credential, the Client
-   begins the issuance flow in Section 6 to obtain one.  Otherwise, the
-   client probabilistically begins the presentation flow in Section 7 to
-   satisfy the spend challenge.  Probabilistically here means that, with
-   some probability, the client SHOULD ignore the spend challenge and
-   proceed as though it does not have a suitable credential.  This is
-   discussed in Section 9.
+   If the Client does not have access to a suitable Credential, the
+   Client begins the issuance flow in Section 6 to obtain one.
+   Otherwise, the client probabilistically begins the presentation flow
+   in Section 7 to satisfy the spend challenge.  Probabilistically here
+   means that, with some probability, the client SHOULD ignore the spend
+   challenge and proceed as though it does not have a suitable
+   credential.  This is discussed in Section 9.
 
    [[OPEN ISSUE: having RPs set spend context opens a channel between RP
    and moderator; we can possibly avoid this by having the client
@@ -496,8 +503,8 @@ Mole-Spend-Challenge:
 
    The spend context is a deployment-specific value that is used by the
    Relying Party and Moderator to authenticate the spend challenge
-   parameters.  Without such a mechanism, Clients could tamper the spend
-   parameters and cause the Relying Party to accept receipt for a
+   parameters.  Without such a mechanism, Clients could tamper with the
+   spend parameters and cause the Relying Party to accept receipt for a
    different amount.
 
    The only requirement for the spend context is that it authenticates
@@ -510,7 +517,7 @@ Mole-Spend-Challenge:
    construct it is by producing a MAC that covers the spend parameters.
    For example:
 
-input = I2OSP(spend, 4) || I2OSP(max_top_up) || len(moderator_url) || moderator_url
+input = I2OSP(spend, 4) || I2OSP(max_top_up, 4) || len(moderator_url) || moderator_url
 spend_context = HMAC(k, input)
 
    The Moderator, having the same shared key, can verify this spend
@@ -611,8 +618,8 @@ spend_context = HMAC(k, input)
 
 7.  Presentation
 
-   Presentation begins by the Client selecitng and atomically marking a
-   selected Credential as in-use.  The Client then constructs a
+   Presentation begins by the Client selecting a Credential and
+   atomically marking it as in-use.  The Client then constructs a
    PresentationAndUpdate from the selected Credential and spend
    challenge, as follows:
 
@@ -621,25 +628,25 @@ spend_context = HMAC(k, input)
    The Client then generates an HTTP POST request to send to the
    Moderator Presentation URL, with the PresentationAndUpdate as the
    content.  The media type for this request is "application/mole-
-   presentation-and-update".
+   presentation-and-update+json".
 
    An example request for the Moderator Presentation URL
    "https://moderator.example/present" is shown below.
 
    POST /present HTTP/1.1
    Host: moderator.example
-   Content-Type: application/mole-presentation-and-update
+   Content-Type: application/mole-presentation-and-update+json
 
    {
      "origin": "origin.example",
      "spend": 2,
      "max_top_up": 1,
-     "spend_context": "<base64url-encoded spend_context>"
+     "spend_context": "<base64url-encoded spend_context>",
      "presentation": "<base64url-encoded PresentationAndUpdate>"
    }
 
    The Moderator first verifies the spend parameters using the spend
-   context; see Section 5.1 for more information.  If this suceeds, the
+   context; see Section 5.1 for more information.  If this succeeds, the
    Moderator uses the supplied parameters to verify the Presentation,
    like so:
 
@@ -652,23 +659,23 @@ spend_context = HMAC(k, input)
    (Unprocessable Content) error to the Client.
 
    Otherwise, if the request is valid and the Moderator is willing to
-   accept the presentation, it creates a Reciept and returns it to the
+   accept the presentation, it creates a Receipt and returns it to the
    Client.  The Receipt is used by the Relying Party as proof that the
    presentation corresponding to the spend challenge was valid.  See
    Section 7.1 for more information.
 
    The Moderator MAY also include an Update for the client to
    immediately finalize and update its Credential locally.  The content
-   type of this value is "application/mole-receipt-and-update".  An
+   type of this value is "application/mole-receipt-and-update+json".  An
    example response with this value is shown below.
 
    HTTP/1.1 200
-   Content-Type: application/mole-receipt-and-update
+   Content-Type: application/mole-receipt-and-update+json
    Cache-Control: no-store
 
    {
-     "update": <base64url-encoded of Update>
-     "receipt": <base64url-encoded of Reciept>
+     "update": "<base64url-encoded Update>",
+     "receipt": "<base64url-encoded Receipt>"
    }
 
    [[OPEN ISSUE: do we want to keep update here, or move it to purely
@@ -686,23 +693,47 @@ spend_context = HMAC(k, input)
 
    The Client then atomically unmarks the Credential as in-use.
 
-   Otherwise, the client uses with the update flow Section 8 to turn
-   this receipt into an Credential update.
+   Otherwise, the Client uses the update flow (Section 8) to turn this
+   receipt into a Credential update.
 
-   Until the update flow completes, the selected Credential is still
-   marked as in-use, and the Client MUST attach its receipt to all
-   subsequent Relying Party interactions until the Credential is updated
-   or abandoned.  This is done with the Mole-Spend-Receipt header, like
-   so:
+   Once the Client has obtained a Receipt, it delivers the Receipt to
+   the Relying Party by sending an HTTP POST request to the response_url
+   specified in the Mole-Spend-Challenge header, carrying the Receipt in
+   the request body with the media type "application/mole-receipt":
+
+   POST /challenge-response HTTP/1.1
+   Host: origin.example
+   Content-Type: application/mole-receipt
+   Content-Length: <length of Receipt>
+
+   <bytes of Receipt>
+
+   The Relying Party verifies the Receipt using an implementation-
+   defined mechanism; see Section 7.1.  If the Receipt verifies
+   successfully, the Relying Party MUST send a successful (2xx) response
+   with Cache-Control: no-store, and MAY establish session state (for
+   example, by setting a cookie) so that subsequent requests from the
+   Client are authorized without re-presenting the Receipt:
+
+   HTTP/1.1 200 OK
+   Cache-Control: no-store
+   Set-Cookie: session=...; Secure; HttpOnly
+
+   If the initiating Relying Party response was a 401 challenge whose
+   handling was deferred (see Section 5), the Client MUST retry that
+   request after completing the response_url exchange and handle the
+   response as usual.
+
+   If the Moderator did not include an immediate update, the selected
+   Credential remains marked as in-use until the update flow (Section 8)
+   completes, and the Client MUST attach the Mole-Spend-Receipt header
+   (a structured field [RFC9651] dictionary containing a receipt byte
+   sequence member) to subsequent Relying Party interactions until the
+   Credential is updated or abandoned, like so:
 
    GET /another-protected-page HTTP/1.1
    Host: origin.example
-   Mole-Spend-Receipt: receipt=<bytestring for Receipt>
-
-   The Relying Party verifies the Receipt using an implementation-
-   defined mechanism; see Section 7.1.  If the receipt verifies
-   successfully, the Relying Party can replace the Receipt with a cookie
-   as state.
+   Mole-Spend-Receipt: receipt=:<base64-encoded Receipt>:
 
 7.1.  Receipts
 
@@ -725,9 +756,10 @@ spend_context = HMAC(k, input)
 input = len(spend_context) || spend_context || len(nullifier) || nullifier
 receipt = HMAC(k, input)
 
-   The Moderator, having the same shared key, can verify this spend
-   context as needed before processing more information.  Alternatives
-   such as signing or using some out-of-band mechanism.
+   The Relying Party, having the same shared key, can verify this
+   receipt as needed before processing more information.  Alternatives
+   such as digital signatures or an out-of-band mechanism are also
+   possible.
 
 8.  Update
 
@@ -739,41 +771,42 @@ receipt = HMAC(k, input)
 8.1.  Relying Party Initiated
 
    When the Relying Party initiates update, it does so in response to a
-   Client request with a Mole-Update header.  This is a structured
-   header with the following key-value entries:
+   Client request with a Mole-Update header, which is a structured field
+   [RFC9651] dictionary with the following key-value entries:
 
    *  receipt: The receipt to which the update applies, a byte string.
 
    *  refund_context: Context for the update's refund, a byte string.
 
-   The close context is an implementation and deployment specific field
+   The refund context is an implementation and deployment specific field
    that is used to convey the update information; see Section 8.3 for
    more information.
 
    An example response that carries this header is as follows.
 
 HTTP/1.1 200 OK
-Mole-Update: receipt=<bytestring spend_proof>; refund_context=<bytestring of refund_context>
+Mole-Update: receipt=:<base64-encoded Receipt>:, refund_context=:<base64-encoded refund_context>:
 
 <bytes of requested content>
 
    If the Client receives a response from the Relying Party that
    contains this header, the Client completes the update flow by
    constructing and sending a POST request to the Moderator Finalize
-   URL, with the update parameters and close context as request content.
-   The media type for this request is "application/mole-finalize".
+   URL, with the update parameters and refund context as request
+   content.  The media type for this request is "application/mole-
+   finalize+json".
 
    An example request for the Moderator Finalize URL
-   "https://moderator.example/present" is shown below.
+   "https://moderator.example/finalize" is shown below.
 
    POST /finalize HTTP/1.1
    Host: moderator.example
-   Content-Type: application/mole-finalize
+   Content-Type: application/mole-finalize+json
    Content-Length: <length of content>
 
    {
-     "receipt": <base64url-encoded of Reciept>,
-     "refund_context": <base64url-encoded of refund_context from server>
+     "receipt": "<base64url-encoded Receipt>",
+     "refund_context": "<base64url-encoded refund_context from server>"
    }
 
    If the receipt and refund_context are valid, the moderator responds
@@ -799,16 +832,17 @@ Mole-Update: receipt=<bytestring spend_proof>; refund_context=<bytestring of ref
    If the Client is finished with its task, it can request an early
    update of the presented Credential by making a request to the
    Moderator Finalize URL as described in Section 8.1, except that it
-   ommits the close context.
+   omits the refund context.
 
    An example request for the Moderator Finalize URL
-   "https://moderator.example/present" is shown below.
+   "https://moderator.example/finalize" is shown below.
 
    POST /finalize HTTP/1.1
-   Content-Type: application/json
+   Host: moderator.example
+   Content-Type: application/mole-finalize+json
 
    {
-     "spend_proof": <base64url-encoded of Reciept>
+     "receipt": "<base64url-encoded Receipt>"
    }
 
    The moderator will know if the Credential has been updated with a
@@ -822,6 +856,7 @@ Mole-Update: receipt=<bytestring spend_proof>; refund_context=<bytestring of ref
 
    HTTP/1.1 200 OK
    Cache-Control: no-store
+   Content-Type: application/mole-update
 
    <bytes of update>
 
@@ -840,15 +875,16 @@ Mole-Update: receipt=<bytestring spend_proof>; refund_context=<bytestring of ref
 
    In the case where the Moderator and Relying Party are co-located,
    i.e., operated on the same host or same platform, one way to
-   construct it is by producing a MAC that covers the spend parameters.
+   construct it is by producing a MAC that covers the refund details.
    For example:
 
    input = I2OSP(refund_amount, 4) || len(receipt) || receipt
-   receipt = HMAC(k, input)
+   refund_context = HMAC(k, input)
 
-   The Moderator, having the same shared key, can verify this spend
+   The Moderator, having the same shared key, can verify this refund
    context as needed before processing more information.  Alternatives
-   such as signing or using some out-of-band mechanism.
+   such as digital signatures or an out-of-band mechanism are also
+   possible.
 
 9.  Holdbacks
 
@@ -933,7 +969,7 @@ Mole-Update: receipt=<bytestring spend_proof>; refund_context=<bytestring of ref
    *  Protocol header isolation: Clients that host untrusted application
       code (such as web browsers executing page scripts) SHOULD NOT
       expose MOLE protocol headers (Mole-Spend-Challenge, Mole-Update,
-      and Mole-Spend-Proof) to untrusted application code, to prevent
+      and Mole-Spend-Receipt) to untrusted application code, to prevent
       script-level credential harvesting, tracking, or replay.
 
 11.  Security Considerations
@@ -942,25 +978,12 @@ Mole-Update: receipt=<bytestring spend_proof>; refund_context=<bytestring of ref
 
 12.  IANA Considerations
 
-12.1.  Well-Known "mole-moderator-configuration" URI
+12.1.  Media Types
 
-   This document requests IANA to register the following entry in the
-   "Well-Known URIs" registry ([WELL-KNOWN]):
-
-   URI Suffix:  mole-moderator-configuration
-
-   Change Controller:  IETF
-
-   Specification Document(s):  This document (Section 3)
-
-   Status:  permanent
-
-   Related Information:  None
-
-12.2.  Media Type: application/mole-moderator-configuration+json
-
-   This document requests IANA to register the following media type in
+   This document requests IANA to register the following media types in
    the "Media Types" registry:
+
+12.1.1.  application/mole-moderator-configuration+json
 
    Type name:  application
 
@@ -977,7 +1000,7 @@ Mole-Update: receipt=<bytestring spend_proof>; refund_context=<bytestring of ref
 
    Interoperability considerations:  N/A
 
-   Published specification:  This document
+   Published specification:  This document (Section 3)
 
    Applications that use this media type:  Services implementing the
       MOLE Moderator role, configuration consistency or distribution
@@ -1005,16 +1028,302 @@ Mole-Update: receipt=<bytestring spend_proof>; refund_context=<bytestring of ref
 
    Change controller:  IETF
 
-12.3.  Authentication Scheme
+12.1.2.  application/mole-issuance-response
 
-   This document registers the Mole authentication scheme in the "HTTP
-   Authentication Schemes" registry.
+   Type name:  application
 
-12.4.  HTTP Field Names
+   Subtype name:  mole-issuance-response
 
-   This document registers the Mole-Spend-Challenge, Mole-Spend-Proof,
-   and Mole-Update field names in the "Hypertext Transfer Protocol
-   (HTTP) Field Name Registry".
+   Required parameters:  N/A
+
+   Optional parameters:  N/A
+
+   Encoding considerations:  binary
+
+   Security considerations:  See Section 11 and Section 10 of this
+      document.
+
+   Interoperability considerations:  N/A
+
+   Published specification:  This document (Section 6)
+
+   Applications that use this media type:  Services implementing the
+      MOLE Moderator role and MOLE Clients.
+
+   Fragment identifier considerations:  N/A
+
+   Additional information:
+      *  Deprecated alias names for this type: N/A
+
+      *  Magic number(s): N/A
+
+      *  File extension(s): N/A
+
+      *  Macintosh file type code(s): N/A
+
+   Person & email address to contact for further information:  See the
+      Authors' Addresses section of this document.
+
+   Intended usage:  COMMON
+
+   Restrictions on usage:  N/A
+
+   Author:  See the Authors' Addresses section of this document.
+
+   Change controller:  IETF
+
+12.1.3.  application/mole-presentation-and-update+json
+
+   Type name:  application
+
+   Subtype name:  mole-presentation-and-update+json
+
+   Required parameters:  N/A
+
+   Optional parameters:  N/A
+
+   Encoding considerations:  binary (UTF-8 encoded JSON)
+
+   Security considerations:  See Section 11 and Section 10 of this
+      document.
+
+   Interoperability considerations:  N/A
+
+   Published specification:  This document (Section 7)
+
+   Applications that use this media type:  Services implementing the
+      MOLE Moderator role and MOLE Clients.
+
+   Fragment identifier considerations:  N/A
+
+   Additional information:
+      *  Deprecated alias names for this type: N/A
+
+      *  Magic number(s): N/A
+
+      *  File extension(s): N/A
+
+      *  Macintosh file type code(s): N/A
+
+   Person & email address to contact for further information:  See the
+      Authors' Addresses section of this document.
+
+   Intended usage:  COMMON
+
+   Restrictions on usage:  N/A
+
+   Author:  See the Authors' Addresses section of this document.
+
+   Change controller:  IETF
+
+12.1.4.  application/mole-receipt-and-update+json
+
+   Type name:  application
+
+   Subtype name:  mole-receipt-and-update+json
+
+   Required parameters:  N/A
+
+   Optional parameters:  N/A
+
+   Encoding considerations:  binary (UTF-8 encoded JSON)
+
+   Security considerations:  See Section 11 and Section 10 of this
+      document.
+
+   Interoperability considerations:  N/A
+
+   Published specification:  This document (Section 7)
+
+   Applications that use this media type:  Services implementing the
+      MOLE Moderator role and MOLE Clients.
+
+   Fragment identifier considerations:  N/A
+
+   Additional information:
+      *  Deprecated alias names for this type: N/A
+
+      *  Magic number(s): N/A
+
+      *  File extension(s): N/A
+
+      *  Macintosh file type code(s): N/A
+
+   Person & email address to contact for further information:  See the
+      Authors' Addresses section of this document.
+
+   Intended usage:  COMMON
+
+   Restrictions on usage:  N/A
+
+   Author:  See the Authors' Addresses section of this document.
+
+   Change controller:  IETF
+
+12.1.5.  application/mole-receipt
+
+   Type name:  application
+
+   Subtype name:  mole-receipt
+
+   Required parameters:  N/A
+
+   Optional parameters:  N/A
+
+   Encoding considerations:  binary
+
+   Security considerations:  See Section 11 and Section 10 of this
+      document.
+
+   Interoperability considerations:  N/A
+
+   Published specification:  This document (Section 7)
+
+   Applications that use this media type:  Services implementing the
+      MOLE Moderator and Relying Party roles, and MOLE Clients.
+
+   Fragment identifier considerations:  N/A
+
+   Additional information:
+      *  Deprecated alias names for this type: N/A
+
+      *  Magic number(s): N/A
+
+      *  File extension(s): N/A
+
+      *  Macintosh file type code(s): N/A
+
+   Person & email address to contact for further information:  See the
+      Authors' Addresses section of this document.
+
+   Intended usage:  COMMON
+
+   Restrictions on usage:  N/A
+
+   Author:  See the Authors' Addresses section of this document.
+
+   Change controller:  IETF
+
+12.1.6.  application/mole-finalize+json
+
+   Type name:  application
+
+   Subtype name:  mole-finalize+json
+
+   Required parameters:  N/A
+
+   Optional parameters:  N/A
+
+   Encoding considerations:  binary (UTF-8 encoded JSON)
+
+   Security considerations:  See Section 11 and Section 10 of this
+      document.
+
+   Interoperability considerations:  N/A
+
+   Published specification:  This document (Section 8)
+
+   Applications that use this media type:  Services implementing the
+      MOLE Moderator role and MOLE Clients.
+
+   Fragment identifier considerations:  N/A
+
+   Additional information:
+      *  Deprecated alias names for this type: N/A
+
+      *  Magic number(s): N/A
+
+      *  File extension(s): N/A
+
+      *  Macintosh file type code(s): N/A
+
+   Person & email address to contact for further information:  See the
+      Authors' Addresses section of this document.
+
+   Intended usage:  COMMON
+
+   Restrictions on usage:  N/A
+
+   Author:  See the Authors' Addresses section of this document.
+
+   Change controller:  IETF
+
+12.1.7.  application/mole-update
+
+   Type name:  application
+
+   Subtype name:  mole-update
+
+   Required parameters:  N/A
+
+   Optional parameters:  N/A
+
+   Encoding considerations:  binary
+
+   Security considerations:  See Section 11 and Section 10 of this
+      document.
+
+   Interoperability considerations:  N/A
+
+   Published specification:  This document (Section 8)
+
+   Applications that use this media type:  Services implementing the
+      MOLE Moderator role and MOLE Clients.
+
+   Fragment identifier considerations:  N/A
+
+   Additional information:
+      *  Deprecated alias names for this type: N/A
+
+      *  Magic number(s): N/A
+
+      *  File extension(s): N/A
+
+      *  Macintosh file type code(s): N/A
+
+   Person & email address to contact for further information:  See the
+      Authors' Addresses section of this document.
+
+   Intended usage:  COMMON
+
+   Restrictions on usage:  N/A
+
+   Author:  See the Authors' Addresses section of this document.
+
+   Change controller:  IETF
+
+12.2.  Authentication Scheme
+
+   This document requests IANA to register the following entry in the
+   "HTTP Authentication Schemes" registry ([HTTP]):
+
+            +============================+===========+=======+
+            | Authentication Scheme Name | Reference | Notes |
+            +============================+===========+=======+
+            | Mole                       | Section 5 |       |
+            +----------------------------+-----------+-------+
+
+             Table 1: HTTP Authentication Scheme Registration
+
+12.3.  HTTP Field Names
+
+   This document requests IANA to register the following entries in the
+   "Hypertext Transfer Protocol (HTTP) Field Name Registry" ([HTTP]):
+
+   +======================+===========+=================+=============+
+   | Field Name           | Status    | Structured Type | Reference   |
+   +======================+===========+=================+=============+
+   | Mole-Spend-Challenge | permanent | Dictionary      | Section 5   |
+   +----------------------+-----------+-----------------+-------------+
+   | Mole-Spend-Receipt   | permanent | Dictionary      | Section 7   |
+   +----------------------+-----------+-----------------+-------------+
+   | Mole-Update          | permanent | Dictionary      | Section 8.1 |
+   +----------------------+-----------+-----------------+-------------+
+
+                  Table 2: HTTP Field Name Registrations
+
+   [[OPEN ISSUE: Register or reference the MOLE Credential Type and
+   Endorsement Type registries once finalized (see Section 3.2).]]
 
 13.  References
 
@@ -1056,11 +1365,6 @@ Mole-Update: receipt=<bytestring spend_proof>; refund_context=<bytestring of ref
    [RFC9651]  Nottingham, M. and P. Kamp, "Structured Field Values for
               HTTP", RFC 9651, DOI 10.17487/RFC9651, September 2024,
               <https://www.rfc-editor.org/rfc/rfc9651>.
-
-   [WELL-KNOWN]
-              Nottingham, M., "Well-Known Uniform Resource Identifiers
-              (URIs)", RFC 8615, DOI 10.17487/RFC8615, May 2019,
-              <https://www.rfc-editor.org/rfc/rfc8615>.
 
 13.2.  Informative References
 
