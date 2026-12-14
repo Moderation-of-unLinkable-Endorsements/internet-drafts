@@ -1905,11 +1905,11 @@ the same <code>ctx_red</code> derived above when constructing <code>redeem_confi
 With ACT and IHAT, its cryptographic processing is:<a href="#section-6-18" class="pilcrow">¶</a></p>
 <div class="alignLeft art-text artwork" id="section-6-19">
 <pre>
-issuance_response = act::issue_response(
-    &amp;sk, &amp;issuance_request, &amp;ctx_iss_act, initial_credits)
 nullifier = ihat::finalize_redeem(
     &amp;redeem_config, &amp;redemption, &amp;challenge_digest)
 atomically_record_if_absent(nullifier)
+issuance_response = act::issue_response(
+    &amp;sk, &amp;issuance_request, &amp;ctx_iss_act, initial_credits)
 return issuance_response
 </pre><a href="#section-6-19" class="pilcrow">¶</a>
 </div>
