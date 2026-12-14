@@ -513,7 +513,7 @@ For example, with the ACT and IHAT APIs the Client performs
 ~~~
 redeem_config = ihat::RedeemConfig::new(
     &anchors, ctx_iss_ihat, ctx_red, max_shows).expect("valid configuration")
-(pending, issuance_request) = act::issue_request(&ctx_iss_act, rng)
+let (pending_token, act_issuance_request) = act::issue_request(&ctx_cred, rng);
 challenge_digest = SHA-256(
     "MOLE-Redemption-Issuance-v1" || 0x00 ||
     I2OSP(len(moderator_origin), 2) || moderator_origin ||
