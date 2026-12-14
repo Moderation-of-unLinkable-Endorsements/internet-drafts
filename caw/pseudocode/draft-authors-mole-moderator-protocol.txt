@@ -5,11 +5,11 @@
 Network Working Group                                           E. Kovac
 Internet-Draft                                                Google LLC
 Intended status: Informational                                D. Jackson
-Expires: 14 June 2027                                            Mozilla
+Expires: 17 June 2027                                            Mozilla
                                                               T. Meunier
                                                               C. A. Wood
                                                               Cloudflare
-                                                        11 December 2026
+                                                        14 December 2026
 
 
                       The MOLE Moderator Protocol
@@ -52,7 +52,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 14 June 2027.
+   This Internet-Draft will expire on 17 June 2027.
 
 Copyright Notice
 
@@ -590,7 +590,7 @@ spend_context = HMAC(k, input)
 
 redeem_config = ihat::RedeemConfig::new(
     &anchors, ctx_iss_ihat, ctx_red, max_shows).expect("valid configuration")
-(pending, issuance_request) = act::issue_request(&ctx_iss_act, rng)
+let (pending_token, act_issuance_request) = act::issue_request(&ctx_cred, rng);
 challenge_digest = SHA-256(
     "MOLE-Redemption-Issuance-v1" || 0x00 ||
     I2OSP(len(moderator_origin), 2) || moderator_origin ||
