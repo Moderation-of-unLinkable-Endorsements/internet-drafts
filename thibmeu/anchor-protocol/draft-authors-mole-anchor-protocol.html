@@ -1615,7 +1615,10 @@ blind_sign::verify(
 issuer-hiding (<code>Issuer-Hiding: Y</code>) MOLE Endorsement protocol over <code>uov-Ip-pkc</code>.
 Only the 16-octet issuance context <code>ctx_iss</code> is bound at issuance; the Anchor
 Set, presentation context <code>ctx_red</code>, <code>challenge_digest</code>, and <code>show_index</code> are
-bound at presentation time.<a href="#section-6-1" class="pilcrow">¶</a></p>
+bound at presentation time. Because <code>ctx_iss</code> is known to both the Anchor and
+the Moderator, it <span class="bcp14">MUST</span> be a coarse-grained value shared across Clients and
+Anchors (such as a global issuance epoch) so colluding Anchors and Moderators
+cannot link presentations.<a href="#section-6-1" class="pilcrow">¶</a></p>
 <div id="issuance">
 <section id="section-6.1">
         <h3 id="name-endorsement-issuance">
@@ -1626,11 +1629,11 @@ bound at presentation time.<a href="#section-6-1" class="pilcrow">¶</a></p>
           <h4 id="name-client-to-anchor-request">
 <a href="#section-6.1.1" class="section-number selfRef">6.1.1. </a><a href="#name-client-to-anchor-request" class="section-name selfRef">Client-to-Anchor Request</a>
           </h4>
-<p id="section-6.1.1-1">Given <code>ctx_iss</code> (16 octets) and the Anchor's <code>pk</code>, the Client generates an
-issuance request and retains <code>pending</code>:<a href="#section-6.1.1-1" class="pilcrow">¶</a></p>
+<p id="section-6.1.1-1">Given <code>ctx_iss</code> (16 octets) and the Anchor's <code>pk</code>, the Client generates a
+blinded issuance request and retains <code>pending</code>:<a href="#section-6.1.1-1" class="pilcrow">¶</a></p>
 <div class="lang-rust sourcecode" id="section-6.1.1-2">
 <pre>
-let (pending, encoded_request) = ihat::issue_request(&amp;ctx_iss, rng);
+let (pending, blinded_request) = ihat::issue_request(&amp;ctx_iss, rng);
 </pre><a href="#section-6.1.1-2" class="pilcrow">¶</a>
 </div>
 <p id="section-6.1.1-3">The Client constructs <code>TokenRequest</code> and sends it via HTTP <code>POST</code> (<span>[<a href="#HTTP" class="cite xref">HTTP</a>]</span>) to
@@ -1640,7 +1643,7 @@ the Anchor's <code>issuer-request-uri</code>:<a href="#section-6.1.1-3" class="p
 struct {
     uint16_t token_type = 0x7014; /* Type VOLE-IHAT */
     uint8_t truncated_token_key_id;
-    uint8_t encoded_request[6909];
+    uint8_t blinded_request[6909];
 } TokenRequest;
 </pre><a href="#section-6.1.1-4" class="pilcrow">¶</a>
 </div>
@@ -1663,12 +1666,12 @@ Content-Length: &lt;Length of TokenRequest&gt;
 <a href="#section-6.1.2" class="section-number selfRef">6.1.2. </a><a href="#name-anchor-to-client-response" class="section-name selfRef">Anchor-to-Client Response</a>
           </h4>
 <p id="section-6.1.2-1">The Anchor validates <code>Content-Type</code>, <code>token_type == 0x7014</code>,
-<code>truncated_token_key_id</code>, and <code>encoded_request</code> length (6,909 octets), then
+<code>truncated_token_key_id</code>, and <code>blinded_request</code> length (6,909 octets), then
 verifies the issuance proof and signs:<a href="#section-6.1.2-1" class="pilcrow">¶</a></p>
 <div class="lang-rust sourcecode" id="section-6.1.2-2">
 <pre>
 let encoded_response =
-    ihat::issue_response(&amp;sk, &amp;encoded_request, &amp;ctx_iss);
+    ihat::issue_response(&amp;sk, &amp;blinded_request, &amp;ctx_iss);
 </pre><a href="#section-6.1.2-2" class="pilcrow">¶</a>
 </div>
 <p id="section-6.1.2-3">If validation, proof verification, or signing fails, the Anchor <span class="bcp14">MUST</span> return HTTP
