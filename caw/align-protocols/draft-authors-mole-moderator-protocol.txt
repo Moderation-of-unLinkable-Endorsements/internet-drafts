@@ -225,20 +225,21 @@ Table of Contents
       policies.  Each policy's type is a Privacy Pass token type
       registered with Issuer-Hiding: Y ([ENDORSEMENT]).  Clients MUST
       ignore policies of unsupported types. issuance_context is the
-      Endorsement issuance context encoded as unpadded base64url; for
-      VOLE-IHAT it MUST decode to 16 bytes. presentation_limit is the
-      maximum number of shows of one Endorsement per Moderator context.
-      for VOLE-IHAT it MUST fit in the 16-bit show-count field. anchors
-      is the non-empty, ordered Anchor Set for the policy.  Its
-      public_key values are unpadded base64url encodings of distinct
-      keys of the specified type, and each grant_url is the HTTPS
-      Endorsement grant endpoint for that key, without userinfo, query,
-      or fragment ([ENDORSEMENT]).  Clients and Moderators MUST preserve
-      this order when constructing the Anchor Set. A Client MUST reject
-      a supported policy with duplicate or malformed keys or invalid
-      fields.  Moderators SHOULD keep Anchor Sets stable across Clients,
-      and Clients SHOULD limit the number of entries they will process,
-      to prevent privacy partitioning and resource exhaustion.
+      Endorsement issuance context encoded as unpadded base64url and
+      MUST satisfy the selected Endorsement type's requirements.
+      presentation_limit is the maximum number of shows of one
+      Endorsement per Moderator context and MUST satisfy the selected
+      type's show-count bounds. anchors is the non-empty, ordered Anchor
+      Set for the policy.  Its public_key values are unpadded base64url
+      encodings of distinct keys of the specified type, and each
+      grant_url is the HTTPS Endorsement grant endpoint for that key,
+      without userinfo, query, or fragment ([ENDORSEMENT]).  Clients and
+      Moderators MUST preserve this order when constructing the Anchor
+      Set. A Client MUST reject a supported policy with duplicate or
+      malformed keys or invalid fields.  Moderators SHOULD keep Anchor
+      Sets stable across Clients, and Clients SHOULD limit the number of
+      entries they will process, to prevent privacy partitioning and
+      resource exhaustion.
 
    *  credential_keys: MUST be a non-empty array of active credential
       key entries.  Each entry contains:
@@ -321,12 +322,12 @@ Table of Contents
      "finalize_url": "https://moderator.example/finalize",
      "endorsements": [
        {
-         "type": 28692,
+         "type": <registered issuer-hiding token type>,
          "issuance_context": "ZXBvY2ggMjAyNi0xMC0wNg",
          "presentation_limit": 1,
          "anchors": [
            {
-             "public_key": "<base64url VOLE-IHAT key>",
+             "public_key": "<base64url Anchor key>",
              "grant_url": "https://anchor.example/request"
            }
          ]
@@ -607,17 +608,62 @@ spend_context = HMAC(k, input)
    handling of the content, the Client MUST render or return the content
    as usual.
 
+   Let moderator_origin be the ASCII serialization of the origin of the
+   Moderator configuration resource ([ORIGIN]).  Both the Client and
+   Moderator MUST obtain this origin from a consistent Moderator
+   configuration, not from a request header or another value supplied by
+   the peer.  The Client and Moderator derive the 16-octet
+   redemption_context for Endorsement presentation as follows:
+
+   redemption_context = SHA-256(
+       "MOLE-Endorsement-Redemption-Context-v1" || 0x00 ||
+       I2OSP(len(moderator_origin), 2) || moderator_origin)[0:16]
+
+   This construction is called the DeriveRedemptionContext procedure.
+   The Client selects redemption_context after the Endorsement has been
+   issued.  The Moderator derives the same context when verifying the
+   Token.  Both parties MUST use the same accepted Endorsement policy,
+   including its ordered Anchor Set, issuance context, and presentation
+   limit.  These policy values MUST NOT be selected adaptively per
+   Client.
+
    To begin issuance of a new Credential, the Client selects a supported
    issuance key ("issuance": true) and its initial_balance from the
    Moderator's credential_keys configuration, and a supported policy
    from endorsements (Section 3).  No preliminary request to the
    Moderator is needed.  The Client creates an encoded Credential
-   IssuanceRequest using the selected credential type, then presents a
-   matching Endorsement as a Token using the selected Endorsement type
-   ([ENDORSEMENT]).  The Token MUST be bound to the Moderator and the
-   exact encoded issuance_request bytes according to the Endorsement
-   type's presentation rules.  The Client MUST send those same bytes in
-   the POST below.
+   IssuanceRequest using the selected credential type before presenting
+   a matching Endorsement as a Token.  Let issuance_request be the exact
+   encoded IssuanceRequest bytes, before base64url encoding into the
+   issuance POST.  Both parties compute the 32-octet challenge_digest
+   from redemption_context and those bytes, as shown below.
+
+   challenge_digest = SHA-256(
+       "MOLE-Redemption-Issuance-v1" || 0x00 ||
+       redemption_context ||
+       I2OSP(len(issuance_request), 4) || issuance_request)
+
+   This construction is called the DeriveChallengeDigest procedure.  The
+   quoted labels are fixed ASCII bytes; 0x00 is one zero octet, and
+   I2OSP ([I2OSP]) encodes lengths in network byte order.  The Client
+   MUST reject lengths that cannot be encoded at the indicated widths.
+   SHA-256 is defined in [SHS].  Both parties MUST NOT substitute a
+   reserialized request or the surrounding JSON for the exact
+   issuance_request bytes.  The Client MUST send the same encoded bytes
+   in the POST below.
+
+   The Client then creates the Token with the selected Endorsement type
+   using the derived values (omitting configuration lookup):
+
+token = PresentEndorsement(
+    endorsement, policy, redemption_context, challenge_digest, show_index, rng)
+
+   PresentEndorsement is an abstract operation dispatched to the
+   Endorsement type, not a cryptographic API.  The type specifies how it
+   consumes the common redemption_context and challenge_digest and
+   encodes the resulting Token ([ENDORSEMENT]).  It MUST bind both
+   values into its proof, so a Token for a different Moderator or
+   issuance request cannot verify.
 
    If the Client is unable to produce a Token and IssuanceRequest, it
    aborts and drops the corresponding spend challenge that led to this
@@ -637,33 +683,45 @@ spend_context = HMAC(k, input)
    Endorsement policy for the Token's type.  It MUST reject unknown or
    unsupported types, or a Token that fails verification under every
    accepted policy of its type.  The Endorsement type defines the Token
-   encoding, Moderator binding, proof verification, and nullifier
-   computation ([ENDORSEMENT]).  The Moderator MUST use the same decoded
-   issuance_request bytes for Endorsement verification and Credential
-   issuance.  Conceptually, its processing is:
+   encoding, proof verification, and nullifier computation
+   ([ENDORSEMENT]).  The Moderator MUST derive the same
+   redemption_context and recompute challenge_digest from its configured
+   origin and the decoded issuance_request.  It MUST reject a Token
+   whose binding does not verify under those values.  The same decoded
+   request bytes MUST be used for Credential issuance.  Conceptually,
+   its processing is:
 
 policies = AcceptedPoliciesForTokenType(token, configuration.endorsements)
 if policies is empty: reject
+
+redemption_context = DeriveRedemptionContext(moderator_origin)
+challenge_digest = DeriveChallengeDigest(redemption_context, issuance_request)
+
 nullifier, replay_scope = VerifyEndorsement(
-    token, policies, moderator_origin, issuance_request)
+    token, policies, redemption_context, challenge_digest)
 if verification fails: reject
+
 issuance_key = SelectIssuanceKey(issuance_request, configuration.credential_keys)
 if issuance_key is None: reject
+
 issuance_response = IssueCredential(
     issuance_key, issuance_request, issuance_key.initial_balance)
 if issuance_response is Error: reject
+
 atomically_record_if_absent(replay_scope, nullifier)
+
 return issuance_response
 
    These operations dispatch to the selected Endorsement and Credential
    types; they do not specify a new cryptographic API.
-   AcceptedPoliciesForTokenType matches the Token's type against the
-   configured policies; VerifyEndorsement validates the Token and its
-   binding to the Moderator and issuance request under one of those
-   policies, and returns the type-defined nullifier and replay scope.
-   IssueCredential uses the selected issuance key and its published
-   initial_balance.  The Moderator MUST NOT choose a different balance
-   for an individual issuance.
+   DeriveRedemptionContext and DeriveChallengeDigest denote the two
+   MOLE-layer computations above.  AcceptedPoliciesForTokenType matches
+   the Token's type against the configured policies; VerifyEndorsement
+   validates the Token and its binding under one of those policies, and
+   returns the type-defined nullifier and replay scope.  IssueCredential
+   uses the selected issuance key and its published initial_balance.
+   The Moderator MUST NOT choose a different balance for an individual
+   issuance.
 
    The Moderator MUST reject a request if Credential issuance or
    Endorsement verification fails, or the nullifier is already recorded
@@ -1449,6 +1507,15 @@ Mole-Update: receipt=:<base64-encoded Receipt>:, refund_context=:<base64-encoded
               DOI 10.17487/RFC9111, June 2022,
               <https://www.rfc-editor.org/rfc/rfc9111>.
 
+   [I2OSP]    Moriarty, K., Ed., Kaliski, B., Jonsson, J., and A. Rusch,
+              "PKCS #1: RSA Cryptography Specifications Version 2.2",
+              RFC 8017, DOI 10.17487/RFC8017, November 2016,
+              <https://www.rfc-editor.org/rfc/rfc8017>.
+
+   [ORIGIN]   Barth, A., "The Web Origin Concept", RFC 6454,
+              DOI 10.17487/RFC6454, December 2011,
+              <https://www.rfc-editor.org/rfc/rfc6454>.
+
    [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
               Requirement Levels", BCP 14, RFC 2119,
               DOI 10.17487/RFC2119, March 1997,
@@ -1461,6 +1528,11 @@ Mole-Update: receipt=:<base64-encoded Receipt>:, refund_context=:<base64-encoded
    [RFC9651]  Nottingham, M. and P. Kamp, "Structured Field Values for
               HTTP", RFC 9651, DOI 10.17487/RFC9651, September 2024,
               <https://www.rfc-editor.org/rfc/rfc9651>.
+
+   [SHS]      Eastlake 3rd, D. and T. Hansen, "US Secure Hash Algorithms
+              (SHA and SHA-based HMAC and HKDF)", RFC 6234,
+              DOI 10.17487/RFC6234, May 2011,
+              <https://www.rfc-editor.org/rfc/rfc6234>.
 
 13.2.  Informative References
 

@@ -1419,9 +1419,9 @@ Each policy's <code>type</code> is a Privacy Pass token type registered with
 <code>Issuer-Hiding: Y</code> (<span>[<a href="#ENDORSEMENT" class="cite xref">ENDORSEMENT</a>]</span>). Clients <span class="bcp14">MUST</span> ignore policies of
 unsupported types.
 <code>issuance_context</code> is the Endorsement issuance context encoded as unpadded
-base64url; for VOLE-IHAT it <span class="bcp14">MUST</span> decode to 16 bytes. <code>presentation_limit</code>
-is the maximum number of shows of one Endorsement per Moderator context.
-for VOLE-IHAT it <span class="bcp14">MUST</span> fit in the 16-bit show-count field.
+base64url and <span class="bcp14">MUST</span> satisfy the selected Endorsement type's requirements.
+<code>presentation_limit</code> is the maximum number of shows of one Endorsement per
+Moderator context and <span class="bcp14">MUST</span> satisfy the selected type's show-count bounds.
 <code>anchors</code> is the non-empty, ordered Anchor Set for the policy. Its
 <code>public_key</code> values are unpadded base64url encodings of distinct keys of
 the specified type, and each <code>grant_url</code> is the HTTPS Endorsement grant
@@ -1525,12 +1525,12 @@ Cache-Control: max-age=86400
   "finalize_url": "https://moderator.example/finalize",
   "endorsements": [
     {
-      "type": 28692,
+      "type": &lt;registered issuer-hiding token type&gt;,
       "issuance_context": "ZXBvY2ggMjAyNi0xMC0wNg",
       "presentation_limit": 1,
       "anchors": [
         {
-          "public_key": "&lt;base64url VOLE-IHAT key&gt;",
+          "public_key": "&lt;base64url Anchor key&gt;",
           "grant_url": "https://anchor.example/request"
         }
       ]
@@ -1906,20 +1906,65 @@ risks. A Client <span class="bcp14">MUST NOT</span> proceed with an Endorsement 
 these properties.<a href="#section-6-3" class="pilcrow">¶</a></p>
 <p id="section-6-4">If the Client does not have a suitable Endorsement and has deferred handling of
 the content, the Client <span class="bcp14">MUST</span> render or return the content as usual.<a href="#section-6-4" class="pilcrow">¶</a></p>
-<p id="section-6-5">To begin issuance of a new Credential, the Client selects a supported issuance
+<p id="section-6-5">Let <code>moderator_origin</code> be the ASCII serialization of the origin of the
+Moderator configuration resource (<span>[<a href="#ORIGIN" class="cite xref">ORIGIN</a>]</span>). Both the Client and Moderator
+<span class="bcp14">MUST</span> obtain this origin from a consistent Moderator configuration, not from a
+request header or another value supplied by the peer. The Client and Moderator
+derive the 16-octet <code>redemption_context</code> for Endorsement presentation as follows:<a href="#section-6-5" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-6">
+<pre>
+redemption_context = SHA-256(
+    "MOLE-Endorsement-Redemption-Context-v1" || 0x00 ||
+    I2OSP(len(moderator_origin), 2) || moderator_origin)[0:16]
+</pre><a href="#section-6-6" class="pilcrow">¶</a>
+</div>
+<p id="section-6-7">This construction is called the <code>DeriveRedemptionContext</code> procedure.
+The Client selects <code>redemption_context</code> after the Endorsement has been issued.
+The Moderator derives the same context when verifying the Token. Both parties
+<span class="bcp14">MUST</span> use the same accepted Endorsement policy, including its ordered Anchor
+Set, issuance context, and presentation limit. These policy values <span class="bcp14">MUST NOT</span>
+be selected adaptively per Client.<a href="#section-6-7" class="pilcrow">¶</a></p>
+<p id="section-6-8">To begin issuance of a new Credential, the Client selects a supported issuance
 key (<code>"issuance": true</code>) and its <code>initial_balance</code> from the Moderator's
 <code>credential_keys</code> configuration, and a supported policy from <code>endorsements</code>
 (<a href="#moderator-configuration" class="auto internal xref">Section 3</a>). No preliminary request to the Moderator is
 needed. The Client creates an encoded Credential <code>IssuanceRequest</code> using the
-selected credential type, then presents a matching Endorsement as a Token
-using the selected Endorsement type (<span>[<a href="#ENDORSEMENT" class="cite xref">ENDORSEMENT</a>]</span>). The Token <span class="bcp14">MUST</span> be bound
-to the Moderator and the exact encoded <code>issuance_request</code> bytes according to
-the Endorsement type's presentation rules. The Client <span class="bcp14">MUST</span> send those same
-bytes in the POST below.<a href="#section-6-5" class="pilcrow">¶</a></p>
-<p id="section-6-6">If the Client is unable to produce a Token and IssuanceRequest, it aborts
+selected credential type before presenting a matching Endorsement as a Token.
+Let <code>issuance_request</code> be the exact encoded <code>IssuanceRequest</code> bytes, before
+base64url encoding into the issuance POST. Both parties compute the 32-octet
+<code>challenge_digest</code> from <code>redemption_context</code> and those bytes, as shown below.<a href="#section-6-8" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-9">
+<pre>
+challenge_digest = SHA-256(
+    "MOLE-Redemption-Issuance-v1" || 0x00 ||
+    redemption_context ||
+    I2OSP(len(issuance_request), 4) || issuance_request)
+</pre><a href="#section-6-9" class="pilcrow">¶</a>
+</div>
+<p id="section-6-10">This construction is called the <code>DeriveChallengeDigest</code> procedure.
+The quoted labels are fixed ASCII bytes; <code>0x00</code> is one zero octet, and
+<code>I2OSP</code> (<span>[<a href="#I2OSP" class="cite xref">I2OSP</a>]</span>) encodes lengths in network byte order. The Client <span class="bcp14">MUST</span>
+reject lengths that cannot be encoded at the indicated widths. SHA-256 is
+defined in <span>[<a href="#SHS" class="cite xref">SHS</a>]</span>. Both parties <span class="bcp14">MUST NOT</span> substitute a reserialized request or
+the surrounding JSON for the exact <code>issuance_request</code> bytes. The Client <span class="bcp14">MUST</span>
+send the same encoded bytes in the POST below.<a href="#section-6-10" class="pilcrow">¶</a></p>
+<p id="section-6-11">The Client then creates the Token with the selected Endorsement type using the
+derived values (omitting configuration lookup):<a href="#section-6-11" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-12">
+<pre>
+token = PresentEndorsement(
+    endorsement, policy, redemption_context, challenge_digest, show_index, rng)
+</pre><a href="#section-6-12" class="pilcrow">¶</a>
+</div>
+<p id="section-6-13"><code>PresentEndorsement</code> is an abstract operation dispatched to the Endorsement
+type, not a cryptographic API. The type specifies how it consumes the common
+<code>redemption_context</code> and <code>challenge_digest</code> and encodes the resulting Token
+(<span>[<a href="#ENDORSEMENT" class="cite xref">ENDORSEMENT</a>]</span>). It <span class="bcp14">MUST</span> bind both values into its proof, so a Token for a
+different Moderator or issuance request cannot verify.<a href="#section-6-13" class="pilcrow">¶</a></p>
+<p id="section-6-14">If the Client is unable to produce a Token and IssuanceRequest, it aborts
 and drops the corresponding spend challenge that led to this issuance flow.
-Otherwise, it provides these to the moderator in the issuance request, like so:<a href="#section-6-6" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-6-7">
+Otherwise, it provides these to the moderator in the issuance request, like so:<a href="#section-6-14" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-15">
 <pre>
 POST /issue HTTP/1.1
 Host: moderator.example
@@ -1929,40 +1974,51 @@ Content-Type: application/json
   "token": &lt;base64url-encoded Token&gt;,
   "issuance_request": &lt;base64url-encoded of IssuanceRequest&gt;
 }
-</pre><a href="#section-6-7" class="pilcrow">¶</a>
+</pre><a href="#section-6-15" class="pilcrow">¶</a>
 </div>
-<p id="section-6-8">The Moderator decodes both fields and identifies an accepted Endorsement
+<p id="section-6-16">The Moderator decodes both fields and identifies an accepted Endorsement
 policy for the Token's type. It <span class="bcp14">MUST</span> reject unknown or unsupported types, or a
 Token that fails verification under every accepted policy of its type. The
-Endorsement type defines the Token encoding, Moderator binding, proof
-verification, and nullifier computation (<span>[<a href="#ENDORSEMENT" class="cite xref">ENDORSEMENT</a>]</span>). The Moderator <span class="bcp14">MUST</span>
-use the same decoded <code>issuance_request</code> bytes for Endorsement verification and
-Credential issuance. Conceptually, its processing is:<a href="#section-6-8" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-6-9">
+Endorsement type defines the Token encoding, proof verification, and nullifier
+computation (<span>[<a href="#ENDORSEMENT" class="cite xref">ENDORSEMENT</a>]</span>). The Moderator <span class="bcp14">MUST</span> derive the same
+<code>redemption_context</code> and recompute <code>challenge_digest</code> from its configured
+origin and the decoded <code>issuance_request</code>. It <span class="bcp14">MUST</span> reject a Token whose
+binding does not verify under those values. The same decoded request bytes
+<span class="bcp14">MUST</span> be used for Credential issuance. Conceptually, its processing is:<a href="#section-6-16" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-17">
 <pre>
 policies = AcceptedPoliciesForTokenType(token, configuration.endorsements)
 if policies is empty: reject
+
+redemption_context = DeriveRedemptionContext(moderator_origin)
+challenge_digest = DeriveChallengeDigest(redemption_context, issuance_request)
+
 nullifier, replay_scope = VerifyEndorsement(
-    token, policies, moderator_origin, issuance_request)
+    token, policies, redemption_context, challenge_digest)
 if verification fails: reject
+
 issuance_key = SelectIssuanceKey(issuance_request, configuration.credential_keys)
 if issuance_key is None: reject
+
 issuance_response = IssueCredential(
     issuance_key, issuance_request, issuance_key.initial_balance)
 if issuance_response is Error: reject
+
 atomically_record_if_absent(replay_scope, nullifier)
+
 return issuance_response
-</pre><a href="#section-6-9" class="pilcrow">¶</a>
+</pre><a href="#section-6-17" class="pilcrow">¶</a>
 </div>
-<p id="section-6-10">These operations dispatch to the selected Endorsement and Credential types;
-they do not specify a new cryptographic API. <code>AcceptedPoliciesForTokenType</code>
-matches the Token's type against the configured policies; <code>VerifyEndorsement</code>
-validates the Token and its binding to the Moderator and issuance request under
-one of those policies, and returns the type-defined nullifier and replay scope.
+<p id="section-6-18">These operations dispatch to the selected Endorsement and Credential types;
+they do not specify a new cryptographic API. <code>DeriveRedemptionContext</code> and
+<code>DeriveChallengeDigest</code> denote the two MOLE-layer computations above.
+<code>AcceptedPoliciesForTokenType</code> matches the Token's type against the configured
+policies; <code>VerifyEndorsement</code> validates the Token and its binding under one of
+those policies, and returns the type-defined nullifier and replay scope.
 <code>IssueCredential</code> uses the selected issuance key and its published
 <code>initial_balance</code>. The Moderator <span class="bcp14">MUST NOT</span> choose a different balance for an
-individual issuance.<a href="#section-6-10" class="pilcrow">¶</a></p>
-<p id="section-6-11">The Moderator <span class="bcp14">MUST</span> reject a request if Credential issuance or Endorsement
+individual issuance.<a href="#section-6-18" class="pilcrow">¶</a></p>
+<p id="section-6-19">The Moderator <span class="bcp14">MUST</span> reject a request if Credential issuance or Endorsement
 verification fails, or the nullifier is already recorded in its replay scope.
 The nullifier store <span class="bcp14">MUST</span> cover every accepted policy sharing that replay scope,
 including policies with different Anchor Sets, and retain each nullifier while
@@ -1972,14 +2028,14 @@ verified nullifier only when it can issue the Credential, and <span class="bcp14
 implementation <span class="bcp14">MAY</span> validate a Credential issuance request before verifying an
 Endorsement, so that a malformed request does not consume an Endorsement.
 Replacing the Credential issuance request without generating a new, valid Token
-for it makes Endorsement verification fail.<a href="#section-6-11" class="pilcrow">¶</a></p>
-<p id="section-6-12">If verification fails, the Moderator <span class="bcp14">MUST</span> return an HTTP 422 (Unprocessable
+for it makes Endorsement verification fail.<a href="#section-6-19" class="pilcrow">¶</a></p>
+<p id="section-6-20">If verification fails, the Moderator <span class="bcp14">MUST</span> return an HTTP 422 (Unprocessable
 Content) error to the Client. Otherwise, if the Moderator is willing to produce
-a credential for the Client, it returns the <code>issuance_response</code> computed above.<a href="#section-6-12" class="pilcrow">¶</a></p>
-<p id="section-6-13">The Moderator generates an HTTP response with status code 200 whose content
+a credential for the Client, it returns the <code>issuance_response</code> computed above.<a href="#section-6-20" class="pilcrow">¶</a></p>
+<p id="section-6-21">The Moderator generates an HTTP response with status code 200 whose content
 consists of IssuanceResponse, with the content type set as
-"application/mole-issuance-response".<a href="#section-6-13" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-6-14">
+"application/mole-issuance-response".<a href="#section-6-21" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6-22">
 <pre>
 HTTP/1.1 200
 Cache-Control: no-store
@@ -1987,16 +2043,16 @@ Content-Type: application/mole-issuance-response
 Content-Length: &lt;Length of IssuanceResponse&gt;
 
 &lt;bytes of IssuanceResponse&gt;
-</pre><a href="#section-6-14" class="pilcrow">¶</a>
+</pre><a href="#section-6-22" class="pilcrow">¶</a>
 </div>
-<p id="section-6-15">If issuance fails, the Client <span class="bcp14">MUST</span> render or return the content of the initial
+<p id="section-6-23">If issuance fails, the Client <span class="bcp14">MUST</span> render or return the content of the initial
 response from the Relying Party if it had been deferred. Otherwise, the Client
 finalizes the <code>IssuanceResponse</code> according to the selected Credential type.
 If finalization succeeds, the Client <span class="bcp14">MUST</span> check that the resulting Credential's
 balance equals the selected issuance key's published <code>initial_balance</code>. If it
 matches, the Client stores the new Credential and begins the presentation flow
 as described in <a href="#presentation" class="auto internal xref">Section 7</a>. If finalization fails or the balance differs,
-the Client discards the pending state and the resulting Credential, if any.<a href="#section-6-15" class="pilcrow">¶</a></p>
+the Client discards the pending state and the resulting Credential, if any.<a href="#section-6-23" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="presentation">
@@ -3233,6 +3289,14 @@ registered in the Privacy Pass Token Types registry (<span>[<a href="#ENDORSEMEN
         <dd>
 <span class="refAuthor">Fielding, R., Ed.</span>, <span class="refAuthor">Nottingham, M., Ed.</span>, and <span class="refAuthor">J. Reschke, Ed.</span>, <span class="refTitle">"HTTP Caching"</span>, <span class="seriesInfo">STD 98</span>, <span class="seriesInfo">RFC 9111</span>, <span class="seriesInfo">DOI 10.17487/RFC9111</span>, <time datetime="2022-06" class="refDate">June 2022</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc9111">https://www.rfc-editor.org/rfc/rfc9111</a>&gt;</span>. </dd>
 <dd class="break"></dd>
+<dt id="I2OSP">[I2OSP]</dt>
+        <dd>
+<span class="refAuthor">Moriarty, K., Ed.</span>, <span class="refAuthor">Kaliski, B.</span>, <span class="refAuthor">Jonsson, J.</span>, and <span class="refAuthor">A. Rusch</span>, <span class="refTitle">"PKCS #1: RSA Cryptography Specifications Version 2.2"</span>, <span class="seriesInfo">RFC 8017</span>, <span class="seriesInfo">DOI 10.17487/RFC8017</span>, <time datetime="2016-11" class="refDate">November 2016</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc8017">https://www.rfc-editor.org/rfc/rfc8017</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="ORIGIN">[ORIGIN]</dt>
+        <dd>
+<span class="refAuthor">Barth, A.</span>, <span class="refTitle">"The Web Origin Concept"</span>, <span class="seriesInfo">RFC 6454</span>, <span class="seriesInfo">DOI 10.17487/RFC6454</span>, <time datetime="2011-12" class="refDate">December 2011</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc6454">https://www.rfc-editor.org/rfc/rfc6454</a>&gt;</span>. </dd>
+<dd class="break"></dd>
 <dt id="RFC2119">[RFC2119]</dt>
         <dd>
 <span class="refAuthor">Bradner, S.</span>, <span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <span class="seriesInfo">DOI 10.17487/RFC2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc2119">https://www.rfc-editor.org/rfc/rfc2119</a>&gt;</span>. </dd>
@@ -3242,8 +3306,12 @@ registered in the Privacy Pass Token Types registry (<span>[<a href="#ENDORSEMEN
 <span class="refAuthor">Leiba, B.</span>, <span class="refTitle">"Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 8174</span>, <span class="seriesInfo">DOI 10.17487/RFC8174</span>, <time datetime="2017-05" class="refDate">May 2017</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc8174">https://www.rfc-editor.org/rfc/rfc8174</a>&gt;</span>. </dd>
 <dd class="break"></dd>
 <dt id="RFC9651">[RFC9651]</dt>
-      <dd>
+        <dd>
 <span class="refAuthor">Nottingham, M.</span> and <span class="refAuthor">P. Kamp</span>, <span class="refTitle">"Structured Field Values for HTTP"</span>, <span class="seriesInfo">RFC 9651</span>, <span class="seriesInfo">DOI 10.17487/RFC9651</span>, <time datetime="2024-09" class="refDate">September 2024</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc9651">https://www.rfc-editor.org/rfc/rfc9651</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="SHS">[SHS]</dt>
+      <dd>
+<span class="refAuthor">Eastlake 3rd, D.</span> and <span class="refAuthor">T. Hansen</span>, <span class="refTitle">"US Secure Hash Algorithms (SHA and SHA-based HMAC and HKDF)"</span>, <span class="seriesInfo">RFC 6234</span>, <span class="seriesInfo">DOI 10.17487/RFC6234</span>, <time datetime="2011-05" class="refDate">May 2011</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc6234">https://www.rfc-editor.org/rfc/rfc6234</a>&gt;</span>. </dd>
 <dd class="break"></dd>
 </dl>
 </section>
