@@ -419,7 +419,7 @@ or fails):
 let endorsement = pending.finalize_issue(&pk, &encoded_response);
 ~~~
 
-### Presentation {#endorsement-presentation}
+## Presentation {#vole-ihat-presentation}
 
 VOLE-IHAT Endorsement presentation MUST be issuer-hiding across the Moderator's
 Anchor Set ({{ARCHITECTURE}}): the Client proves in zero knowledge that one of
@@ -507,7 +507,7 @@ replay check and Credential issuance are specified in {{MODERATOR}}.
 TODO: Specify the Longfellow Endorsement protocol, including its presentation
 proof and nullifier verification.
 
-> Previous work include https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01#name-longfellow and <longfellow-by-cjpatton>
+> Previous work includes https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01#name-longfellow and `longfellow-by-cjpatton`.
 
 # Privacy Considerations {#privacy-considerations}
 
