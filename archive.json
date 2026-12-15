@@ -1,6 +1,6 @@
 {
   "magic": "E!vIA5L86J2I",
-  "timestamp": "2026-12-13T12:21:46.442228+00:00",
+  "timestamp": "2026-12-15T18:55:56.261342+00:00",
   "repo": "Moderation-of-unLinkable-Endorsements/internet-drafts",
   "labels": [
     {
@@ -44,11 +44,6 @@
       "color": "91fe08"
     },
     {
-      "name": "protocols",
-      "description": "",
-      "color": "870ff9"
-    },
-    {
       "name": "wire breaking",
       "description": null,
       "color": "aaaaaa"
@@ -57,6 +52,16 @@
       "name": "pact-biweekly-agenda",
       "description": "To be brought up at PACT Biweekly",
       "color": "e135e7"
+    },
+    {
+      "name": "endorsement",
+      "description": "",
+      "color": "12087a"
+    },
+    {
+      "name": "moderator",
+      "description": "",
+      "color": "b12941"
     }
   ],
   "issues": [
@@ -291,17 +296,15 @@
       "id": "I_kwDOSX6krs8AAAABH4BOOw",
       "title": "Should moderator identity be included in the nullifier",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/28",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "ekr",
       "authorAssociation": "NONE",
       "assignees": [],
-      "labels": [
-        "protocols"
-      ],
+      "labels": [],
       "body": "I've been reviewing the Longfellow mechanism (Section 4.2 of -protocol) and it seems like the nullifier just includes the epoch. As I've discussed with a few of you for Webbotauth, I think it's going to be desirable to sometimes use the same Endorsement with multiple Moderators, because we're leaning less on scarcity and more on the validation of the client. If I'm reading the description correctly, this will currently result in linkability. I think this can be readily addressed by including the identity of the Moderator in the computation of the nullifier, along with the epoch. Presumably we could have both Endorsements that allow this and forbid it, as desired.\n\n\n\n\n",
       "createdAt": "2026-07-06T22:10:42Z",
-      "updatedAt": "2026-07-14T21:32:20Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-15T16:26:03Z",
+      "closedAt": "2026-12-15T16:26:03Z",
       "comments": [
         {
           "author": "thibmeu",
@@ -316,6 +319,13 @@
           "body": "IHAT is fundamentally a one time token, and complicated by its support for issuer-hiding, which I don't think WebBotAuth needs. The tradeoffs with MOLE are a bit different, even if both could use similar looking ideas.",
           "createdAt": "2026-07-14T21:32:20Z",
           "updatedAt": "2026-07-14T21:32:20Z"
+        },
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "VOLE-IHAT is going to be a multishow endorsement, similar to what Longfellow provided. The moderator identity is going now part of the presentation. I suspect it'll be much better suited to anonymous bot authentication.\n\nI'll suggest changes there when I have time @ekr ",
+          "createdAt": "2026-12-15T16:25:37Z",
+          "updatedAt": "2026-12-15T16:26:00Z"
         }
       ]
     },
@@ -333,9 +343,17 @@
       ],
       "body": "* Add it to our terminology list \n* Clarify that's it's scoped to linkable interactions (e.g. because they happen in the same TLS connection, or share cookies, or other identities) ",
       "createdAt": "2026-07-07T14:25:40Z",
-      "updatedAt": "2026-07-08T07:39:21Z",
+      "updatedAt": "2026-12-15T16:29:39Z",
       "closedAt": null,
-      "comments": []
+      "comments": [
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "There's been some work by @cjpatton and @SamuelSchlesinger here for the crypto drafts. I think bringing some of their text once it's down is the best course of action",
+          "createdAt": "2026-12-15T16:29:39Z",
+          "updatedAt": "2026-12-15T16:29:39Z"
+        }
+      ]
     },
     {
       "number": 30,
@@ -426,7 +444,7 @@
       "id": "I_kwDOSX6krs8AAAABIDahPg",
       "title": "Define `request_context` for http-transport",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/33",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "thibmeu",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
@@ -435,14 +453,22 @@
       ],
       "body": "This is left as a future work as it relies on #29 among others.",
       "createdAt": "2026-07-08T07:44:57Z",
-      "updatedAt": "2026-07-08T07:44:57Z",
-      "closedAt": null,
-      "comments": []
+      "updatedAt": "2026-12-15T16:29:59Z",
+      "closedAt": "2026-12-15T16:29:59Z",
+      "comments": [
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "won't do as we have moved to moderator/endorsement drafts split. We are defining context there",
+          "createdAt": "2026-12-15T16:29:59Z",
+          "updatedAt": "2026-12-15T16:29:59Z"
+        }
+      ]
     },
     {
       "number": 34,
       "id": "I_kwDOSX6krs8AAAABIDbGbQ",
-      "title": "Consideration for header size in http-transport",
+      "title": "Consideration for header size for endorsement and moderator protocols",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/34",
       "state": "OPEN",
       "author": "thibmeu",
@@ -453,7 +479,7 @@
       ],
       "body": "HTTP transport leverages HTTP header fields. There might be denployment constraints on their size, for most of the flows (redeem&issue, presentation&update)\n\nWe have to add considerations around that",
       "createdAt": "2026-07-08T07:46:13Z",
-      "updatedAt": "2026-10-22T22:25:25Z",
+      "updatedAt": "2026-12-15T15:37:54Z",
       "closedAt": null,
       "comments": [
         {
@@ -465,7 +491,7 @@
         },
         {
           "author": "ekovac",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "body": "At L=8 (so, 256 distinct states, which might be overkill) a presentation is going to be 1.9K after b64 encoding. That's a bit heavy, but I'm not sure what the 99.9%th percentile header size is for complicated enterprise deployments, so that might be OK?",
           "createdAt": "2026-10-22T16:19:49Z",
           "updatedAt": "2026-10-22T16:19:49Z"
@@ -479,10 +505,17 @@
         },
         {
           "author": "ekovac",
-          "authorAssociation": "NONE",
+          "authorAssociation": "CONTRIBUTOR",
           "body": "Right. It'll definitely need a session-like mechanism (see #151 for a pass at this) but if this gets much bigger than 2K or so we might have to scrap using headers to carry the challenge information at all, even once or twice per exchange, and switch to using request bodies. Which is a bit of a bummer, since it means we'll need significantly more parallel requests alongside the actual application traffic.",
           "createdAt": "2026-10-22T22:25:25Z",
           "updatedAt": "2026-10-22T22:25:25Z"
+        },
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Renaming the issue. It seems the direction we are moving towards is to use POST within request. There were some start of consideration written in https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/212/changes#r4931615848 that i'm copy pasting below for reflection\n\n1. Deployments with HTTP/2 and HTTP/3 can negotate higher field size with SETTINGS_MAX_HEADER_LIST_SIZE and SETTINGS_MAX_FIELD_SECTION_SIZE\n2. Deployments could use [Binary Headers](https://projects.mnot.net/I-D/draft-nottingham-binary-structured-headers.html) and save base64 encoding\n3. Deployment could use [Binary HTTP](https://www.rfc-editor.org/rfc/rfc9292)\n4. We could have a protocol that uses POST along with session continuity (cookie, tls session, etc)",
+          "createdAt": "2026-12-15T15:37:54Z",
+          "updatedAt": "2026-12-15T15:37:54Z"
         }
       ]
     },
@@ -491,17 +524,15 @@
       "id": "I_kwDOSX6krs8AAAABIDbjsg",
       "title": "Key rotation and discovery",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/35",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "thibmeu",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [
-        "protocols"
-      ],
+      "labels": [],
       "body": "Left as a TODO for now in the protocols draft.\n\nThis would be informed by deployment considerations. Might even be left as out-of-scope, but with clear motivations.",
       "createdAt": "2026-07-08T07:47:20Z",
-      "updatedAt": "2026-08-26T08:21:48Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-15T16:24:20Z",
+      "closedAt": "2026-12-15T16:24:19Z",
       "comments": [
         {
           "author": "thibmeu",
@@ -509,6 +540,13 @@
           "body": "There's been some changes in #62. No clear consideration and decision has been made here. I suspect that it'd also be informed by how clients and moderator will consume this, such as the web api designed by @dennisjackson ",
           "createdAt": "2026-08-26T08:21:48Z",
           "updatedAt": "2026-08-26T08:21:48Z"
+        },
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Probably relates to #217 #218 \n\nGiven we don't have a protocol draft though, I'm closing and we can reopen a new one that's dedicated",
+          "createdAt": "2026-12-15T16:24:20Z",
+          "updatedAt": "2026-12-15T16:24:20Z"
         }
       ]
     },
@@ -647,18 +685,17 @@
       "id": "I_kwDOSX6krs8AAAABMLFMCQ",
       "title": "Multishow IHAT",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/45",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "cjpatton",
       "authorAssociation": "COLLABORATOR",
       "assignees": [],
       "labels": [
-        "crypto",
-        "protocols"
+        "crypto"
       ],
       "body": "Right now IHAT has roughly the following syntax:\n\n* Issuance: `Client(ctx_red, ctx_iss, pkA) <--> Anchor(ctx_iss, skA)` That is, the client and anchor agree on the anchor's key and issuance context (client keeps the redemption context secret) and interact over some number of moves (2-3).\n* Redemption: `Client(ctx_red, ctx_iss, anchor_set) <--> Moderator(ctx_red, ctx_iss, anchor_set)` Client and moderator agree on the issuance and redemption context and the anchor set. The client sends an endorsement covered by the anchor set.\n\nEach IHAT token can be used just once. In some situations, it may be useful to instead be able to present the same token once (or perhaps multiple times) to many Moderators. Something like this:\n\n* Issuance: `Client(ctx_iss, pkA) <--> Anchor(ctx_iss, skA)` Same as above, except `ctx_red` isn't determined until redemption time.\n* Redemption: `Client(ctx_red, ctx_iss, anchor_set) <--> Moderator(ctx_red, ctx_iss, anchor_set)` Same as above. \n\nWe know roughly how to do this with both Longfellow and Moussaka. In both cases, the solution involves adding an additional hash to the circuit that's used as a PRF applied to the redemption context (and perhaps presentation count, as in ARC). We can do the same thing for plain IHAT as well, but it would use the non-PQ-private trick in ARC.\n\n\n\n\n",
       "createdAt": "2026-08-10T15:49:29Z",
-      "updatedAt": "2026-10-16T20:55:07Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-15T16:23:31Z",
+      "closedAt": "2026-12-15T16:23:31Z",
       "comments": [
         {
           "author": "wbl",
@@ -708,6 +745,13 @@
           "body": "Support for late binding in Moussaka: https://github.com/cloudflareresearch/vole-mole/pull/63",
           "createdAt": "2026-10-16T20:55:07Z",
           "updatedAt": "2026-10-16T20:55:07Z"
+        },
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "It seems that this is now resolved given VOLE-IHAT has late binding. I'm closing",
+          "createdAt": "2026-12-15T16:23:30Z",
+          "updatedAt": "2026-12-15T16:23:30Z"
         }
       ]
     },
@@ -716,17 +760,15 @@
       "id": "I_kwDOSX6krs8AAAABNQNwZw",
       "title": "Endorsement request and response should indicate the round number",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/52",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "cjpatton",
       "authorAssociation": "COLLABORATOR",
       "assignees": [],
-      "labels": [
-        "protocols"
-      ],
+      "labels": [],
       "body": "Endorsement issuance has multiple rounds depending on the endorsement type: Moussaka has one, while IHAT has two. I think EndorsementRequest and EndorsementResponse ought to have a field (following the token type) indicating the round round number. Otherwise we have to deal with this at the crypto layer, which somewhat complicates code design since we'd have to plumb the Anchor's protocol state through the protocol layer.",
       "createdAt": "2026-08-18T17:13:26Z",
-      "updatedAt": "2026-10-16T20:51:31Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-15T16:26:35Z",
+      "closedAt": "2026-12-15T16:26:35Z",
       "comments": [
         {
           "author": "thibmeu",
@@ -741,6 +783,13 @@
           "body": "the multiplicity of round and their heterogeneity is still somthing to consider. the generic wrapper around endorsementrequest and response are gone though, in favor of type specific parameter. this should help",
           "createdAt": "2026-10-16T20:51:31Z",
           "updatedAt": "2026-10-16T20:51:31Z"
+        },
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "VOLE-IHAT does not have this issue, nor will Longfellow. Closing",
+          "createdAt": "2026-12-15T16:26:35Z",
+          "updatedAt": "2026-12-15T16:26:35Z"
         }
       ]
     },
@@ -929,18 +978,18 @@
     {
       "number": 107,
       "id": "I_kwDOSX6krs8AAAABV-xnoA",
-      "title": "protocols: need grease",
+      "title": "moderator: need grease",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/107",
       "state": "OPEN",
       "author": "wbl",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [
-        "protocols"
+        "moderator"
       ],
       "body": "A moderator never sees a credential it didn't issue, unless I'm mistaken, so there is no need to grease that leg.",
       "createdAt": "2026-10-08T22:56:29Z",
-      "updatedAt": "2026-10-15T00:31:51Z",
+      "updatedAt": "2026-12-15T16:22:16Z",
       "closedAt": null,
       "comments": [
         {
@@ -949,6 +998,13 @@
           "body": "a misconfigured client may request a credential that is not in the moderator advertised set. not sure this should be in scope, but that would incentivise the moderator to parse the type of the requested endorsement rather than hardcoding it imo",
           "createdAt": "2026-10-15T00:31:51Z",
           "updatedAt": "2026-10-15T00:31:51Z"
+        },
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "We had some comments about GREASE from @aurel-fr\n\n1. It wasn\u2019t obvious to me that 0x?A?A meant there were only 16 values for greasing. My first implementation allowed the two ? digits to differ, so 256 possible combos. I saw later that 9.2.3 clarifies it.\n2. There might be some ambiguity on how to handle unknown types/greased values. If a client greases on purpose, it must still be given the opportunity to retry with the right credential, so my client needs to get a 401 back with a new challenge. I don\u2019t think this is explicit in the spec. If my client gets a generic 400, it cannot know it\u2019s good to retry.\n3. Given this costs the client a round trip, I will lower the probability in prod to something like 1/100, or something smarter, like greasing the first time the client interacts with a given Moderator as a check.\n\nFor the moderator draft, we'll need to ensure the story is better. I'm renaming this issue to better characterise this.\n\nfyi @chris-wood @ekovac ",
+          "createdAt": "2026-12-15T16:22:02Z",
+          "updatedAt": "2026-12-15T16:22:02Z"
         }
       ]
     },
@@ -957,17 +1013,15 @@
       "id": "I_kwDOSX6krs8AAAABV-0fEA",
       "title": "protocols: too much from each protocol",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/108",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "wbl",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [
-        "protocols"
-      ],
+      "labels": [],
       "body": "It seems that we repeat a bunch of information from the individual protocol documents describing configuration information needed. IMHO this should be kicked into the protocol document itself or a registry, since otherwise adding a new protocol ends up with a messy standards action that counts as an update, and we're specifying the same info twice.\n\nLess normatively there is I think a tad to much description and comparison of the protocols, some of which I'm not sure is accurate. For ACT we end up repeating data structure definitions from that draft.",
       "createdAt": "2026-10-08T23:01:33Z",
-      "updatedAt": "2026-10-15T00:30:04Z",
-      "closedAt": null,
+      "updatedAt": "2026-12-15T16:22:57Z",
+      "closedAt": "2026-12-15T16:22:57Z",
       "comments": [
         {
           "author": "thibmeu",
@@ -975,6 +1029,13 @@
           "body": "there are some simplification in the stack of PRs https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/138. happy to have your eyes. there are likely some more simplification, but then changes start to be quite large",
           "createdAt": "2026-10-15T00:30:04Z",
           "updatedAt": "2026-10-15T00:30:04Z"
+        },
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "the split with crypto/protocols being near complete, I'm closing this. It makes each easier to reach and more self contained and e2e",
+          "createdAt": "2026-12-15T16:22:57Z",
+          "updatedAt": "2026-12-15T16:22:57Z"
         }
       ]
     },
@@ -1016,72 +1077,96 @@
       "id": "I_kwDOSX6krs8AAAABXe4LxQ",
       "title": "protocols: One nullifier store wording",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/140",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "thibmeu",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [
-        "protocols"
-      ],
+      "labels": [],
       "body": "Deferred from #138.\n\nACT requires all servers accepting the same key and credential context to share one atomic nullifier store.\n\nI feel we could clarify that this requires coordinated atomic replay protection across those servers, rather than a single physical store? The acceptance scope may be local or distributed. This is a wording clarification, not a relaxation of replay protection.",
       "createdAt": "2026-10-15T17:25:56Z",
-      "updatedAt": "2026-10-15T17:25:56Z",
-      "closedAt": null,
-      "comments": []
+      "updatedAt": "2026-12-15T16:19:19Z",
+      "closedAt": "2026-12-15T16:19:19Z",
+      "comments": [
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Late binding will help us here, even though there are to be more discussion on the moderator side.\n\nClosing. fyi @chris-wood @ekovac as this will be part of the moderator draft down the line",
+          "createdAt": "2026-12-15T16:19:19Z",
+          "updatedAt": "2026-12-15T16:19:19Z"
+        }
+      ]
     },
     {
       "number": 143,
       "id": "I_kwDOSX6krs8AAAABXizADQ",
       "title": "protocols: Include Ratatouille and Moussaka",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/143",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "thibmeu",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [
-        "protocols"
-      ],
+      "labels": [],
       "body": "Protocols provides the current binding between the crypto and protocol primitive. If we want to start experimenting with Ratatouille or Moussaka, that's where this would go.\n\nSpecifically, with Moussaka (\"PQ ACT\"), it seems that performance sem compelling, despite a massive increase in size.\n\nThe alternative is to start a new draft \"pq-protocol\" which would register ratatouille in the endorsement registry and moussaka in the credential registry. It seems slightly too much overhead for now.\n\n@cjpatton ",
       "createdAt": "2026-10-15T22:32:29Z",
-      "updatedAt": "2026-10-15T22:32:29Z",
-      "closedAt": null,
-      "comments": []
+      "updatedAt": "2026-12-15T16:18:15Z",
+      "closedAt": "2026-12-15T16:18:15Z",
+      "comments": [
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "this has been done in the migration towards vole-ihat/vole-act",
+          "createdAt": "2026-12-15T16:18:15Z",
+          "updatedAt": "2026-12-15T16:18:15Z"
+        }
+      ]
     },
     {
       "number": 144,
       "id": "I_kwDOSX6krs8AAAABXi1JSQ",
       "title": "protocols: limit the protocol draft to endorsement and credentials that are going to be used",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/144",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "thibmeu",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [
-        "protocols"
-      ],
+      "labels": [],
       "body": "Similar to how we've removed budget privacy pass, it seems interesting to reconsider the list of endorsement/credentials we want the protocol draft to provide.\n\nThe current candidates would be\n\nEndorsement\n0. no endorsement\n1. ec ihat (rollatini)\n2. longfellow ihat circuit\n3. pq ihat (ratatouille)\n\nCredentials\n1. act\n2. Reverse flow privacy pass\n3. pq act (moussaka)\n\nAt least EC IHAT and ACT are going to see use. Possibly PQ ACT would be included per #143\n\nDoing this work would help with #108 raised by @wbl, even though that's going to possibly be recurrent work",
       "createdAt": "2026-10-15T22:35:44Z",
-      "updatedAt": "2026-10-15T22:36:39Z",
-      "closedAt": null,
-      "comments": []
+      "updatedAt": "2026-12-15T16:17:38Z",
+      "closedAt": "2026-12-15T16:17:38Z",
+      "comments": [
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "done as part of the split",
+          "createdAt": "2026-12-15T16:17:38Z",
+          "updatedAt": "2026-12-15T16:17:38Z"
+        }
+      ]
     },
     {
       "number": 147,
       "id": "I_kwDOSX6krs8AAAABY4AmVA",
       "title": "protocols: Remove/Unwrap `ModeratorChallenge`",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/147",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "thibmeu",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [
-        "protocols"
-      ],
+      "labels": [],
       "body": "We made some changes in HTTP draft such that the type is carried by the authentication parameter name `-T` (e.g. `-0001`). This removes the need to have a `ModeratorChallenge` with a type prefix\n\nPointed out by @chris-wood",
       "createdAt": "2026-10-21T16:20:03Z",
-      "updatedAt": "2026-10-21T16:20:03Z",
-      "closedAt": null,
-      "comments": []
+      "updatedAt": "2026-12-14T20:09:55Z",
+      "closedAt": "2026-12-14T20:09:55Z",
+      "comments": [
+        {
+          "author": "ekovac",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "This was closed by #164 ",
+          "createdAt": "2026-12-14T20:09:55Z",
+          "updatedAt": "2026-12-14T20:09:55Z"
+        }
+      ]
     },
     {
       "number": 148,
@@ -1152,12 +1237,10 @@
       "author": "SamuelSchlesinger",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
-      "labels": [
-        "protocols"
-      ],
+      "labels": [],
       "body": "In order to ensure that everyone is conveying the same information to Moderators, we should ensure that Moderators commit to the amount that clients are supposed to spend for each particular resource.",
       "createdAt": "2026-10-21T18:25:34Z",
-      "updatedAt": "2026-10-26T20:28:28Z",
+      "updatedAt": "2026-12-15T16:28:26Z",
       "closedAt": null,
       "comments": [
         {
@@ -1516,19 +1599,26 @@
       "id": "I_kwDOSX6krs8AAAABcxvDIg",
       "title": "Specify early/late binding in the protocols",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/182",
-      "state": "OPEN",
+      "state": "CLOSED",
       "author": "thibmeu",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [
-        "crypto",
-        "protocols"
+        "crypto"
       ],
       "body": "At the moment, the client-provided redemption context is a fixed string. For instance, EC-IHAT uses MOLE-EC-IHAT-ctx_red-v1 per [section 4.4 of the draft](https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01#section-4.4.1).\n\nHaving one global redemption context seems limiting. A malicious client can redeem the same endorsement at multiple moderators. Each moderator can detect reuse locally, but without coordinating (which is undesirable), they cannot enforce global single use. The same nullifier also allows moderators to link these redemptions.\n\nTherefore, we would like the endorsement to be bound to a moderator context. Think the moderator domain for instance. The goal would be to allow a specific number of redemptions per moderator, without coordination or cross-moderator linkability.\n\nThere are two options to do this:\n\n1. If the client knows the moderator domain ahead of time, it can add it at endorsement grant time. This is an **early binding**.\n2. If the client does not yet know the moderator (because that's something that happens later in the flow), it can add it at redemption time. This is a **late binding**.\n\nEarly binding is ill-fitted for the architecture, as it creates an assumption that the client knows the moderator ahead of time. It may work for a stable and limited number of moderators known in advance (think PST with [3 issuers](https://github.com/GoogleChrome/private-tokens/blob/main/pst-issuers.json)). If the anchor wanted to grant enough endorsements for each moderator, it would need to know that number somehow, and a malicious client could still get all its endorsements for one moderator.\n\nLate binding is what we should aim for I think. It allows an anchor to issue a specific number of endorsements per client, and provide each moderator a guarantee about the number of redemptions that client can make there. This requires a moderator-specific nullifier derived from an endorsement-bound secret, with a proof that the derivation is correct. This could be a moderator domain for instance. Each moderator can then detect reuse independently.\n\nSimilar to [ARC](https://datatracker.ietf.org/doc/draft-ietf-privacypass-arc-protocol/), there are ways we could use that so each moderator defines a presentation limit, but that's fancier. Longfellow provides late binding, and VOLE-IHAT could be extended to provide it (#181). EC-IHAT does not support it as currently specified.\n\nWe should specify these binding options in the protocols, how the moderator context is constructed, and the guarantees each protocol provides.\n\nRelates to #45 #181",
       "createdAt": "2026-11-05T15:24:53Z",
-      "updatedAt": "2026-11-06T10:27:23Z",
-      "closedAt": null,
-      "comments": []
+      "updatedAt": "2026-12-15T16:17:17Z",
+      "closedAt": "2026-12-15T16:17:17Z",
+      "comments": [
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Done. VOLE allows us to do this, and the endorsement draft only supports late-binding",
+          "createdAt": "2026-12-15T16:17:17Z",
+          "updatedAt": "2026-12-15T16:17:17Z"
+        }
+      ]
     },
     {
       "number": 183,
@@ -1819,6 +1909,101 @@
           "updatedAt": "2026-12-11T15:38:24Z"
         }
       ]
+    },
+    {
+      "number": 214,
+      "id": "I_kwDOSX6krs8AAAABowVVbg",
+      "title": "Deprecate EC-IHAT/EC-ACT",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/214",
+      "state": "OPEN",
+      "author": "thibmeu",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "Mark the spec as abandoned and as should not be used for productions",
+      "createdAt": "2026-12-15T15:16:21Z",
+      "updatedAt": "2026-12-15T15:59:33Z",
+      "closedAt": null,
+      "comments": [
+        {
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Can we just remove them outright? Maybe move them to a different repo?",
+          "createdAt": "2026-12-15T15:23:06Z",
+          "updatedAt": "2026-12-15T15:23:06Z"
+        },
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "I'm fine with removing them. I'd defer to @wbl @SamuelSchlesinger and @cjpatton to decide where to route them.\n\nAt least for the datatracker, I'd be in favor of publishing a \"Dead: DO NOT USE\" draft to replace the existing ones",
+          "createdAt": "2026-12-15T15:59:33Z",
+          "updatedAt": "2026-12-15T15:59:33Z"
+        }
+      ]
+    },
+    {
+      "number": 215,
+      "id": "I_kwDOSX6krs8AAAABow2tAA",
+      "title": "Endorsement protocol draft should quote specific section of the moderator draft",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/215",
+      "state": "OPEN",
+      "author": "thibmeu",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "The endorsement protocols draft defines VOLE-IHAT privacy pass token. It requires a presentation context to be passed.\n\nAs highlighted in https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/212/changes#r4931579059, in the case of MOLE, such a presentation context is provided by the MOLE moderator draft. We should ensure that there is a clear section that's referenced.",
+      "createdAt": "2026-12-15T15:40:43Z",
+      "updatedAt": "2026-12-15T15:40:43Z",
+      "closedAt": null,
+      "comments": []
+    },
+    {
+      "number": 216,
+      "id": "I_kwDOSX6krs8AAAABow4kXg",
+      "title": "Update VOLE-AT PrivateToken registration once crypto draft is updated",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/216",
+      "state": "OPEN",
+      "author": "thibmeu",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/212/changes#r4931520788\n\n```\n> Editor note. The VOLE-IHAT draft cited above still describes an earlier\n> construction in which the redemption context is fixed at issuance. The\n> late-binding construction described here matches the `vole-mole-rs` API;\n> the VOLE-IHAT draft needs to be updated before these specifications are\n> finalized.\n```",
+      "createdAt": "2026-12-15T15:42:07Z",
+      "updatedAt": "2026-12-15T15:42:07Z",
+      "closedAt": null,
+      "comments": []
+    },
+    {
+      "number": 217,
+      "id": "I_kwDOSX6krs8AAAABoxCx7w",
+      "title": "JWK/CWK as key format for anchor/moderator",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/217",
+      "state": "OPEN",
+      "author": "thibmeu",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "This is an issue that has been felt in #212, #213, and generally that we'll have to decide on.\n\nPrivacy Pass had a custom key format and serialisation. I think the main difference I see here is both @sandormajor and @chris-wood seem to want to use a hashed version to get a global index (having it be the key id is a different question).\n\nAt this point, my impression is we could define JWK and CWK, with associated thumbprint.\n\nThere are pros and cons in both. We likely will be extremely picky about JWK/CWK types (and that's why we believe a new format is good), and defining everything seems simple. This comes at a higher implementation and deployment maintainance, and not benefiting from existing specification (wrapping keys in directory for instance).",
+      "createdAt": "2026-12-15T15:49:25Z",
+      "updatedAt": "2026-12-15T15:49:25Z",
+      "closedAt": null,
+      "comments": []
+    },
+    {
+      "number": 218,
+      "id": "I_kwDOSX6krs8AAAABoxKP8A",
+      "title": "Anchor public keys in place or by reference",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/218",
+      "state": "OPEN",
+      "author": "thibmeu",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "Openned because that was part of @sandormajor and @chris-wood changes\n\nThe moderator will provide multiple anchor keys to clients. This can be done as follow\n\nIn place\n\n```\n{\n  \"anchor_keys\": [\n    { type: \"0x0002\", public_key: \"base64\" }\n  ]\n}\n```\n\nBy reference\n\n```\n{\n  \"anchor_keys\": [\n    {type: \"0x0002\", public_key_url: \"https://example.com\", thumbprint: \"base64\", kid: \"key1\"}\n  ]\n}\n```\n\n\nthere are likely other patterns, like having `anchor_keys_uri` refering to a centraly managed set, or even configuration that are specific per anchor (`initial_balance` per anchor)",
+      "createdAt": "2026-12-15T15:54:52Z",
+      "updatedAt": "2026-12-15T15:54:52Z",
+      "closedAt": null,
+      "comments": []
     }
   ],
   "pulls": [
@@ -16623,7 +16808,7 @@
       "id": "PR_kwDOSX6krs8AAAABV2a9bA",
       "title": "Add MOLE Anchor Protocol draft (draft-authors-mole-anchor-protocol)",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/208",
-      "state": "OPEN",
+      "state": "MERGED",
       "author": "thibmeu",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [
@@ -16632,18 +16817,28 @@
       "labels": [],
       "body": "I'll refine some part. For now, this is mostly a placeholder based on what I had locally",
       "createdAt": "2026-12-10T19:14:28Z",
-      "updatedAt": "2026-12-12T00:59:45Z",
+      "updatedAt": "2026-12-14T17:15:09Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "df3f48e8485224fec71a3a8730b76e748e9b3308",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "thibmeu/anchor-protocol",
-      "headRefOid": "4d205321f1ae7e3af2ce81f876310ddb3a403c8b",
-      "closedAt": null,
-      "mergedAt": null,
-      "mergedBy": null,
-      "mergeCommit": null,
-      "comments": [],
+      "headRefOid": "446aa6dde2203004d036740766ac578c22ce8445",
+      "closedAt": "2026-12-14T16:31:51Z",
+      "mergedAt": "2026-12-14T16:31:51Z",
+      "mergedBy": "thibmeu",
+      "mergeCommit": {
+        "oid": "690b546e478d6193eb69ed507d19bb0ef2616ddb"
+      },
+      "comments": [
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "merging so that we can iterate over main",
+          "createdAt": "2026-12-14T16:31:46Z",
+          "updatedAt": "2026-12-14T16:31:46Z"
+        }
+      ],
       "reviews": [
         {
           "id": "PRR_kwDOSX6krs8AAAABeAotgQ",
@@ -16682,6 +16877,196 @@
               "updatedAt": "2026-12-12T00:59:45Z"
             }
           ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeTfHjA",
+          "commit": {
+            "abbreviatedOid": "4d20532"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-14T10:22:40Z",
+          "updatedAt": "2026-12-14T10:22:40Z",
+          "comments": [
+            {
+              "originalPosition": 149,
+              "body": "worth discussing about our approach here",
+              "createdAt": "2026-12-14T10:22:40Z",
+              "updatedAt": "2026-12-14T10:22:40Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeTgXiQ",
+          "commit": {
+            "abbreviatedOid": "4d20532"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-14T10:23:55Z",
+          "updatedAt": "2026-12-14T10:23:55Z",
+          "comments": [
+            {
+              "originalPosition": 254,
+              "body": "that's for double spend yes. i'll add a comment about \"nullifier\". given this is meant to define a privatetoken, the terminology here is nonce over nullifier even though it's the same object",
+              "createdAt": "2026-12-14T10:23:55Z",
+              "updatedAt": "2026-12-14T10:23:55Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeTgqFQ",
+          "commit": {
+            "abbreviatedOid": "4d20532"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-14T10:24:14Z",
+          "updatedAt": "2026-12-14T10:24:14Z",
+          "comments": [
+            {
+              "originalPosition": 261,
+              "body": "glad we have figured this out! I'll check the associated PR",
+              "createdAt": "2026-12-14T10:24:14Z",
+              "updatedAt": "2026-12-14T10:24:14Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdrxKLA",
+          "commit": {
+            "abbreviatedOid": "860aed6"
+          },
+          "author": "bvandersloot-mozilla",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-10T19:44:17Z",
+          "updatedAt": "2026-12-14T15:20:59Z",
+          "comments": [
+            {
+              "originalPosition": 498,
+              "body": "`ctx_iss` is a high-entropy value provided at both endorsement and presentation. Doesn't this enable unblinding the anchor if it colludes with the moderator? Maybe we could have there be global endorsement epochs encoded here.",
+              "createdAt": "2026-12-14T15:15:27Z",
+              "updatedAt": "2026-12-14T15:20:59Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeYuiAw",
+          "commit": {
+            "abbreviatedOid": "860aed6"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-14T15:54:44Z",
+          "updatedAt": "2026-12-14T15:54:44Z",
+          "comments": [
+            {
+              "originalPosition": 498,
+              "body": "ctx_iss is hidden from the anchor. They do not know what is being signed. This is why there is an [\"encoded_request\"](https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/208/changes#diff-21a79665e6fb1011ceb628e0ea6571c58e948bae2657ff40dfdb874bf01ddac6R344-R357). This is similar to [privacy pass challenge digest](https://www.rfc-editor.org/info/rfc9578/#section-6.1).\r\n\r\nMaybe we could use a better name. Instead of encoded_request, using blinded_request for instance",
+              "createdAt": "2026-12-14T15:54:44Z",
+              "updatedAt": "2026-12-14T15:54:44Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeY0LHg",
+          "commit": {
+            "abbreviatedOid": "860aed6"
+          },
+          "author": "bvandersloot-mozilla",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-14T15:59:41Z",
+          "updatedAt": "2026-12-14T15:59:42Z",
+          "comments": [
+            {
+              "originalPosition": 498,
+              "body": "Ah, excellent. Blinded is better, but if it's clear to other readers I wouldn't fret.",
+              "createdAt": "2026-12-14T15:59:42Z",
+              "updatedAt": "2026-12-14T15:59:42Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeZW4Zg",
+          "commit": {
+            "abbreviatedOid": "860aed6"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-14T16:28:50Z",
+          "updatedAt": "2026-12-14T16:28:51Z",
+          "comments": [
+            {
+              "originalPosition": 498,
+              "body": "actually, ctx_iss is visible (my bad in the previous comment). the nullifier is blinded.\r\n\r\ni've added some text here",
+              "createdAt": "2026-12-14T16:28:50Z",
+              "updatedAt": "2026-12-14T16:28:51Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABdriwRQ",
+          "commit": {
+            "abbreviatedOid": "446aa6d"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "WIP comments, will turn the rest into a PR. ",
+          "createdAt": "2026-12-10T19:30:00Z",
+          "updatedAt": "2026-12-14T17:15:09Z",
+          "comments": [
+            {
+              "originalPosition": 2,
+              "body": "I'd probably call this the \"endorsement protocol,\" since it's a protocol for producing endorsements.",
+              "createdAt": "2026-12-10T19:30:00Z",
+              "updatedAt": "2026-12-14T17:15:09Z"
+            },
+            {
+              "originalPosition": 59,
+              "body": "```suggestion\nThis document defines an the MOLE Endorsement Protocol, which is an\nHTTP-based protocol that Clients use for producing unlinkable endorsements\nfrom Anchor. Endorsements are exchanged for credentials in the MOLE\nModeration Protocol. This specification defines the Client and Anchor\nflows for producing endorsements.\n```",
+              "createdAt": "2026-12-10T19:34:11Z",
+              "updatedAt": "2026-12-14T17:15:09Z"
+            },
+            {
+              "originalPosition": 85,
+              "body": "I'd drop reference to Privacy Pass altogether here. It just brings in confusing terminology and clarifications like this. ",
+              "createdAt": "2026-12-10T19:36:38Z",
+              "updatedAt": "2026-12-14T17:15:09Z"
+            },
+            {
+              "originalPosition": 123,
+              "body": "Can we use `EndorsementRequest`?",
+              "createdAt": "2026-12-11T00:19:28Z",
+              "updatedAt": "2026-12-14T17:15:09Z"
+            },
+            {
+              "originalPosition": 97,
+              "body": "Can we use `grant_url`? I'm not sure if we settled on terminology, but it's probably good to keep this different from the moderation protocol.",
+              "createdAt": "2026-12-11T00:20:04Z",
+              "updatedAt": "2026-12-14T17:15:09Z"
+            },
+            {
+              "originalPosition": 95,
+              "body": "We should probably reference the moderator protocol for this?",
+              "createdAt": "2026-12-11T12:08:53Z",
+              "updatedAt": "2026-12-14T17:15:09Z"
+            }
+          ]
         }
       ]
     },
@@ -16690,25 +17075,42 @@
       "id": "PR_kwDOSX6krs8AAAABV4JVBA",
       "title": "Add pseudocode for crypto",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/209",
-      "state": "OPEN",
+      "state": "MERGED",
       "author": "chris-wood",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
       "body": "Builds on the latest API in https://github.com/Moderation-of-unLinkable-Endorsements/vole-mole-rs/pull/30. \n\nOne thing I added was binding between issuance request and redemption, in order to prevent weird cases where an intermediary swaps its own issuance request with a redemption.\n\ncc @ekovac @SamuelSchlesinger @cjpatton @thibmeu ",
       "createdAt": "2026-12-10T21:08:50Z",
-      "updatedAt": "2026-12-12T01:02:58Z",
+      "updatedAt": "2026-12-14T17:18:47Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
-      "baseRefOid": "df3f48e8485224fec71a3a8730b76e748e9b3308",
+      "baseRefOid": "9a77cc6fc5bcef60ddf91f1827a6fc72bb867035",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "caw/pseudocode",
-      "headRefOid": "d96c959a31d71a0ce2d663cc48a4bb8721b2d2c2",
-      "closedAt": null,
-      "mergedAt": null,
-      "mergedBy": null,
-      "mergeCommit": null,
-      "comments": [],
+      "headRefOid": "78d3fed66e657a133c25ad3833a30fd13de2b8cf",
+      "closedAt": "2026-12-14T17:18:47Z",
+      "mergedAt": "2026-12-14T17:18:47Z",
+      "mergedBy": "chris-wood",
+      "mergeCommit": {
+        "oid": "7440ecb414ed48457461feefb6271f4db60b85e6"
+      },
+      "comments": [
+        {
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "@copilot resolve the merge conflicts in this pull request",
+          "createdAt": "2026-12-14T16:25:17Z",
+          "updatedAt": "2026-12-14T16:25:17Z"
+        },
+        {
+          "author": "copilot-swe-agent",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "\n> @copilot resolve the merge conflicts in this pull request\n\nResolved the conflicts with `main` in merge commit `78d3fed`. Draft build tooling was unavailable; whitespace checks passed.",
+          "createdAt": "2026-12-14T16:27:44Z",
+          "updatedAt": "2026-12-14T16:27:44Z"
+        }
+      ],
       "reviews": [
         {
           "id": "PRR_kwDOSX6krs8AAAABdvohnQ",
@@ -16899,6 +17301,39 @@
               "updatedAt": "2026-12-12T01:02:58Z"
             }
           ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeYSLOQ",
+          "commit": {
+            "abbreviatedOid": "c322a02"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-14T15:29:32Z",
+          "updatedAt": "2026-12-14T15:29:32Z",
+          "comments": [
+            {
+              "originalPosition": 123,
+              "body": "```suggestion\nnullifier = ihat::finalize_redeem(\n    &redeem_config, &redemption, &challenge_digest)\natomically_record_if_absent(nullifier)\nissuance_response = act::issue_response(\n    &sk, &issuance_request, &ctx_iss_act, initial_credits)\n```",
+              "createdAt": "2026-12-14T15:29:32Z",
+              "updatedAt": "2026-12-14T15:29:32Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeZUrsA",
+          "commit": {
+            "abbreviatedOid": "42c804a"
+          },
+          "author": "ekovac",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "",
+          "createdAt": "2026-12-14T16:26:47Z",
+          "updatedAt": "2026-12-14T16:26:47Z",
+          "comments": []
         }
       ]
     },
@@ -16907,24 +17342,26 @@
       "id": "PR_kwDOSX6krs8AAAABV8F0Yg",
       "title": "Clean up moderator protocol draft after #206",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/210",
-      "state": "OPEN",
+      "state": "MERGED",
       "author": "sandormajor",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
       "body": "Follow-up cleanup to #206 on `draft-authors-mole-moderator-protocol.md` (and adds the draft to `README.md`):\n\n* Remove leftover `.well-known` configuration URI references, `WELL-KNOWN` normative ref, and the IANA Well-Known URI registration.\n* Keep `response_url` in `Mole-Spend-Challenge` (same-origin) and specify the `POST response_url` exchange carrying the Receipt in the request body to establish session state (e.g., `Set-Cookie`).\n* Align `finalize_url` prose with the required CDDL field.\n* Fix leftover renames (`Mole-Spend-Proof` -> `Mole-Spend-Receipt`, `spend_proof` -> `receipt`, `close context` -> `refund context`, `/present` -> `/finalize`, `/<issuance_url>` -> `/<issue_url>`, `venue.latest`, `spend token` -> `receipt`), copy-paste errors in `Spend Context`/`Receipts`/`Refund Context`, JSON/RFC 9651 syntax, and typos.",
       "createdAt": "2026-12-11T02:38:40Z",
-      "updatedAt": "2026-12-11T23:14:51Z",
+      "updatedAt": "2026-12-14T15:27:22Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "df3f48e8485224fec71a3a8730b76e748e9b3308",
       "headRepository": "sandormajor/mole-internet-drafts",
       "headRefName": "moderator-protocol-cleanup",
       "headRefOid": "cf2f63e580dcbcea8e73f5080d728962b8c53424",
-      "closedAt": null,
-      "mergedAt": null,
-      "mergedBy": null,
-      "mergeCommit": null,
+      "closedAt": "2026-12-14T15:27:21Z",
+      "mergedAt": "2026-12-14T15:27:21Z",
+      "mergedBy": "chris-wood",
+      "mergeCommit": {
+        "oid": "9a77cc6fc5bcef60ddf91f1827a6fc72bb867035"
+      },
       "comments": [],
       "reviews": [
         {
@@ -17010,6 +17447,19 @@
               "updatedAt": "2026-12-11T23:14:51Z"
             }
           ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeYPV3w",
+          "commit": {
+            "abbreviatedOid": "cf2f63e"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "",
+          "createdAt": "2026-12-14T15:27:12Z",
+          "updatedAt": "2026-12-14T15:27:12Z",
+          "comments": []
         }
       ]
     },
@@ -17025,7 +17475,7 @@
       "labels": [],
       "body": "Adds a 32-byte `challenge_digest` (in `F_q^32`) as the VOLEitH `msg` input to `SpendRequest` and `SpendResponse` in `draft-authors-mole-vole-act.md`, matching `draft-authors-mole-vole-ihat.md` and `vole-mole-rs#36` (zero extra circuit gates or proof bytes).\n\nSplit out from #197 and renamed from `ctx_spend` to `challenge_digest` per @cjpatton's feedback on #197, keeping this decoupled from the `IssueRelation` `PKDigest(P)` / `VERSION` bump discussion.",
       "createdAt": "2026-12-12T05:11:55Z",
-      "updatedAt": "2026-12-12T05:11:55Z",
+      "updatedAt": "2026-12-14T16:21:35Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "df3f48e8485224fec71a3a8730b76e748e9b3308",
@@ -17037,7 +17487,572 @@
       "mergedBy": null,
       "mergeCommit": null,
       "comments": [],
-      "reviews": []
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeZPItg",
+          "commit": {
+            "abbreviatedOid": "969d5a9"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "",
+          "createdAt": "2026-12-14T16:21:35Z",
+          "updatedAt": "2026-12-14T16:21:35Z",
+          "comments": []
+        }
+      ]
+    },
+    {
+      "number": 212,
+      "id": "PR_kwDOSX6krs8AAAABW31vAw",
+      "title": "Apply edits to the endorsement protocol and align it with the moderation protocol",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/212",
+      "state": "OPEN",
+      "author": "chris-wood",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [
+        "chris-wood"
+      ],
+      "labels": [],
+      "body": "This change aligns endorsement and moderation so we don't have redundant text in both places. It makes moderation the place where redemptions are actually verified, but the endorsement protocol spells out the mechanics for producing and verifying endorsements. Binding between the two still happens in the moderation protocol.\n\nBeyond that, the change applies some cleanup from my #208 review, and also adds the initial balance to the moderator's configuration per discussion.\n\nAt this rate, we're sort of aligned directly with Privacy Pass's registry for the endorsement protocol. We can decide to extend it (with issuer hiding, as @thibmeu suggests), or fork and create a new one, but we don't need to address that here. \n\ncc @thibmeu @ekovac @cjpatton ",
+      "createdAt": "2026-12-14T20:22:57Z",
+      "updatedAt": "2026-12-15T16:14:34Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "7440ecb414ed48457461feefb6271f4db60b85e6",
+      "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "headRefName": "caw/align-protocols",
+      "headRefOid": "733c20be2fa60ab32f1d50119e928bdf760970a5",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeqruWw",
+          "commit": {
+            "abbreviatedOid": "9917626"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T14:24:46Z",
+          "updatedAt": "2026-12-15T15:12:55Z",
+          "comments": [
+            {
+              "originalPosition": 48,
+              "body": "mostly as a placeholder for later\n\n```suggestion\n  MODERATOR: #I-D.draft-authors-mole-moderator-protocol\n```",
+              "createdAt": "2026-12-15T14:24:46Z",
+              "updatedAt": "2026-12-15T15:12:55Z"
+            },
+            {
+              "originalPosition": 86,
+              "body": "trying to recap the flow and words\n\nthe flow is endorsement request --> endorsement response --> (stored) endorsement --|present|--> token --|redeemed|-->\n\n\nI think the only open request I'd have on this vocabulary is \"present\" or \"redeem\" to transform the endorsement into a token and going to the moderator\n\nMy impression is the flow is:\n\nA client builds an endorsement request, which is sends to the Anchor. The Anchor grants an endorsement to the client by building and sending back an endorsement response. The client finalises this response into an endorsement which it stores.\n\nWhen contacting the moderator, the client presents the endorsement in a given presentation/redemption context to obtain a single-use token. It redeems this token with a moderator.\n\n@dennisjackson might be worth having this in the architecture",
+              "createdAt": "2026-12-15T14:31:17Z",
+              "updatedAt": "2026-12-15T15:12:55Z"
+            },
+            {
+              "originalPosition": 149,
+              "body": "```suggestion\n({{MODERATOR}}). This specification does not derive them.\n```",
+              "createdAt": "2026-12-15T15:00:38Z",
+              "updatedAt": "2026-12-15T15:12:55Z"
+            },
+            {
+              "originalPosition": 243,
+              "body": "@thibmeu let's open an issue to track",
+              "createdAt": "2026-12-15T15:02:09Z",
+              "updatedAt": "2026-12-15T15:12:55Z"
+            },
+            {
+              "originalPosition": 289,
+              "body": "```suggestion\n### Presentation {#endorsement-presentation}\n```\n\ni'm not sure why VOLE-IHAT in the title given we are already in VOLE-IHAT section",
+              "createdAt": "2026-12-15T15:03:33Z",
+              "updatedAt": "2026-12-15T15:12:55Z"
+            },
+            {
+              "originalPosition": 311,
+              "body": "Open an issue: point to a specific section in MODERATOR",
+              "createdAt": "2026-12-15T15:06:06Z",
+              "updatedAt": "2026-12-15T15:12:55Z"
+            },
+            {
+              "originalPosition": 438,
+              "body": "I think we should at least have this as an open issue",
+              "createdAt": "2026-12-15T15:08:31Z",
+              "updatedAt": "2026-12-15T15:12:55Z"
+            },
+            {
+              "originalPosition": 456,
+              "body": "preserving links to make it easier to fill\n\n```suggestion\nproof and nullifier verification.\n\n> Previous work include https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01#name-longfellow and <longfellow-by-cjpatton>\n```",
+              "createdAt": "2026-12-15T15:10:09Z",
+              "updatedAt": "2026-12-15T15:12:55Z"
+            },
+            {
+              "originalPosition": 44,
+              "body": "this is a point that was raised in #213 as well: should we have URL, JWK/COSE Key format, thumbprint with a registry, discover the key from the grant_uri, have moderator serve a key set directly\n\nI think it needs more discussion",
+              "createdAt": "2026-12-15T15:12:43Z",
+              "updatedAt": "2026-12-15T15:12:55Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABers2yg",
+          "commit": {
+            "abbreviatedOid": "9917626"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T15:16:25Z",
+          "updatedAt": "2026-12-15T15:16:25Z",
+          "comments": [
+            {
+              "originalPosition": 44,
+              "body": "Orthogonal issue, I think. We can address how we want to manage keys (by value or reference) separately!",
+              "createdAt": "2026-12-15T15:16:25Z",
+              "updatedAt": "2026-12-15T15:16:25Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeruFEQ",
+          "commit": {
+            "abbreviatedOid": "9917626"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T15:17:25Z",
+          "updatedAt": "2026-12-15T15:17:25Z",
+          "comments": [
+            {
+              "originalPosition": 86,
+              "body": "If by \"single use token\" you mean \"moderator credential,\" then yep, that's the flow.",
+              "createdAt": "2026-12-15T15:17:25Z",
+              "updatedAt": "2026-12-15T15:17:25Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABerwWag",
+          "commit": {
+            "abbreviatedOid": "ee3c50a"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T15:19:12Z",
+          "updatedAt": "2026-12-15T15:19:12Z",
+          "comments": [
+            {
+              "originalPosition": 438,
+              "body": "What is the purpose of it though? Is it just motivation for why we don't use headers to carry things? If so, I suppose it doesn't hurt to keep it, but I'd suggest leaving it out for simplicity.",
+              "createdAt": "2026-12-15T15:19:12Z",
+              "updatedAt": "2026-12-15T15:19:12Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeryUZg",
+          "commit": {
+            "abbreviatedOid": "9917626"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T15:20:54Z",
+          "updatedAt": "2026-12-15T15:20:55Z",
+          "comments": [
+            {
+              "originalPosition": 86,
+              "body": "for me, a single use token is what is redeemed by the client and that a moderator would verify. the endorsement is presented, it results in a \"single use\" token, and that is sent to the moderator as part of the redemption",
+              "createdAt": "2026-12-15T15:20:54Z",
+              "updatedAt": "2026-12-15T15:20:55Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABer7E6g",
+          "commit": {
+            "abbreviatedOid": "733c20b"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T15:28:18Z",
+          "updatedAt": "2026-12-15T15:28:19Z",
+          "comments": [
+            {
+              "originalPosition": 438,
+              "body": "that was the purpose, mostly because there seem to be a lot of quesitons on header sizes, and we know that's going to be required. i'll track in an issue",
+              "createdAt": "2026-12-15T15:28:18Z",
+              "updatedAt": "2026-12-15T15:28:19Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABer8DiA",
+          "commit": {
+            "abbreviatedOid": "733c20b"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "lgtm for now. there's going to be change and that's ok",
+          "createdAt": "2026-12-15T15:29:04Z",
+          "updatedAt": "2026-12-15T15:29:04Z",
+          "comments": []
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABesHdEw",
+          "commit": {
+            "abbreviatedOid": "733c20b"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T15:38:26Z",
+          "updatedAt": "2026-12-15T15:38:26Z",
+          "comments": [
+            {
+              "originalPosition": 438,
+              "body": "added a comment on #34 ",
+              "createdAt": "2026-12-15T15:38:26Z",
+              "updatedAt": "2026-12-15T15:38:26Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABesKW2g",
+          "commit": {
+            "abbreviatedOid": "733c20b"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T15:40:58Z",
+          "updatedAt": "2026-12-15T15:40:58Z",
+          "comments": [
+            {
+              "originalPosition": 311,
+              "body": "#215 ",
+              "createdAt": "2026-12-15T15:40:58Z",
+              "updatedAt": "2026-12-15T15:40:58Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABesL2yA",
+          "commit": {
+            "abbreviatedOid": "733c20b"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T15:42:15Z",
+          "updatedAt": "2026-12-15T15:42:15Z",
+          "comments": [
+            {
+              "originalPosition": 243,
+              "body": "#216 ",
+              "createdAt": "2026-12-15T15:42:15Z",
+              "updatedAt": "2026-12-15T15:42:15Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABesbusQ",
+          "commit": {
+            "abbreviatedOid": "733c20b"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T15:55:06Z",
+          "updatedAt": "2026-12-15T15:55:07Z",
+          "comments": [
+            {
+              "originalPosition": 44,
+              "body": "#218 ",
+              "createdAt": "2026-12-15T15:55:07Z",
+              "updatedAt": "2026-12-15T15:55:07Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABesg-2w",
+          "commit": {
+            "abbreviatedOid": "733c20b"
+          },
+          "author": "ekovac",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "This all looks good to me!",
+          "createdAt": "2026-12-15T15:59:20Z",
+          "updatedAt": "2026-12-15T15:59:20Z",
+          "comments": []
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABesyoxA",
+          "commit": {
+            "abbreviatedOid": "9917626"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T16:14:34Z",
+          "updatedAt": "2026-12-15T16:14:34Z",
+          "comments": [
+            {
+              "originalPosition": 86,
+              "body": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/219",
+              "createdAt": "2026-12-15T16:14:34Z",
+              "updatedAt": "2026-12-15T16:14:34Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 213,
+      "id": "PR_kwDOSX6krs8AAAABW7cu4A",
+      "title": "Post-quantum moderator config",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/213",
+      "state": "OPEN",
+      "author": "sandormajor",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "A followup to this discussion: https://github.com/Moderation-of-unLinkable-Endorsements/mole-implementations/pull/4#issuecomment-7719377441\r\n\r\nUpdates `draft-authors-mole-moderator-protocol.md` for post-quantum `VOLE-ACT` Moderator configurations:\r\n\r\n- Adds `moderator_url` to `moderator-configuration` (with fetch-URL verification) and references it in `#moderator-configuration`.\r\n- Replaces inline `public_key` and `P256-SHA256` examples with externalized raw binary public keys (`public_key_id` 32-byte `SHAKE256` digest, `public_key_url`, and `application/mole-public-key`).\r\n- Drops `balance_width` and adds optional `initial_credits` (required for `VOLE-ACT`).\r\n- Adds the IANA `MOLE Credential Types` registry with `0x0001` for `VOLE-ACT` and registers `application/mole-public-key`.",
+      "createdAt": "2026-12-15T00:48:51Z",
+      "updatedAt": "2026-12-15T15:10:01Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "7440ecb414ed48457461feefb6271f4db60b85e6",
+      "headRepository": "sandormajor/mole-internet-drafts",
+      "headRefName": "pq-moderator-config",
+      "headRefOid": "e7a86aef164b3497a7b99abb08eb20bdb90b425d",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeqKv_A",
+          "commit": {
+            "abbreviatedOid": "e7a86ae"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "CHANGES_REQUESTED",
+          "body": "",
+          "createdAt": "2026-12-15T13:54:48Z",
+          "updatedAt": "2026-12-15T14:23:15Z",
+          "comments": [
+            {
+              "originalPosition": 103,
+              "body": "a few points here:\n1. if we are going to serve a URL alongside a key id, it should be a JWK Set or a COSE Key Set (i'm favoring the later)\n2. instead of a generic \"unpadded base64url 32-byte shake256 digest\", we should have a thumbprint (i favor jwk thumbprint, ok with cwk thumbprint), or let the kid up to the set accessible at the URL\n\ngenerally, i think that this change should be part of a \"credential_keys_uri\" instead of \"credential_keys\", and the information should live in the directory directly if _uri is used",
+              "createdAt": "2026-12-15T13:54:48Z",
+              "updatedAt": "2026-12-15T14:23:15Z"
+            },
+            {
+              "originalPosition": 107,
+              "body": "why use both credit and balance? i tend to think `balance` is a better term here",
+              "createdAt": "2026-12-15T13:55:20Z",
+              "updatedAt": "2026-12-15T14:23:15Z"
+            },
+            {
+              "originalPosition": 118,
+              "body": "```suggestion\n* `moderator_url`: MUST be an HTTPS URL ({{Section 4.2.2 of HTTP}}) without userinfo, query strings, or\n```\n\nnote to self: we probably can constraint the URI ourselves based on the components. I like how RFC9110 does that, either for scheme constaint or \"origin\"",
+              "createdAt": "2026-12-15T14:02:24Z",
+              "updatedAt": "2026-12-15T14:23:15Z"
+            },
+            {
+              "originalPosition": 145,
+              "body": "i'm not sure the example is useful at this stage",
+              "createdAt": "2026-12-15T14:08:48Z",
+              "updatedAt": "2026-12-15T14:23:15Z"
+            },
+            {
+              "originalPosition": 148,
+              "body": "note to open an issue and discuss: i'd be more comfortable if we were to use JWK/CWK and thumbprint with an actual registry rather than doing the pairing ad-hoc\n\nalso, for base643, worth following https://mailarchive.ietf.org/arch/browse/ietf-rfc4648bis/",
+              "createdAt": "2026-12-15T14:11:11Z",
+              "updatedAt": "2026-12-15T14:23:15Z"
+            },
+            {
+              "originalPosition": 159,
+              "body": "balance?",
+              "createdAt": "2026-12-15T14:11:45Z",
+              "updatedAt": "2026-12-15T14:23:15Z"
+            },
+            {
+              "originalPosition": 192,
+              "body": "discussion about the structure of the credential_keys / credential_uri above",
+              "createdAt": "2026-12-15T14:13:46Z",
+              "updatedAt": "2026-12-15T14:23:15Z"
+            },
+            {
+              "originalPosition": 103,
+              "body": "also, this may create a lot of subsequent request for something that's generally going to be cached anyway",
+              "createdAt": "2026-12-15T14:14:20Z",
+              "updatedAt": "2026-12-15T14:23:15Z"
+            },
+            {
+              "originalPosition": 254,
+              "body": "reading this line now, it explains the choice to go for a hash. i still believe we can use `(URL | kid)` with an arbitrary kid here. it also seems like this should be named \"key_thumbprint\" rather than `id`.\n\nconsistency mirror is one place where the hash would work well WITHOUT retransmitting the key actually. see https://github.com/ietf-wg-privacypass/draft-ietf-privacypass-consistency-mirror/issues/25#issuecomment-4951529999",
+              "createdAt": "2026-12-15T14:20:24Z",
+              "updatedAt": "2026-12-15T14:23:15Z"
+            },
+            {
+              "originalPosition": 326,
+              "body": "this will likely depend on if we reuse jwks/cwks, and if we want a set or a unique key",
+              "createdAt": "2026-12-15T14:22:01Z",
+              "updatedAt": "2026-12-15T14:23:15Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABerFZFQ",
+          "commit": {
+            "abbreviatedOid": "e7a86ae"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "CHANGES_REQUESTED",
+          "body": "",
+          "createdAt": "2026-12-15T14:43:54Z",
+          "updatedAt": "2026-12-15T14:53:29Z",
+          "comments": [
+            {
+              "originalPosition": 89,
+              "body": "Why is this in the configuration? The URL is the thing used to fetch the configuration, so putting it here doesn't really make sense to me, but perhaps I'm missing something.",
+              "createdAt": "2026-12-15T14:43:54Z",
+              "updatedAt": "2026-12-15T14:53:29Z"
+            },
+            {
+              "originalPosition": 78,
+              "body": "I'd suggest having each key define its own fingerprint mechanism, rather than force one here (through SHA256).",
+              "createdAt": "2026-12-15T14:46:39Z",
+              "updatedAt": "2026-12-15T14:53:29Z"
+            },
+            {
+              "originalPosition": 55,
+              "body": "What is the proposed content type for this resource? (@thibmeu asks below)",
+              "createdAt": "2026-12-15T14:48:37Z",
+              "updatedAt": "2026-12-15T14:53:29Z"
+            },
+            {
+              "originalPosition": 103,
+              "body": "We should consider the caching semantics here. If public key resources are expected to be long-lived and cached a long time, then how do we expect to handle unplanned rotations? We could require that the moderator have a unique URL for each key, and then when it needs to update, it simply puts in a new URL and has a short cache lifetime for the configuration itself. ",
+              "createdAt": "2026-12-15T14:52:43Z",
+              "updatedAt": "2026-12-15T14:53:29Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABeriHXA",
+          "commit": {
+            "abbreviatedOid": "e7a86ae"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T15:07:52Z",
+          "updatedAt": "2026-12-15T15:07:53Z",
+          "comments": [
+            {
+              "originalPosition": 89,
+              "body": "I added it because once you fetch it you lose the URL you fetched it from. E.g. in the json here: https://github.com/Moderation-of-unLinkable-Endorsements/mole-implementations/pull/4\r\nSo the idea is that you can get the file, dump it somewhere, and then know where it came from",
+              "createdAt": "2026-12-15T15:07:52Z",
+              "updatedAt": "2026-12-15T15:08:40Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABerkvUQ",
+          "commit": {
+            "abbreviatedOid": "e7a86ae"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T15:10:01Z",
+          "updatedAt": "2026-12-15T15:10:01Z",
+          "comments": [
+            {
+              "originalPosition": 103,
+              "body": "> require that the moderator have a unique URL for each key\r\n\r\nYes, that was my intention, I'll adjust the text accordingly.",
+              "createdAt": "2026-12-15T15:10:01Z",
+              "updatedAt": "2026-12-15T15:10:01Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 219,
+      "id": "PR_kwDOSX6krs8AAAABXIgQYg",
+      "title": "[architecture] Clarify endorsement issuance and redemption",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/219",
+      "state": "OPEN",
+      "author": "thibmeu",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [
+        "thibmeu"
+      ],
+      "labels": [],
+      "body": "Spell out Endorsement request, response, finalization, and presenting a stored Endorsement to obtain and redeem a single-use token.\n\nRef: https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/212#discussion_r4931045485\n\nfyi @chris-wood @cjpatton ",
+      "createdAt": "2026-12-15T16:13:04Z",
+      "updatedAt": "2026-12-15T16:55:29Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "7440ecb414ed48457461feefb6271f4db60b85e6",
+      "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "headRefName": "thibmeu/arch-endorsement-flow",
+      "headRefOid": "0779680a8f8f5d39f9a8474e2745fac9080c9ccc",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABethfXw",
+          "commit": {
+            "abbreviatedOid": "0779680"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T16:55:29Z",
+          "updatedAt": "2026-12-15T16:55:29Z",
+          "comments": [
+            {
+              "originalPosition": 4,
+              "body": "instead of token, let's used a redemption request",
+              "createdAt": "2026-12-15T16:55:29Z",
+              "updatedAt": "2026-12-15T16:55:29Z"
+            }
+          ]
+        }
+      ]
     }
   ]
 }
