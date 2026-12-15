@@ -376,6 +376,8 @@ EndorsementFinalization        |
 
 The Endorsement flow allows an Anchor to provide a Client with an Endorsement, signalling its trust in the client. Depending on the deployment, the Endorsement flow might be triggered by the Anchor pro-actively, or it may be requested by the Client according to need.
 
+A Client builds an Endorsement request, which it sends to the Anchor. The Anchor **grants** an Endorsement to the Client by building and sending back an Endorsement response. The Client **finalizes** this response into an Endorsement, which it stores.
+
 An Anchor will endorse a client according to its own criteria for trust in the client.
 This may be because of some kind of strong authentication like a login, weak authentication
 like a CAPTCHA or any other mechanism that the Anchor deems suitable. Moderators will choose
@@ -408,7 +410,7 @@ The specific properties of the Endorsement vary based on the exact protocol used
     |                                           |
 EndorsementRedemption                           |
     |                                           |
-    +--- EndorsementToken+CredentialRequest --->|
+    +--- RedeemRequest+CredentialRequest ------>|
     |<---------- CredentialResponse ------------+
     |                                           |
 CredentialFinalization                          |
@@ -423,6 +425,8 @@ Client to present a valid Credential. The challenge should contain enough inform
 to identify the Moderator and the Anchors whose Endorsements it will trust for redemption.
 If the Client wishes to complete the presentation and has suitable Endorsements, it will
 begin the Redeem & Issue flow. In some circumstances, the Moderator may not require any Anchors for redemption, i.e. it has some local means of establishing trust in this case.
+
+When contacting a Moderator, the Client **presents** the stored Endorsement in a given redemption context to generate a single-use redemption request. It sends this request to the Moderator to **redeem** the Endorsement and obtain a Credential.
 
 In Redeem & Issue, the Client redeems an Endorsement, proving to the Moderator that it holds a suitable Endorsement from an
 Anchor trusted by the Moderator without revealing which specific Anchor was used. In order to translate this into a tangible privacy property for clients, the see the Privacy Considerations section for a discussion around anonymity sets and maximizing them. The redemption must be unlinkable to the grant of the Endorsement so that even if the Anchor and Moderator collude they can't link the two sessions.
