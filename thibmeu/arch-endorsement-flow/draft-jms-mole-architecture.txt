@@ -607,8 +607,9 @@ Table of Contents
    this case.
 
    When contacting a Moderator, the Client *presents* the stored
-   Endorsement in a given redemption context to obtain a single-use
-   token.  It *redeems* this token with the Moderator.
+   Endorsement in a given redemption context to generate a single-use
+   token.  It *redeems* this token with the Moderator to obtain a
+   Credential.
 
    In Redeem & Issue, the Client redeems an Endorsement, proving to the
    Moderator that it holds a suitable Endorsement from an Anchor trusted
