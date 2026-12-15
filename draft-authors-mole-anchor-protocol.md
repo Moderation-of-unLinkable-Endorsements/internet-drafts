@@ -188,7 +188,7 @@ Endorsement `policy`, a `redemption_context`, a `challenge_digest`, a fresh
 after the Endorsement has been issued. For Moderator Credential issuance, the
 Moderator Protocol defines how the Client and Moderator derive these inputs
 from the Moderator origin and the encoded Credential issuance request
-({{MODERATOR}}); this specification does not derive them.
+({{MODERATOR}}). This specification does not derive them.
 
 An Endorsement type used by MOLE MUST support late binding to the 16-octet
 `redemption_context` and 32-octet `challenge_digest` supplied by the caller.
