@@ -4,18 +4,18 @@
 <meta charset="utf-8">
 <meta content="Common,Latin" name="scripts">
 <meta content="initial-scale=1.0" name="viewport">
-<title>The MOLE Anchor Protocol</title>
+<title>The MOLE Endorsement Protocol</title>
 <meta content="Thibault Meunier" name="author">
 <meta content="Dennis Jackson" name="author">
 <meta content="Erica Kovac" name="author">
 <meta content="Christopher A. Wood" name="author">
 <meta content="
-       This document defines an HTTP transport for the MOLE Anchor protocol and
-specifies two post-quantum Privacy Pass token types:  VOLE-AT , a single-issuer
-publicly verifiable Privacy Pass token, and  VOLE-IHAT , an issuer-hiding MOLE
-Endorsement. For MOLE, it refines the Privacy Pass architecture by separating
-Endorsement finalization at the Client from subsequent non-interactive,
-issuer-hiding presentation to a Moderator. 
+       This document defines the MOLE Endorsement Protocol, an HTTP-based protocol by
+which Clients obtain unlinkable Endorsements from Anchors. Clients exchange
+Endorsements for Credentials in the MOLE Moderator Protocol. This document
+specifies the Client and Anchor flows for producing Endorsements, as well as
+the cryptographic rules for presenting and verifying them. It also registers
+two post-quantum Privacy Pass token types. 
     " name="description">
 <meta content="xml2rfc 3.35.0" name="generator">
 <meta content="moderation" name="keyword">
@@ -1051,7 +1051,7 @@ svg {
 <table class="ears">
 <thead><tr>
 <td class="left">Internet-Draft</td>
-<td class="center">The MOLE Anchor Protocol</td>
+<td class="center">The MOLE Endorsement Protocol</td>
 <td class="right">December 2026</td>
 </tr></thead>
 <tfoot><tr>
@@ -1096,15 +1096,15 @@ svg {
 </dd>
 </dl>
 </div>
-<h1 id="title">The MOLE Anchor Protocol</h1>
+<h1 id="title">The MOLE Endorsement Protocol</h1>
 <section id="section-abstract">
       <h2 id="abstract"><a href="#abstract" class="selfRef">Abstract</a></h2>
-<p id="section-abstract-1">This document defines an HTTP transport for the MOLE Anchor protocol and
-specifies two post-quantum Privacy Pass token types: <code>VOLE-AT</code>, a single-issuer
-publicly verifiable Privacy Pass token, and <code>VOLE-IHAT</code>, an issuer-hiding MOLE
-Endorsement. For MOLE, it refines the Privacy Pass architecture by separating
-Endorsement finalization at the Client from subsequent non-interactive,
-issuer-hiding presentation to a Moderator.<a href="#section-abstract-1" class="pilcrow">¶</a></p>
+<p id="section-abstract-1">This document defines the MOLE Endorsement Protocol, an HTTP-based protocol by
+which Clients obtain unlinkable Endorsements from Anchors. Clients exchange
+Endorsements for Credentials in the MOLE Moderator Protocol. This document
+specifies the Client and Anchor flows for producing Endorsements, as well as
+the cryptographic rules for presenting and verifying them. It also registers
+two post-quantum Privacy Pass token types.<a href="#section-abstract-1" class="pilcrow">¶</a></p>
 </section>
 <section class="note rfcEditorRemove" id="section-note.1">
       <h2 id="name-about-this-document">
@@ -1175,57 +1175,57 @@ issuer-hiding presentation to a Moderator.<a href="#section-abstract-1" class="p
             <p id="section-toc.1-1.3.1" class="keepWithNext"><a href="#section-3" class="auto internal xref">3</a>.  <a href="#name-protocol-overview" class="internal xref">Protocol Overview</a></p>
 </li>
           <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4">
-            <p id="section-toc.1-1.4.1"><a href="#section-4" class="auto internal xref">4</a>.  <a href="#name-anchor-configuration" class="internal xref">Anchor Configuration</a></p>
+            <p id="section-toc.1-1.4.1"><a href="#section-4" class="auto internal xref">4</a>.  <a href="#name-endorsement-presentation" class="internal xref">Endorsement Presentation</a></p>
 </li>
           <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.5">
-            <p id="section-toc.1-1.5.1"><a href="#section-5" class="auto internal xref">5</a>.  <a href="#name-vole-at-issuance-protocol" class="internal xref">VOLE-AT Issuance Protocol</a></p>
-<ul class="compact toc ulBare ulEmpty">
-<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.5.2.1">
-                <p id="section-toc.1-1.5.2.1.1"><a href="#section-5.1" class="auto internal xref">5.1</a>.  <a href="#name-client-to-issuer-request" class="internal xref">Client-to-Issuer Request</a></p>
-</li>
-              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.5.2.2">
-                <p id="section-toc.1-1.5.2.2.1"><a href="#section-5.2" class="auto internal xref">5.2</a>.  <a href="#name-issuer-to-client-response" class="internal xref">Issuer-to-Client Response</a></p>
-</li>
-              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.5.2.3">
-                <p id="section-toc.1-1.5.2.3.1"><a href="#section-5.3" class="auto internal xref">5.3</a>.  <a href="#name-finalization-and-verificati" class="internal xref">Finalization and Verification</a></p>
-</li>
-            </ul>
+            <p id="section-toc.1-1.5.1"><a href="#section-5" class="auto internal xref">5</a>.  <a href="#name-anchor-configuration" class="internal xref">Anchor Configuration</a></p>
 </li>
           <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6">
-            <p id="section-toc.1-1.6.1"><a href="#section-6" class="auto internal xref">6</a>.  <a href="#name-vole-ihat-endorsement-proto" class="internal xref">VOLE-IHAT Endorsement Protocol</a></p>
+            <p id="section-toc.1-1.6.1"><a href="#section-6" class="auto internal xref">6</a>.  <a href="#name-vole-at-token-type" class="internal xref">VOLE-AT Token Type</a></p>
 <ul class="compact toc ulBare ulEmpty">
 <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.1">
-                <p id="section-toc.1-1.6.2.1.1"><a href="#section-6.1" class="auto internal xref">6.1</a>.  <a href="#name-endorsement-issuance" class="internal xref">Endorsement Issuance</a></p>
-<ul class="compact toc ulBare ulEmpty">
-<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.1.2.1">
-                    <p id="section-toc.1-1.6.2.1.2.1.1"><a href="#section-6.1.1" class="auto internal xref">6.1.1</a>.  <a href="#name-client-to-anchor-request" class="internal xref">Client-to-Anchor Request</a></p>
-</li>
-                  <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.1.2.2">
-                    <p id="section-toc.1-1.6.2.1.2.2.1"><a href="#section-6.1.2" class="auto internal xref">6.1.2</a>.  <a href="#name-anchor-to-client-response" class="internal xref">Anchor-to-Client Response</a></p>
-</li>
-                  <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.1.2.3">
-                    <p id="section-toc.1-1.6.2.1.2.3.1"><a href="#section-6.1.3" class="auto internal xref">6.1.3</a>.  <a href="#name-finalization" class="internal xref">Finalization</a></p>
-</li>
-                </ul>
+                <p id="section-toc.1-1.6.2.1.1"><a href="#section-6.1" class="auto internal xref">6.1</a>.  <a href="#name-client-to-issuer-request" class="internal xref">Client-to-Issuer Request</a></p>
 </li>
               <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.2">
-                <p id="section-toc.1-1.6.2.2.1"><a href="#section-6.2" class="auto internal xref">6.2</a>.  <a href="#name-endorsement-presentation" class="internal xref">Endorsement Presentation</a></p>
-<ul class="compact toc ulBare ulEmpty">
-<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.2.2.1">
-                    <p id="section-toc.1-1.6.2.2.2.1.1"><a href="#section-6.2.1" class="auto internal xref">6.2.1</a>.  <a href="#name-presentation-creation" class="internal xref">Presentation Creation</a></p>
+                <p id="section-toc.1-1.6.2.2.1"><a href="#section-6.2" class="auto internal xref">6.2</a>.  <a href="#name-issuer-to-client-response" class="internal xref">Issuer-to-Client Response</a></p>
 </li>
-                  <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.2.2.2">
-                    <p id="section-toc.1-1.6.2.2.2.2.1"><a href="#section-6.2.2" class="auto internal xref">6.2.2</a>.  <a href="#name-presentation-verification" class="internal xref">Presentation Verification</a></p>
-</li>
-                </ul>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.3">
+                <p id="section-toc.1-1.6.2.3.1"><a href="#section-6.3" class="auto internal xref">6.3</a>.  <a href="#name-finalization-and-verificati" class="internal xref">Finalization and Verification</a></p>
 </li>
             </ul>
 </li>
           <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7">
-            <p id="section-toc.1-1.7.1"><a href="#section-7" class="auto internal xref">7</a>.  <a href="#name-longfellow-endorsement-prot" class="internal xref">Longfellow Endorsement Protocol</a></p>
+            <p id="section-toc.1-1.7.1"><a href="#section-7" class="auto internal xref">7</a>.  <a href="#name-vole-ihat-token-type" class="internal xref">VOLE-IHAT Token Type</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.1">
+                <p id="section-toc.1-1.7.2.1.1"><a href="#section-7.1" class="auto internal xref">7.1</a>.  <a href="#name-endorsement-issuance" class="internal xref">Endorsement Issuance</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.1.2.1">
+                    <p id="section-toc.1-1.7.2.1.2.1.1"><a href="#section-7.1.1" class="auto internal xref">7.1.1</a>.  <a href="#name-client-to-anchor-request" class="internal xref">Client-to-Anchor Request</a></p>
+</li>
+                  <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.1.2.2">
+                    <p id="section-toc.1-1.7.2.1.2.2.1"><a href="#section-7.1.2" class="auto internal xref">7.1.2</a>.  <a href="#name-anchor-to-client-response" class="internal xref">Anchor-to-Client Response</a></p>
+</li>
+                  <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.1.2.3">
+                    <p id="section-toc.1-1.7.2.1.2.3.1"><a href="#section-7.1.3" class="auto internal xref">7.1.3</a>.  <a href="#name-finalization" class="internal xref">Finalization</a></p>
+</li>
+                </ul>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.2">
+                <p id="section-toc.1-1.7.2.2.1"><a href="#section-7.2" class="auto internal xref">7.2</a>.  <a href="#name-presentation" class="internal xref">Presentation</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.2.2.1">
+                    <p id="section-toc.1-1.7.2.2.2.1.1"><a href="#section-7.2.1" class="auto internal xref">7.2.1</a>.  <a href="#name-presentation-creation" class="internal xref">Presentation Creation</a></p>
+</li>
+                  <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.2.2.2">
+                    <p id="section-toc.1-1.7.2.2.2.2.1"><a href="#section-7.2.2" class="auto internal xref">7.2.2</a>.  <a href="#name-presentation-verification" class="internal xref">Presentation Verification</a></p>
+</li>
+                </ul>
+</li>
+            </ul>
 </li>
           <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8">
-            <p id="section-toc.1-1.8.1"><a href="#section-8" class="auto internal xref">8</a>.  <a href="#name-presentation-within-post-ht" class="internal xref">Presentation within POST HTTP Content</a></p>
+            <p id="section-toc.1-1.8.1"><a href="#section-8" class="auto internal xref">8</a>.  <a href="#name-longfellow-endorsement-prot" class="internal xref">Longfellow Endorsement Protocol</a></p>
 </li>
           <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9">
             <p id="section-toc.1-1.9.1"><a href="#section-9" class="auto internal xref">9</a>.  <a href="#name-privacy-considerations" class="internal xref">Privacy Considerations</a></p>
@@ -1332,25 +1332,21 @@ Anchors and Moderators never communicate directly.<a href="#section-1-1" class="
 <a href="#name-mole-system-roles" class="selfRef">MOLE System Roles</a>
         </figcaption></figure>
 </div>
-<p id="section-1-3">This document specifies how Clients obtain Endorsements from Anchors and present
-them to Moderators over HTTP, adapting vocabulary from Reverse Flow Privacy Pass
-(<span>[<a href="#REVERSE-FLOW" class="cite xref">REVERSE-FLOW</a>]</span>) and refining the Privacy Pass architecture
-(<span>[<a href="#PRIVACYPASS-ARCH" class="cite xref">PRIVACYPASS-ARCH</a>]</span>). Rather than a single finalization step that yields a
-one-time token for a fixed context, the Client first <strong>finalizes</strong> the Anchor's
-issuance response into a stored Endorsement, and later <strong>presents</strong> that
-Endorsement—hiding which Anchor in the Moderator's Anchor Set issued it—under a
-presentation context derived locally for the target Moderator.<a href="#section-1-3" class="pilcrow">¶</a></p>
+<p id="section-1-3">The Client first finalizes the Anchor's issuance response into a stored
+Endorsement, and later presents it to a Moderator under a locally derived
+presentation context. The presentation hides which Anchor in the Moderator's
+Anchor Set issued the Endorsement.<a href="#section-1-3" class="pilcrow">¶</a></p>
 <p id="section-1-4">This document also registers two post-quantum token types in the Privacy Pass
 "Token Types" registry (<a href="#iana-considerations" class="auto internal xref">Section 11</a>), extending that registry with
 an <code>Issuer-Hiding</code> boolean attribute:<a href="#section-1-4" class="pilcrow">¶</a></p>
 <ul class="normal">
 <li class="normal" id="section-1-5.1">
-          <p id="section-1-5.1.1"><code>VOLE-AT</code> (<code>0x7013</code>, <a href="#vole-at" class="auto internal xref">Section 5</a>): A new publicly verifiable Privacy Pass
+          <p id="section-1-5.1.1"><code>VOLE-AT</code> (<code>0x7013</code>, <a href="#vole-at" class="auto internal xref">Section 6</a>): A new publicly verifiable Privacy Pass
 issuance protocol (<code>Issuer-Hiding: N</code>) based on PoMFRIT (<span>[<a href="#PoMFRIT" class="cite xref">PoMFRIT</a>]</span>) for
 standard single-issuer Privacy Pass presentation (<span>[<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span>).<a href="#section-1-5.1.1" class="pilcrow">¶</a></p>
 </li>
         <li class="normal" id="section-1-5.2">
-          <p id="section-1-5.2.1"><code>VOLE-IHAT</code> (<code>0x7014</code>, <a href="#vole-ihat" class="auto internal xref">Section 6</a>): An issuer-hiding protocol
+          <p id="section-1-5.2.1"><code>VOLE-IHAT</code> (<code>0x7014</code>, <a href="#vole-ihat" class="auto internal xref">Section 7</a>): An issuer-hiding protocol
 (<code>Issuer-Hiding: Y</code>) supporting late context binding and bounded multishow
 (<span>[<a href="#VOLE-IHAT" class="cite xref">VOLE-IHAT</a>]</span>). Because MOLE Endorsements <span class="bcp14">MUST</span> be issuer-hiding, only
 <code>VOLE-IHAT</code> serves as a MOLE Endorsement among the types defined here.<a href="#section-1-5.2.1" class="pilcrow">¶</a></p>
@@ -1372,13 +1368,6 @@ with all integer constants in network byte order.<a href="#section-2-2" class="p
 <p id="section-2-3">The roles Client, Anchor, and Moderator, as well as the terms Endorsement,
 Anchor Set, and Credential, are defined in <span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>. The term Relying
 Party is defined in <span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>.<a href="#section-2-3" class="pilcrow">¶</a></p>
-<p id="section-2-4">In Privacy Pass (<span>[<a href="#PRIVACYPASS-ARCH" class="cite xref">PRIVACYPASS-ARCH</a>]</span>, <span>[<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span>), a Client obtains a
-"token" (or "credential" in <span>[<a href="#REVERSE-FLOW" class="cite xref">REVERSE-FLOW</a>]</span>) from an Issuer and presents it to
-an Origin. In MOLE, an "Endorsement" is an Anchor-issued object whose
-presentation <span class="bcp14">MUST</span> hide the issuing Anchor across a Moderator's Anchor Set
-(<code>Issuer-Hiding: Y</code>), distinguishing it both from single-issuer Privacy Pass
-tokens (such as <code>VOLE-AT</code>) and from the Moderator-issued Credential in
-<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>.<a href="#section-2-4" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="overview">
@@ -1451,203 +1440,244 @@ Credential (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>)
 <a href="#name-endorsement-issuance-and-pr" class="selfRef">Endorsement Issuance and Presentation Flow</a>
         </figcaption></figure>
 </div>
-<p id="section-3-3">When a Client receives a <code>Mole-Spend-Challenge</code> (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>) and needs a new
-Moderator Credential, it inspects the Moderator's configuration, which
-advertises accepted Endorsement policies alongside <code>issue_url</code>:<a href="#section-3-3" class="pilcrow">¶</a></p>
-<div class="lang-json sourcecode" id="section-3-4">
-<pre>
-{
-  "issue_url": "https://moderator.example/issue",
-  "endorsements": [{
-    "type": "0x7014",
-    "anchors": ["https://anchor.example", "..."],
-    "issuance_context": "...",
-    "presentation_limit": 1
-  }]
-}
-</pre><a href="#section-3-4" class="pilcrow">¶</a>
-</div>
-<p id="section-3-5">Endorsement <code>type</code> values come from the Privacy Pass "Token Types" registry
+<p id="section-3-3">When a Client needs a new Moderator Credential, it consults the Moderator
+configuration (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>) for an accepted Endorsement policy, including
+the ordered Anchor Set, issuance context, and presentation limit. The
+Moderator's <code>issue_url</code> is for Credential issuance; the Anchor's <code>grant_url</code>
+is for obtaining an Endorsement.<a href="#section-3-3" class="pilcrow">¶</a></p>
+<p id="section-3-4">Endorsement <code>type</code> values come from the Privacy Pass "Token Types" registry
 (<a href="#iana-token-types" class="auto internal xref">Section 11.2</a>). Because MOLE Endorsements <span class="bcp14">MUST</span> be issuer-hiding
 (<span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>), <code>type</code> <span class="bcp14">MUST</span> have <code>Issuer-Hiding: Y</code> in that registry (such
 as <code>VOLE-IHAT</code>), and MOLE Clients <span class="bcp14">MUST</span> reject types with <code>Issuer-Hiding: N</code>
-(such as <code>VOLE-AT</code>).<a href="#section-3-5" class="pilcrow">¶</a></p>
-<p id="section-3-6">MOLE does not use an interactive challenge from the Moderator for Endorsement
+(such as <code>VOLE-AT</code>).<a href="#section-3-4" class="pilcrow">¶</a></p>
+<p id="section-3-5">MOLE does not use an interactive challenge from the Moderator for Endorsement
 presentation. Instead, late binding lets the Client derive the presentation
 context locally and present a matching stored Endorsement directly
-(<a href="#presentation" class="auto internal xref">Section 6.2</a>), obtaining one from an accepted Anchor first only if needed
-(<a href="#issuance" class="auto internal xref">Section 6.1</a>).<a href="#section-3-6" class="pilcrow">¶</a></p>
+(<a href="#endorsement-presentation" class="auto internal xref">Section 4</a>), obtaining one from an accepted Anchor first only if
+needed (<a href="#issuance" class="auto internal xref">Section 7.1</a>).<a href="#section-3-5" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="endorsement-presentation">
+<section id="section-4">
+      <h2 id="name-endorsement-presentation">
+<a href="#section-4" class="section-number selfRef">4. </a><a href="#name-endorsement-presentation" class="section-name selfRef">Endorsement Presentation</a>
+      </h2>
+<p id="section-4-1">An Endorsement presentation takes a stored <code>endorsement</code>, an accepted
+Endorsement <code>policy</code>, a <code>redemption_context</code>, a <code>challenge_digest</code>, a fresh
+<code>show_index</code>, and randomness <code>rng</code>. The caller supplies the context and digest
+after the Endorsement has been issued. For Moderator Credential issuance, the
+Moderator Protocol defines how the Client and Moderator derive these inputs
+from the Moderator origin and the encoded Credential issuance request
+(<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>). This specification does not derive them.<a href="#section-4-1" class="pilcrow">¶</a></p>
+<p id="section-4-2">An Endorsement type used by MOLE <span class="bcp14">MUST</span> support late binding to the 16-octet
+<code>redemption_context</code> and 32-octet <code>challenge_digest</code> supplied by the caller.
+Its presentation operation <span class="bcp14">MUST</span> bind both into the Token's proof,
+and its verification operation <span class="bcp14">MUST</span> reject a Token bound to different values.
+Each type specifies its own Anchor Set construction, presentation encoding,
+verification, and nullifier derivation. It <span class="bcp14">MUST</span> hide the issuing Anchor
+within the accepted Anchor Set, support the configured presentation limit
+and a <code>show_index</code> for each presentation, and provide a nullifier suitable
+for the Moderator's replay check (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>).<a href="#section-4-2" class="pilcrow">¶</a></p>
+<p id="section-4-3">Conceptually, a Client presents a stored Endorsement using the accepted
+policy, a fresh show index, and these MOLE-layer values:<a href="#section-4-3" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-4-4">
+<pre>
+token = PresentEndorsement(
+    endorsement, policy, redemption_context, challenge_digest, show_index, rng)
+</pre><a href="#section-4-4" class="pilcrow">¶</a>
+</div>
+<p id="section-4-5">The Moderator dispatches Token verification to the selected Endorsement type
+using the same policy and values. <code>PresentEndorsement</code> denotes this abstract
+operation; the Token type specifies the cryptographic API and wire encoding.
+The concrete token types below are profiles of this interface; they do not
+restrict which registered issuer-hiding Endorsement types MOLE can use.<a href="#section-4-5" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="anchor-configuration">
-<section id="section-4">
+<section id="section-5">
       <h2 id="name-anchor-configuration">
-<a href="#section-4" class="section-number selfRef">4. </a><a href="#name-anchor-configuration" class="section-name selfRef">Anchor Configuration</a>
+<a href="#section-5" class="section-number selfRef">5. </a><a href="#name-anchor-configuration" class="section-name selfRef">Anchor Configuration</a>
       </h2>
-<p id="section-4-1">Anchors publish their issuance endpoint (<code>issuer-request-uri</code>) and public keys
+<p id="section-5-1">Anchors publish their Endorsement grant endpoint (<code>grant_url</code>, the
+<code>issuer-request-uri</code> in the Privacy Pass directory) and public keys
 (<code>token-keys</code>) using the Privacy Pass Issuer Directory resource
 (<code>/.well-known/private-token-issuer-directory</code>, media type
 <code>application/private-token-issuer-directory</code>) defined in
-<span><a href="https://rfc-editor.org/rfc/rfc9578#section-4" class="relref">Section 4</a> of [<a href="#PRIVACYPASS-PROTOCOLS" class="cite xref">PRIVACYPASS-PROTOCOLS</a>]</span>.<a href="#section-4-1" class="pilcrow">¶</a></p>
-<p id="section-4-2">For <code>VOLE-AT</code> (<code>0x7013</code>) and <code>VOLE-IHAT</code> (<code>0x7014</code>), each <code>token-key</code> is the
+<span><a href="https://rfc-editor.org/rfc/rfc9578#section-4" class="relref">Section 4</a> of [<a href="#PRIVACYPASS-PROTOCOLS" class="cite xref">PRIVACYPASS-PROTOCOLS</a>]</span>. A Moderator publishes each accepted
+Anchor's <code>grant_url</code> and public key in its Endorsement policy (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>).
+Clients <span class="bcp14">MUST</span> use a <code>grant_url</code> associated with the selected Anchor key.<a href="#section-5-1" class="pilcrow">¶</a></p>
+<p id="section-5-2">For <code>VOLE-AT</code> (<code>0x7013</code>) and <code>VOLE-IHAT</code> (<code>0x7014</code>), each <code>token-key</code> is the
 46,591-octet compressed UOV (<code>uov-Ip-pkc</code>) public key <code>pk</code> (<span>[<a href="#PoMFRIT" class="cite xref">PoMFRIT</a>]</span>,
 <span>[<a href="#VOLE-IHAT" class="cite xref">VOLE-IHAT</a>]</span>). Keys <span class="bcp14">MUST NOT</span> be reused across token types or other protocols.
 The 32-octet key identifier is <code>token_key_id = SHA-256(pk)</code> (<span>[<a href="#SHS" class="cite xref">SHS</a>]</span>), and
 <code>truncated_token_key_id</code> is its least-significant octet
-(<span><a href="https://rfc-editor.org/rfc/rfc9578#section-6.5" class="relref">Section 6.5</a> of [<a href="#PRIVACYPASS-PROTOCOLS" class="cite xref">PRIVACYPASS-PROTOCOLS</a>]</span>).<a href="#section-4-2" class="pilcrow">¶</a></p>
+(<span><a href="https://rfc-editor.org/rfc/rfc9578#section-6.5" class="relref">Section 6.5</a> of [<a href="#PRIVACYPASS-PROTOCOLS" class="cite xref">PRIVACYPASS-PROTOCOLS</a>]</span>).<a href="#section-5-2" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="vole-at">
-<section id="section-5">
-      <h2 id="name-vole-at-issuance-protocol">
-<a href="#section-5" class="section-number selfRef">5. </a><a href="#name-vole-at-issuance-protocol" class="section-name selfRef">VOLE-AT Issuance Protocol</a>
+<section id="section-6">
+      <h2 id="name-vole-at-token-type">
+<a href="#section-6" class="section-number selfRef">6. </a><a href="#name-vole-at-token-type" class="section-name selfRef">VOLE-AT Token Type</a>
       </h2>
-<p id="section-5-1">Token type <code>0x7013</code> (<code>VOLE-AT</code>) defines a new Privacy Pass issuance protocol
+<p id="section-6-1">Token type <code>0x7013</code> (<code>VOLE-AT</code>) defines a new Privacy Pass issuance protocol
 based on the PoMFRIT blind signature scheme (<span>[<a href="#PoMFRIT" class="cite xref">PoMFRIT</a>]</span>) over <code>uov-Ip-pkc</code>. It
 produces publicly verifiable tokens (<code>Publicly Verifiable: Y</code>) using the default
 <code>TokenChallenge</code> and <code>Token</code> structures from
 Sections <a href="https://rfc-editor.org/rfc/rfc9577#section-2.1" class="relref">2.1</a> and <a href="https://rfc-editor.org/rfc/rfc9577#section-2.2" class="relref">2.2</a> of <span>[<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span> with <code>Nk = 5643</code> and <code>Nid = 32</code>.
 Because verification requires the single issuing key (<code>Issuer-Hiding: N</code>),
 <code>VOLE-AT</code> tokens are redeemed via standard Privacy Pass presentation
-(<span>[<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span>) and <span class="bcp14">MUST NOT</span> be used as MOLE Endorsements.<a href="#section-5-1" class="pilcrow">¶</a></p>
+(<span>[<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span>) and <span class="bcp14">MUST NOT</span> be used as MOLE Endorsements.<a href="#section-6-1" class="pilcrow">¶</a></p>
 <div id="vole-at-request">
-<section id="section-5.1">
+<section id="section-6.1">
         <h3 id="name-client-to-issuer-request">
-<a href="#section-5.1" class="section-number selfRef">5.1. </a><a href="#name-client-to-issuer-request" class="section-name selfRef">Client-to-Issuer Request</a>
+<a href="#section-6.1" class="section-number selfRef">6.1. </a><a href="#name-client-to-issuer-request" class="section-name selfRef">Client-to-Issuer Request</a>
         </h3>
-<p id="section-5.1-1">Given <code>challenge</code> (<code>TokenChallenge</code>) and the Issuer public key <code>pk</code> with key
+<p id="section-6.1-1">Given <code>challenge</code> (<code>TokenChallenge</code>) and the Issuer public key <code>pk</code> with key
 identifier <code>token_key_id</code>, the Client samples a 32-octet random <code>nonce</code>, forms
 <code>token_input</code>, and generates the blinded request. In Privacy Pass
 (<span>[<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span>), <code>nonce</code> serves as the double-spend prevention
 identifier—the same role played by the <code>nullifier</code> in <code>VOLE-IHAT</code>
-(<a href="#vole-ihat" class="auto internal xref">Section 6</a>) and MOLE Credentials (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>).<a href="#section-5.1-1" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-5.1-2">
+(<a href="#vole-ihat" class="auto internal xref">Section 7</a>) and MOLE Credentials (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>).<a href="#section-6.1-1" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-6.1-2">
 <pre>
 nonce = random(32)
 challenge_digest = SHA-256(challenge)
 token_input = concat(0x7013, nonce, challenge_digest, token_key_id)
-</pre><a href="#section-5.1-2" class="pilcrow">¶</a>
+</pre><a href="#section-6.1-2" class="pilcrow">¶</a>
 </div>
-<div class="lang-rust sourcecode" id="section-5.1-3">
+<p id="section-6.1-3">Including <code>challenge_digest</code> in <code>token_input</code> binds the resulting signature
+to the <code>TokenChallenge</code> used by the Client. This <code>VOLE-AT</code> challenge is part of
+standard Privacy Pass issuance and is unrelated to MOLE Endorsement
+presentation.<a href="#section-6.1-3" class="pilcrow">¶</a></p>
+<div class="lang-rust sourcecode" id="section-6.1-4">
 <pre>
 let (pending, blinded_msg) =
     blind_sign::issue_request(&amp;pk, &amp;token_input, rng);
-</pre><a href="#section-5.1-3" class="pilcrow">¶</a>
+</pre><a href="#section-6.1-4" class="pilcrow">¶</a>
 </div>
-<p id="section-5.1-4">The Client retains <code>nonce</code> and <code>pending</code>, and constructs a <code>TokenRequest</code>:<a href="#section-5.1-4" class="pilcrow">¶</a></p>
-<div class="lang-tls-presentation sourcecode" id="section-5.1-5">
+<p id="section-6.1-5">The Client retains <code>nonce</code> and <code>pending</code>, and constructs a <code>TokenRequest</code>:<a href="#section-6.1-5" class="pilcrow">¶</a></p>
+<div class="lang-tls-presentation sourcecode" id="section-6.1-6">
 <pre>
 struct {
     uint16_t token_type = 0x7013; /* Type VOLE-AT */
     uint8_t truncated_token_key_id;
     uint8_t blinded_msg[45];
 } TokenRequest;
-</pre><a href="#section-5.1-5" class="pilcrow">¶</a>
+</pre><a href="#section-6.1-6" class="pilcrow">¶</a>
 </div>
-<p id="section-5.1-6">The Client sends <code>TokenRequest</code> via HTTP <code>POST</code> (<span>[<a href="#HTTP" class="cite xref">HTTP</a>]</span>) to the Issuer's
-<code>issuer-request-uri</code> with <code>Content-Type: application/private-token-request</code> and
-<code>Accept: application/private-token-response</code>.<a href="#section-5.1-6" class="pilcrow">¶</a></p>
+<p id="section-6.1-7">The Client sends <code>TokenRequest</code> via HTTP <code>POST</code> (<span>[<a href="#HTTP" class="cite xref">HTTP</a>]</span>) to the Issuer's
+<code>grant_url</code> with <code>Content-Type: application/private-token-request</code> and
+<code>Accept: application/private-token-response</code>.<a href="#section-6.1-7" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="vole-at-response">
-<section id="section-5.2">
+<section id="section-6.2">
         <h3 id="name-issuer-to-client-response">
-<a href="#section-5.2" class="section-number selfRef">5.2. </a><a href="#name-issuer-to-client-response" class="section-name selfRef">Issuer-to-Client Response</a>
+<a href="#section-6.2" class="section-number selfRef">6.2. </a><a href="#name-issuer-to-client-response" class="section-name selfRef">Issuer-to-Client Response</a>
         </h3>
-<p id="section-5.2-1">The Issuer validates that <code>Content-Type</code> is <code>application/private-token-request</code>,
+<p id="section-6.2-1">The Issuer validates that <code>Content-Type</code> is <code>application/private-token-request</code>,
 <code>token_type</code> is <code>0x7013</code>, <code>truncated_token_key_id</code> matches an active key pair
 <code>(sk, pk)</code>, and <code>blinded_msg</code> is 45 octets. Otherwise, or if signing fails, it
 <span class="bcp14">MUST</span> return HTTP <code>422 (Unprocessable Content)</code> (or <code>415 (Unsupported Media
-Type)</code> for an unsupported media type). If willing to issue, the Issuer computes:<a href="#section-5.2-1" class="pilcrow">¶</a></p>
-<div class="lang-rust sourcecode" id="section-5.2-2">
+Type)</code> for an unsupported media type). If willing to issue, the Issuer computes:<a href="#section-6.2-1" class="pilcrow">¶</a></p>
+<div class="lang-rust sourcecode" id="section-6.2-2">
 <pre>
 let blind_sig = blind_sign::issue_response(&amp;sk, &amp;blinded_msg);
-</pre><a href="#section-5.2-2" class="pilcrow">¶</a>
+</pre><a href="#section-6.2-2" class="pilcrow">¶</a>
 </div>
-<p id="section-5.2-3">and returns <code>TokenResponse</code> in a <code>200 OK</code> response with
+<p id="section-6.2-3">and returns <code>TokenResponse</code> in a <code>200 OK</code> response with
 <code>Content-Type: application/private-token-response</code> and <code>Cache-Control: no-store</code>
-(<span>[<a href="#HTTP-CACHING" class="cite xref">HTTP-CACHING</a>]</span>):<a href="#section-5.2-3" class="pilcrow">¶</a></p>
-<div class="lang-tls-presentation sourcecode" id="section-5.2-4">
+(<span>[<a href="#HTTP-CACHING" class="cite xref">HTTP-CACHING</a>]</span>):<a href="#section-6.2-3" class="pilcrow">¶</a></p>
+<div class="lang-tls-presentation sourcecode" id="section-6.2-4">
 <pre>
 struct {
     uint8_t blind_sig[119];
 } TokenResponse;
-</pre><a href="#section-5.2-4" class="pilcrow">¶</a>
+</pre><a href="#section-6.2-4" class="pilcrow">¶</a>
 </div>
 </section>
 </div>
 <div id="vole-at-finalization">
-<section id="section-5.3">
+<section id="section-6.3">
         <h3 id="name-finalization-and-verificati">
-<a href="#section-5.3" class="section-number selfRef">5.3. </a><a href="#name-finalization-and-verificati" class="section-name selfRef">Finalization and Verification</a>
+<a href="#section-6.3" class="section-number selfRef">6.3. </a><a href="#name-finalization-and-verificati" class="section-name selfRef">Finalization and Verification</a>
         </h3>
-<p id="section-5.3-1">Upon receiving a <code>2xx</code> <code>application/private-token-response</code>, the Client
-finalizes the 5,643-octet PoMFRIT signature:<a href="#section-5.3-1" class="pilcrow">¶</a></p>
-<div class="lang-rust sourcecode" id="section-5.3-2">
+<p id="section-6.3-1">Upon receiving a <code>2xx</code> <code>application/private-token-response</code>, the Client
+finalizes the 5,643-octet PoMFRIT signature:<a href="#section-6.3-1" class="pilcrow">¶</a></p>
+<div class="lang-rust sourcecode" id="section-6.3-2">
 <pre>
 let authenticator = pending.finalize_issue(&amp;pk, &amp;blind_sig);
-</pre><a href="#section-5.3-2" class="pilcrow">¶</a>
+</pre><a href="#section-6.3-2" class="pilcrow">¶</a>
 </div>
-<p id="section-5.3-3">On failure, the Client discards <code>pending</code> and aborts. Otherwise, it constructs
+<p id="section-6.3-3">On failure, the Client discards <code>pending</code> and aborts. Otherwise, it constructs
 the <span><a href="https://rfc-editor.org/rfc/rfc9577#section-2.2" class="relref">Section 2.2</a> of [<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span> <code>Token</code> (<code>token_type = 0x7013</code>, <code>nonce</code>,
-<code>challenge_digest</code>, <code>token_key_id</code>, <code>authenticator</code>).<a href="#section-5.3-3" class="pilcrow">¶</a></p>
-<p id="section-5.3-4">To verify a presented <code>Token</code> (<span>[<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span>), the verifier looks up <code>pk</code>
+<code>challenge_digest</code>, <code>token_key_id</code>, <code>authenticator</code>).<a href="#section-6.3-3" class="pilcrow">¶</a></p>
+<p id="section-6.3-4">To verify a presented <code>Token</code> (<span>[<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span>), the verifier looks up <code>pk</code>
 for <code>Token.token_key_id</code>, checks that <code>Token.nonce</code> has not been spent, forms
 <code>token_authenticator_input = concat(Token.token_type, Token.nonce,
-Token.challenge_digest, Token.token_key_id)</code>, and verifies the signature:<a href="#section-5.3-4" class="pilcrow">¶</a></p>
-<div class="lang-rust sourcecode" id="section-5.3-5">
+Token.challenge_digest, Token.token_key_id)</code>, and verifies the signature:<a href="#section-6.3-4" class="pilcrow">¶</a></p>
+<div class="lang-rust sourcecode" id="section-6.3-5">
 <pre>
 blind_sign::verify(
     &amp;pk, &amp;token_authenticator_input, &amp;authenticator);
-</pre><a href="#section-5.3-5" class="pilcrow">¶</a>
+</pre><a href="#section-6.3-5" class="pilcrow">¶</a>
 </div>
-<p id="section-5.3-6">If verification succeeds, the verifier atomically records <code>Token.nonce</code>.<a href="#section-5.3-6" class="pilcrow">¶</a></p>
+<p id="section-6.3-6">If verification succeeds, the verifier atomically records <code>Token.nonce</code>.<a href="#section-6.3-6" class="pilcrow">¶</a></p>
 </section>
 </div>
 </section>
 </div>
 <div id="vole-ihat">
-<section id="section-6">
-      <h2 id="name-vole-ihat-endorsement-proto">
-<a href="#section-6" class="section-number selfRef">6. </a><a href="#name-vole-ihat-endorsement-proto" class="section-name selfRef">VOLE-IHAT Endorsement Protocol</a>
+<section id="section-7">
+      <h2 id="name-vole-ihat-token-type">
+<a href="#section-7" class="section-number selfRef">7. </a><a href="#name-vole-ihat-token-type" class="section-name selfRef">VOLE-IHAT Token Type</a>
       </h2>
-<p id="section-6-1">Token type <code>0x7014</code> (<code>VOLE-IHAT</code>, <span>[<a href="#VOLE-IHAT" class="cite xref">VOLE-IHAT</a>]</span>) defines a publicly verifiable,
+<p id="section-7-1">Token type <code>0x7014</code> (<code>VOLE-IHAT</code>, <span>[<a href="#VOLE-IHAT" class="cite xref">VOLE-IHAT</a>]</span>) defines a publicly verifiable,
 issuer-hiding (<code>Issuer-Hiding: Y</code>) MOLE Endorsement protocol over <code>uov-Ip-pkc</code>.
-Only the 16-octet issuance context <code>ctx_iss</code> is bound at issuance; the Anchor
-Set, presentation context <code>ctx_red</code>, <code>challenge_digest</code>, and <code>show_index</code> are
-bound at presentation time. Because <code>ctx_iss</code> is known to both the Anchor and
+Only the 16-octet <code>issuance_context</code> is bound at issuance; the Anchor
+Set, <code>redemption_context</code>, <code>challenge_digest</code>, and <code>show_index</code> are bound at
+presentation time. Because <code>issuance_context</code> is known to both the Anchor and
 the Moderator, it <span class="bcp14">MUST</span> be a coarse-grained value shared across Clients and
 Anchors (such as a global issuance epoch) so colluding Anchors and Moderators
-cannot link presentations.<a href="#section-6-1" class="pilcrow">¶</a></p>
+cannot link presentations.<a href="#section-7-1" class="pilcrow">¶</a></p>
+<ul class="normal ulEmpty">
+<li class="normal ulEmpty" id="section-7-2.1">
+          <p id="section-7-2.1.1">Editor note. The VOLE-IHAT draft cited above still describes an earlier
+construction in which the redemption context is fixed at issuance. The
+late-binding construction described here matches the <code>vole-mole-rs</code> API;
+the VOLE-IHAT draft needs to be updated before these specifications are
+finalized.<a href="#section-7-2.1.1" class="pilcrow">¶</a></p>
+</li>
+      </ul>
 <div id="issuance">
-<section id="section-6.1">
+<section id="section-7.1">
         <h3 id="name-endorsement-issuance">
-<a href="#section-6.1" class="section-number selfRef">6.1. </a><a href="#name-endorsement-issuance" class="section-name selfRef">Endorsement Issuance</a>
+<a href="#section-7.1" class="section-number selfRef">7.1. </a><a href="#name-endorsement-issuance" class="section-name selfRef">Endorsement Issuance</a>
         </h3>
 <div id="vole-ihat-request">
-<section id="section-6.1.1">
+<section id="section-7.1.1">
           <h4 id="name-client-to-anchor-request">
-<a href="#section-6.1.1" class="section-number selfRef">6.1.1. </a><a href="#name-client-to-anchor-request" class="section-name selfRef">Client-to-Anchor Request</a>
+<a href="#section-7.1.1" class="section-number selfRef">7.1.1. </a><a href="#name-client-to-anchor-request" class="section-name selfRef">Client-to-Anchor Request</a>
           </h4>
-<p id="section-6.1.1-1">Given <code>ctx_iss</code> (16 octets) and the Anchor's <code>pk</code>, the Client generates a
-blinded issuance request and retains <code>pending</code>:<a href="#section-6.1.1-1" class="pilcrow">¶</a></p>
-<div class="lang-rust sourcecode" id="section-6.1.1-2">
+<p id="section-7.1.1-1">Given <code>issuance_context</code> (16 octets) and the Anchor's <code>pk</code>, the Client
+generates a blinded issuance request and retains <code>pending</code>:<a href="#section-7.1.1-1" class="pilcrow">¶</a></p>
+<div class="lang-rust sourcecode" id="section-7.1.1-2">
 <pre>
-let (pending, blinded_request) = ihat::issue_request(&amp;ctx_iss, rng);
-</pre><a href="#section-6.1.1-2" class="pilcrow">¶</a>
+let (pending, blinded_request) = ihat::issue_request(&amp;issuance_context, rng);
+</pre><a href="#section-7.1.1-2" class="pilcrow">¶</a>
 </div>
-<p id="section-6.1.1-3">The Client constructs <code>TokenRequest</code> and sends it via HTTP <code>POST</code> (<span>[<a href="#HTTP" class="cite xref">HTTP</a>]</span>) to
-the Anchor's <code>issuer-request-uri</code>:<a href="#section-6.1.1-3" class="pilcrow">¶</a></p>
-<div class="lang-tls-presentation sourcecode" id="section-6.1.1-4">
+<p id="section-7.1.1-3">The Client constructs <code>TokenRequest</code> and sends it via HTTP <code>POST</code> (<span>[<a href="#HTTP" class="cite xref">HTTP</a>]</span>) to
+the Anchor's <code>grant_url</code>:<a href="#section-7.1.1-3" class="pilcrow">¶</a></p>
+<div class="lang-tls-presentation sourcecode" id="section-7.1.1-4">
 <pre>
 struct {
     uint16_t token_type = 0x7014; /* Type VOLE-IHAT */
     uint8_t truncated_token_key_id;
     uint8_t blinded_request[6909];
 } TokenRequest;
-</pre><a href="#section-6.1.1-4" class="pilcrow">¶</a>
+</pre><a href="#section-7.1.1-4" class="pilcrow">¶</a>
 </div>
-<div class="lang-http sourcecode" id="section-6.1.1-5">
+<div class="lang-http sourcecode" id="section-7.1.1-5">
 <pre>
 POST /request HTTP/1.1
 Host: anchor.example
@@ -1656,35 +1686,35 @@ Content-Type: application/private-token-request
 Content-Length: &lt;Length of TokenRequest&gt;
 
 &lt;Bytes containing TokenRequest&gt;
-</pre><a href="#section-6.1.1-5" class="pilcrow">¶</a>
+</pre><a href="#section-7.1.1-5" class="pilcrow">¶</a>
 </div>
 </section>
 </div>
 <div id="vole-ihat-response">
-<section id="section-6.1.2">
+<section id="section-7.1.2">
           <h4 id="name-anchor-to-client-response">
-<a href="#section-6.1.2" class="section-number selfRef">6.1.2. </a><a href="#name-anchor-to-client-response" class="section-name selfRef">Anchor-to-Client Response</a>
+<a href="#section-7.1.2" class="section-number selfRef">7.1.2. </a><a href="#name-anchor-to-client-response" class="section-name selfRef">Anchor-to-Client Response</a>
           </h4>
-<p id="section-6.1.2-1">The Anchor validates <code>Content-Type</code>, <code>token_type == 0x7014</code>,
+<p id="section-7.1.2-1">The Anchor validates <code>Content-Type</code>, <code>token_type == 0x7014</code>,
 <code>truncated_token_key_id</code>, and <code>blinded_request</code> length (6,909 octets), then
-verifies the issuance proof and signs:<a href="#section-6.1.2-1" class="pilcrow">¶</a></p>
-<div class="lang-rust sourcecode" id="section-6.1.2-2">
+verifies the issuance proof and signs:<a href="#section-7.1.2-1" class="pilcrow">¶</a></p>
+<div class="lang-rust sourcecode" id="section-7.1.2-2">
 <pre>
 let encoded_response =
-    ihat::issue_response(&amp;sk, &amp;blinded_request, &amp;ctx_iss);
-</pre><a href="#section-6.1.2-2" class="pilcrow">¶</a>
+    ihat::issue_response(&amp;sk, &amp;blinded_request, &amp;issuance_context);
+</pre><a href="#section-7.1.2-2" class="pilcrow">¶</a>
 </div>
-<p id="section-6.1.2-3">If validation, proof verification, or signing fails, the Anchor <span class="bcp14">MUST</span> return HTTP
+<p id="section-7.1.2-3">If validation, proof verification, or signing fails, the Anchor <span class="bcp14">MUST</span> return HTTP
 <code>422 (Unprocessable Content)</code>. Otherwise, it returns <code>TokenResponse</code> with
-<code>Cache-Control: no-store</code> (<span>[<a href="#HTTP-CACHING" class="cite xref">HTTP-CACHING</a>]</span>):<a href="#section-6.1.2-3" class="pilcrow">¶</a></p>
-<div class="lang-tls-presentation sourcecode" id="section-6.1.2-4">
+<code>Cache-Control: no-store</code> (<span>[<a href="#HTTP-CACHING" class="cite xref">HTTP-CACHING</a>]</span>):<a href="#section-7.1.2-3" class="pilcrow">¶</a></p>
+<div class="lang-tls-presentation sourcecode" id="section-7.1.2-4">
 <pre>
 struct {
     uint8_t encoded_response[119];
 } TokenResponse;
-</pre><a href="#section-6.1.2-4" class="pilcrow">¶</a>
+</pre><a href="#section-7.1.2-4" class="pilcrow">¶</a>
 </div>
-<div class="lang-http sourcecode" id="section-6.1.2-5">
+<div class="lang-http sourcecode" id="section-7.1.2-5">
 <pre>
 HTTP/1.1 200 OK
 Cache-Control: no-store
@@ -1692,139 +1722,120 @@ Content-Type: application/private-token-response
 Content-Length: &lt;Length of TokenResponse&gt;
 
 &lt;Bytes containing TokenResponse&gt;
-</pre><a href="#section-6.1.2-5" class="pilcrow">¶</a>
+</pre><a href="#section-7.1.2-5" class="pilcrow">¶</a>
 </div>
 </section>
 </div>
 <div id="vole-ihat-finalization">
-<section id="section-6.1.3">
+<section id="section-7.1.3">
           <h4 id="name-finalization">
-<a href="#section-6.1.3" class="section-number selfRef">6.1.3. </a><a href="#name-finalization" class="section-name selfRef">Finalization</a>
+<a href="#section-7.1.3" class="section-number selfRef">7.1.3. </a><a href="#name-finalization" class="section-name selfRef">Finalization</a>
           </h4>
-<p id="section-6.1.3-1">Upon receiving a <code>2xx</code> <code>application/private-token-response</code>, the Client
-finalizes and stores the reusable <code>endorsement</code> associated with <code>(pk, ctx_iss)</code>
-(discarding <code>pending</code> whether finalization succeeds or fails):<a href="#section-6.1.3-1" class="pilcrow">¶</a></p>
-<div class="lang-rust sourcecode" id="section-6.1.3-2">
+<p id="section-7.1.3-1">Upon receiving a <code>2xx</code> <code>application/private-token-response</code>, the Client
+finalizes and stores the reusable <code>endorsement</code> associated with
+<code>(pk, issuance_context)</code> (discarding <code>pending</code> whether finalization succeeds
+or fails):<a href="#section-7.1.3-1" class="pilcrow">¶</a></p>
+<div class="lang-rust sourcecode" id="section-7.1.3-2">
 <pre>
 let endorsement = pending.finalize_issue(&amp;pk, &amp;encoded_response);
-</pre><a href="#section-6.1.3-2" class="pilcrow">¶</a>
+</pre><a href="#section-7.1.3-2" class="pilcrow">¶</a>
 </div>
 </section>
 </div>
 </section>
 </div>
-<div id="presentation">
-<section id="section-6.2">
-        <h3 id="name-endorsement-presentation">
-<a href="#section-6.2" class="section-number selfRef">6.2. </a><a href="#name-endorsement-presentation" class="section-name selfRef">Endorsement Presentation</a>
+<div id="vole-ihat-presentation">
+<section id="section-7.2">
+        <h3 id="name-presentation">
+<a href="#section-7.2" class="section-number selfRef">7.2. </a><a href="#name-presentation" class="section-name selfRef">Presentation</a>
         </h3>
-<p id="section-6.2-1">MOLE Endorsement presentation <span class="bcp14">MUST</span> be issuer-hiding across the Moderator's
+<p id="section-7.2-1">VOLE-IHAT Endorsement presentation <span class="bcp14">MUST</span> be issuer-hiding across the Moderator's
 Anchor Set (<span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>): the Client proves in zero knowledge that one of
-the Anchors in <code>anchor_pks</code> issued <code>endorsement</code> for <code>ctx_iss</code> without revealing
-which Anchor issued it or linking the presentation to issuance. Before
-presenting, the Client <span class="bcp14">MUST</span> verify that the policy's token type has
-<code>Issuer-Hiding: Y</code> (<a href="#iana-token-types" class="auto internal xref">Section 11.2</a>) and that the issuing Anchor's <code>pk</code> is
-contained in <code>anchor_pks</code>.<a href="#section-6.2-1" class="pilcrow">¶</a></p>
+the Anchors in <code>anchor_pks</code> issued <code>endorsement</code> for <code>issuance_context</code>
+without revealing which Anchor issued it or linking the presentation to
+issuance. Before presenting, the Client <span class="bcp14">MUST</span> verify that the policy's token
+type has <code>Issuer-Hiding: Y</code> (<a href="#iana-token-types" class="auto internal xref">Section 11.2</a>) and that the issuing Anchor's <code>pk</code> is
+contained in <code>anchor_pks</code>.<a href="#section-7.2-1" class="pilcrow">¶</a></p>
 <div id="presentation-creation">
-<section id="section-6.2.1">
+<section id="section-7.2.1">
           <h4 id="name-presentation-creation">
-<a href="#section-6.2.1" class="section-number selfRef">6.2.1. </a><a href="#name-presentation-creation" class="section-name selfRef">Presentation Creation</a>
+<a href="#section-7.2.1" class="section-number selfRef">7.2.1. </a><a href="#name-presentation-creation" class="section-name selfRef">Presentation Creation</a>
           </h4>
-<p id="section-6.2.1-1">The Client derives the 16-octet redemption context <code>ctx_red</code> locally from the
-Moderator's origin using <code>SHAKE256</code> (<span>[<a href="#FIPS202" class="cite xref">FIPS202</a>]</span>) so colluding Moderators cannot
-share a context to link presentations:<a href="#section-6.2.1-1" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-6.2.1-2">
+<p id="section-7.2.1-1">The Client receives <code>redemption_context</code> and <code>challenge_digest</code> from the
+calling flow (<a href="#endorsement-presentation" class="auto internal xref">Section 4</a>). For Moderator Credential issuance,
+they are computed as specified in <span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>. The <code>challenge_digest</code>
+parameter of the IHAT API does not require an interactive Moderator challenge.<a href="#section-7.2.1-1" class="pilcrow">¶</a></p>
+<p id="section-7.2.1-2">Given the ordered list of distinct Anchor public keys <code>anchor_pks</code>,
+<code>issuance_context</code>, and <code>presentation_limit</code> (<code>&gt;= 1</code>) from the Moderator's
+configuration, plus the next unused <code>show_index</code>
+(<code>0 &lt;= show_index &lt; presentation_limit</code>) for
+<code>(endorsement, redemption_context)</code>, the Client computes:<a href="#section-7.2.1-2" class="pilcrow">¶</a></p>
+<div class="lang-rust sourcecode" id="section-7.2.1-3">
 <pre>
-ctx_red = SHAKE256("mole-ctx-red" || moderator_origin)[0..16]
-</pre><a href="#section-6.2.1-2" class="pilcrow">¶</a>
-</div>
-<p id="section-6.2.1-3">When paired with a Moderator Credential <code>IssuanceRequest</code> (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>), both
-Client and Moderator compute the 32-octet <code>challenge_digest</code> using <code>SHA-256</code>
-(<span>[<a href="#SHS" class="cite xref">SHS</a>]</span>) over the exact encoded <code>issuance_request</code> bytes (Clients <span class="bcp14">MUST</span> reject
-requests whose length cannot be encoded in four bytes via <code>I2OSP</code> (<span>[<a href="#I2OSP" class="cite xref">I2OSP</a>]</span>)):<a href="#section-6.2.1-3" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-6.2.1-4">
-<pre>
-challenge_digest = SHA-256(
-    "MOLE-Redemption-Issuance-v1" || 0x00 ||
-    redemption_challenge ||
-    I2OSP(len(issuance_request), 4) || issuance_request)
-</pre><a href="#section-6.2.1-4" class="pilcrow">¶</a>
-</div>
-<p id="section-6.2.1-5">Here the quoted label denotes ASCII bytes, <code>0x00</code> is a single zero octet, and
-<code>redemption_challenge</code> is empty for non-interactive presentation (or the
-32-octet <code>RedemptionChallenge</code> when an interactive challenge is used as in
-<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>). In a standard Privacy Pass challenge flow
-(<span>[<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span>), <code>challenge_digest</code> is <code>SHA-256(TokenChallenge)</code>.<a href="#section-6.2.1-5" class="pilcrow">¶</a></p>
-<p id="section-6.2.1-6">Given the ordered list of distinct Anchor public keys <code>anchor_pks</code>, <code>ctx_iss</code>,
-and <code>presentation_limit</code> (<code>&gt;= 1</code>) from the Moderator's configuration, plus the
-next unused <code>show_index</code> (<code>0 &lt;= show_index &lt; presentation_limit</code>) for
-<code>(endorsement, ctx_red)</code>, the Client computes:<a href="#section-6.2.1-6" class="pilcrow">¶</a></p>
-<div class="lang-rust sourcecode" id="section-6.2.1-7">
-<pre>
-let anchors = ihat::AnchorSet::new(&amp;anchor_pks);
+let anchors = ihat::AnchorSet::new(&amp;anchor_pks).expect("valid Anchor Set");
 let redeem_config = ihat::RedeemConfig::new(
-    &amp;anchors, ctx_iss, ctx_red, presentation_limit);
+    &amp;anchors, issuance_context, redemption_context, presentation_limit)
+    .expect("valid policy");
 
 let presentation = endorsement.redeem_request(
-    &amp;redeem_config, &amp;challenge_digest, show_index, rng);
-</pre><a href="#section-6.2.1-7" class="pilcrow">¶</a>
+    &amp;redeem_config, &amp;challenge_digest, show_index, rng).expect("valid Endorsement");
+</pre><a href="#section-7.2.1-3" class="pilcrow">¶</a>
 </div>
-<p id="section-6.2.1-8"><code>anchor_pks</code> <span class="bcp14">MUST</span> preserve the exact key order in the Moderator's configuration.
+<p id="section-7.2.1-4"><code>anchor_pks</code> <span class="bcp14">MUST</span> preserve the exact key order in the Moderator's configuration.
 The Client <span class="bcp14">MUST</span> atomically increment and persist <code>show_index</code> for
-<code>(endorsement, ctx_red)</code> before sending the request.<a href="#section-6.2.1-8" class="pilcrow">¶</a></p>
-<p id="section-6.2.1-9">The <code>VOLE-IHAT</code> <code>Token</code> omits <code>token_key_id</code> so the issuing Anchor is hidden:<a href="#section-6.2.1-9" class="pilcrow">¶</a></p>
-<div class="lang-tls-presentation sourcecode" id="section-6.2.1-10">
+<code>(endorsement, redemption_context)</code> before sending the request.<a href="#section-7.2.1-4" class="pilcrow">¶</a></p>
+<p id="section-7.2.1-5">The <code>VOLE-IHAT</code> <code>Token</code> omits <code>token_key_id</code> so the issuing Anchor is hidden:<a href="#section-7.2.1-5" class="pilcrow">¶</a></p>
+<div class="lang-tls-presentation sourcecode" id="section-7.2.1-6">
 <pre>
 struct {
     uint16_t token_type = 0x7014; /* Type VOLE-IHAT */
     uint8_t challenge_digest[32];
     uint8_t presentation[Npresentation];
 } Token;
-</pre><a href="#section-6.2.1-10" class="pilcrow">¶</a>
+</pre><a href="#section-7.2.1-6" class="pilcrow">¶</a>
 </div>
-<p id="section-6.2.1-11"><code>Npresentation</code> depends on <code>|anchor_pks|</code> (12,498 octets for 64 Anchors). The
-Client sends the base64url-encoded <code>Token</code> (<span><a href="https://rfc-editor.org/rfc/rfc9577#section-2.2.2" class="relref">Section 2.2.2</a> of [<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span>) with its Moderator <code>IssuanceRequest</code> (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>) to
-<code>issue_url</code>:<a href="#section-6.2.1-11" class="pilcrow">¶</a></p>
-<div class="lang-http sourcecode" id="section-6.2.1-12">
-<pre>
-POST /issue HTTP/1.1
-Host: moderator.example
-Authorization: PrivateToken token=&lt;base64url-encoded Token&gt;
-
-&lt;bytes of IssuanceRequest&gt;
-</pre><a href="#section-6.2.1-12" class="pilcrow">¶</a>
-</div>
+<p id="section-7.2.1-7"><code>Npresentation</code> depends on <code>|anchor_pks|</code> (12,498 octets for 64 Anchors).
+The <code>token</code> field of the Moderator's issuance request (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>)
+contains the base64url encoding of this <code>Token</code>. The Moderator Protocol
+specifies how the Token and Credential <code>IssuanceRequest</code> are transported
+together and how a verified Endorsement is used to issue a Credential.<a href="#section-7.2.1-7" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="presentation-verification">
-<section id="section-6.2.2">
+<section id="section-7.2.2">
           <h4 id="name-presentation-verification">
-<a href="#section-6.2.2" class="section-number selfRef">6.2.2. </a><a href="#name-presentation-verification" class="section-name selfRef">Presentation Verification</a>
+<a href="#section-7.2.2" class="section-number selfRef">7.2.2. </a><a href="#name-presentation-verification" class="section-name selfRef">Presentation Verification</a>
           </h4>
-<p id="section-6.2.2-1">The Moderator decodes <code>Token</code>, checks <code>Token.token_type == 0x7014</code>, recomputes
-<code>challenge_digest</code> over the received <code>issuance_request</code> bytes, verifies
-<code>Token.challenge_digest == challenge_digest</code>, and verifies <code>Token.presentation</code>
-against <code>anchor_pks</code> without learning which Anchor issued the Endorsement:<a href="#section-6.2.2-1" class="pilcrow">¶</a></p>
-<div class="lang-rust sourcecode" id="section-6.2.2-2">
+<p id="section-7.2.2-1">The verifier receives <code>redemption_context</code> and <code>challenge_digest</code> from the
+calling flow (<a href="#endorsement-presentation" class="auto internal xref">Section 4</a>). It decodes <code>Token</code>, checks
+<code>Token.token_type == 0x7014</code>, and <span class="bcp14">MUST</span> reject a mismatched
+<code>Token.challenge_digest</code>. It then verifies <code>Token.presentation</code>
+against the ordered <code>anchor_pks</code> without learning which Anchor issued the
+Endorsement:<a href="#section-7.2.2-1" class="pilcrow">¶</a></p>
+<div class="lang-rust sourcecode" id="section-7.2.2-2">
 <pre>
-let anchors = ihat::AnchorSet::new(&amp;anchor_pks);
+let anchors = ihat::AnchorSet::new(&amp;anchor_pks).expect("valid Anchor Set");
 let redeem_config = ihat::RedeemConfig::new(
-    &amp;anchors, ctx_iss, ctx_red, presentation_limit);
+    &amp;anchors, issuance_context, redemption_context, presentation_limit)
+    .expect("valid policy");
 
 let nullifier = ihat::finalize_redeem(
     &amp;redeem_config, &amp;presentation, &amp;challenge_digest);
-atomically_record_if_absent(nullifier);
-</pre><a href="#section-6.2.2-2" class="pilcrow">¶</a>
+</pre><a href="#section-7.2.2-2" class="pilcrow">¶</a>
 </div>
-<p id="section-6.2.2-3">If verification fails or <code>nullifier</code> is already recorded, the Moderator <span class="bcp14">MUST</span>
-return HTTP <code>422 (Unprocessable Content)</code>. Otherwise, it <span class="bcp14">MUST</span> atomically record
-<code>nullifier</code>—scoped to <code>(ctx_iss, ctx_red)</code> across all accepted Anchor Sets for
-as long as those contexts remain active—before returning the Moderator
-<code>IssuanceResponse</code> (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>). As an implementation optimization, a
-Moderator <span class="bcp14">MAY</span> inspect the unverified nullifier prefix of <code>Token.presentation</code> to
-perform a read-only replay lookup before proof verification, provided it does
-not record the nullifier until verification succeeds (see
-<a href="#security-considerations" class="auto internal xref">Section 10</a>).<a href="#section-6.2.2-3" class="pilcrow">¶</a></p>
+<p id="section-7.2.2-3">Verification fails if <code>finalize_redeem</code> returns no nullifier. On success it
+returns a nullifier that is identical on repeated presentations of the same
+Endorsement with the same <code>(issuance_context, redemption_context, show_index)</code>,
+regardless of the Anchor Set or <code>challenge_digest</code>. Nullifiers for different
+Moderator contexts or show indices are unlinkable. The Moderator's atomic
+replay check and Credential issuance are specified in <span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>.<a href="#section-7.2.2-3" class="pilcrow">¶</a></p>
+<ul class="normal ulEmpty">
+<li class="normal ulEmpty" id="section-7.2.2-4.1">
+              <p id="section-7.2.2-4.1.1">Implementation note. A verifier can perform a read-only replay lookup
+on the unverified nullifier prefix of <code>Token.presentation</code> before verifying
+the proof. It must not record that nullifier until verification succeeds.<a href="#section-7.2.2-4.1.1" class="pilcrow">¶</a></p>
+</li>
+          </ul>
 </section>
 </div>
 </section>
@@ -1832,32 +1843,17 @@ not record the nullifier until verification succeeds (see
 </section>
 </div>
 <div id="longfellow">
-<section id="section-7">
-      <h2 id="name-longfellow-endorsement-prot">
-<a href="#section-7" class="section-number selfRef">7. </a><a href="#name-longfellow-endorsement-prot" class="section-name selfRef">Longfellow Endorsement Protocol</a>
-      </h2>
-<p id="section-7-1">TODO: Migrate the Longfellow Endorsement protocol from
-<span><a href="https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01#section-4.5" class="relref">Section 4.5</a> of [<a href="#PROTOCOLS" class="cite xref">PROTOCOLS</a>]</span>.<a href="#section-7-1" class="pilcrow">¶</a></p>
-</section>
-</div>
-<div id="post-content-presentation">
 <section id="section-8">
-      <h2 id="name-presentation-within-post-ht">
-<a href="#section-8" class="section-number selfRef">8. </a><a href="#name-presentation-within-post-ht" class="section-name selfRef">Presentation within POST HTTP Content</a>
+      <h2 id="name-longfellow-endorsement-prot">
+<a href="#section-8" class="section-number selfRef">8. </a><a href="#name-longfellow-endorsement-prot" class="section-name selfRef">Longfellow Endorsement Protocol</a>
       </h2>
-<p id="section-8-1">Post-quantum <code>Token</code> values are large (<code>VOLE-AT</code> is approximately 5.7 KB and
-<code>VOLE-IHAT</code> is approximately 12.5 KB for 64 Anchors before base64url encoding).
-Over HTTP/2 (<span>[<a href="#HTTP2" class="cite xref">HTTP2</a>]</span>) and HTTP/3 (<span>[<a href="#HTTP3" class="cite xref">HTTP3</a>]</span>), deployments can negotiate
-higher field-section size limits (<code>SETTINGS_MAX_HEADER_LIST_SIZE</code> and
-<code>SETTINGS_MAX_FIELD_SECTION_SIZE</code>), and Binary Structured HTTP Field Values
-(<span>[<a href="#BINARY-SF" class="cite xref">BINARY-SF</a>]</span>) can avoid base64url size overhead when carrying binary tokens in
-HTTP fields. However, when HTTP/1.1 endpoints, intermediaries, or default
-field-size limits do not support <code>Authorization</code> headers of that size
-(<span>[<a href="#PRIVACYPASS-AUTH" class="cite xref">PRIVACYPASS-AUTH</a>]</span>), the presentation needs to be carried directly in the
-HTTP <code>POST</code> content rather than in a header.<a href="#section-8-1" class="pilcrow">¶</a></p>
-<p id="section-8-2">TODO: specify how body-carried presentation is framed and paired with Moderator
-Credential issuance, which URL the presentation is sent to, what response is
-returned, and how subsequent interactions proceed.<a href="#section-8-2" class="pilcrow">¶</a></p>
+<p id="section-8-1">TODO: Specify the Longfellow Endorsement protocol, including its presentation
+proof and nullifier verification.<a href="#section-8-1" class="pilcrow">¶</a></p>
+<ul class="normal ulEmpty">
+<li class="normal ulEmpty" id="section-8-2.1">
+          <p id="section-8-2.1.1">Previous work includes https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01#name-longfellow and <code>longfellow-by-cjpatton</code>.<a href="#section-8-2.1.1" class="pilcrow">¶</a></p>
+</li>
+      </ul>
 </section>
 </div>
 <div id="privacy-considerations">
@@ -1885,18 +1881,9 @@ challenge, as a colluding Anchor and Moderator can correlate issuance and
 presentation timestamps.<a href="#section-9-1.2.1" class="pilcrow">¶</a></p>
 </li>
         <li class="normal" id="section-9-1.3">
-          <p id="section-9-1.3.1">Uncredentialed Moderator requests (sidecar isolation): Background protocol
-requests from the Client to the Moderator (<code>issue_url</code>, <code>present_url</code>, and
-<code>finalize_url</code>) <span class="bcp14">MUST</span> omit ambient credentials (such as cookies, HTTP
-authentication headers, and client TLS certificates) and bypass shared HTTP
-caches so the Moderator cannot link an anonymous operation to a logged-in
-session or cached identifier on the Moderator's origin.<a href="#section-9-1.3.1" class="pilcrow">¶</a></p>
-</li>
-        <li class="normal" id="section-9-1.4">
-          <p id="section-9-1.4.1">Connection and transport isolation (cross-site connection pooling): Clients
-<span class="bcp14">MUST NOT</span> reuse TCP connections, HTTP/2 or HTTP/3 streams, or TLS session
-tickets between normal traffic (to a Relying Party, Anchor, or Moderator
-origin) and background MOLE protocol requests to the Moderator.<a href="#section-9-1.4.1" class="pilcrow">¶</a></p>
+          <p id="section-9-1.3.1">Moderator-side transport isolation: The Moderator Protocol defines the
+isolation requirements for background Credential issuance requests
+(<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>).<a href="#section-9-1.3.1" class="pilcrow">¶</a></p>
 </li>
       </ul>
 </section>
@@ -1912,9 +1899,11 @@ origin) and background MOLE protocol requests to the Moderator.<a href="#section
 over HTTPS.<a href="#section-10-1.1.1" class="pilcrow">¶</a></p>
 </li>
         <li class="normal" id="section-10-1.2">
-          <p id="section-10-1.2.1">Request binding: <code>VOLE-IHAT</code> binds <code>challenge_digest</code> (covering
-<code>issuance_request</code>) into the presentation proof so an intermediary cannot
-substitute its own <code>IssuanceRequest</code> onto a Client's Endorsement presentation.<a href="#section-10-1.2.1" class="pilcrow">¶</a></p>
+          <p id="section-10-1.2.1">Request binding: Every MOLE Endorsement type binds the caller-supplied
+<code>redemption_context</code> and <code>challenge_digest</code> into the presentation proof.
+The Moderator Protocol defines these inputs to prevent an intermediary from
+substituting its own Credential <code>IssuanceRequest</code> or changing the Moderator
+context (<span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>).<a href="#section-10-1.2.1" class="pilcrow">¶</a></p>
 </li>
         <li class="normal" id="section-10-1.3">
           <p id="section-10-1.3.1">Nullifier store integrity: Verifiers that inspect the unverified nullifier in
@@ -1926,7 +1915,7 @@ or exhausting storage.<a href="#section-10-1.3.1" class="pilcrow">¶</a></p>
         <li class="normal" id="section-10-1.4">
           <p id="section-10-1.4.1">Atomic Client persistence: Clients <span class="bcp14">MUST</span> atomically persist the incremented
 <code>show_index</code> before transmitting a <code>VOLE-IHAT</code> presentation so retries or
-crash recovery never reuse a <code>(ctx_red, show_index)</code> pair.<a href="#section-10-1.4.1" class="pilcrow">¶</a></p>
+crash recovery never reuse a <code>(redemption_context, show_index)</code> pair.<a href="#section-10-1.4.1" class="pilcrow">¶</a></p>
 </li>
       </ul>
 </section>
@@ -2012,7 +2001,7 @@ Types" registry (<span><a href="https://rfc-editor.org/rfc/rfc9577#section-6.2" 
 </td>
               <td class="text-left" rowspan="1" colspan="1">Y</td>
               <td class="text-left" rowspan="1" colspan="1">N</td>
-              <td class="text-left" rowspan="1" colspan="1">This document (<a href="#vole-at" class="auto internal xref">Section 5</a>), <span>[<a href="#PoMFRIT" class="cite xref">PoMFRIT</a>]</span>
+              <td class="text-left" rowspan="1" colspan="1">This document (<a href="#vole-at" class="auto internal xref">Section 6</a>), <span>[<a href="#PoMFRIT" class="cite xref">PoMFRIT</a>]</span>
 </td>
             </tr>
             <tr>
@@ -2024,7 +2013,7 @@ Types" registry (<span><a href="https://rfc-editor.org/rfc/rfc9577#section-6.2" 
 </td>
               <td class="text-left" rowspan="1" colspan="1">Y</td>
               <td class="text-left" rowspan="1" colspan="1">Y</td>
-              <td class="text-left" rowspan="1" colspan="1">This document (<a href="#vole-ihat" class="auto internal xref">Section 6</a>), <span>[<a href="#VOLE-IHAT" class="cite xref">VOLE-IHAT</a>]</span>
+              <td class="text-left" rowspan="1" colspan="1">This document (<a href="#vole-ihat" class="auto internal xref">Section 7</a>), <span>[<a href="#VOLE-IHAT" class="cite xref">VOLE-IHAT</a>]</span>
 </td>
             </tr>
           </tbody>
@@ -2074,7 +2063,7 @@ Types" registry (<span><a href="https://rfc-editor.org/rfc/rfc9577#section-6.2" 
               <p id="section-11.2.1-1.12.1">Change Controller: IETF<a href="#section-11.2.1-1.12.1" class="pilcrow">¶</a></p>
 </li>
             <li class="normal" id="section-11.2.1-1.13">
-              <p id="section-11.2.1-1.13.1">Reference: This document (<a href="#vole-at" class="auto internal xref">Section 5</a>), <span>[<a href="#PoMFRIT" class="cite xref">PoMFRIT</a>]</span><a href="#section-11.2.1-1.13.1" class="pilcrow">¶</a></p>
+              <p id="section-11.2.1-1.13.1">Reference: This document (<a href="#vole-at" class="auto internal xref">Section 6</a>), <span>[<a href="#PoMFRIT" class="cite xref">PoMFRIT</a>]</span><a href="#section-11.2.1-1.13.1" class="pilcrow">¶</a></p>
 </li>
             <li class="normal" id="section-11.2.1-1.14">
               <p id="section-11.2.1-1.14.1">Notes: None<a href="#section-11.2.1-1.14.1" class="pilcrow">¶</a></p>
@@ -2095,7 +2084,7 @@ Types" registry (<span><a href="https://rfc-editor.org/rfc/rfc9577#section-6.2" 
               <p id="section-11.2.2-1.2.1">Name: <code>VOLE-IHAT</code><a href="#section-11.2.2-1.2.1" class="pilcrow">¶</a></p>
 </li>
             <li class="normal" id="section-11.2.2-1.3">
-              <p id="section-11.2.2-1.3.1">Token Structure: As defined in <a href="#presentation-creation" class="auto internal xref">Section 6.2.1</a> of this document
+              <p id="section-11.2.2-1.3.1">Token Structure: As defined in <a href="#presentation-creation" class="auto internal xref">Section 7.2.1</a> of this document
 (omits <code>token_key_id</code> to preserve issuer hiding)<a href="#section-11.2.2-1.3.1" class="pilcrow">¶</a></p>
 </li>
             <li class="normal" id="section-11.2.2-1.4">
@@ -2128,7 +2117,7 @@ Types" registry (<span><a href="https://rfc-editor.org/rfc/rfc9577#section-6.2" 
               <p id="section-11.2.2-1.12.1">Change Controller: IETF<a href="#section-11.2.2-1.12.1" class="pilcrow">¶</a></p>
 </li>
             <li class="normal" id="section-11.2.2-1.13">
-              <p id="section-11.2.2-1.13.1">Reference: This document (<a href="#vole-ihat" class="auto internal xref">Section 6</a>), <span>[<a href="#VOLE-IHAT" class="cite xref">VOLE-IHAT</a>]</span><a href="#section-11.2.2-1.13.1" class="pilcrow">¶</a></p>
+              <p id="section-11.2.2-1.13.1">Reference: This document (<a href="#vole-ihat" class="auto internal xref">Section 7</a>), <span>[<a href="#VOLE-IHAT" class="cite xref">VOLE-IHAT</a>]</span><a href="#section-11.2.2-1.13.1" class="pilcrow">¶</a></p>
 </li>
             <li class="normal" id="section-11.2.2-1.14">
               <p id="section-11.2.2-1.14.1">Notes: Supports late binding of redemption context and bounded multishow
@@ -2156,10 +2145,6 @@ across an Anchor Set.<a href="#section-11.2.2-1.14.1" class="pilcrow">¶</a></p>
         <dd>
 <span class="refAuthor">Schlesinger, S.</span>, <span class="refAuthor">Jackson, D.</span>, and <span class="refAuthor">T. Meunier</span>, <span class="refTitle">"Moderation of unLinkable Endorsements (MOLE) Architecture"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-jms-mole-architecture-01</span>, <time datetime="2026-11-02" class="refDate">2 November 2026</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-jms-mole-architecture-01">https://datatracker.ietf.org/doc/html/draft-jms-mole-architecture-01</a>&gt;</span>. </dd>
 <dd class="break"></dd>
-<dt id="FIPS202">[FIPS202]</dt>
-        <dd>
-<span class="refAuthor">National Institute of Standards and Technology (NIST)</span>, <span class="refTitle">"SHA-3 Standard: Permutation-Based Hash and Extendable-Output Functions"</span>, <span class="seriesInfo">FIPS PUB 202</span>, <time datetime="2015-08" class="refDate">August 2015</time>, <span>&lt;<a href="https://doi.org/10.6028/NIST.FIPS.202">https://doi.org/10.6028/NIST.FIPS.202</a>&gt;</span>. </dd>
-<dd class="break"></dd>
 <dt id="HTTP">[HTTP]</dt>
         <dd>
 <span class="refAuthor">Fielding, R., Ed.</span>, <span class="refAuthor">Nottingham, M., Ed.</span>, and <span class="refAuthor">J. Reschke, Ed.</span>, <span class="refTitle">"HTTP Semantics"</span>, <span class="seriesInfo">STD 97</span>, <span class="seriesInfo">RFC 9110</span>, <span class="seriesInfo">DOI 10.17487/RFC9110</span>, <time datetime="2022-06" class="refDate">June 2022</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc9110">https://www.rfc-editor.org/rfc/rfc9110</a>&gt;</span>. </dd>
@@ -2168,17 +2153,9 @@ across an Anchor Set.<a href="#section-11.2.2-1.14.1" class="pilcrow">¶</a></p>
         <dd>
 <span class="refAuthor">Fielding, R., Ed.</span>, <span class="refAuthor">Nottingham, M., Ed.</span>, and <span class="refAuthor">J. Reschke, Ed.</span>, <span class="refTitle">"HTTP Caching"</span>, <span class="seriesInfo">STD 98</span>, <span class="seriesInfo">RFC 9111</span>, <span class="seriesInfo">DOI 10.17487/RFC9111</span>, <time datetime="2022-06" class="refDate">June 2022</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc9111">https://www.rfc-editor.org/rfc/rfc9111</a>&gt;</span>. </dd>
 <dd class="break"></dd>
-<dt id="I2OSP">[I2OSP]</dt>
-        <dd>
-<span class="refAuthor">Moriarty, K., Ed.</span>, <span class="refAuthor">Kaliski, B.</span>, <span class="refAuthor">Jonsson, J.</span>, and <span class="refAuthor">A. Rusch</span>, <span class="refTitle">"PKCS #1: RSA Cryptography Specifications Version 2.2"</span>, <span class="seriesInfo">RFC 8017</span>, <span class="seriesInfo">DOI 10.17487/RFC8017</span>, <time datetime="2016-11" class="refDate">November 2016</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc8017">https://www.rfc-editor.org/rfc/rfc8017</a>&gt;</span>. </dd>
-<dd class="break"></dd>
 <dt id="IANA">[IANA]</dt>
         <dd>
 <span class="refAuthor">Cotton, M.</span>, <span class="refAuthor">Leiba, B.</span>, and <span class="refAuthor">T. Narten</span>, <span class="refTitle">"Guidelines for Writing an IANA Considerations Section in RFCs"</span>, <span class="seriesInfo">BCP 26</span>, <span class="seriesInfo">RFC 8126</span>, <span class="seriesInfo">DOI 10.17487/RFC8126</span>, <time datetime="2017-06" class="refDate">June 2017</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc8126">https://www.rfc-editor.org/rfc/rfc8126</a>&gt;</span>. </dd>
-<dd class="break"></dd>
-<dt id="MODERATOR">[MODERATOR]</dt>
-        <dd>
-<span class="refTitle">"The MOLE Moderator Protocol"</span>, <span>n.d.</span>, <span>&lt;<a href="https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-moderator-protocol.html">https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-moderator-protocol.html</a>&gt;</span>. </dd>
 <dd class="break"></dd>
 <dt id="PoMFRIT">[PoMFRIT]</dt>
         <dd>
@@ -2221,33 +2198,9 @@ across an Anchor Set.<a href="#section-11.2.2-1.14.1" class="pilcrow">¶</a></p>
 <a href="#section-12.2" class="section-number selfRef">12.2. </a><a href="#name-informative-references" class="section-name selfRef">Informative References</a>
         </h3>
 <dl class="references">
-<dt id="ARC">[ARC]</dt>
-        <dd>
-<span class="refAuthor">Yun, C.</span>, <span class="refAuthor">Wood, C. A.</span>, and <span class="refAuthor">A. F. Faz-Hernandez</span>, <span class="refTitle">"Privacy Pass Issuance Protocol for Anonymous Rate-Limited Credentials"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-ietf-privacypass-arc-protocol-01</span>, <time datetime="2026-03-02" class="refDate">2 March 2026</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-ietf-privacypass-arc-protocol-01">https://datatracker.ietf.org/doc/html/draft-ietf-privacypass-arc-protocol-01</a>&gt;</span>. </dd>
-<dd class="break"></dd>
-<dt id="BINARY-SF">[BINARY-SF]</dt>
-        <dd>
-<span class="refAuthor">Nottingham, M.</span>, <span class="refTitle">"Binary Structured HTTP Field Values"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-nottingham-binary-structured-headers-03</span>, <time datetime="2022-10-11" class="refDate">11 October 2022</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-nottingham-binary-structured-headers-03">https://datatracker.ietf.org/doc/html/draft-nottingham-binary-structured-headers-03</a>&gt;</span>. </dd>
-<dd class="break"></dd>
-<dt id="HTTP2">[HTTP2]</dt>
-        <dd>
-<span class="refAuthor">Thomson, M., Ed.</span> and <span class="refAuthor">C. Benfield, Ed.</span>, <span class="refTitle">"HTTP/2"</span>, <span class="seriesInfo">RFC 9113</span>, <span class="seriesInfo">DOI 10.17487/RFC9113</span>, <time datetime="2022-06" class="refDate">June 2022</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc9113">https://www.rfc-editor.org/rfc/rfc9113</a>&gt;</span>. </dd>
-<dd class="break"></dd>
-<dt id="HTTP3">[HTTP3]</dt>
-        <dd>
-<span class="refAuthor">Bishop, M., Ed.</span>, <span class="refTitle">"HTTP/3"</span>, <span class="seriesInfo">RFC 9114</span>, <span class="seriesInfo">DOI 10.17487/RFC9114</span>, <time datetime="2022-06" class="refDate">June 2022</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc9114">https://www.rfc-editor.org/rfc/rfc9114</a>&gt;</span>. </dd>
-<dd class="break"></dd>
-<dt id="PRIVACYPASS-ARCH">[PRIVACYPASS-ARCH]</dt>
-        <dd>
-<span class="refAuthor">Davidson, A.</span>, <span class="refAuthor">Iyengar, J.</span>, and <span class="refAuthor">C. A. Wood</span>, <span class="refTitle">"The Privacy Pass Architecture"</span>, <span class="seriesInfo">RFC 9576</span>, <span class="seriesInfo">DOI 10.17487/RFC9576</span>, <time datetime="2024-06" class="refDate">June 2024</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc9576">https://www.rfc-editor.org/rfc/rfc9576</a>&gt;</span>. </dd>
-<dd class="break"></dd>
-<dt id="PROTOCOLS">[PROTOCOLS]</dt>
-        <dd>
-<span class="refAuthor">Schlesinger, S.</span>, <span class="refAuthor">Jackson, D.</span>, and <span class="refAuthor">T. Meunier</span>, <span class="refTitle">"MOLE Protocols"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-jms-mole-protocols-01</span>, <time datetime="2026-11-02" class="refDate">2 November 2026</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01">https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01</a>&gt;</span>. </dd>
-<dd class="break"></dd>
-<dt id="REVERSE-FLOW">[REVERSE-FLOW]</dt>
+<dt id="MODERATOR">[MODERATOR]</dt>
       <dd>
-<span class="refAuthor">Meunier, T.</span>, <span class="refTitle">"Privacy Pass Reverse Flow"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-meunier-privacypass-reverse-flow-07</span>, <time datetime="2026-08-04" class="refDate">4 August 2026</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-meunier-privacypass-reverse-flow-07">https://datatracker.ietf.org/doc/html/draft-meunier-privacypass-reverse-flow-07</a>&gt;</span>. </dd>
+<span class="refTitle">"The MOLE Moderator Protocol"</span>, <span>n.d.</span>, <span>&lt;<a href="https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-moderator-protocol.html">https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-moderator-protocol.html</a>&gt;</span>. </dd>
 <dd class="break"></dd>
 </dl>
 </section>
