@@ -87,7 +87,7 @@ Table of Contents
        7.1.1.  Client-to-Anchor Request
        7.1.2.  Anchor-to-Client Response
        7.1.3.  Finalization
-     7.2.  VOLE-IHAT Presentation
+     7.2.  Presentation
        7.2.1.  Presentation Creation
        7.2.2.  Presentation Verification
    8.  Longfellow Endorsement Protocol
@@ -420,7 +420,7 @@ token = PresentEndorsement(
 
    let endorsement = pending.finalize_issue(&pk, &encoded_response);
 
-7.2.  VOLE-IHAT Presentation
+7.2.  Presentation
 
    VOLE-IHAT Endorsement presentation MUST be issuer-hiding across the
    Moderator's Anchor Set ([ARCHITECTURE]): the Client proves in zero
@@ -508,6 +508,10 @@ token = PresentEndorsement(
 
    TODO: Specify the Longfellow Endorsement protocol, including its
    presentation proof and nullifier verification.
+
+      Previous work includes https://datatracker.ietf.org/doc/html/
+      draft-jms-mole-protocols-01#name-longfellow and longfellow-by-
+      cjpatton.
 
 9.  Privacy Considerations
 
