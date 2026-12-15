@@ -419,7 +419,7 @@ or fails):
 let endorsement = pending.finalize_issue(&pk, &encoded_response);
 ~~~
 
-## VOLE-IHAT Presentation {#presentation}
+### Presentation {#endorsement-presentation}
 
 VOLE-IHAT Endorsement presentation MUST be issuer-hiding across the Moderator's
 Anchor Set ({{ARCHITECTURE}}): the Client proves in zero knowledge that one of
