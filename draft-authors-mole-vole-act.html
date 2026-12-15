@@ -1054,7 +1054,7 @@ svg {
 </tr></thead>
 <tfoot><tr>
 <td class="left">Zhang, et al.</td>
-<td class="center">Expires 17 June 2027</td>
+<td class="center">Expires 18 June 2027</td>
 <td class="right">[Page]</td>
 </tr></tfoot>
 </table>
@@ -1067,12 +1067,12 @@ svg {
 <dd class="internet-draft">draft-authors-mole-vole-act-latest</dd>
 <dt class="label-published">Published:</dt>
 <dd class="published">
-<time datetime="2026-12-14" class="published">14 December 2026</time>
+<time datetime="2026-12-15" class="published">15 December 2026</time>
     </dd>
 <dt class="label-intended-status">Intended Status:</dt>
 <dd class="intended-status">Informational</dd>
 <dt class="label-expires">Expires:</dt>
-<dd class="expires"><time datetime="2027-06-17">17 June 2027</time></dd>
+<dd class="expires"><time datetime="2027-06-18">18 June 2027</time></dd>
 <dt class="label-authors">Authors:</dt>
 <dd class="authors">
 <div class="author">
@@ -1130,7 +1130,7 @@ of the commitment. The commitment is instantiated with <code>Keccak-p[800,12]</c
         time. It is inappropriate to use Internet-Drafts as reference
         material or to cite them other than as "work in progress."<a href="#section-boilerplate.1-3" class="pilcrow">¶</a></p>
 <p id="section-boilerplate.1-4">
-        This Internet-Draft will expire on 17 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
+        This Internet-Draft will expire on 18 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="copyright">
@@ -1469,7 +1469,8 @@ a maximum value specified by the parameters of the protocol.<a href="#section-3-
 </li>
           </ul>
 <p id="section-3-8.1.3">
-Finally, the Client sends <code>nf, d, c', pf_spend</code> to the Issuer.<a href="#section-3-8.1.3" class="pilcrow">¶</a></p>
+The proof <code>pf_spend</code> is bound to a 32-byte <code>challenge_digest</code> agreed upon
+out of band. Finally, the Client sends <code>nf, d, c', pf_spend</code> to the Issuer.<a href="#section-3-8.1.3" class="pilcrow">¶</a></p>
 </li>
         <li id="section-3-8.2">
           <p id="section-3-8.2.1">The Issuer checks that <code>nf</code> has not been spent and verifies <code>pf_spend</code>. It
@@ -1920,12 +1921,17 @@ current state and the requested spend. The Issuer checks the proof and certifies
 the updated state; it is the responsibility of the caller to ensure <code>nf</code> has not
 been spent. The Issuer may also grant a refund <code>x'</code>, which it binds to the
 updated state via the tag (<a href="#tag" class="auto internal xref">Section 5.1.2</a>).<a href="#section-5.4-1" class="pilcrow">¶</a></p>
-<p id="section-5.4-2">The witness for the spend proof is the current state, the signature that
+<p id="section-5.4-2">Before spending, the Client and Issuer also agree on <code>challenge_digest</code>, which
+binds the spend proof to the challenge (or request) that triggered it. Passing
+<code>challenge_digest</code> as the <code>msg</code> input to <code>VOLEitH.Prove()</code> and
+<code>VOLEitH.Verify()</code> adds zero proof bytes (<a href="#preliminaries" class="auto internal xref">Section 4</a>); this document
+treats <code>challenge_digest</code> as an opaque byte string of length <code>32</code>.<a href="#section-5.4-2" class="pilcrow">¶</a></p>
+<p id="section-5.4-3">The witness for the spend proof is the current state, the signature that
 certifies it, and the updated state. The relation checks that the current state
 was certified by the Issuer (V1), that the updated state is consistent with the
 current state and the requested spend (V2 and V3), and that the updated state is
-valid (V4):<a href="#section-5.4-2" class="pilcrow">¶</a></p>
-<div class="alignLeft art-text artwork" id="section-5.4-3">
+valid (V4):<a href="#section-5.4-3" class="pilcrow">¶</a></p>
+<div class="alignLeft art-text artwork" id="section-5.4-4">
 <pre>
 Relation SpendRelation(P, nf, d, c', ctx_iss):
   Instance:
@@ -1949,32 +1955,33 @@ Relation SpendRelation(P, nf, d, c', ctx_iss):
     - c' = Com(nf', ctx_iss, t', r')         // V2: c' commits to updated state
     - t' = t + x - d                         // V3: credits are conserved
     - t', x, d in [2^(8*L)]                  // V4: credits are in range
-</pre><a href="#section-5.4-3" class="pilcrow">¶</a>
+</pre><a href="#section-5.4-4" class="pilcrow">¶</a>
 </div>
-<p id="section-5.4-4">Each credit value in the witness is the bit vector <code>&lt;t&gt;_L</code> (resp. <code>&lt;x&gt;_L</code>,
+<p id="section-5.4-5">Each credit value in the witness is the bit vector <code>&lt;t&gt;_L</code> (resp. <code>&lt;x&gt;_L</code>,
 <code>&lt;t'&gt;_L</code>), i.e., the <code>8*L</code> bits of its encoding. Thus V4 holds by
 construction. V3 is an equation over the integers, not <code>F_q</code>: it is checked
-bitwise as <code>t + x = t' + d</code>, with each sum computed by a ripple-carry adder.<a href="#section-5.4-4" class="pilcrow">¶</a></p>
-<p id="section-5.4-5">Note that the same <code>ctx_iss</code> appears in V1 and V2, so the updated token is
-necessarily bound to the context the token was issued under.<a href="#section-5.4-5" class="pilcrow">¶</a></p>
-<p id="section-5.4-6">Let <code>"rata" || VERSION || "p0"</code> be the domain separation tag for this relation.
+bitwise as <code>t + x = t' + d</code>, with each sum computed by a ripple-carry adder.<a href="#section-5.4-5" class="pilcrow">¶</a></p>
+<p id="section-5.4-6">Note that the same <code>ctx_iss</code> appears in V1 and V2, so the updated token is
+necessarily bound to the context the token was issued under.<a href="#section-5.4-6" class="pilcrow">¶</a></p>
+<p id="section-5.4-7">Let <code>"rata" || VERSION || "p0"</code> be the domain separation tag for this relation.
 The encoding of the instance is defined as <code>PKDigest(P) || nf || &lt;d&gt;_L || c' ||
-ctx_iss</code>.<a href="#section-5.4-6" class="pilcrow">¶</a></p>
+ctx_iss</code>.<a href="#section-5.4-7" class="pilcrow">¶</a></p>
 <div id="spend-request">
 <section id="section-5.4.1">
           <h4 id="name-spend-request">
 <a href="#section-5.4.1" class="section-number selfRef">5.4.1. </a><a href="#name-spend-request" class="section-name selfRef">Spend Request</a>
           </h4>
-<p id="section-5.4.1-1">To spend <code>d</code> credits from a token, the Client runs the following procedure using
-the Issuer's public key.<a href="#section-5.4.1-1" class="pilcrow">¶</a></p>
+<p id="section-5.4.1-1">To spend <code>d</code> credits from a token under <code>challenge_digest</code>, the Client runs the
+following procedure using the Issuer's public key.<a href="#section-5.4.1-1" class="pilcrow">¶</a></p>
 <div class="lang-pseudocode sourcecode" id="section-5.4.1-2">
 <pre>
-SpendRequest(P, token, d, ctx_iss):
+SpendRequest(P, token, d, ctx_iss, challenge_digest):
   Input:
     - P: Issuer public key
     - token: the token to spend
     - d: credits to spend, in [2^(8*L)]
     - ctx_iss: issuance context, in F_q^ctx_len
+    - challenge_digest: challenge digest, in F_q^32
 
   Output:
     - pending_spend: Client state
@@ -1994,6 +2001,7 @@ SpendRequest(P, token, d, ctx_iss):
           SpendRelation,              // relation
           (P, nf, d, c', ctx_iss),    // instance
           (t, r, x, s, nf', t', r'),  // witness
+          challenge_digest,           // message
         )
     10. request := (nf, d, c', pf_spend)
     11. pending_spend := (nf', t', r', c')
@@ -2008,16 +2016,17 @@ SpendRequest(P, token, d, ctx_iss):
 <a href="#section-5.4.2" class="section-number selfRef">5.4.2. </a><a href="#name-spend-response" class="section-name selfRef">Spend Response</a>
           </h4>
 <p id="section-5.4.2-1">To process a spend, the Issuer runs the following procedure on its public key,
-the trapdoor for its public key, the request, the issuance context it expects,
-and the refund <code>x'</code> it grants.<a href="#section-5.4.2-1" class="pilcrow">¶</a></p>
+the trapdoor for its public key, the request, the issuance context and
+challenge digest it expects, and the refund <code>x'</code> it grants.<a href="#section-5.4.2-1" class="pilcrow">¶</a></p>
 <div class="lang-pseudocode sourcecode" id="section-5.4.2-2">
 <pre>
-SpendResponse(P, td, request, ctx_iss, x'):
+SpendResponse(P, td, request, ctx_iss, challenge_digest, x'):
   Input:
     - P: Issuer public key
     - td: Issuer secret key
     - request: spend request
     - ctx_iss: issuance context, in F_q^ctx_len
+    - challenge_digest: challenge digest, in F_q^32
     - x': granted refund, in [2^(8*L)]
 
   Output:
@@ -2033,6 +2042,7 @@ SpendResponse(P, td, request, ctx_iss, x'):
          SpendRelation,            // relation
          (P, nf, d, c', ctx_iss),  // instance
          pf_spend,
+         challenge_digest,         // message
        )
     5. if v = 0: return INVALID
     6. s' := UOV.DerivePreimage(td, Tag(c', x'))
