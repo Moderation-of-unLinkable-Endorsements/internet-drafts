@@ -507,6 +507,8 @@ replay check and Credential issuance are specified in {{MODERATOR}}.
 TODO: Specify the Longfellow Endorsement protocol, including its presentation
 proof and nullifier verification.
 
+> Previous work include https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01#name-longfellow and <longfellow-by-cjpatton>
+
 # Privacy Considerations {#privacy-considerations}
 
 * Configuration consistency and on-demand discovery: Fetching Moderator
