@@ -5,12 +5,12 @@
 Network Working Group                                         T. Meunier
 Internet-Draft                                                Cloudflare
 Intended status: Informational                                D. Jackson
-Expires: 17 June 2027                                            Mozilla
+Expires: 18 June 2027                                            Mozilla
                                                                 E. Kovac
                                                               Google LLC
                                                               C. A. Wood
                                                               Cloudflare
-                                                        14 December 2026
+                                                        15 December 2026
 
 
                      The MOLE Endorsement Protocol
@@ -55,7 +55,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 17 June 2027.
+   This Internet-Draft will expire on 18 June 2027.
 
 Copyright Notice
 
@@ -209,8 +209,8 @@ Table of Contents
    digest after the Endorsement has been issued.  For Moderator
    Credential issuance, the Moderator Protocol defines how the Client
    and Moderator derive these inputs from the Moderator origin and the
-   encoded Credential issuance request ([MODERATOR]); this specification
-   does not derive them.
+   encoded Credential issuance request ([MODERATOR]).  This
+   specification does not derive them.
 
    An Endorsement type used by MOLE MUST support late binding to the
    16-octet redemption_context and 32-octet challenge_digest supplied by
