@@ -1,6 +1,6 @@
 ---
-title: "The MOLE Anchor Protocol"
-abbrev: "The MOLE Anchor Protocol"
+title: "The MOLE Endorsement Protocol"
+abbrev: "The MOLE Endorsement Protocol"
 category: info
 
 docname: draft-authors-mole-anchor-protocol-latest
@@ -38,9 +38,6 @@ author:
 
 normative:
   ARCHITECTURE: I-D.draft-jms-mole-architecture
-  MODERATOR:
-    title: "The MOLE Moderator Protocol"
-    target: https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-moderator-protocol.html
   VOLE-IHAT:
     title: "VOLE-IHAT"
     target: https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-vole-ihat.html
@@ -50,17 +47,7 @@ normative:
   PRIVACYPASS-AUTH: RFC9577
   PRIVACYPASS-PROTOCOLS: RFC9578
   SHS: RFC6234
-  I2OSP: RFC8017
   IANA: RFC8126
-  FIPS202:
-    title: "SHA-3 Standard: Permutation-Based Hash and Extendable-Output Functions"
-    target: https://doi.org/10.6028/NIST.FIPS.202
-    date: 2015-08
-    seriesinfo:
-      "FIPS PUB": "202"
-    author:
-      -
-        org: National Institute of Standards and Technology (NIST)
   PoMFRIT:
     title: "Concretely Efficient Blind Signatures Based on VOLE-in-the-Head Proofs and the MAYO Trapdoor"
     target: https://eprint.iacr.org/2026/109
@@ -85,24 +72,20 @@ normative:
         name: Christian Rechberger
 
 informative:
-  PRIVACYPASS-ARCH: RFC9576
-  HTTP2: RFC9113
-  HTTP3: RFC9114
-  BINARY-SF: I-D.nottingham-binary-structured-headers
-  ARC: I-D.draft-ietf-privacypass-arc-protocol
-  REVERSE-FLOW: I-D.draft-meunier-privacypass-reverse-flow
-  PROTOCOLS: I-D.draft-jms-mole-protocols
+  MODERATOR:
+    title: "The MOLE Moderator Protocol"
+    target: https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-moderator-protocol.html
 
 ...
 
 --- abstract
 
-This document defines an HTTP transport for the MOLE Anchor protocol and
-specifies two post-quantum Privacy Pass token types: `VOLE-AT`, a single-issuer
-publicly verifiable Privacy Pass token, and `VOLE-IHAT`, an issuer-hiding MOLE
-Endorsement. For MOLE, it refines the Privacy Pass architecture by separating
-Endorsement finalization at the Client from subsequent non-interactive,
-issuer-hiding presentation to a Moderator.
+This document defines the MOLE Endorsement Protocol, an HTTP-based protocol by
+which Clients obtain unlinkable Endorsements from Anchors. Clients exchange
+Endorsements for Credentials in the MOLE Moderator Protocol. This document
+specifies the Client and Anchor flows for producing Endorsements, as well as
+the cryptographic rules for presenting and verifying them. It also registers
+two post-quantum Privacy Pass token types.
 
 --- middle
 
@@ -128,14 +111,10 @@ Anchors and Moderators never communicate directly.
 ~~~
 {: #fig-mole-roles title="MOLE System Roles"}
 
-This document specifies how Clients obtain Endorsements from Anchors and present
-them to Moderators over HTTP, adapting vocabulary from Reverse Flow Privacy Pass
-({{REVERSE-FLOW}}) and refining the Privacy Pass architecture
-({{PRIVACYPASS-ARCH}}). Rather than a single finalization step that yields a
-one-time token for a fixed context, the Client first **finalizes** the Anchor's
-issuance response into a stored Endorsement, and later **presents** that
-Endorsement—hiding which Anchor in the Moderator's Anchor Set issued it—under a
-presentation context derived locally for the target Moderator.
+The Client first finalizes the Anchor's issuance response into a stored
+Endorsement, and later presents it to a Moderator under a locally derived
+presentation context. The presentation hides which Anchor in the Moderator's
+Anchor Set issued the Endorsement.
 
 This document also registers two post-quantum token types in the Privacy Pass
 "Token Types" registry ({{iana-considerations}}), extending that registry with
@@ -160,14 +139,6 @@ The roles Client, Anchor, and Moderator, as well as the terms Endorsement,
 Anchor Set, and Credential, are defined in {{ARCHITECTURE}}. The term Relying
 Party is defined in {{MODERATOR}}.
 
-In Privacy Pass ({{PRIVACYPASS-ARCH}}, {{PRIVACYPASS-AUTH}}), a Client obtains a
-"token" (or "credential" in {{REVERSE-FLOW}}) from an Issuer and presents it to
-an Origin. In MOLE, an "Endorsement" is an Anchor-issued object whose
-presentation MUST hide the issuing Anchor across a Moderator's Anchor Set
-(`Issuer-Hiding: Y`), distinguishing it both from single-issuer Privacy Pass
-tokens (such as `VOLE-AT`) and from the Moderator-issued Credential in
-{{MODERATOR}}.
-
 # Protocol Overview {#overview}
 
 {{fig-protocol-flow}} illustrates Endorsement issuance from an Anchor followed
@@ -191,21 +162,11 @@ Credential ({{MODERATOR}}).
 ~~~
 {: #fig-protocol-flow title="Endorsement Issuance and Presentation Flow"}
 
-When a Client receives a `Mole-Spend-Challenge` ({{MODERATOR}}) and needs a new
-Moderator Credential, it inspects the Moderator's configuration, which
-advertises accepted Endorsement policies alongside `issue_url`:
-
-~~~ json
-{
-  "issue_url": "https://moderator.example/issue",
-  "endorsements": [{
-    "type": "0x7014",
-    "anchors": ["https://anchor.example", "..."],
-    "issuance_context": "...",
-    "presentation_limit": 1
-  }]
-}
-~~~
+When a Client needs a new Moderator Credential, it consults the Moderator
+configuration ({{MODERATOR}}) for an accepted Endorsement policy, including
+the ordered Anchor Set, issuance context, and presentation limit. The
+Moderator's `issue_url` is for Credential issuance; the Anchor's `grant_url`
+is for obtaining an Endorsement.
 
 Endorsement `type` values come from the Privacy Pass "Token Types" registry
 ({{iana-token-types}}). Because MOLE Endorsements MUST be issuer-hiding
@@ -216,16 +177,53 @@ as `VOLE-IHAT`), and MOLE Clients MUST reject types with `Issuer-Hiding: N`
 MOLE does not use an interactive challenge from the Moderator for Endorsement
 presentation. Instead, late binding lets the Client derive the presentation
 context locally and present a matching stored Endorsement directly
-({{presentation}}), obtaining one from an accepted Anchor first only if needed
-({{issuance}}).
+({{endorsement-presentation}}), obtaining one from an accepted Anchor first only if
+needed ({{issuance}}).
+
+# Endorsement Presentation {#endorsement-presentation}
+
+An Endorsement presentation takes a stored `endorsement`, an accepted
+Endorsement `policy`, a `redemption_context`, a `challenge_digest`, a fresh
+`show_index`, and randomness `rng`. The caller supplies the context and digest
+after the Endorsement has been issued. For Moderator Credential issuance, the
+Moderator Protocol defines how the Client and Moderator derive these inputs
+from the Moderator origin and the encoded Credential issuance request
+({{MODERATOR}}). This specification does not derive them.
+
+An Endorsement type used by MOLE MUST support late binding to the 16-octet
+`redemption_context` and 32-octet `challenge_digest` supplied by the caller.
+Its presentation operation MUST bind both into the Token's proof,
+and its verification operation MUST reject a Token bound to different values.
+Each type specifies its own Anchor Set construction, presentation encoding,
+verification, and nullifier derivation. It MUST hide the issuing Anchor
+within the accepted Anchor Set, support the configured presentation limit
+and a `show_index` for each presentation, and provide a nullifier suitable
+for the Moderator's replay check ({{MODERATOR}}).
+
+Conceptually, a Client presents a stored Endorsement using the accepted
+policy, a fresh show index, and these MOLE-layer values:
+
+~~~
+token = PresentEndorsement(
+    endorsement, policy, redemption_context, challenge_digest, show_index, rng)
+~~~
+
+The Moderator dispatches Token verification to the selected Endorsement type
+using the same policy and values. `PresentEndorsement` denotes this abstract
+operation; the Token type specifies the cryptographic API and wire encoding.
+The concrete token types below are profiles of this interface; they do not
+restrict which registered issuer-hiding Endorsement types MOLE can use.
 
 # Anchor Configuration {#anchor-configuration}
 
-Anchors publish their issuance endpoint (`issuer-request-uri`) and public keys
+Anchors publish their Endorsement grant endpoint (`grant_url`, the
+`issuer-request-uri` in the Privacy Pass directory) and public keys
 (`token-keys`) using the Privacy Pass Issuer Directory resource
 (`/.well-known/private-token-issuer-directory`, media type
 `application/private-token-issuer-directory`) defined in
-{{Section 4 of PRIVACYPASS-PROTOCOLS}}.
+{{Section 4 of PRIVACYPASS-PROTOCOLS}}. A Moderator publishes each accepted
+Anchor's `grant_url` and public key in its Endorsement policy ({{MODERATOR}}).
+Clients MUST use a `grant_url` associated with the selected Anchor key.
 
 For `VOLE-AT` (`0x7013`) and `VOLE-IHAT` (`0x7014`), each `token-key` is the
 46,591-octet compressed UOV (`uov-Ip-pkc`) public key `pk` ({{PoMFRIT}},
@@ -234,7 +232,7 @@ The 32-octet key identifier is `token_key_id = SHA-256(pk)` ({{SHS}}), and
 `truncated_token_key_id` is its least-significant octet
 ({{Section 6.5 of PRIVACYPASS-PROTOCOLS}}).
 
-# VOLE-AT Issuance Protocol {#vole-at}
+# VOLE-AT Token Type {#vole-at}
 
 Token type `0x7013` (`VOLE-AT`) defines a new Privacy Pass issuance protocol
 based on the PoMFRIT blind signature scheme ({{PoMFRIT}}) over `uov-Ip-pkc`. It
@@ -260,6 +258,11 @@ challenge_digest = SHA-256(challenge)
 token_input = concat(0x7013, nonce, challenge_digest, token_key_id)
 ~~~
 
+Including `challenge_digest` in `token_input` binds the resulting signature
+to the `TokenChallenge` used by the Client. This `VOLE-AT` challenge is part of
+standard Privacy Pass issuance and is unrelated to MOLE Endorsement
+presentation.
+
 ~~~ rust
 let (pending, blinded_msg) =
     blind_sign::issue_request(&pk, &token_input, rng);
@@ -276,7 +279,7 @@ struct {
 ~~~
 
 The Client sends `TokenRequest` via HTTP `POST` ({{HTTP}}) to the Issuer's
-`issuer-request-uri` with `Content-Type: application/private-token-request` and
+`grant_url` with `Content-Type: application/private-token-request` and
 `Accept: application/private-token-response`.
 
 ## Issuer-to-Client Response {#vole-at-response}
@@ -326,30 +329,36 @@ blind_sign::verify(
 
 If verification succeeds, the verifier atomically records `Token.nonce`.
 
-# VOLE-IHAT Endorsement Protocol {#vole-ihat}
+# VOLE-IHAT Token Type {#vole-ihat}
 
 Token type `0x7014` (`VOLE-IHAT`, {{VOLE-IHAT}}) defines a publicly verifiable,
 issuer-hiding (`Issuer-Hiding: Y`) MOLE Endorsement protocol over `uov-Ip-pkc`.
-Only the 16-octet issuance context `ctx_iss` is bound at issuance; the Anchor
-Set, presentation context `ctx_red`, `challenge_digest`, and `show_index` are
-bound at presentation time. Because `ctx_iss` is known to both the Anchor and
+Only the 16-octet `issuance_context` is bound at issuance; the Anchor
+Set, `redemption_context`, `challenge_digest`, and `show_index` are bound at
+presentation time. Because `issuance_context` is known to both the Anchor and
 the Moderator, it MUST be a coarse-grained value shared across Clients and
 Anchors (such as a global issuance epoch) so colluding Anchors and Moderators
 cannot link presentations.
+
+> Editor note. The VOLE-IHAT draft cited above still describes an earlier
+> construction in which the redemption context is fixed at issuance. The
+> late-binding construction described here matches the `vole-mole-rs` API;
+> the VOLE-IHAT draft needs to be updated before these specifications are
+> finalized.
 
 ## Endorsement Issuance {#issuance}
 
 ### Client-to-Anchor Request {#vole-ihat-request}
 
-Given `ctx_iss` (16 octets) and the Anchor's `pk`, the Client generates a
-blinded issuance request and retains `pending`:
+Given `issuance_context` (16 octets) and the Anchor's `pk`, the Client
+generates a blinded issuance request and retains `pending`:
 
 ~~~ rust
-let (pending, blinded_request) = ihat::issue_request(&ctx_iss, rng);
+let (pending, blinded_request) = ihat::issue_request(&issuance_context, rng);
 ~~~
 
 The Client constructs `TokenRequest` and sends it via HTTP `POST` ({{HTTP}}) to
-the Anchor's `issuer-request-uri`:
+the Anchor's `grant_url`:
 
 ~~~ tls-presentation
 struct {
@@ -377,7 +386,7 @@ verifies the issuance proof and signs:
 
 ~~~ rust
 let encoded_response =
-    ihat::issue_response(&sk, &blinded_request, &ctx_iss);
+    ihat::issue_response(&sk, &blinded_request, &issuance_context);
 ~~~
 
 If validation, proof verification, or signing fails, the Anchor MUST return HTTP
@@ -402,68 +411,50 @@ Content-Length: <Length of TokenResponse>
 ### Finalization {#vole-ihat-finalization}
 
 Upon receiving a `2xx` `application/private-token-response`, the Client
-finalizes and stores the reusable `endorsement` associated with `(pk, ctx_iss)`
-(discarding `pending` whether finalization succeeds or fails):
+finalizes and stores the reusable `endorsement` associated with
+`(pk, issuance_context)` (discarding `pending` whether finalization succeeds
+or fails):
 
 ~~~ rust
 let endorsement = pending.finalize_issue(&pk, &encoded_response);
 ~~~
 
-## Endorsement Presentation {#presentation}
+## Presentation {#vole-ihat-presentation}
 
-MOLE Endorsement presentation MUST be issuer-hiding across the Moderator's
+VOLE-IHAT Endorsement presentation MUST be issuer-hiding across the Moderator's
 Anchor Set ({{ARCHITECTURE}}): the Client proves in zero knowledge that one of
-the Anchors in `anchor_pks` issued `endorsement` for `ctx_iss` without revealing
-which Anchor issued it or linking the presentation to issuance. Before
-presenting, the Client MUST verify that the policy's token type has
-`Issuer-Hiding: Y` ({{iana-token-types}}) and that the issuing Anchor's `pk` is
+the Anchors in `anchor_pks` issued `endorsement` for `issuance_context`
+without revealing which Anchor issued it or linking the presentation to
+issuance. Before presenting, the Client MUST verify that the policy's token
+type has `Issuer-Hiding: Y` ({{iana-token-types}}) and that the issuing Anchor's `pk` is
 contained in `anchor_pks`.
 
 ### Presentation Creation {#presentation-creation}
 
-The Client derives the 16-octet redemption context `ctx_red` locally from the
-Moderator's origin using `SHAKE256` ({{FIPS202}}) so colluding Moderators cannot
-share a context to link presentations:
+The Client receives `redemption_context` and `challenge_digest` from the
+calling flow ({{endorsement-presentation}}). For Moderator Credential issuance,
+they are computed as specified in {{MODERATOR}}. The `challenge_digest`
+parameter of the IHAT API does not require an interactive Moderator challenge.
 
-~~~
-ctx_red = SHAKE256("mole-ctx-red" || moderator_origin)[0..16]
-~~~
-
-When paired with a Moderator Credential `IssuanceRequest` ({{MODERATOR}}), both
-Client and Moderator compute the 32-octet `challenge_digest` using `SHA-256`
-({{SHS}}) over the exact encoded `issuance_request` bytes (Clients MUST reject
-requests whose length cannot be encoded in four bytes via `I2OSP` ({{I2OSP}})):
-
-~~~
-challenge_digest = SHA-256(
-    "MOLE-Redemption-Issuance-v1" || 0x00 ||
-    redemption_challenge ||
-    I2OSP(len(issuance_request), 4) || issuance_request)
-~~~
-
-Here the quoted label denotes ASCII bytes, `0x00` is a single zero octet, and
-`redemption_challenge` is empty for non-interactive presentation (or the
-32-octet `RedemptionChallenge` when an interactive challenge is used as in
-{{MODERATOR}}). In a standard Privacy Pass challenge flow
-({{PRIVACYPASS-AUTH}}), `challenge_digest` is `SHA-256(TokenChallenge)`.
-
-Given the ordered list of distinct Anchor public keys `anchor_pks`, `ctx_iss`,
-and `presentation_limit` (`>= 1`) from the Moderator's configuration, plus the
-next unused `show_index` (`0 <= show_index < presentation_limit`) for
-`(endorsement, ctx_red)`, the Client computes:
+Given the ordered list of distinct Anchor public keys `anchor_pks`,
+`issuance_context`, and `presentation_limit` (`>= 1`) from the Moderator's
+configuration, plus the next unused `show_index`
+(`0 <= show_index < presentation_limit`) for
+`(endorsement, redemption_context)`, the Client computes:
 
 ~~~ rust
-let anchors = ihat::AnchorSet::new(&anchor_pks);
+let anchors = ihat::AnchorSet::new(&anchor_pks).expect("valid Anchor Set");
 let redeem_config = ihat::RedeemConfig::new(
-    &anchors, ctx_iss, ctx_red, presentation_limit);
+    &anchors, issuance_context, redemption_context, presentation_limit)
+    .expect("valid policy");
 
 let presentation = endorsement.redeem_request(
-    &redeem_config, &challenge_digest, show_index, rng);
+    &redeem_config, &challenge_digest, show_index, rng).expect("valid Endorsement");
 ~~~
 
 `anchor_pks` MUST preserve the exact key order in the Moderator's configuration.
 The Client MUST atomically increment and persist `show_index` for
-`(endorsement, ctx_red)` before sending the request.
+`(endorsement, redemption_context)` before sending the request.
 
 The `VOLE-IHAT` `Token` omits `token_key_id` so the issuing Anchor is hidden:
 
@@ -475,67 +466,48 @@ struct {
 } Token;
 ~~~
 
-`Npresentation` depends on `|anchor_pks|` (12,498 octets for 64 Anchors). The
-Client sends the base64url-encoded `Token` ({{Section 2.2.2 of
-PRIVACYPASS-AUTH}}) with its Moderator `IssuanceRequest` ({{MODERATOR}}) to
-`issue_url`:
-
-~~~ http
-POST /issue HTTP/1.1
-Host: moderator.example
-Authorization: PrivateToken token=<base64url-encoded Token>
-
-<bytes of IssuanceRequest>
-~~~
+`Npresentation` depends on `|anchor_pks|` (12,498 octets for 64 Anchors).
+The `token` field of the Moderator's issuance request ({{MODERATOR}})
+contains the base64url encoding of this `Token`. The Moderator Protocol
+specifies how the Token and Credential `IssuanceRequest` are transported
+together and how a verified Endorsement is used to issue a Credential.
 
 ### Presentation Verification {#presentation-verification}
 
-The Moderator decodes `Token`, checks `Token.token_type == 0x7014`, recomputes
-`challenge_digest` over the received `issuance_request` bytes, verifies
-`Token.challenge_digest == challenge_digest`, and verifies `Token.presentation`
-against `anchor_pks` without learning which Anchor issued the Endorsement:
+The verifier receives `redemption_context` and `challenge_digest` from the
+calling flow ({{endorsement-presentation}}). It decodes `Token`, checks
+`Token.token_type == 0x7014`, and MUST reject a mismatched
+`Token.challenge_digest`. It then verifies `Token.presentation`
+against the ordered `anchor_pks` without learning which Anchor issued the
+Endorsement:
 
 ~~~ rust
-let anchors = ihat::AnchorSet::new(&anchor_pks);
+let anchors = ihat::AnchorSet::new(&anchor_pks).expect("valid Anchor Set");
 let redeem_config = ihat::RedeemConfig::new(
-    &anchors, ctx_iss, ctx_red, presentation_limit);
+    &anchors, issuance_context, redemption_context, presentation_limit)
+    .expect("valid policy");
 
 let nullifier = ihat::finalize_redeem(
     &redeem_config, &presentation, &challenge_digest);
-atomically_record_if_absent(nullifier);
 ~~~
 
-If verification fails or `nullifier` is already recorded, the Moderator MUST
-return HTTP `422 (Unprocessable Content)`. Otherwise, it MUST atomically record
-`nullifier`—scoped to `(ctx_iss, ctx_red)` across all accepted Anchor Sets for
-as long as those contexts remain active—before returning the Moderator
-`IssuanceResponse` ({{MODERATOR}}). As an implementation optimization, a
-Moderator MAY inspect the unverified nullifier prefix of `Token.presentation` to
-perform a read-only replay lookup before proof verification, provided it does
-not record the nullifier until verification succeeds (see
-{{security-considerations}}).
+Verification fails if `finalize_redeem` returns no nullifier. On success it
+returns a nullifier that is identical on repeated presentations of the same
+Endorsement with the same `(issuance_context, redemption_context, show_index)`,
+regardless of the Anchor Set or `challenge_digest`. Nullifiers for different
+Moderator contexts or show indices are unlinkable. The Moderator's atomic
+replay check and Credential issuance are specified in {{MODERATOR}}.
+
+> Implementation note. A verifier can perform a read-only replay lookup
+> on the unverified nullifier prefix of `Token.presentation` before verifying
+> the proof. It must not record that nullifier until verification succeeds.
 
 # Longfellow Endorsement Protocol {#longfellow}
 
-TODO: Migrate the Longfellow Endorsement protocol from
-{{Section 4.5 of PROTOCOLS}}.
+TODO: Specify the Longfellow Endorsement protocol, including its presentation
+proof and nullifier verification.
 
-# Presentation within POST HTTP Content {#post-content-presentation}
-
-Post-quantum `Token` values are large (`VOLE-AT` is approximately 5.7 KB and
-`VOLE-IHAT` is approximately 12.5 KB for 64 Anchors before base64url encoding).
-Over HTTP/2 ({{HTTP2}}) and HTTP/3 ({{HTTP3}}), deployments can negotiate
-higher field-section size limits (`SETTINGS_MAX_HEADER_LIST_SIZE` and
-`SETTINGS_MAX_FIELD_SECTION_SIZE`), and Binary Structured HTTP Field Values
-({{BINARY-SF}}) can avoid base64url size overhead when carrying binary tokens in
-HTTP fields. However, when HTTP/1.1 endpoints, intermediaries, or default
-field-size limits do not support `Authorization` headers of that size
-({{PRIVACYPASS-AUTH}}), the presentation needs to be carried directly in the
-HTTP `POST` content rather than in a header.
-
-TODO: specify how body-carried presentation is framed and paired with Moderator
-Credential issuance, which URL the presentation is sent to, what response is
-returned, and how subsequent interactions proceed.
+> Previous work includes https://datatracker.ietf.org/doc/html/draft-jms-mole-protocols-01#name-longfellow and `longfellow-by-cjpatton`.
 
 # Privacy Considerations {#privacy-considerations}
 
@@ -553,24 +525,19 @@ returned, and how subsequent interactions proceed.
   request an Endorsement from an Anchor on demand while handling a spend
   challenge, as a colluding Anchor and Moderator can correlate issuance and
   presentation timestamps.
-* Uncredentialed Moderator requests (sidecar isolation): Background protocol
-  requests from the Client to the Moderator (`issue_url`, `present_url`, and
-  `finalize_url`) MUST omit ambient credentials (such as cookies, HTTP
-  authentication headers, and client TLS certificates) and bypass shared HTTP
-  caches so the Moderator cannot link an anonymous operation to a logged-in
-  session or cached identifier on the Moderator's origin.
-* Connection and transport isolation (cross-site connection pooling): Clients
-  MUST NOT reuse TCP connections, HTTP/2 or HTTP/3 streams, or TLS session
-  tickets between normal traffic (to a Relying Party, Anchor, or Moderator
-  origin) and background MOLE protocol requests to the Moderator.
+* Moderator-side transport isolation: The Moderator Protocol defines the
+  isolation requirements for background Credential issuance requests
+  ({{MODERATOR}}).
 
 # Security Considerations {#security-considerations}
 
 * Transport security: All exchanges defined in this document MUST be carried
   over HTTPS.
-* Request binding: `VOLE-IHAT` binds `challenge_digest` (covering
-  `issuance_request`) into the presentation proof so an intermediary cannot
-  substitute its own `IssuanceRequest` onto a Client's Endorsement presentation.
+* Request binding: Every MOLE Endorsement type binds the caller-supplied
+  `redemption_context` and `challenge_digest` into the presentation proof.
+  The Moderator Protocol defines these inputs to prevent an intermediary from
+  substituting its own Credential `IssuanceRequest` or changing the Moderator
+  context ({{MODERATOR}}).
 * Nullifier store integrity: Verifiers that inspect the unverified nullifier in
   a presentation to reject replays before proof verification MUST perform a
   read-only lookup and MUST NOT record a nullifier until proof verification
@@ -578,7 +545,7 @@ returned, and how subsequent interactions proceed.
   or exhausting storage.
 * Atomic Client persistence: Clients MUST atomically persist the incremented
   `show_index` before transmitting a `VOLE-IHAT` presentation so retries or
-  crash recovery never reuse a `(ctx_red, show_index)` pair.
+  crash recovery never reuse a `(redemption_context, show_index)` pair.
 
 # IANA Considerations {#iana-considerations}
 

@@ -39,9 +39,14 @@ author:
 normative:
   ARCHITECTURE: I-D.draft-jms-mole-architecture
   CDDL: RFC8610
+  ENDORSEMENT:
+    title: "The MOLE Endorsement Protocol"
+    target: https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-anchor-protocol.html
   HTTP: RFC9110
   HTTP-CACHING: RFC9111
+  I2OSP: RFC8017
   ORIGIN: RFC6454
+  SHS: RFC6234
 
 informative:
   BASE64: RFC4648
@@ -131,6 +136,7 @@ moderator-configuration = {
   "present_url": tstr,
   "finalize_url": tstr,
   "credential_keys": [+ credential-key],
+  "endorsements": [+ endorsement-policy],
   * tstr => any
 }
 
@@ -140,18 +146,50 @@ credential-key = {
   "public_key": tstr,              ; unpadded base64url serialized public key
   "credential_context": tstr,      ; unpadded base64url opaque bytes
   "balance_width": 1..64,          ; L
+  "initial_balance": uint,         ; balance issued to a new Client
   "issuance": bool,                ; true for the key used for new Issuance
+  * tstr => any
+}
+
+endorsement-policy = {
+  "type": uint .size 2,          ; registered issuer-hiding token type
+  "issuance_context": tstr,      ; unpadded base64url opaque bytes
+  "presentation_limit": 1..65535,
+  "anchors": [+ anchor-entry],   ; ordered Anchor Set
+  * tstr => any
+}
+
+anchor-entry = {
+  "public_key": tstr,            ; unpadded base64url Anchor public key
+  "grant_url": tstr,             ; Anchor's Endorsement grant endpoint
   * tstr => any
 }
 ~~~
 
 Moderator configuration SHOULD be retrieved by the client at any point before the Issuance or Presentation steps.
 
-[[OPEN ISSUE: we haven't put the anchor set in here!]]
-[[OPEN ISSUE: we need a registry for the credential and endorsement types]]
+[[OPEN ISSUE: we need a registry for the credential types]]
 
 * `issue_url`, `present_url`, and `finalize_url`: MUST be HTTPS
   URLs without userinfo, query strings, or fragments.
+* `endorsements`: MUST be a non-empty array of accepted Endorsement policies.
+  Each policy's `type` is a Privacy Pass token type registered with
+  `Issuer-Hiding: Y` ({{ENDORSEMENT}}). Clients MUST ignore policies of
+  unsupported types.
+  `issuance_context` is the Endorsement issuance context encoded as unpadded
+  base64url and MUST satisfy the selected Endorsement type's requirements.
+  `presentation_limit` is the maximum number of shows of one Endorsement per
+  Moderator context and MUST satisfy the selected type's show-count bounds.
+  `anchors` is the non-empty, ordered Anchor Set for the policy. Its
+  `public_key` values are unpadded base64url encodings of distinct keys of
+  the specified type, and each `grant_url` is the HTTPS Endorsement grant
+  endpoint for that key, without userinfo, query, or fragment
+  ({{ENDORSEMENT}}). Clients and Moderators MUST preserve this order when
+  constructing the Anchor Set. A Client MUST reject a supported policy with
+  duplicate or malformed keys or invalid fields. Moderators SHOULD keep
+  Anchor Sets stable across Clients, and Clients SHOULD limit the number of
+  entries they will process, to prevent privacy partitioning and resource
+  exhaustion.
 * `credential_keys`: MUST be a non-empty array of active credential key entries.
   Each entry contains:
   * `credential_type`: Two-byte unsigned integer identifying the MOLE Credential Type.
@@ -166,9 +204,14 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
     ({{Section 5 of BASE64}}, without padding). Clients MUST reject entries whose decoded
     `credential_context` exceeds the maximum length allowed by the credential
     specification.
-  * `balance_width`: Integer `L` in `1..64`, fixed for the lifetime of the key
-    and credential context.
-  * `issuance`: Boolean indicating whether the entry is used for new Issuance.
+   * `balance_width`: Integer `L` in `1..64`, fixed for the lifetime of the key
+     and credential context.
+   * `initial_balance`: Nonnegative integer number of credits issued with each
+     new Credential under this key. For EC-ACT, it MUST be less than `2^L`,
+     where `L` is `balance_width`. The Moderator MUST use this published value
+     for every issuance under the entry, and Clients MUST reject an issuance
+     response with a different initial balance.
+   * `issuance`: Boolean indicating whether the entry is used for new Issuance.
 * A Moderator MUST NOT publish more than one entry with `"issuance": true` (an
   issuance key) for the same `(credential_type, ciphersuite)` pair, and Clients
   MUST reject configurations that violate this. Moderators SHOULD normally
@@ -210,6 +253,19 @@ Cache-Control: max-age=86400
   "issue_url": "https://moderator.example/issue",
   "present_url": "https://moderator.example/present",
   "finalize_url": "https://moderator.example/finalize",
+  "endorsements": [
+    {
+      "type": <registered issuer-hiding token type>,
+      "issuance_context": "ZXBvY2ggMjAyNi0xMC0wNg",
+      "presentation_limit": 1,
+      "anchors": [
+        {
+          "public_key": "<base64url Anchor key>",
+          "grant_url": "https://anchor.example/request"
+        }
+      ]
+    }
+  ],
   "credential_keys": [
     {
       "credential_type": 1,
@@ -217,6 +273,7 @@ Cache-Control: max-age=86400
       "public_key": "AjRx...",
       "credential_context": "bW9kZXJhdG9yLXYx",
       "balance_width": 16,
+      "initial_balance": 100,
       "issuance": true
     }
   ]
@@ -269,7 +326,7 @@ shown below.
 | Client |                             | Moderator |
 +---+----+                             +-----+-----+
     |                                        |
-    +--- Redemption + IssuanceRequest ------>|
+    +--- Token + IssuanceRequest ----------->|
     |<---------- IssuanceResponse -----------+
 Finalize                                     |
 ~~~
@@ -455,8 +512,11 @@ Completing the issuance flow requires a suitable endorsement that the moderator
 would accept. In this context, a suitable endorsement is defined as an
 Endorsement with the following properties:
 
-* Accepted by the Moderator that the Client is interacting with.
-* Not marked as "used" or "in use" for the current Moderator.
+* Its type, issuance context, and issuing Anchor key match a supported
+  Endorsement policy in the Moderator's configuration.
+* It has an unused show index below that policy's `presentation_limit` for
+  the Moderator's redemption context, and is not already in use for this
+  issuance attempt.
 
 Client implementations may have additional criteria in place to mitigate privacy
 risks. A Client MUST NOT proceed with an Endorsement which does not conform to
@@ -465,69 +525,65 @@ these properties.
 If the Client does not have a suitable Endorsement and has deferred handling of
 the content, the Client MUST render or return the content as usual.
 
-To begin issuance of a new Credential, the Client selects a supported issuance
-key (`"issuance": true`) from the Moderator's `credential_keys` configuration
-(see {{moderator-configuration}}). No preliminary request to the Moderator is
-needed for Endorsement redemption. The Client derives the Moderator's
-presentation context locally from the configuration it already holds.
-
 Let `moderator_origin` be the ASCII serialization of the origin of the
-Moderator configuration resource as defined in {{ORIGIN}}. It MUST come from
-consistent configuration, not from a request header supplied by a peer. For
-VOLE-IHAT, the Client and Moderator derive the 16-byte redemption context:
+Moderator configuration resource ({{ORIGIN}}). Both the Client and Moderator
+MUST obtain this origin from a consistent Moderator configuration, not from a
+request header or another value supplied by the peer. The Client and Moderator
+derive the 16-octet `redemption_context` for Endorsement presentation as follows:
 
 ~~~
-ctx_red = SHA-256(
-    "MOLE-VOLE-IHAT-ctx_red-v1" || 0x00 ||
+redemption_context = SHA-256(
+    "MOLE-Endorsement-Redemption-Context-v1" || 0x00 ||
     I2OSP(len(moderator_origin), 2) || moderator_origin)[0:16]
 ~~~
 
-The Client selects `ctx_red` when constructing `redeem_config`, after the
-Endorsement has been issued. The Moderator constructs the same configuration
-when verifying the redemption. The ordered Anchor Set, IHAT issuance context,
-and show limit MUST also agree and MUST NOT be selected adaptively per Client.
+This construction is called the `DeriveRedemptionContext` procedure.
+The Client selects `redemption_context` after the Endorsement has been issued.
+The Moderator derives the same context when verifying the Token. Both parties
+MUST use the same accepted Endorsement policy, including its ordered Anchor
+Set, issuance context, and presentation limit. These policy values MUST NOT
+be selected adaptively per Client.
 
-The Client constructs the encoded `IssuanceRequest` before the `Redemption`.
-For IHAT, both parties compute the 32-byte `challenge_digest` as follows:
+To begin issuance of a new Credential, the Client selects a supported issuance
+key (`"issuance": true`) and its `initial_balance` from the Moderator's
+`credential_keys` configuration, and a supported policy from `endorsements`
+({{moderator-configuration}}). No preliminary request to the Moderator is
+needed. The Client creates an encoded Credential `IssuanceRequest` using the
+selected credential type before presenting a matching Endorsement as a Token.
+Let `issuance_request` be the exact encoded `IssuanceRequest` bytes, before
+base64url encoding into the issuance POST. Both parties compute the 32-octet
+`challenge_digest` from `redemption_context` and those bytes, as shown below.
 
 ~~~
 challenge_digest = SHA-256(
     "MOLE-Redemption-Issuance-v1" || 0x00 ||
-    I2OSP(len(moderator_origin), 2) || moderator_origin ||
+    redemption_context ||
     I2OSP(len(issuance_request), 4) || issuance_request)
 ~~~
 
-The quoted label denotes ASCII bytes. `0x00` denotes one zero byte.
-`issuance_request` is the exact encoded `IssuanceRequest` byte string, before
-base64url encoding. `I2OSP` encodes each length in the indicated number of
-bytes in network byte order.
+This construction is called the `DeriveChallengeDigest` procedure.
+The quoted labels are fixed ASCII bytes; `0x00` is one zero octet, and
+`I2OSP` ({{I2OSP}}) encodes lengths in network byte order. The Client MUST
+reject lengths that cannot be encoded at the indicated widths. SHA-256 is
+defined in {{SHS}}. Both parties MUST NOT substitute a reserialized request or
+the surrounding JSON for the exact `issuance_request` bytes. The Client MUST
+send the same encoded bytes in the POST below.
 
-Clients MUST reject inputs whose lengths cannot be encoded at these widths.
-Both parties MUST hash the same decoded request bytes, rather than hashing
-the JSON or reserializing the request. This digest binds the redemption to
-the Moderator and to the issuance request without an interactive challenge.
-
-For example, with the ACT and IHAT APIs the Client performs
-(omitting configuration lookup and error handling):
+The Client then creates the Token with the selected Endorsement type using the
+derived values (omitting configuration lookup):
 
 ~~~
-redeem_config = ihat::RedeemConfig::new(
-    &anchors, ctx_iss_ihat, ctx_red, max_shows).expect("valid configuration")
-let (pending_token, act_issuance_request) = act::issue_request(&ctx_cred, rng);
-challenge_digest = SHA-256(
-    "MOLE-Redemption-Issuance-v1" || 0x00 ||
-    I2OSP(len(moderator_origin), 2) || moderator_origin ||
-    I2OSP(len(issuance_request), 4) || issuance_request)
-redemption = endorsement.redeem_request(
-    &redeem_config, &challenge_digest, show_index, rng)
+token = PresentEndorsement(
+    endorsement, policy, redemption_context, challenge_digest, show_index, rng)
 ~~~
 
-The MOLE layer computes this digest; the IHAT API binds it into the
-redemption proof. The ACT issuance context `ctx_iss_act` and the contexts in
-`redeem_config` are separately selected from their respective configurations.
-The Client MUST use those same `issuance_request` bytes in the POST below.
+`PresentEndorsement` is an abstract operation dispatched to the Endorsement
+type, not a cryptographic API. The type specifies how it consumes the common
+`redemption_context` and `challenge_digest` and encodes the resulting Token
+({{ENDORSEMENT}}). It MUST bind both values into its proof, so a Token for a
+different Moderator or issuance request cannot verify.
 
-If the Client is unable to produce a Redemption and IssuanceRequest, it aborts
+If the Client is unable to produce a Token and IssuanceRequest, it aborts
 and drops the corresponding spend challenge that led to this issuance flow.
 Otherwise, it provides these to the moderator in the issuance request, like so:
 
@@ -537,35 +593,65 @@ Host: moderator.example
 Content-Type: application/json
 
 {
-  "redemption": <base64url-encoded of Redemption>,
+  "token": <base64url-encoded Token>,
   "issuance_request": <base64url-encoded of IssuanceRequest>
 }
 ~~~
 
-The Moderator decodes both fields and computes `challenge_digest` using its
-own `moderator_origin` and the received issuance request. It MUST use the
-same received `issuance_request` bytes for the digest and ACT issuance, and
-the same `ctx_red` derived above when constructing `redeem_config`.
-With ACT and IHAT, its cryptographic processing is:
+The Moderator decodes both fields and identifies an accepted Endorsement
+policy for the Token's type. It MUST reject unknown or unsupported types, or a
+Token that fails verification under every accepted policy of its type. The
+Endorsement type defines the Token encoding, proof verification, and nullifier
+computation ({{ENDORSEMENT}}). The Moderator MUST derive the same
+`redemption_context` and recompute `challenge_digest` from its configured
+origin and the decoded `issuance_request`. It MUST reject a Token whose
+binding does not verify under those values. The same decoded request bytes
+MUST be used for Credential issuance. Conceptually, its processing is:
 
 ~~~
-nullifier = ihat::finalize_redeem(
-    &redeem_config, &redemption, &challenge_digest)
-atomically_record_if_absent(nullifier)
-issuance_response = act::issue_response(
-    &sk, &issuance_request, &ctx_iss_act, initial_credits)
+policies = AcceptedPoliciesForTokenType(token, configuration.endorsements)
+if policies is empty: reject
+
+redemption_context = DeriveRedemptionContext(moderator_origin)
+challenge_digest = DeriveChallengeDigest(redemption_context, issuance_request)
+
+nullifier, replay_scope = VerifyEndorsement(
+    token, policies, redemption_context, challenge_digest)
+if verification fails: reject
+
+issuance_key = SelectIssuanceKey(issuance_request, configuration.credential_keys)
+if issuance_key is None: reject
+
+issuance_response = IssueCredential(
+    issuance_key, issuance_request, issuance_key.initial_balance)
+if issuance_response is Error: reject
+
+atomically_record_if_absent(replay_scope, nullifier)
+
 return issuance_response
 ~~~
 
-The Moderator MUST reject a request if ACT issuance fails, IHAT redemption
-verification fails, or the nullifier is already recorded. It MUST atomically
-record each accepted nullifier within the scope of its redemption context and
-issuance context, and retain that record while the Endorsement can still be
-redeemed. It MUST NOT release `issuance_response` until the nullifier has been
-recorded successfully. An implementation MAY validate an ACT request before
-verifying IHAT redemption, so that a malformed request does not consume an
-Endorsement. Replacing the ACT request without generating a new, valid IHAT
-redemption for it makes redemption verification fail.
+These operations dispatch to the selected Endorsement and Credential types;
+they do not specify a new cryptographic API. `DeriveRedemptionContext` and
+`DeriveChallengeDigest` denote the two MOLE-layer computations above.
+`AcceptedPoliciesForTokenType` matches the Token's type against the configured
+policies; `VerifyEndorsement` validates the Token and its binding under one of
+those policies, and returns the type-defined nullifier and replay scope.
+`IssueCredential` uses the selected issuance key and its published
+`initial_balance`. The Moderator MUST NOT choose a different balance for an
+individual issuance.
+
+The Moderator MUST reject a request if Credential issuance or Endorsement
+verification fails, or the nullifier is already recorded in its replay scope.
+The nullifier store MUST cover every accepted policy sharing that replay scope,
+including policies with different Anchor Sets, and retain each nullifier while
+the Endorsement can still be redeemed. The Moderator MUST atomically record a
+verified nullifier only when it can issue the Credential, and MUST NOT release
+`issuance_response` until the nullifier has been recorded successfully. An
+implementation MAY validate a Credential issuance request before verifying an
+Endorsement, so that a malformed request does not consume an Endorsement.
+Replacing the Credential issuance request without generating a new, valid Token
+for it makes Endorsement verification fail.
 
 If verification fails, the Moderator MUST return an HTTP 422 (Unprocessable
 Content) error to the Client. Otherwise, if the Moderator is willing to produce
@@ -585,12 +671,13 @@ Content-Length: <Length of IssuanceResponse>
 ~~~
 
 If issuance fails, the Client MUST render or return the content of the initial
-response from the Relying Party if it had been deferred. Otherwise, with
-ACT, the Client calls
-`pending.finalize_issue(&pk, &ctx_iss_act, &issuance_response)`. If
-finalization succeeds, the Client stores the result as a new Credential and
-begins the presentation flow as described in {{presentation}}. On failure,
-the Client discards the pending state.
+response from the Relying Party if it had been deferred. Otherwise, the Client
+finalizes the `IssuanceResponse` according to the selected Credential type.
+If finalization succeeds, the Client MUST check that the resulting Credential's
+balance equals the selected issuance key's published `initial_balance`. If it
+matches, the Client stores the new Credential and begins the presentation flow
+as described in {{presentation}}. If finalization fails or the balance differs,
+the Client discards the pending state and the resulting Credential, if any.
 
 # Presentation
 
@@ -1363,8 +1450,9 @@ Transfer Protocol (HTTP) Field Name Registry" ({{HTTP}}):
 | Mole-Update | permanent | Dictionary | {{rp-initiated-update}} |
 {: #iana-http-fields-table title="HTTP Field Name Registrations"}
 
-[[OPEN ISSUE: Register or reference the MOLE Credential Type and Endorsement
-Type registries once finalized (see {{moderator-configuration-format}}).]]
+[[OPEN ISSUE: Register or reference the MOLE Credential Type registry once
+finalized (see {{moderator-configuration-format}}). Endorsement types are
+registered in the Privacy Pass Token Types registry ({{ENDORSEMENT}}).]]
 
 --- back
 
