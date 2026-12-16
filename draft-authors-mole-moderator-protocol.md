@@ -197,7 +197,7 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
 [[OPEN ISSUE: we haven't put the anchor set in here!]]
 [[OPEN ISSUE: we need a registry for the endorsement types]]
 
-* `moderator_url`: MUST be an HTTPS URL without userinfo, query strings, or
+* `moderator_url`: MUST be an HTTPS URL ({{Section 4.2.2 of HTTP}}) without userinfo, query strings, or
   fragments identifying the configuration resource itself. Consumers retrieving
   a configuration directly via HTTP MUST verify that `moderator_url` matches the
   URL from which the resource was fetched and reject any mismatch.
