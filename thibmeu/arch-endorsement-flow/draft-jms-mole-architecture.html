@@ -1052,7 +1052,7 @@ svg {
 </tr></thead>
 <tfoot><tr>
 <td class="left">Schlesinger, et al.</td>
-<td class="center">Expires 18 June 2027</td>
+<td class="center">Expires 19 June 2027</td>
 <td class="right">[Page]</td>
 </tr></tfoot>
 </table>
@@ -1065,12 +1065,12 @@ svg {
 <dd class="internet-draft">draft-jms-mole-architecture-latest</dd>
 <dt class="label-published">Published:</dt>
 <dd class="published">
-<time datetime="2026-12-15" class="published">15 December 2026</time>
+<time datetime="2026-12-16" class="published">16 December 2026</time>
     </dd>
 <dt class="label-intended-status">Intended Status:</dt>
 <dd class="intended-status">Informational</dd>
 <dt class="label-expires">Expires:</dt>
-<dd class="expires"><time datetime="2027-06-18">18 June 2027</time></dd>
+<dd class="expires"><time datetime="2027-06-19">19 June 2027</time></dd>
 <dt class="label-authors">Authors:</dt>
 <dd class="authors">
 <div class="author">
@@ -1125,7 +1125,7 @@ svg {
         time. It is inappropriate to use Internet-Drafts as reference
         material or to cite them other than as "work in progress."<a href="#section-boilerplate.1-3" class="pilcrow">¶</a></p>
 <p id="section-boilerplate.1-4">
-        This Internet-Draft will expire on 18 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
+        This Internet-Draft will expire on 19 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="copyright">
@@ -1817,7 +1817,7 @@ applied by Moderators.<a href="#section-7.1-5" class="pilcrow">¶</a></p>
                 <path d="M 296,94 L 384,94" fill="none" stroke="black"></path>
                 <path d="M 296,98 L 384,98" fill="none" stroke="black"></path>
                 <path d="M 40,160 L 64,160" fill="none" stroke="black"></path>
-                <path d="M 360,160 L 384,160" fill="none" stroke="black"></path>
+                <path d="M 336,160 L 384,160" fill="none" stroke="black"></path>
                 <path d="M 48,176 L 128,176" fill="none" stroke="black"></path>
                 <path d="M 296,176 L 392,176" fill="none" stroke="black"></path>
                 <polygon class="arrowhead" points="392,160 380,154.4 380,165.6" fill="black" transform="rotate(0,384,160)"></polygon>
@@ -1830,7 +1830,7 @@ applied by Moderators.<a href="#section-7.1-5" class="pilcrow">¶</a></p>
                   <text x="164" y="100">Anchor</text>
                   <text x="240" y="100">Negotiation</text>
                   <text x="88" y="132">EndorsementRedemption</text>
-                  <text x="212" y="164">EndorsementToken+CredentialRequest</text>
+                  <text x="200" y="164">RedeemRequest+CredentialRequest</text>
                   <text x="212" y="180">CredentialResponse</text>
                   <text x="92" y="212">CredentialFinalization</text>
                   <text x="40" y="228">|</text>
@@ -1848,7 +1848,7 @@ Client to present a valid Credential. The challenge should contain enough inform
 to identify the Moderator and the Anchors whose Endorsements it will trust for redemption.
 If the Client wishes to complete the presentation and has suitable Endorsements, it will
 begin the Redeem &amp; Issue flow. In some circumstances, the Moderator may not require any Anchors for redemption, i.e. it has some local means of establishing trust in this case.<a href="#section-7.2-3" class="pilcrow">¶</a></p>
-<p id="section-7.2-4">When contacting a Moderator, the Client <strong>presents</strong> the stored Endorsement in a given redemption context to generate a single-use token. It <strong>redeems</strong> this token with the Moderator to obtain a Credential.<a href="#section-7.2-4" class="pilcrow">¶</a></p>
+<p id="section-7.2-4">When contacting a Moderator, the Client <strong>presents</strong> the stored Endorsement in a given redemption context to generate a single-use redemption request. It sends this request to the Moderator to <strong>redeem</strong> the Endorsement and obtain a Credential.<a href="#section-7.2-4" class="pilcrow">¶</a></p>
 <p id="section-7.2-5">In Redeem &amp; Issue, the Client redeems an Endorsement, proving to the Moderator that it holds a suitable Endorsement from an
 Anchor trusted by the Moderator without revealing which specific Anchor was used. In order to translate this into a tangible privacy property for clients, the see the Privacy Considerations section for a discussion around anonymity sets and maximizing them. The redemption must be unlinkable to the grant of the Endorsement so that even if the Anchor and Moderator collude they can't link the two sessions.<a href="#section-7.2-5" class="pilcrow">¶</a></p>
 <p id="section-7.2-6">Further, the redemption of the Endorsement must ensure that even in the presence of a dishonest client, a Moderator will only issue a Credential once for a given Endorsement in order to mitigate attempts to bypass rate limits.<a href="#section-7.2-6" class="pilcrow">¶</a></p>

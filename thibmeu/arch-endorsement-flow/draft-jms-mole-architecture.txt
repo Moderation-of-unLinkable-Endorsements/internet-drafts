@@ -5,10 +5,10 @@
 Network Working Group                                     S. Schlesinger
 Internet-Draft                                                Google LLC
 Intended status: Informational                                D. Jackson
-Expires: 18 June 2027                                            Mozilla
+Expires: 19 June 2027                                            Mozilla
                                                               T. Meunier
                                                               Cloudflare
-                                                        15 December 2026
+                                                        16 December 2026
 
 
        Moderation of unLinkable Endorsements (MOLE) Architecture
@@ -61,7 +61,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 18 June 2027.
+   This Internet-Draft will expire on 19 June 2027.
 
 Copyright Notice
 
@@ -584,7 +584,7 @@ Table of Contents
        |                                           |
    EndorsementRedemption                           |
        |                                           |
-       +--- EndorsementToken+CredentialRequest --->|
+       +--- RedeemRequest+CredentialRequest ------>|
        |<---------- CredentialResponse ------------+
        |                                           |
    CredentialFinalization                          |
@@ -608,8 +608,8 @@ Table of Contents
 
    When contacting a Moderator, the Client *presents* the stored
    Endorsement in a given redemption context to generate a single-use
-   token.  It *redeems* this token with the Moderator to obtain a
-   Credential.
+   redemption request.  It sends this request to the Moderator to
+   *redeem* the Endorsement and obtain a Credential.
 
    In Redeem & Issue, the Client redeems an Endorsement, proving to the
    Moderator that it holds a suitable Endorsement from an Anchor trusted
