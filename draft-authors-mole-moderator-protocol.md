@@ -32,6 +32,10 @@ author:
     organization: Cloudflare
     email: ot-ietf@thibault.uk
  -
+    fullname: Benjamin VanderSloot
+    organization: Mozilla
+    email: ietf@benvds.com
+ -
     fullname: Christopher A. Wood
     organization: Cloudflare
     email: caw@heapingbits.net
