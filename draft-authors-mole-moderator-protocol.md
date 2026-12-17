@@ -388,6 +388,10 @@ represented in a `Mole-Spend-Challenge` header, which is a structured field
   same origin as the Relying Party that issued the spend challenge.
 - `spend`: The spend amount, an integer.
 - `max_top_up`: The max_top_up amount, an integer.
+- `default_refund`: The refund the Moderator gives for this spend if the
+  Relying Party does not send an update, an integer no greater than
+  `max_top_up`. This member is optional; if it is absent, the default refund
+  is 0. See {{default-refund}}.
 - `spend_context`: The context used to authenticate the spend challenge
   information, a byte string.
 
@@ -414,6 +418,7 @@ Mole-Spend-Challenge:
   response_url="https://origin.example/challenge-response",
   spend=2,
   max_top_up=1,
+  default_refund=0,
   spend_context=:YWJj...:
 
 <bytes of /protected-content resource>
@@ -432,6 +437,7 @@ Mole-Spend-Challenge:
   response_url="https://origin.example/challenge-response",
   spend=2,
   max_top_up=1,
+  default_refund=0,
   spend_context=:YWJj...:
 
 <bytes of fallback content>
@@ -486,7 +492,8 @@ a mechanism, Clients could tamper with the spend parameters and cause the Relyin
 Party to accept receipt for a different amount.
 
 The only requirement for the spend context is that it authenticates the spend
-parameters, including the `moderator_url`, `spend`, and `max_top_up`. This
+parameters, including the `moderator_url`, `spend`, `max_top_up`, and
+`default_refund`. This
 specification imposes no other constraints on its construction.
 
 In the case where the Moderator and Relying Party are co-located, i.e., operated
@@ -494,7 +501,8 @@ on the same host or same platform, one way to construct it is by producing a
 MAC that covers the spend parameters. For example:
 
 ~~~
-input = I2OSP(spend, 4) || I2OSP(max_top_up, 4) || len(moderator_url) || moderator_url
+input = I2OSP(spend, 4) || I2OSP(max_top_up, 4) ||
+        I2OSP(default_refund, 4) || len(moderator_url) || moderator_url
 spend_context = HMAC(k, input)
 ~~~
 
@@ -707,6 +715,7 @@ Content-Type: application/mole-presentation-and-update+json
   "origin": "origin.example",
   "spend": 2,
   "max_top_up": 1,
+  "default_refund": 0,
   "spend_context": "<base64url-encoded spend_context>",
   "presentation": "<base64url-encoded PresentationAndUpdate>"
 }
@@ -730,8 +739,9 @@ to the spend challenge was valid. See {{receipts}} for more information.
 
 The Moderator MAY also include an Update for the client to immediately finalize
 and update its Credential locally. The Relying Party has not decided a refund
-at this point, so this Update MUST carry a zero refund, unless the Relying Party
-authorized a refund for this spend through a deployment-specific mechanism.
+at this point, so this Update MUST carry the `default_refund` from the spend
+challenge, unless the Relying Party authorized a different refund for this
+spend through a deployment-specific mechanism. See {{default-refund}}.
 The content type of this value is
 "application/mole-receipt-and-update+json". An example response with this value
 is shown below.
@@ -934,10 +944,11 @@ Content-Type: application/mole-finalize+json
 
 The moderator will know if the Credential has been updated with a determined
 refund. If the Credential update is still outstanding, the moderator replies
-with an update that carries a zero refund, unless it learns the Relying
-Party's refund decision for this receipt by coordinating with the origin.
-Otherwise a Client could finalize before the Relying Party decides and get a
-refund that the Relying Party never granted. See {{receipts}} for more details.
+with an update that carries the `default_refund` from the spend challenge,
+unless it learns the Relying Party's refund decision for this receipt by
+coordinating with the origin. Otherwise a Client could finalize before the
+Relying Party decides and get a refund that the Relying Party never granted.
+See {{default-refund}} and {{receipts}} for more details.
 
 Once the refund amount is known, and if the `receipt` is valid, the moderator
 responds with an update:
@@ -959,8 +970,19 @@ requests it, and MUST reject a later finalize request for a receipt that
 already has an update with a 400-series status code. An immediate update in
 the presentation response counts as that receipt's update. The Relying Party
 MUST issue at most one refund context for each receipt. Without these rules,
-a Client can collect a zero-refund update and then a refund update for the
+a Client can collect a default-refund update and then a refund update for the
 same receipt, or choose the larger of two refund contexts.
+
+## Default Refund {#default-refund}
+
+When the Relying Party does not send an update for a receipt, because the Client
+finalized first or the Moderator returned an immediate update, the Moderator
+uses the `default_refund` from the spend challenge. The Moderator takes this
+value from the presentation request and MUST check that the spend context
+covers it, as for the other spend parameters. A Client can always get the
+default refund by finalizing early, so the Relying Party SHOULD set it to the
+least it is willing to refund for this spend, which is 0 if it may want to
+refund nothing.
 
 ## Refund Context {#refund-context}
 
