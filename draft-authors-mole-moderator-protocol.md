@@ -485,21 +485,32 @@ Party and Moderator to authenticate the spend challenge parameters. Without such
 a mechanism, Clients could tamper with the spend parameters and cause the Relying
 Party to accept receipt for a different amount.
 
-The only requirement for the spend context is that it authenticates the spend
-parameters, including the `moderator_url`, `spend`, and `max_top_up`. This
-specification imposes no other constraints on its construction.
+The spend context MUST authenticate the spend parameters, including the
+`moderator_url`, `spend`, and `max_top_up`, the origin of the Relying Party
+that issued the spend challenge, and a fresh value that is unique to this
+challenge, such as a random nonce. Without the fresh value, every challenge
+with the same parameters has the same spend context, and one receipt can be
+used to establish any number of Relying Party sessions. Without the origin,
+Relying Parties that share a key with the Moderator accept each other's
+receipts. This specification imposes no other constraints on its construction.
 
 In the case where the Moderator and Relying Party are co-located, i.e., operated
 on the same host or same platform, one way to construct it is by producing a
 MAC that covers the spend parameters. For example:
 
 ~~~
-input = I2OSP(spend, 4) || I2OSP(max_top_up, 4) || len(moderator_url) || moderator_url
-spend_context = HMAC(k, input)
+nonce = random(32)
+input = I2OSP(spend, 4) || I2OSP(max_top_up, 4) ||
+        len(moderator_url) || moderator_url ||
+        len(origin) || origin || nonce
+spend_context = nonce || HMAC(k, input)
 ~~~
 
-The Moderator, having the same shared key, can verify this spend context as
-needed before processing more information.
+Here `origin` is the ASCII serialization of the Relying Party's origin
+({{ORIGIN}}). The Moderator, having the same shared key, can verify this spend
+context as needed before processing more information, using the `origin` from
+the presentation request. The Relying Party keeps each nonce it issues until
+the challenge is answered or expires.
 
 If the Moderator and Relying Party are not co-located, they could replace the
 MAC with a suitable digital signature. Alternatively, if key management is
@@ -704,7 +715,7 @@ Host: moderator.example
 Content-Type: application/mole-presentation-and-update+json
 
 {
-  "origin": "origin.example",
+  "origin": "https://origin.example",
   "spend": 2,
   "max_top_up": 1,
   "spend_context": "<base64url-encoded spend_context>",
@@ -712,8 +723,12 @@ Content-Type: application/mole-presentation-and-update+json
 }
 ~~~
 
-The Moderator first verifies the spend parameters using the spend context; see
-{{spend-context}} for more information. If this succeeds, the Moderator uses the
+The `origin` member is the ASCII serialization ({{ORIGIN}}) of the origin of
+the Relying Party that issued the spend challenge, which is also the origin of
+its `response_url`. The Moderator first verifies the spend parameters, including
+`origin`, using the spend context, and MUST reject the request if the spend
+context does not cover this origin; see {{spend-context}} for more
+information. If this succeeds, the Moderator uses the
 supplied parameters to verify the Presentation, like so:
 
 [[TODO: describe how PresentationAndUpdate is verified and processed]]
@@ -775,8 +790,11 @@ Content-Length: <length of Receipt>
 ~~~
 
 The Relying Party verifies the Receipt using an implementation-defined
-mechanism; see {{receipts}}. If the Receipt verifies successfully, the Relying
-Party MUST send a successful (`2xx`) response with `Cache-Control: no-store`,
+mechanism; see {{receipts}}. It MUST accept a Receipt only for a spend
+challenge that it issued and that has not already been answered, and MUST
+mark that challenge as answered when it accepts the Receipt, so that one
+Receipt establishes at most one session. If the Receipt verifies successfully,
+the Relying Party MUST send a successful (`2xx`) response with `Cache-Control: no-store`,
 and MAY establish session state (for example, by setting a cookie) so that
 subsequent requests from the Client are authorized without re-presenting the
 Receipt:
@@ -804,6 +822,10 @@ Host: origin.example
 Mole-Spend-Receipt: receipt=:<base64-encoded Receipt>:
 ~~~
 
+The `Mole-Spend-Receipt` header only tells the Relying Party which update is
+outstanding, so that it can respond with `Mole-Update`. The Relying Party MUST
+NOT treat it as a proof of spend or establish a new session from it.
+
 ## Receipts {#receipts}
 
 Similar to the spend context, a receipt is a deployment-specific value that is
@@ -811,9 +833,9 @@ used by the Moderator and Relying Party to demonstrate that the Client's
 presentation was accepted for the spend challenge. Its exact construction
 is not specified.
 
-The only requirement for the receipt is that it authenticates the spend
-challenge and presentation, including the spend context and presentation
-nullifier.
+The receipt MUST authenticate the spend challenge and presentation, including
+the spend context and presentation nullifier, and MUST let the Relying Party
+determine which of its spend challenges it answers.
 
 [[TODO: extract nullifier from the presentation]]
 
@@ -823,8 +845,10 @@ MAC that covers the spend parameters. For example:
 
 ~~~
 input = len(spend_context) || spend_context || len(nullifier) || nullifier
-receipt = HMAC(k, input)
+receipt = input || HMAC(k, input)
 ~~~
+
+The Relying Party finds the challenge from the nonce in `spend_context`.
 
 The Relying Party, having the same shared key, can verify this receipt as
 needed before processing more information. Alternatives such as digital
