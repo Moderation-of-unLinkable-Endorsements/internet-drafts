@@ -1,6 +1,6 @@
 {
   "magic": "E!vIA5L86J2I",
-  "timestamp": "2026-12-15T18:55:56.261342+00:00",
+  "timestamp": "2026-12-17T05:06:07.521048+00:00",
   "repo": "Moderation-of-unLinkable-Endorsements/internet-drafts",
   "labels": [
     {
@@ -1922,7 +1922,7 @@
       "labels": [],
       "body": "Mark the spec as abandoned and as should not be used for productions",
       "createdAt": "2026-12-15T15:16:21Z",
-      "updatedAt": "2026-12-15T15:59:33Z",
+      "updatedAt": "2026-12-15T20:37:12Z",
       "closedAt": null,
       "comments": [
         {
@@ -1938,6 +1938,13 @@
           "body": "I'm fine with removing them. I'd defer to @wbl @SamuelSchlesinger and @cjpatton to decide where to route them.\n\nAt least for the datatracker, I'd be in favor of publishing a \"Dead: DO NOT USE\" draft to replace the existing ones",
           "createdAt": "2026-12-15T15:59:33Z",
           "updatedAt": "2026-12-15T15:59:33Z"
+        },
+        {
+          "author": "cjpatton",
+          "authorAssociation": "COLLABORATOR",
+          "body": "I think we can just let them expire, and archive the drafts and poc in an `old/` folder in this repo or something. Moving to a separate repo seems fine as well.",
+          "createdAt": "2026-12-15T20:28:19Z",
+          "updatedAt": "2026-12-15T20:37:12Z"
         }
       ]
     },
@@ -17468,24 +17475,26 @@
       "id": "PR_kwDOSX6krs8AAAABWQBKbA",
       "title": "vole-act: bind 32-byte challenge_digest in spend proofs",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/211",
-      "state": "OPEN",
+      "state": "MERGED",
       "author": "SamuelSchlesinger",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
       "body": "Adds a 32-byte `challenge_digest` (in `F_q^32`) as the VOLEitH `msg` input to `SpendRequest` and `SpendResponse` in `draft-authors-mole-vole-act.md`, matching `draft-authors-mole-vole-ihat.md` and `vole-mole-rs#36` (zero extra circuit gates or proof bytes).\n\nSplit out from #197 and renamed from `ctx_spend` to `challenge_digest` per @cjpatton's feedback on #197, keeping this decoupled from the `IssueRelation` `PKDigest(P)` / `VERSION` bump discussion.",
       "createdAt": "2026-12-12T05:11:55Z",
-      "updatedAt": "2026-12-14T16:21:35Z",
+      "updatedAt": "2026-12-15T21:59:12Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "df3f48e8485224fec71a3a8730b76e748e9b3308",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "vole-act-challenge-digest",
       "headRefOid": "969d5a9ebd6b8115e03ada91b922b49aa3515a8e",
-      "closedAt": null,
-      "mergedAt": null,
-      "mergedBy": null,
-      "mergeCommit": null,
+      "closedAt": "2026-12-15T21:59:12Z",
+      "mergedAt": "2026-12-15T21:59:12Z",
+      "mergedBy": "SamuelSchlesinger",
+      "mergeCommit": {
+        "oid": "8dac8ea89fe2ce11094baef4062bce283b56b827"
+      },
       "comments": [],
       "reviews": [
         {
@@ -17508,7 +17517,7 @@
       "id": "PR_kwDOSX6krs8AAAABW31vAw",
       "title": "Apply edits to the endorsement protocol and align it with the moderation protocol",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/212",
-      "state": "OPEN",
+      "state": "MERGED",
       "author": "chris-wood",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [
@@ -17517,18 +17526,28 @@
       "labels": [],
       "body": "This change aligns endorsement and moderation so we don't have redundant text in both places. It makes moderation the place where redemptions are actually verified, but the endorsement protocol spells out the mechanics for producing and verifying endorsements. Binding between the two still happens in the moderation protocol.\n\nBeyond that, the change applies some cleanup from my #208 review, and also adds the initial balance to the moderator's configuration per discussion.\n\nAt this rate, we're sort of aligned directly with Privacy Pass's registry for the endorsement protocol. We can decide to extend it (with issuer hiding, as @thibmeu suggests), or fork and create a new one, but we don't need to address that here. \n\ncc @thibmeu @ekovac @cjpatton ",
       "createdAt": "2026-12-14T20:22:57Z",
-      "updatedAt": "2026-12-15T16:14:34Z",
+      "updatedAt": "2026-12-15T22:45:58Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "7440ecb414ed48457461feefb6271f4db60b85e6",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "caw/align-protocols",
-      "headRefOid": "733c20be2fa60ab32f1d50119e928bdf760970a5",
-      "closedAt": null,
-      "mergedAt": null,
-      "mergedBy": null,
-      "mergeCommit": null,
-      "comments": [],
+      "headRefOid": "1dc27b612029024571277baf205c56b4d52fcbf9",
+      "closedAt": "2026-12-15T22:45:58Z",
+      "mergedAt": "2026-12-15T22:45:58Z",
+      "mergedBy": "chris-wood",
+      "mergeCommit": {
+        "oid": "9a2d0d758e0e2c2c90ec7727f06d7f2ebeebc7d4"
+      },
+      "comments": [
+        {
+          "author": "SamuelSchlesinger",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Pushed a quick 2-line fix to get `Update Editor's Copy` green (`## Presentation {#vole-ihat-presentation}` to fix the duplicate `#endorsement-presentation` anchor and section level, and backticks around `longfellow-by-cjpatton`).",
+          "createdAt": "2026-12-15T22:00:15Z",
+          "updatedAt": "2026-12-15T22:00:15Z"
+        }
+      ],
       "reviews": [
         {
           "id": "PRR_kwDOSX6krs8AAAABeqruWw",
@@ -17838,18 +17857,40 @@
       "labels": [],
       "body": "A followup to this discussion: https://github.com/Moderation-of-unLinkable-Endorsements/mole-implementations/pull/4#issuecomment-7719377441\r\n\r\nUpdates `draft-authors-mole-moderator-protocol.md` for post-quantum `VOLE-ACT` Moderator configurations:\r\n\r\n- Adds `moderator_url` to `moderator-configuration` (with fetch-URL verification) and references it in `#moderator-configuration`.\r\n- Replaces inline `public_key` and `P256-SHA256` examples with externalized raw binary public keys (`public_key_id` 32-byte `SHAKE256` digest, `public_key_url`, and `application/mole-public-key`).\r\n- Drops `balance_width` and adds optional `initial_credits` (required for `VOLE-ACT`).\r\n- Adds the IANA `MOLE Credential Types` registry with `0x0001` for `VOLE-ACT` and registers `application/mole-public-key`.",
       "createdAt": "2026-12-15T00:48:51Z",
-      "updatedAt": "2026-12-15T15:10:01Z",
+      "updatedAt": "2026-12-17T02:14:42Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "7440ecb414ed48457461feefb6271f4db60b85e6",
       "headRepository": "sandormajor/mole-internet-drafts",
       "headRefName": "pq-moderator-config",
-      "headRefOid": "e7a86aef164b3497a7b99abb08eb20bdb90b425d",
+      "headRefOid": "8104c0a780310989bffcc6cc39a661191e6f94ba",
       "closedAt": null,
       "mergedAt": null,
       "mergedBy": null,
       "mergeCommit": null,
-      "comments": [],
+      "comments": [
+        {
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "I did a brain dump here to make it easier to iterate on it before updating the files in the PR: https://docs.google.com/document/d/1AZ3bZuSbUmTmHfA4l5w-tVDd9OG6FZJqP8JPP9oc1_8/edit?usp=sharing\r\n\r\nplease take a look.\r\n\r\nI also put the comparison of different key formats here: https://docs.google.com/spreadsheets/d/1TxrZGxCSaIjjKLkEXrfblQCzUEJSIVWCMhJKO_ZhgfE/edit?usp=sharing",
+          "createdAt": "2026-12-16T00:28:28Z",
+          "updatedAt": "2026-12-16T00:28:28Z"
+        },
+        {
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "and I'm leaning towards column F, listing COSE_Key URLs in the moderator config. wdyt?",
+          "createdAt": "2026-12-16T00:30:56Z",
+          "updatedAt": "2026-12-16T00:30:56Z"
+        },
+        {
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "I updated the PR according to the discussions, please take a look",
+          "createdAt": "2026-12-17T02:14:42Z",
+          "updatedAt": "2026-12-17T02:14:42Z"
+        }
+      ],
       "reviews": [
         {
           "id": "PRR_kwDOSX6krs8AAAABeqKv_A",
@@ -18002,6 +18043,86 @@
               "updatedAt": "2026-12-15T15:10:01Z"
             }
           ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABewJ_JA",
+          "commit": {
+            "abbreviatedOid": "e7a86ae"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-15T19:36:22Z",
+          "updatedAt": "2026-12-15T19:36:23Z",
+          "comments": [
+            {
+              "originalPosition": 107,
+              "body": "Yea the comment is a bit misleading. Looking at https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/blob/main/draft-authors-mole-vole-act.md that says\r\n> The state is an effective balance `t + x`, where `t` is the credit held by the Client and `x` is a refund chosen by the Issuer. [...] Initially `t = T_init`, where `T_init` is a parameter agreed upon out of band by the Client and Issuer, and `x = 0`.\r\n\r\nSo `T_init` is really the initial \"credit\" (although I agree that balance sounds better, maybe we could review these terminologies at some point)",
+              "createdAt": "2026-12-15T19:36:22Z",
+              "updatedAt": "2026-12-15T19:36:23Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABe0IGaQ",
+          "commit": {
+            "abbreviatedOid": "e7a86ae"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-16T00:42:22Z",
+          "updatedAt": "2026-12-16T00:42:22Z",
+          "comments": [
+            {
+              "originalPosition": 89,
+              "body": "the alternative is to make the \"Consistency Mirror\" a dictionary like\r\n```\r\n{\r\n  \"moderators\": {\r\n    \"https://moderator.example/moderator-config\": {\r\n      ...\r\n    }\r\n  }\r\n}\r\n```",
+              "createdAt": "2026-12-16T00:42:22Z",
+              "updatedAt": "2026-12-16T00:42:22Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABe0LUXw",
+          "commit": {
+            "abbreviatedOid": "e7a86ae"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-16T00:48:09Z",
+          "updatedAt": "2026-12-16T00:48:10Z",
+          "comments": [
+            {
+              "originalPosition": 148,
+              "body": "let's go with a CWK+Thumbprint. see here: https://docs.google.com/document/d/1AZ3bZuSbUmTmHfA4l5w-tVDd9OG6FZJqP8JPP9oc1_8/edit?tab=t.0",
+              "createdAt": "2026-12-16T00:48:10Z",
+              "updatedAt": "2026-12-16T00:48:10Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABe0L6YA",
+          "commit": {
+            "abbreviatedOid": "e7a86ae"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-16T00:49:13Z",
+          "updatedAt": "2026-12-16T00:49:13Z",
+          "comments": [
+            {
+              "originalPosition": 159,
+              "body": "same here, T_init is the \"credit\" in https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/blob/main/draft-authors-mole-vole-act.md",
+              "createdAt": "2026-12-16T00:49:13Z",
+              "updatedAt": "2026-12-16T00:49:14Z"
+            }
+          ]
         }
       ]
     },
@@ -18019,13 +18140,13 @@
       "labels": [],
       "body": "Spell out Endorsement request, response, finalization, and presenting a stored Endorsement to obtain and redeem a single-use token.\n\nRef: https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/212#discussion_r4931045485\n\nfyi @chris-wood @cjpatton ",
       "createdAt": "2026-12-15T16:13:04Z",
-      "updatedAt": "2026-12-15T16:55:29Z",
+      "updatedAt": "2026-12-16T08:20:36Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
-      "baseRefOid": "7440ecb414ed48457461feefb6271f4db60b85e6",
+      "baseRefOid": "9a2d0d758e0e2c2c90ec7727f06d7f2ebeebc7d4",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "thibmeu/arch-endorsement-flow",
-      "headRefOid": "0779680a8f8f5d39f9a8474e2745fac9080c9ccc",
+      "headRefOid": "5e3731344b8dc76bcd1c7bffd51a08bb756f1001",
       "closedAt": null,
       "mergedAt": null,
       "mergedBy": null,
@@ -18051,6 +18172,48 @@
               "updatedAt": "2026-12-15T16:55:29Z"
             }
           ]
+        }
+      ]
+    },
+    {
+      "number": 220,
+      "id": "PR_kwDOSX6krs8AAAABXden0Q",
+      "title": "transport: add Ben as an author to moderator-protocol",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/220",
+      "state": "MERGED",
+      "author": "bvandersloot-mozilla",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "If anchor-protocol needs more attention for web integration or you want sustained help there, @thibmeu, let me know and I am willing to commit myself there as well.",
+      "createdAt": "2026-12-16T16:28:40Z",
+      "updatedAt": "2026-12-16T20:26:39Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "9a2d0d758e0e2c2c90ec7727f06d7f2ebeebc7d4",
+      "headRepository": "bvandersloot-mozilla/mole-internet-drafts",
+      "headRefName": "author",
+      "headRefOid": "6d5d31270ce008548c6938aff34647d4813195ee",
+      "closedAt": "2026-12-16T20:26:39Z",
+      "mergedAt": "2026-12-16T20:26:39Z",
+      "mergedBy": "chris-wood",
+      "mergeCommit": {
+        "oid": "e982e95a7ccfd7e85b9accbb335293c0f70d3ccd"
+      },
+      "comments": [],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfCnNmw",
+          "commit": {
+            "abbreviatedOid": "6d5d312"
+          },
+          "author": "ekovac",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "",
+          "createdAt": "2026-12-16T18:54:29Z",
+          "updatedAt": "2026-12-16T18:54:29Z",
+          "comments": []
         }
       ]
     }
