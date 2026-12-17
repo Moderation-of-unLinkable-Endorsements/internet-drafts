@@ -341,13 +341,13 @@ Content-Length: 46604
 <46604 binary CBOR octets>
 ~~~
 
-Decoded in CBOR diagnostic notation ({{Section 8 of CBOR}}):
+Decoded in CBOR diagnostic notation ({{Section 8 of CBOR}}, `pub` truncated):
 
 ~~~ cbor-diag
 {
    1: 7,                    / kty = AKP (RFC 9964) /
    3: -1297042502,          / alg = Private Use placeholder /
-  -1: h'5bb75b444b2d541c'   / pub = first 8 of 46,591 octets (compact uov-Ip) /
+  -1: h'5bb75b444b2d541c'   / pub = public key /
 }
 ~~~
 
