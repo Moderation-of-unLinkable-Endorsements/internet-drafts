@@ -206,7 +206,7 @@ moderator-configuration = {
   "issue_url": tstr,               ; issuance endpoint https URI
   "present_url": tstr,             ; presentation endpoint https URI
   "finalize_url": tstr,            ; finalization endpoint https URI
-  "credential_keys": [+ credential-key],
+  "credential_keys": [+ credential-key], ; ordered by preference for Issuance
   * tstr => any
 }
 
@@ -214,7 +214,6 @@ credential-key = {
   "alg": int,                      ; COSE Algorithm identifier
   "key_thumbprint": tstr,          ; unpadded base64url COSE_Key Thumbprint
   "key_url": tstr,                 ; immutable COSE_Key https URI
-  "issuance": bool,                ; true if used for new Issuance
   * tstr => any
 }
 ~~~
@@ -234,8 +233,9 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
   hashed or signed.
 * `issue_url`, `present_url`, and `finalize_url`: MUST be `https` URIs
   ({{Section 4.2.2 of HTTP}}) without userinfo, query, or fragment.
-* `credential_keys`: MUST be a non-empty array of active credential key entries.
-  Each entry contains:
+* `credential_keys`: MUST be a non-empty array of active credential key entries,
+  ordered by the Moderator's preference for new Issuance (with preferred keys
+  earlier in the array). Each entry contains:
   * `alg`: Integer COSE Algorithm identifier ({{COSE-ALG}},
     {{iana-cose-algorithms}}) identifying the MOLE credential protocol and
     cryptographic parameter set; it MUST match `alg` (`3`) in the `COSE_Key` at
@@ -248,35 +248,34 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
     userinfo, query, or fragment pointing to the unique, immutable
     `application/cose-key` resource for this entry
     ({{moderator-public-key-resource}}).
-  * `issuance`: Boolean indicating whether the entry is used for new Issuance.
-* A Moderator MUST NOT publish more than one entry with `"issuance": true` (an
-  issuance key) for the same `alg`. Moderators SHOULD normally publish a single
-  issuance key overall and publish multiple issuance keys only during a bounded
-  protocol or algorithm migration. When initiating a new Issuance flow
-  ({{issuance}}), Clients MUST use an issuance key for a supported `alg`
-  (selecting by client preference if multiple supported issuance keys are
-  present). Entries with `"issuance": false` are retiring keys that remain
-  active for Presentation and updates of existing Credentials and MUST NOT be
-  used for new Issuance.
+* For each supported `alg`, the first entry in `credential_keys` with that `alg`
+  is the active issuance key; any subsequent entries for the same `alg` are
+  retiring keys that remain active for Presentation and updates of existing
+  Credentials. When initiating a new Issuance flow ({{issuance}}), Clients MUST
+  select the first entry in `credential_keys` for their chosen supported `alg`
+  (selecting the first supported entry in array order, or by client preference
+  if multiple supported algorithms are present) and MUST NOT initiate new
+  Issuance with a retiring key. Moderators SHOULD normally publish a single
+  `alg` and publish multiple algorithms only during a bounded algorithm
+  migration.
 * Clients MUST ignore unknown members in the configuration object and in
   `credential_keys` entries, and MUST skip `credential_keys` entries with an
   unsupported `alg` before fetching `key_url`, for forward compatibility.
 * Clients MUST reject the entire configuration if any required top-level member
   is missing or malformed (including invalid endpoint URIs or `moderator_url`
   mismatch), if `credential_keys` contains duplicate `(alg, key_thumbprint)` or
-  duplicate `key_url` entries, if more than one entry for the same `alg` has
-  `"issuance": true`, or if any entry with a supported `alg` is malformed or
-  violates protocol-specific key invariants (including `key_thumbprint`,
-  `key_url`, or `COSE_Key` verification).
+  duplicate `key_url` entries, or if any entry with a supported `alg` is
+  malformed or violates protocol-specific key invariants (including
+  `key_thumbprint`, `key_url`, or `COSE_Key` verification).
 * To rotate keys without immediately invalidating
   in-flight or stored Credentials during configuration rollout, a Moderator MAY
-  publish both the retiring entry (`"issuance": false`) and the new issuance
-  entry (`"issuance": true`) in `credential_keys` during a transition period and
-  remove the old entry once the transition completes. Moderators SHOULD keep the
-  number of active entries small (typically one in steady state and two during
-  rotation), and Clients SHOULD enforce a small upper bound on the number of
-  entries in `credential_keys` and reject configurations that exceed it, to
-  avoid splitting the client anonymity set (see {{privacy-considerations}}).
+  prepend the new key ahead of the retiring key in `credential_keys` during a
+  transition period and remove the retiring entry once the transition completes.
+  Moderators SHOULD keep the number of active entries small (typically one in
+  steady state and two during rotation), and Clients SHOULD enforce a small
+  upper bound on the number of entries in `credential_keys` and reject
+  configurations that exceed it, to avoid splitting the client anonymity set
+  (see {{privacy-considerations}}).
 
 For example (non-normative):
 
@@ -300,8 +299,7 @@ ETag: "v1-2026-12"
     {
       "alg": -1297042502,
       "key_thumbprint": "u18berUVbMqsUz2COy4xA0h3OsWCTkBl7I_xb2zAy-Q",
-      "key_url": "https://moderator.example/keys/u18berUVbMqsUz2COy4xA0h3OsWCTkBl7I_xb2zAy-Q",
-      "issuance": true
+      "key_url": "https://moderator.example/keys/u18berUVbMqsUz2COy4xA0h3OsWCTkBl7I_xb2zAy-Q"
     }
   ]
 }
@@ -511,9 +509,8 @@ credential with the following properties:
 
  * Not currently "in use" by another spend transaction.
  * The issuer matches the `moderator_url`'s origin.
- * Its `alg` and `key_thumbprint` match an active entry
-   in the Moderator's `credential_keys` configuration (whether its `issuance`
-   flag is `true` or `false`).
+ * Its `alg` and `key_thumbprint` match an active entry in the Moderator's
+   `credential_keys` configuration.
  * The current balance equals or exceeds `spend`.
  * The current balance has sufficient headroom to accommodate `max_top_up`.
 
@@ -584,11 +581,12 @@ these properties.
 If the Client does not have a suitable Endorsement and has deferred handling of
 the content, the Client MUST render or return the content as usual.
 
-To begin issuance of a new Credential, the Client selects a supported issuance
-key (`"issuance": true`) from the Moderator's `credential_keys` configuration
-(see {{moderator-configuration}}). No preliminary request to the Moderator is
-needed for Endorsement redemption. The Client derives the Moderator's
-presentation context locally from the configuration it already holds.
+To begin issuance of a new Credential, the Client selects the first entry in
+the Moderator's `credential_keys` configuration for its chosen supported `alg`
+(see {{moderator-configuration-format}}). No preliminary request to the
+Moderator is needed for Endorsement redemption. The Client derives the
+Moderator's presentation context locally from the configuration it already
+holds.
 
 Let `moderator_origin` be the ASCII serialization of the origin of the
 Moderator configuration resource as defined in {{ORIGIN}}. It MUST come from
@@ -657,16 +655,25 @@ Host: moderator.example
 Content-Type: application/json
 
 {
+  "key_thumbprint": <key_thumbprint of selected credential key>,
   "redemption": <base64url-encoded of Redemption>,
   "issuance_request": <base64url-encoded of IssuanceRequest>
 }
 ~~~
 
-The Moderator decodes both fields and computes `challenge_digest` using its
-own `moderator_origin` and the received issuance request. It MUST use the
-same received `issuance_request` bytes for the digest and ACT issuance, and
-the same `ctx_red` derived above when constructing `redeem_config`.
-With ACT and IHAT, its cryptographic processing is:
+The `key_thumbprint` member carries the exact unpadded base64url
+`key_thumbprint` of the credential key selected by the Client from
+`credential_keys` ({{moderator-configuration-format}}). The Moderator uses
+`key_thumbprint` to select the corresponding signing key `sk` and credential
+algorithm, decodes `redemption` and `issuance_request`, and computes
+`challenge_digest` using its own `moderator_origin` and the received issuance
+request. The Moderator MUST reject the request with HTTP `422` (`Unprocessable
+Content`) if `key_thumbprint` is missing or does not identify a key for which
+the Moderator accepts issuance (which MAY include a recently rotated key during
+configuration rollout). It MUST use the same received `issuance_request` bytes
+for the digest and ACT issuance, and the same `ctx_red` derived above when
+constructing `redeem_config`. With ACT and IHAT, its cryptographic processing
+is:
 
 ~~~
 nullifier = ihat::finalize_redeem(
@@ -707,7 +714,8 @@ Content-Length: <Length of IssuanceResponse>
 If issuance fails, the Client MUST render or return the content of the initial
 response from the Relying Party if it had been deferred. Otherwise, with
 ACT, the Client calls
-`pending.finalize_issue(&pk, &ctx_iss_act, &issuance_response)`. If
+`pending.finalize_issue(&pk, &ctx_iss_act, &issuance_response)` using the
+public key `pk` corresponding to the `key_thumbprint` it sent. If
 finalization succeeds, the Client stores the result as a new Credential and
 begins the presentation flow as described in {{presentation}}. On failure,
 the Client discards the pending state.
