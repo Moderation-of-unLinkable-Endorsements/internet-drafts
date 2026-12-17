@@ -51,6 +51,7 @@ normative:
 
 informative:
   COSE-AKP: RFC9964
+  I-JSON: RFC7493
   IANA: RFC8126
   VOLE-ACT:
     title: "VOLE-ACT"
@@ -222,7 +223,7 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
 
 [[OPEN ISSUE: we haven't put the anchor set in here!]]
 [[OPEN ISSUE: we need a registry for the endorsement types]]
-[[OPEN ISSUE: Determine where `initial_balance` (the initial credential balance `T_init`) should be configured – on the Moderator, per credential key, or per Anchor (accounting for potential privacy leakage across Anchors); see [issue #221](https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/221).]]
+[[OPEN ISSUE: Determine where `initial_balance` (the initial credential balance `T_init`) should be configured – on the Moderator, per credential key, or per Anchor (accounting for potential privacy leakage across Anchors); see [issue #221](https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/221). Note that this should be `1` through `2^53 - 1` because of the I-JSON integer size limit ({{Section 2.2 of I-JSON}}).]]
 
 * `moderator_url`: MUST be an `https` URI ({{Section 4.2.2 of HTTP}}) without
   userinfo, query, or fragment identifying this configuration resource.
