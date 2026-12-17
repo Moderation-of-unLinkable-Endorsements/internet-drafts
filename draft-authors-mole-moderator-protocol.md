@@ -729,7 +729,10 @@ is used by the Relying Party as proof that the presentation corresponding
 to the spend challenge was valid. See {{receipts}} for more information.
 
 The Moderator MAY also include an Update for the client to immediately finalize
-and update its Credential locally. The content type of this value is
+and update its Credential locally. The Relying Party has not decided a refund
+at this point, so this Update MUST carry a zero refund, unless the Relying Party
+authorized a refund for this spend through a deployment-specific mechanism.
+The content type of this value is
 "application/mole-receipt-and-update+json". An example response with this value
 is shown below.
 
@@ -930,9 +933,11 @@ Content-Type: application/mole-finalize+json
 ~~~
 
 The moderator will know if the Credential has been updated with a determined
-refund. If the Credential update is still outstanding, the moderator can reply
-with a default update value, or it can adjust the refund by coordinating with
-the origin. See {{receipts}} for more details.
+refund. If the Credential update is still outstanding, the moderator replies
+with an update that carries a zero refund, unless it learns the Relying
+Party's refund decision for this receipt by coordinating with the origin.
+Otherwise a Client could finalize before the Relying Party decides and get a
+refund that the Relying Party never granted. See {{receipts}} for more details.
 
 Once the refund amount is known, and if the `receipt` is valid, the moderator
 responds with an update:
@@ -946,6 +951,16 @@ Content-Type: application/mole-update
 ~~~
 
 The Client processes the update just as it does in {{rp-initiated-update}}.
+
+## One Update per Receipt {#one-update}
+
+The Moderator MUST issue at most one update for each receipt, whichever flow
+requests it, and MUST reject a later finalize request for a receipt that
+already has an update with a 400-series status code. An immediate update in
+the presentation response counts as that receipt's update. The Relying Party
+MUST issue at most one refund context for each receipt. Without these rules,
+a Client can collect a zero-refund update and then a refund update for the
+same receipt, or choose the larger of two refund contexts.
 
 ## Refund Context {#refund-context}
 
