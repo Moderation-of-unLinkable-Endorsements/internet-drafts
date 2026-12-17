@@ -51,7 +51,6 @@ normative:
 
 informative:
   COSE-AKP: RFC9964
-  I-JSON: RFC7493
   IANA: RFC8126
   VOLE-ACT:
     title: "VOLE-ACT"
@@ -214,9 +213,7 @@ credential-key = {
   "alg": int,                      ; COSE Algorithm identifier
   "key_thumbprint": tstr,          ; unpadded base64url COSE_Key Thumbprint
   "key_url": tstr,                 ; immutable COSE_Key https URI
-  "credential_context": tstr,      ; unpadded base64url opaque bytes
   "issuance": bool,                ; true if used for new Issuance
-  ? "initial_balance": 1..9007199254740991, ; initial balance T_init
   * tstr => any
 }
 ~~~
@@ -225,6 +222,7 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
 
 [[OPEN ISSUE: we haven't put the anchor set in here!]]
 [[OPEN ISSUE: we need a registry for the endorsement types]]
+[[OPEN ISSUE: Determine where `initial_balance` (the initial credential balance `T_init`) should be configured – on the Moderator, per credential key, or per Anchor (accounting for potential privacy leakage across Anchors); see [issue #221](https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/221).]]
 
 * `moderator_url`: MUST be an `https` URI ({{Section 4.2.2 of HTTP}}) without
   userinfo, query, or fragment identifying this configuration resource.
@@ -249,20 +247,7 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
     userinfo, query, or fragment pointing to the unique, immutable
     `application/cose-key` resource for this entry
     ({{moderator-public-key-resource}}).
-  * `credential_context`: Opaque byte string identifying the issuance epoch or
-    policy bound to Credentials issued with this key, using strict unpadded
-    base64url encoding ({{Section 5 of BASE64}}, {{Section 3.5 of BASE64}}).
-    Decoded values MUST satisfy the length requirements defined for `alg` (e.g.,
-    16 octets for {{VOLE-ACT}}).
   * `issuance`: Boolean indicating whether the entry is used for new Issuance.
-  * `initial_balance`: Optional positive integer (`1` through `2^53 - 1`, the
-    interoperable JSON integer bound per {{Section 2.2 of I-JSON}}) specifying
-    the initial balance `T_init` agreed between Client and Moderator for new
-    Issuance with this key. This field is REQUIRED when `"issuance"` is `true`
-    for credential algorithms whose issuance protocol binds `T_init` at the
-    Client (including {{VOLE-ACT}}), and if present MUST be a positive integer
-    within the algorithm's supported balance range. Clients ignore
-    `initial_balance` for algorithms that do not use it.
 * A Moderator MUST NOT publish more than one entry with `"issuance": true` (an
   issuance key) for the same `alg`. Moderators SHOULD normally publish a single
   issuance key overall and publish multiple issuance keys only during a bounded
@@ -277,14 +262,12 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
   unsupported `alg` before fetching `key_url`, for forward compatibility.
 * Clients MUST reject the entire configuration if any required top-level member
   is missing or malformed (including invalid endpoint URIs or `moderator_url`
-  mismatch), if `credential_keys` contains duplicate `(alg, key_thumbprint,
-  credential_context)` entries, if two entries share a `key_url` with different
-  `key_thumbprint` values, if more than one entry for the same `alg` has
+  mismatch), if `credential_keys` contains duplicate `(alg, key_thumbprint)` or
+  duplicate `key_url` entries, if more than one entry for the same `alg` has
   `"issuance": true`, or if any entry with a supported `alg` is malformed or
   violates protocol-specific key invariants (including `key_thumbprint`,
-  `key_url`, `credential_context`, `initial_balance`, or `COSE_Key`
-  verification).
-* To rotate keys or credential contexts without immediately invalidating
+  `key_url`, or `COSE_Key` verification).
+* To rotate keys without immediately invalidating
   in-flight or stored Credentials during configuration rollout, a Moderator MAY
   publish both the retiring entry (`"issuance": false`) and the new issuance
   entry (`"issuance": true`) in `credential_keys` during a transition period and
@@ -317,9 +300,7 @@ ETag: "v1-2026-12"
       "alg": -1297042502,
       "key_thumbprint": "u18berUVbMqsUz2COy4xA0h3OsWCTkBl7I_xb2zAy-Q",
       "key_url": "https://moderator.example/keys/u18berUVbMqsUz2COy4xA0h3OsWCTkBl7I_xb2zAy-Q",
-      "credential_context": "bW9kZXJhdG9yLTIwMjZ2MQ",
-      "issuance": true,
-      "initial_balance": 100
+      "issuance": true
     }
   ]
 }
@@ -378,7 +359,7 @@ delivery to Clients MUST:
   origin, and enforce a small upper bound on `credential_keys`.
 * Enforce a minimum update interval (rate-limiting how frequently updates from a
   Moderator are accepted and published) so a Moderator cannot rapidly churn keys
-  or contexts to partition Clients.
+  to partition Clients.
 * Distribute a single globally consistent snapshot containing both the Moderator
   configurations and their verified `COSE_Key` representations, indexed by
   `key_thumbprint`.
@@ -529,7 +510,7 @@ credential with the following properties:
 
  * Not currently "in use" by another spend transaction.
  * The issuer matches the `moderator_url`'s origin.
- * Its `alg`, `key_thumbprint`, and `credential_context` match an active entry
+ * Its `alg` and `key_thumbprint` match an active entry
    in the Moderator's `credential_keys` configuration (whether its `issuance`
    flag is `true` or `false`).
  * The current balance equals or exceeds `spend`.
@@ -1053,24 +1034,23 @@ treatment.
 
 * Configuration consistency and on-demand discovery: Fetching Moderator
   configurations or `key_url` resources dynamically during a navigation allows a
-  malicious Moderator to serve distinct configurations (`key_thumbprint`,
-  `key_url`, or `credential_context`) to specific Clients (split-view
-  partitioning that destroys unlinkability) and leaks visit timing to the
-  Moderator even when the Client aborts. Client implementations SHOULD obtain or verify Moderator
+  malicious Moderator to serve distinct configurations (`key_thumbprint` or
+  `key_url`) to specific Clients (split-view partitioning that destroys
+  unlinkability) and leaks visit timing to the Moderator even when the Client
+  aborts. Client implementations SHOULD obtain or verify Moderator
   configurations together with their verified `COSE_Key` material in a globally
   consistent manner (see the "Configuration Consistency and Partitioning
   Attacks" section of {{ARCHITECTURE}}) rather than fetching them directly on
   demand. (Non-browser deployments with weaker consistency
   requirements may manage configurations and public keys locally with strict
   update rate limits, as noted in the same section of {{ARCHITECTURE}}.)
-* Key and context rotation: Every active `(alg, key_thumbprint,
-  credential_context)` entry in `credential_keys` partitions the anonymity set
-  of Clients holding Credentials under it. An adversarial Moderator could
-  publish many distinct entries to isolate small subsets of Clients. Moderators
-  SHOULD publish multiple entries only during bounded key, context, or algorithm
-  migration windows (typically at most two), and Clients SHOULD enforce a small
-  upper bound on the number of active entries (for example, rejecting
-  configurations with more than a handful of keys).
+* Key rotation: Every active `(alg, key_thumbprint)` entry in `credential_keys`
+  partitions the anonymity set of Clients holding Credentials under it. An
+  adversarial Moderator could publish many distinct entries to isolate small
+  subsets of Clients. Moderators SHOULD publish multiple entries only during
+  bounded key or algorithm migration windows (typically at most two), and
+  Clients SHOULD enforce a small upper bound on the number of active entries
+  (for example, rejecting configurations with more than a handful of keys).
 * Uncredentialed Moderator requests (sidecar isolation): Background protocol
   requests from the Client to the Moderator (`moderator_url`, `issue_url`,
   `present_url`, `finalize_url`, and any `key_url` fetch) MUST omit ambient
