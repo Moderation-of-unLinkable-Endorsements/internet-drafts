@@ -944,11 +944,12 @@ Content-Type: application/mole-finalize+json
 
 The moderator will know if the Credential has been updated with a determined
 refund. If the Credential update is still outstanding, the moderator replies
-with an update that carries the `default_refund` from the spend challenge,
-unless it learns the Relying Party's refund decision for this receipt by
-coordinating with the origin. Otherwise a Client could finalize before the
-Relying Party decides and get a refund that the Relying Party never granted.
-See {{default-refund}} and {{receipts}} for more details.
+with an update that carries the `default_refund` it stored for this receipt when
+it checked the presentation, unless it learns the Relying Party's refund
+decision for this receipt by coordinating with the origin. Otherwise a Client
+could finalize before the Relying Party decides and get a refund that the
+Relying Party never granted. See {{default-refund}} and {{receipts}} for more
+details.
 
 Once the refund amount is known, and if the `receipt` is valid, the moderator
 responds with an update:
@@ -978,8 +979,13 @@ same receipt, or choose the larger of two refund contexts.
 When the Relying Party does not send an update for a receipt, because the Client
 finalized first or the Moderator returned an immediate update, the Moderator
 uses the `default_refund` from the spend challenge. The Moderator takes this
-value from the presentation request and MUST check that the spend context
-covers it, as for the other spend parameters. A Client can always get the
+value from the presentation request and MUST check that the spend context covers
+it, as for the other spend parameters. It MUST then store that checked value
+with the receipt it issues, and use the stored value for any later update of
+that receipt. A finalize request carries only the receipt, so the Moderator MUST
+NOT take a default refund from it or from anything else the Client sends after
+the presentation. Otherwise a Client could present with the Relying Party's
+default and then ask for a larger one at finalize. A Client can always get the
 default refund by finalizing early, so the Relying Party SHOULD set it to the
 least it is willing to refund for this spend, which is 0 if it may want to
 refund nothing.
