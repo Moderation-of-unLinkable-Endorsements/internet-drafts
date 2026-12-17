@@ -38,26 +38,33 @@ author:
 
 normative:
   ARCHITECTURE: I-D.draft-jms-mole-architecture
+  BASE64: RFC4648
+  CBOR: RFC8949
   CDDL: RFC8610
-  FIPS202:
-    title: "SHA-3 Standard: Permutation-Based Hash and Extendable-Output Functions"
-    target: https://doi.org/10.6028/NIST.FIPS.202
-    date: 2015-08
-    seriesinfo:
-      "FIPS PUB": "202"
-    author:
-      -
-        org: National Institute of Standards and Technology (NIST)
+  COSE: RFC9052
+  COSE-ALG: RFC9053
+  COSE-THUMBPRINT: RFC9679
   HTTP: RFC9110
   HTTP-CACHING: RFC9111
-  IANA: RFC8126
+  HTTP-IMMUTABLE: RFC8246
   ORIGIN: RFC6454
-  VOLE-ACT:
-    title: "VOLE-ACT"
-    target: https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-vole-act.html
 
 informative:
-  BASE64: RFC4648
+  COSE-AKP: RFC9964
+  I-JSON: RFC7493
+  IANA: RFC8126
+  VOLE-ACT:
+    title: "VOLE-ACT"
+    author:
+      - ins: T. Zhang
+        name: Tianyu Zhang
+      - ins: C. Patton
+        name: Christopher Patton
+      - ins: S. Schlesinger
+        name: Samuel Schlesinger
+    seriesinfo:
+      Internet-Draft: draft-authors-mole-vole-act-latest
+    target: https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-vole-act.html
 
 ...
 
@@ -107,22 +114,20 @@ Relying Party:
 
 # Moderator Configuration {#moderator-configuration}
 
-Moderators publish a configuration describing their service at a designated HTTPS
-URL (`moderator_url`), which Relying Parties reference in
-`Mole-Spend-Challenge` ({{spend-challenge}}) and configuration distribution or
-consistency services use to retrieve and index configurations
-({{moderator-configuration-retrieval}}). This configuration consists of service
-endpoints, protocol parameters, and references to the key material used for
-interacting with the service. This section describes how that resource and its
-referenced public keys are structured and served to Clients.
+Each Moderator publishes its service endpoints, protocol parameters, and public
+key references at a designated `https` URI (`moderator_url`), which Relying
+Parties reference in `Mole-Spend-Challenge` ({{spend-challenge}}) and
+distribution services use to retrieve and index configurations
+({{moderator-configuration-retrieval}}).
 
 ## Configuration Resource {#moderator-configuration-resource}
 
-Each Moderator publishes its configuration at a designated HTTPS URL of their
-choosing (`moderator_url`). The resource is retrieved via HTTP `GET` over HTTPS
-and MUST be returned with a `200 OK` response and the
-`application/mole-moderator-configuration+json` media type (see
-{{iana-media-type}}).
+The configuration resource is retrieved via HTTP `GET` over HTTPS. A successful
+response MUST carry status code `200` (`OK`) with the
+`application/mole-moderator-configuration+json` media type
+({{iana-media-type}}), or `304` (`Not Modified`) for a conditional request
+({{HTTP}}). Consumers MUST NOT follow HTTP redirects when fetching
+`moderator_url`.
 
 Because Moderators are identified by origin, an operator hosting multiple
 independent Moderator configurations MUST serve each on a distinct origin (for
@@ -132,39 +137,64 @@ referenced in the configuration (`issue_url`, `present_url`, and `finalize_url`)
 SHOULD share the same origin as the configuration resource.
 
 Moderators SHOULD include HTTP caching directives ({{HTTP-CACHING}}), such as
-`Cache-Control: max-age=86400`, aligned with their key rotation cadence.
-Consumers (such as consistency mirrors, distribution services, or Clients in
-deployments that fetch configurations locally) SHOULD follow standard HTTP
-caching semantics ({{HTTP-CACHING}}) while enforcing minimum update cadences as
+`Cache-Control: public, max-age=3600`, together with an `ETag` validator
+({{Section 8.8.3 of HTTP}}), using a short cache lifetime aligned with their key
+rotation and revocation requirements. Consumers (such as consistency mirrors,
+distribution services, or Clients) SHOULD follow standard HTTP caching semantics
+({{HTTP-CACHING}}) without sharing cache state with normal web traffic (see
+{{privacy-considerations}}), while enforcing a minimum update interval as
 described in {{moderator-configuration-retrieval}}.
 
 ### Public Key Resource {#moderator-public-key-resource}
 
-Because post-quantum Credential schemes can have large public keys (e.g.
-46,591 octets for a compressed `uov-Ip-pkc` public key in {{VOLE-ACT}}),
-Moderator configurations reference each Credential public key by its
-content-addressed digest (`public_key_id`) and a separate HTTPS resource
-(`public_key_url`) rather than inlining raw key bytes in JSON.
+Moderator configurations reference each Credential public key by its `COSE_Key`
+Thumbprint (`key_thumbprint`, {{COSE-THUMBPRINT}}) and a separate `https` URI
+(`key_url`) rather than inlining raw key material in JSON.
 
-Each `public_key_url` resource is retrieved via HTTP `GET` over HTTPS and MUST
-be returned with a `200 OK` response and the `application/mole-public-key` media
-type (see {{iana-public-key-media-type}}), with the response body containing the
-raw serialized public key octets defined by the entry's `credential_type` and
-`ciphersuite`. The public key resource MUST NOT require ambient credentials
-(such as cookies or HTTP authentication), and `public_key_url` SHOULD share the
-same origin as the configuration resource.
+Each `key_url` resource is retrieved via HTTP `GET` over HTTPS. A successful
+response MUST carry status code `200` (`OK`) (or `304` (`Not Modified`) for a
+conditional request) with the `application/cose-key` media type ({{COSE}}).
+Consumers MUST NOT follow HTTP redirects when fetching `key_url`. The response
+body MUST be a single valid, deterministically encoded CBOR map
+({{Section 4.2.1 of CBOR}}, {{Section 5.3 of CBOR}}) with no trailing bytes,
+containing only the key type's required public parameters ({{COSE-THUMBPRINT}})
+and `alg` (`3`) as a CBOR integer identifying the MOLE credential protocol and
+parameter set (e.g., an `AKP` key, {{COSE-AKP}}, for {{VOLE-ACT}}). Private key
+parameters and optional parameters MUST NOT be included.
 
-Because each public key resource is immutable and content-addressed by
-`public_key_id`, Moderators SHOULD serve it with long-lived immutable caching
-directives ({{HTTP-CACHING}}), such as
-`Cache-Control: public, max-age=31536000, immutable`. Caching a public key
-resource does not extend its validity: key activation, retirement, and
-revocation are governed solely by the `credential_keys` array in the Moderator
-configuration. Before storing or using a retrieved public key, consumers MUST
-verify that the 32-octet `SHAKE256` ({{FIPS202}}) digest of the response body
-matches the entry's decoded `public_key_id` and that the key bytes conform to
-the specified `credential_type` and `ciphersuite`; any mismatch MUST be
-rejected.
+Moderators MUST serve each distinct public key at a unique `key_url` (e.g., by
+incorporating `key_thumbprint` in the path) and MUST NOT modify or reuse a
+`key_url` for different key material. The public key resource MUST NOT require
+ambient credentials, and `key_url` SHOULD share the same origin as
+`moderator_url`.
+
+Moderators SHOULD serve `key_url` with long-lived immutable caching directives
+(e.g., `Cache-Control: public, max-age=31536000, immutable`, {{HTTP-CACHING}},
+{{HTTP-IMMUTABLE}}). Caching a public key resource does not extend its validity:
+key activation, retirement, and revocation are governed solely by
+`credential_keys` in the Moderator configuration.
+
+Clients MUST inspect each entry's `alg` field before fetching `key_url` and skip
+entries whose `alg` is not supported ({{moderator-configuration-format}}).
+Before storing or using a retrieved `COSE_Key`, consumers MUST:
+
+* Verify an HTTP `200` (`OK`) response with media type `application/cose-key`
+  ({{Section 8.3.1 of HTTP}}) within an implementation-defined maximum size
+  limit.
+* Validate the response body as a single valid, deterministically encoded CBOR
+  map ({{Section 4.2.1 of CBOR}}, {{Section 5.3 of CBOR}}) with no trailing
+  bytes, containing only the key type's required public parameters and `alg`
+  (`3`) as a CBOR integer (rejecting any private or optional parameters).
+* Verify that `alg` (`3`) matches the referencing entry's `alg` and that `kty`
+  (`1`) and the key parameters conform to the requirements defined for `alg`.
+* Compute the 32-octet SHA-256 `COSE_Key` Thumbprint ({{COSE-THUMBPRINT}}) and
+  verify that it matches the entry's decoded `key_thumbprint`.
+
+Failure to fetch a supported `key_url` or any verification failure MUST reject
+the configuration. The `COSE_Key` Thumbprint is used solely for HTTP
+configuration referencing and distribution; Clients extract the public key
+material from the verified `COSE_Key` for the underlying credential protocol
+(e.g., {{VOLE-ACT}} computes `PKDigest(P)` internally).
 
 ## Configuration Format {#moderator-configuration-format}
 
@@ -172,22 +202,21 @@ A Moderator configuration is a JSON object described in CDDL {{CDDL}}:
 
 ~~~ cddl
 moderator-configuration = {
-  "moderator_url": tstr,
-  "issue_url": tstr,
-  "present_url": tstr,
-  "finalize_url": tstr,
+  "moderator_url": tstr,           ; self-identifying configuration https URI
+  "issue_url": tstr,               ; issuance endpoint https URI
+  "present_url": tstr,             ; presentation endpoint https URI
+  "finalize_url": tstr,            ; finalization endpoint https URI
   "credential_keys": [+ credential-key],
   * tstr => any
 }
 
 credential-key = {
-  "credential_type": uint .size 2, ; MOLE Credential Type (e.g. 1 for VOLE-ACT, see IANA)
-  "ciphersuite": tstr,             ; e.g. "UOV-Ip-EM128f-KP800"
-  "public_key_id": tstr,           ; unpadded base64url 32-byte SHAKE256 digest
-  "public_key_url": tstr,          ; HTTPS URL serving raw public key bytes
+  "alg": int,                      ; COSE Algorithm identifier
+  "key_thumbprint": tstr,          ; unpadded base64url COSE_Key Thumbprint
+  "key_url": tstr,                 ; immutable COSE_Key https URI
   "credential_context": tstr,      ; unpadded base64url opaque bytes
-  "issuance": bool,                ; true for the key used for new Issuance
-  ? "initial_credits": uint .ge 1, ; initial credit balance T_init (>= 1)
+  "issuance": bool,                ; true if used for new Issuance
+  ? "initial_balance": 1..9007199254740991, ; initial balance T_init
   * tstr => any
 }
 ~~~
@@ -197,57 +226,64 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
 [[OPEN ISSUE: we haven't put the anchor set in here!]]
 [[OPEN ISSUE: we need a registry for the endorsement types]]
 
-* `moderator_url`: MUST be an HTTPS URL ({{Section 4.2.2 of HTTP}}) without userinfo, query strings, or
-  fragments identifying the configuration resource itself. Consumers retrieving
-  a configuration directly via HTTP MUST verify that `moderator_url` matches the
-  URL from which the resource was fetched and reject any mismatch.
-* `issue_url`, `present_url`, and `finalize_url`: MUST be HTTPS
-  URLs without userinfo, query strings, or fragments.
+* `moderator_url`: MUST be an `https` URI ({{Section 4.2.2 of HTTP}}) without
+  userinfo, query, or fragment identifying this configuration resource.
+  Consumers fetching a configuration directly over HTTP MUST verify exact string
+  equality against the requested URI and reject any mismatch. Including
+  `moderator_url` makes each configuration self-identifying when copied verbatim
+  into consistency mirrors, logs, or snapshots, and binds it to its URI if
+  hashed or signed.
+* `issue_url`, `present_url`, and `finalize_url`: MUST be `https` URIs
+  ({{Section 4.2.2 of HTTP}}) without userinfo, query, or fragment.
 * `credential_keys`: MUST be a non-empty array of active credential key entries.
   Each entry contains:
-  * `credential_type`: Two-byte unsigned integer (`0`-`65535`) identifying the
-    MOLE Credential Type from the IANA "MOLE Credential Types" registry
-    ({{iana-credential-types}}), such as `1` (`0x0001`) for `VOLE-ACT`
-    ({{VOLE-ACT}}).
-  * `ciphersuite`: String identifying the cryptographic parameter set and key
-    format, scoped to `credential_type`, and defined by the corresponding
-    credential specification (e.g. `"UOV-Ip-EM128f-KP800"` for {{VOLE-ACT}},
-    combining `uov-Ip-pkc`, VOLEitH `Em128f`, and `Keccak-p[800,12]`).
-  * `public_key_id`: Unpadded base64url encoding ({{Section 5 of BASE64}},
-    without padding) of the 32-octet `SHAKE256` ({{FIPS202}}) digest of the
-    Moderator's serialized public key (`PKDigest` in {{VOLE-ACT}}).
-  * `public_key_url`: MUST be an HTTPS URL without userinfo, query strings, or
-    fragments pointing to the raw serialized public key resource for this entry
-    (see {{moderator-public-key-resource}}).
+  * `alg`: Integer COSE Algorithm identifier ({{COSE-ALG}},
+    {{iana-cose-algorithms}}) identifying the MOLE credential protocol and
+    cryptographic parameter set; it MUST match `alg` (`3`) in the `COSE_Key` at
+    `key_url` ({{moderator-public-key-resource}}).
+  * `key_thumbprint`: Strict unpadded base64url encoding
+    ({{Section 5 of BASE64}}, rejecting padding and non-zero trailing bits per
+    {{Section 3.5 of BASE64}}) of the `COSE_Key` Thumbprint defined in
+    {{moderator-public-key-resource}}.
+  * `key_url`: MUST be an `https` URI ({{Section 4.2.2 of HTTP}}) without
+    userinfo, query, or fragment pointing to the unique, immutable
+    `application/cose-key` resource for this entry
+    ({{moderator-public-key-resource}}).
   * `credential_context`: Opaque byte string identifying the issuance epoch or
-    policy bound to Credentials issued with this key, encoded using unpadded
-    base64url ({{Section 5 of BASE64}}, without padding). Clients MUST reject
-    entries whose decoded `credential_context` does not satisfy the length
-    requirements of the credential specification (e.g. exactly 16 octets for
-    {{VOLE-ACT}}).
+    policy bound to Credentials issued with this key, using strict unpadded
+    base64url encoding ({{Section 5 of BASE64}}, {{Section 3.5 of BASE64}}).
+    Decoded values MUST satisfy the length requirements defined for `alg` (e.g.,
+    16 octets for {{VOLE-ACT}}).
   * `issuance`: Boolean indicating whether the entry is used for new Issuance.
-  * `initial_credits`: Optional positive integer specifying the initial credit
-    balance `T_init` agreed between Client and Moderator for new Issuance with
-    this key. This field is REQUIRED for credential types whose issuance
-    protocol binds `T_init` at the Client (including `VOLE-ACT`, {{VOLE-ACT}});
-    for such credential types, Clients MUST reject entries that omit
-    `initial_credits`, set it to `0`, or exceed the credential type's balance
-    range.
+  * `initial_balance`: Optional positive integer (`1` through `2^53 - 1`, the
+    interoperable JSON integer bound per {{Section 2.2 of I-JSON}}) specifying
+    the initial balance `T_init` agreed between Client and Moderator for new
+    Issuance with this key. This field is REQUIRED when `"issuance"` is `true`
+    for credential algorithms whose issuance protocol binds `T_init` at the
+    Client (including {{VOLE-ACT}}), and if present MUST be a positive integer
+    within the algorithm's supported balance range. Clients ignore
+    `initial_balance` for algorithms that do not use it.
 * A Moderator MUST NOT publish more than one entry with `"issuance": true` (an
-  issuance key) for the same `(credential_type, ciphersuite)` pair, and Clients
-  MUST reject configurations that violate this. Moderators SHOULD normally
-  publish a single issuance key overall and publish multiple issuance keys only
-  during a bounded protocol or ciphersuite migration. When initiating a new
-  Issuance flow ({{issuance}}), Clients MUST use an issuance key for a
-  supported `(credential_type, ciphersuite)` (selecting by client preference if
-  multiple supported issuance keys are present). Entries with `"issuance":
-  false` are retiring keys that remain active for Presentation and updates of
-  existing Credentials and MUST NOT be used for new Issuance.
+  issuance key) for the same `alg`. Moderators SHOULD normally publish a single
+  issuance key overall and publish multiple issuance keys only during a bounded
+  protocol or algorithm migration. When initiating a new Issuance flow
+  ({{issuance}}), Clients MUST use an issuance key for a supported `alg`
+  (selecting by client preference if multiple supported issuance keys are
+  present). Entries with `"issuance": false` are retiring keys that remain
+  active for Presentation and updates of existing Credentials and MUST NOT be
+  used for new Issuance.
 * Clients MUST ignore unknown members in the configuration object and in
-  `credential_keys` entries, and skip `credential_keys` entries with an
-  unsupported `credential_type` or `ciphersuite`, for forward compatibility.
-* Clients MUST reject configurations that violate protocol-specific key
-  invariants for a supported `(credential_type, ciphersuite)`.
+  `credential_keys` entries, and MUST skip `credential_keys` entries with an
+  unsupported `alg` before fetching `key_url`, for forward compatibility.
+* Clients MUST reject the entire configuration if any required top-level member
+  is missing or malformed (including invalid endpoint URIs or `moderator_url`
+  mismatch), if `credential_keys` contains duplicate `(alg, key_thumbprint,
+  credential_context)` entries, if two entries share a `key_url` with different
+  `key_thumbprint` values, if more than one entry for the same `alg` has
+  `"issuance": true`, or if any entry with a supported `alg` is malformed or
+  violates protocol-specific key invariants (including `key_thumbprint`,
+  `key_url`, `credential_context`, `initial_balance`, or `COSE_Key`
+  verification).
 * To rotate keys or credential contexts without immediately invalidating
   in-flight or stored Credentials during configuration rollout, a Moderator MAY
   publish both the retiring entry (`"issuance": false`) and the new issuance
@@ -268,7 +304,8 @@ Host: moderator.example
 ~~~ http
 HTTP/1.1 200 OK
 Content-Type: application/mole-moderator-configuration+json
-Cache-Control: max-age=86400
+Cache-Control: public, max-age=3600
+ETag: "v1-2026-12"
 
 {
   "moderator_url": "https://moderator.example/mole-moderator-configuration",
@@ -277,32 +314,41 @@ Cache-Control: max-age=86400
   "finalize_url": "https://moderator.example/finalize",
   "credential_keys": [
     {
-      "credential_type": 1,
-      "ciphersuite": "UOV-Ip-EM128f-KP800",
-      "public_key_id": "zhYcX9qmgvyl9J3bqKisCfva08C7gEZnhL8YfK7T9t8",
-      "public_key_url": "https://moderator.example/keys/zhYcX9qmgvyl9J3bqKisCfva08C7gEZnhL8YfK7T9t8",
+      "alg": -1297042502,
+      "key_thumbprint": "u18berUVbMqsUz2COy4xA0h3OsWCTkBl7I_xb2zAy-Q",
+      "key_url": "https://moderator.example/keys/u18berUVbMqsUz2COy4xA0h3OsWCTkBl7I_xb2zAy-Q",
       "credential_context": "bW9kZXJhdG9yLTIwMjZ2MQ",
       "issuance": true,
-      "initial_credits": 100
+      "initial_balance": 100
     }
   ]
 }
 ~~~
 
-And the referenced public key resource:
+And the referenced `COSE_Key` public key resource:
 
 ~~~ http
-GET /keys/zhYcX9qmgvyl9J3bqKisCfva08C7gEZnhL8YfK7T9t8 HTTP/1.1
+GET /keys/u18berUVbMqsUz2COy4xA0h3OsWCTkBl7I_xb2zAy-Q HTTP/1.1
 Host: moderator.example
 ~~~
 
 ~~~ http
 HTTP/1.1 200 OK
-Content-Type: application/mole-public-key
+Content-Type: application/cose-key
 Cache-Control: public, max-age=31536000, immutable
-Content-Length: 46591
+Content-Length: 46604
 
-<46591 raw octets of compressed uov-Ip-pkc public key>
+<46604 binary CBOR octets>
+~~~
+
+Decoded in CBOR diagnostic notation ({{Section 8 of CBOR}}):
+
+~~~ cbor-diag
+{
+   1: 7,                    / kty = AKP (RFC 9964) /
+   3: -1297042502,          / alg = Private Use placeholder /
+  -1: h'5bb75b444b2d541c'   / pub = first 8 of 46,591 octets (compact uov-Ip) /
+}
 ~~~
 
 ## Configuration Retrieval and Consistency {#moderator-configuration-retrieval}
@@ -310,32 +356,35 @@ Content-Length: 46591
 Clients SHOULD obtain or verify Moderator configurations and their referenced
 public keys through a mechanism that provides configuration consistency across
 Clients (see the "Configuration Consistency and Partitioning Attacks" section of
-{{ARCHITECTURE}}) and SHOULD NOT fetch configurations or `public_key_url`
-resources directly from the Moderator on demand during a challenge. Avoiding
-on-demand fetches during a challenge also eliminates extra synchronous round
-trips before completing a spend, in addition to the privacy protections in
+{{ARCHITECTURE}}) and SHOULD NOT fetch configurations or `key_url` resources
+directly from the Moderator on demand during a challenge. Avoiding on-demand
+fetches during a challenge also eliminates extra synchronous round trips before
+completing a spend, in addition to the privacy protections in
 {{privacy-considerations}}.
 
 A configuration distribution or consistency mechanism (such as a consistency
-mirror, transparency log, or vendor-distributed bundle) that retrieves
-configurations from a Moderator for delivery to Clients MUST:
+mirror, transparency log like Key Transparency or SCITT, or signed out-of-band
+bundle; see {{ARCHITECTURE}}) that retrieves configurations from a Moderator for
+delivery to Clients MUST:
 
-* Fetch the Moderator configuration from `moderator_url` and each referenced
-  `public_key_url` resource over HTTPS with strict TLS certificate validation.
-* Validate the configuration schema and bounds, including verifying that
-  `moderator_url` matches the fetched URL, requiring HTTPS endpoint and public
-  key URLs, enforcing a small upper bound on `credential_keys`, verifying that
-  each retrieved public key matches its entry's `public_key_id` (`SHAKE256`
-  digest), and verifying protocol-specific invariants.
-* Enforce a minimum update or caching cadence (rate-limiting how frequently
-  updates from a Moderator are accepted and published) so a Moderator cannot
-  rapidly churn keys or contexts to partition Clients.
-* Distribute a single globally consistent snapshot containing both the
-  Moderator configurations and their verified public key blobs, indexed by
-  `public_key_id`. Distribution mechanisms include consistency mirrors,
-  transparency logs such as Key Transparency or SCITT, and signed out-of-band
-  bundles (see {{ARCHITECTURE}}). Clients consuming the snapshot look up public
-  key bytes by `public_key_id` rather than fetching `public_key_url` at runtime.
+* Fetch the Moderator configuration from `moderator_url` and each `key_url` for
+  a supported `alg` (when not already cached and verified under
+  `key_thumbprint`) over HTTPS with strict TLS certificate validation and
+  without following HTTP redirects. Entries with an unsupported `alg` SHOULD be
+  skipped rather than rejecting the configuration.
+* Validate the configuration and its retrieved `COSE_Key` resources per
+  {{moderator-configuration-resource}}, {{moderator-public-key-resource}}, and
+  {{moderator-configuration-format}}, enforce at most one configuration per
+  origin, and enforce a small upper bound on `credential_keys`.
+* Enforce a minimum update interval (rate-limiting how frequently updates from a
+  Moderator are accepted and published) so a Moderator cannot rapidly churn keys
+  or contexts to partition Clients.
+* Distribute a single globally consistent snapshot containing both the Moderator
+  configurations and their verified `COSE_Key` representations, indexed by
+  `key_thumbprint`.
+
+Clients consuming such a snapshot look up `COSE_Key` bytes by `key_thumbprint`
+rather than fetching `key_url` at runtime.
 
 # Moderation Protocol Overview
 
@@ -480,10 +529,9 @@ credential with the following properties:
 
  * Not currently "in use" by another spend transaction.
  * The issuer matches the `moderator_url`'s origin.
- * Its `credential_type`, `ciphersuite`, `public_key_id`, and
-   `credential_context` match an active entry in the Moderator's
-   `credential_keys` configuration (whether its `issuance` flag is `true` or
-   `false`).
+ * Its `alg`, `key_thumbprint`, and `credential_context` match an active entry
+   in the Moderator's `credential_keys` configuration (whether its `issuance`
+   flag is `true` or `false`).
  * The current balance equals or exceeds `spend`.
  * The current balance has sufficient headroom to accommodate `max_top_up`.
 
@@ -602,7 +650,8 @@ For example, with the ACT and IHAT APIs the Client performs
 ~~~
 redeem_config = ihat::RedeemConfig::new(
     &anchors, ctx_iss_ihat, ctx_red, max_shows).expect("valid configuration")
-let (pending_token, act_issuance_request) = act::issue_request(&ctx_cred, rng);
+let (pending_token, act_issuance_request) =
+    act::issue_request(&ctx_cred, initial_balance, rng);
 challenge_digest = SHA-256(
     "MOLE-Redemption-Issuance-v1" || 0x00 ||
     I2OSP(len(moderator_origin), 2) || moderator_origin ||
@@ -642,7 +691,7 @@ nullifier = ihat::finalize_redeem(
     &redeem_config, &redemption, &challenge_digest)
 atomically_record_if_absent(nullifier)
 issuance_response = act::issue_response(
-    &sk, &issuance_request, &ctx_iss_act, initial_credits)
+    &sk, &issuance_request, &ctx_iss_act, initial_balance)
 return issuance_response
 ~~~
 
@@ -1003,33 +1052,32 @@ treatment.
 # Privacy Considerations {#privacy-considerations}
 
 * Configuration consistency and on-demand discovery: Fetching Moderator
-  configurations or `public_key_url` resources dynamically during a navigation
-  allows a malicious Moderator to serve distinct `public_key_id`,
-  `public_key_url`, or `credential_context` values to specific Clients
-  (split-view partitioning that destroys unlinkability) and leaks visit timing
-  to the Moderator even when the Client aborts. Client implementations SHOULD
-  obtain or verify Moderator configurations together with their verified public
-  key material in a globally consistent manner (see the "Configuration
-  Consistency and Partitioning Attacks" section of {{ARCHITECTURE}}) rather than
-  fetching them directly on demand. (Non-browser deployments with weaker
-  consistency requirements may manage configurations and public keys locally
-  with strict update rate limits, as noted in the same section of
-  {{ARCHITECTURE}}.)
-* Key and context rotation: Every active `(credential_type, ciphersuite,
-  public_key_id, credential_context)` entry in `credential_keys` partitions the
-  anonymity set of Clients holding Credentials under it. An adversarial
-  Moderator could publish many distinct entries to isolate small subsets of
-  Clients. Moderators SHOULD publish multiple entries only during bounded key,
-  context, or algorithm migration windows (typically at most two), and Clients
-  SHOULD enforce a small upper bound on the number of active entries (for
-  example, rejecting configurations with more than a handful of keys).
+  configurations or `key_url` resources dynamically during a navigation allows a
+  malicious Moderator to serve distinct configurations (`key_thumbprint`,
+  `key_url`, or `credential_context`) to specific Clients (split-view
+  partitioning that destroys unlinkability) and leaks visit timing to the
+  Moderator even when the Client aborts. Client implementations SHOULD obtain or verify Moderator
+  configurations together with their verified `COSE_Key` material in a globally
+  consistent manner (see the "Configuration Consistency and Partitioning
+  Attacks" section of {{ARCHITECTURE}}) rather than fetching them directly on
+  demand. (Non-browser deployments with weaker consistency
+  requirements may manage configurations and public keys locally with strict
+  update rate limits, as noted in the same section of {{ARCHITECTURE}}.)
+* Key and context rotation: Every active `(alg, key_thumbprint,
+  credential_context)` entry in `credential_keys` partitions the anonymity set
+  of Clients holding Credentials under it. An adversarial Moderator could
+  publish many distinct entries to isolate small subsets of Clients. Moderators
+  SHOULD publish multiple entries only during bounded key, context, or algorithm
+  migration windows (typically at most two), and Clients SHOULD enforce a small
+  upper bound on the number of active entries (for example, rejecting
+  configurations with more than a handful of keys).
 * Uncredentialed Moderator requests (sidecar isolation): Background protocol
-  requests from the Client to the Moderator (`issue_url`, `present_url`,
-  `finalize_url`, and any direct `public_key_url` fetch) MUST omit ambient
+  requests from the Client to the Moderator (`moderator_url`, `issue_url`,
+  `present_url`, `finalize_url`, and any `key_url` fetch) MUST omit ambient
   credentials (such as cookies, HTTP authentication headers, and client TLS
-  certificates) and bypass shared HTTP caches so the Moderator cannot link an
-  anonymous Credential operation to a logged-in session or cached identifier on
-  the Moderator's origin.
+  certificates) and MUST NOT share HTTP cache state with normal web traffic so
+  the Moderator cannot link an anonymous Credential operation to a logged-in
+  session or cached identifier on the Moderator's origin.
 * Connection and transport isolation (cross-site connection pooling): Clients
   MUST NOT reuse TCP connections, HTTP/2 or HTTP/3 streams, or TLS session
   tickets between normal traffic (to a Relying Party or to the Moderator's
@@ -1045,6 +1093,23 @@ treatment.
 # Security Considerations {#security-considerations}
 
 All exchanges defined in this document MUST be carried over HTTPS.
+
+* Cross-origin `key_url` fetches: Because `key_url` is only RECOMMENDED to share
+  the origin of `moderator_url`, configuration distribution services and Clients
+  fetching `key_url` resources SHOULD enforce SSRF protections (such as blocking
+  private or link-local IP ranges), strict TLS validation, and no HTTP
+  redirects, so a malicious Moderator cannot redirect fetchers to internal or
+  unrelated third-party endpoints.
+* Untrusted CBOR parsing: Consumers fetching `key_url` resources parse untrusted
+  binary CBOR input. Implementations MUST enforce an upper bound on response
+  size, validate strict deterministic CBOR encoding without trailing bytes
+  ({{Section 4.2.1 of CBOR}}, {{Section 5.3 of CBOR}}), and reject unexpected
+  nesting or unknown parameters to mitigate parser denial-of-service attacks.
+* Private key exposure: Because `COSE_Key` Thumbprints ({{COSE-THUMBPRINT}})
+  exclude private key parameters, consumers MUST reject any `COSE_Key`
+  containing private or optional parameters ({{moderator-public-key-resource}})
+  so misconfigured Moderators cannot silently distribute private key material
+  under a valid `key_thumbprint`.
 
 # IANA Considerations {#iana-considerations}
 
@@ -1079,61 +1144,6 @@ Interoperability considerations:
 
 Published specification:
 : This document ({{moderator-configuration}})
-
-Applications that use this media type:
-: Services implementing the MOLE Moderator role, configuration consistency or
-  distribution services, and MOLE Clients.
-
-Fragment identifier considerations:
-: N/A
-
-Additional information:
-: * Deprecated alias names for this type: N/A
-  * Magic number(s): N/A
-  * File extension(s): N/A
-  * Macintosh file type code(s): N/A
-
-Person & email address to contact for further information:
-: See the Authors' Addresses section of this document.
-
-Intended usage:
-: COMMON
-
-Restrictions on usage:
-: N/A
-
-Author:
-: See the Authors' Addresses section of this document.
-
-Change controller:
-: IETF
-
-### application/mole-public-key {#iana-public-key-media-type}
-
-Type name:
-: application
-
-Subtype name:
-: mole-public-key
-
-Required parameters:
-: N/A
-
-Optional parameters:
-: N/A
-
-Encoding considerations:
-: binary
-
-Security considerations:
-: See {{security-considerations}} and {{privacy-considerations}} of this
-  document.
-
-Interoperability considerations:
-: N/A
-
-Published specification:
-: This document ({{moderator-public-key-resource}})
 
 Applications that use this media type:
 : Services implementing the MOLE Moderator role, configuration consistency or
@@ -1510,28 +1520,28 @@ Transfer Protocol (HTTP) Field Name Registry" ({{HTTP}}):
 | Mole-Update | permanent | Dictionary | {{rp-initiated-update}} |
 {: #iana-http-fields-table title="HTTP Field Name Registrations"}
 
-## MOLE Credential Types {#iana-credential-types}
+[[OPEN ISSUE: Register or reference the MOLE Endorsement Type registry once
+finalized (see {{moderator-configuration-format}}).]]
 
-IANA is requested to create a new "MOLE Credential Types" registry under a new
-"Moderation of unLinkable Endorsements (MOLE)" registry group. Registrations
-are assigned using the Specification Required policy ({{IANA}}).
+## COSE Algorithms {#iana-cose-algorithms}
 
-Each entry in the registry consists of:
+[[OPEN ISSUE: Determine whether the concrete {{VOLE-ACT}} COSE Algorithm
+registration and normative `COSE_Key` parameter profile should live in
+{{VOLE-ACT}} or in this document once {{VOLE-ACT}} finalizes its parameter sets
+and wire formats.]]
 
-* Value: A two-byte unsigned integer (`0x0000`-`0xFFFF`).
-* Name: A short name for the credential protocol.
-* Reference: A reference to the specification defining the credential protocol,
-  including its key serialization, ciphersuites, and message encodings.
+IANA is requested to register the following entry in the "COSE Algorithms"
+registry ({{COSE-ALG}}) under the Expert Review policy ({{IANA}}, in the
+`> 65535` range):
 
-The initial contents of the registry are:
+| Name | Value | Description | Capabilities | Change Controller | Reference | Recommended |
+|:-----|:------|:------------|:-------------|:------------------|:----------|:------------|
+| TBD | TBD | MOLE {{VOLE-ACT}} (TODO: finalize parameter set and `COSE_Key` profile) | `[kty]` | IETF | {{VOLE-ACT}}, this document | No |
+{: #iana-cose-algorithms-table title="COSE Algorithms Registration"}
 
-| Value | Name | Reference |
-|:------|:-----|:----------|
-| `0x0000` | Reserved | This document |
-| `0x0001` | `VOLE-ACT` | {{VOLE-ACT}} |
-| `0x0002`-`0xFEFF` | Unassigned | |
-| `0xFF00`-`0xFFFF` | Reserved for Private Use | This document |
-{: #iana-credential-types-table title="MOLE Credential Types Registry"}
+Prior to IANA assignment, implementations and non-normative examples in this
+document use `-1297042502` from the COSE Algorithms Private Use range
+(`< -65536`, {{COSE-ALG}}).
 
 --- back
 
