@@ -848,7 +848,7 @@ input = len(spend_context) || spend_context || len(nullifier) || nullifier
 receipt = input || HMAC(k, input)
 ~~~
 
-The Relying Party finds the challenge from the nonce in `spend_context`.
+The Relying Party finds the corresponding spend challenge from the nonce in `spend_context`.
 
 The Relying Party, having the same shared key, can verify this receipt as
 needed before processing more information. Alternatives such as digital
