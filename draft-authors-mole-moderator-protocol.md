@@ -131,11 +131,10 @@ distribution services use to retrieve and index configurations
 
 ## Configuration Resource {#moderator-configuration-resource}
 
-The configuration resource is retrieved via HTTP `GET` over HTTPS. A successful
-response MUST carry status code `200` (`OK`) with the
+The configuration resource is retrieved over HTTPS. When
+a response returns a configuration representation, it MUST carry the
 `application/mole-moderator-configuration+json` media type
-({{iana-media-type}}), or `304` (`Not Modified`) for a conditional request
-({{HTTP}}). Consumers MUST NOT follow HTTP redirects when fetching
+({{iana-media-type}}). Consumers MUST NOT follow HTTP redirects when fetching
 `moderator_url`.
 
 Because Moderators are identified by origin, an operator hosting multiple
@@ -145,10 +144,11 @@ ambient credentials (such as cookies or HTTP authentication). The endpoints
 referenced in the configuration (`issue_url`, `present_url`, and `finalize_url`)
 SHOULD share the same origin as the configuration resource.
 
-Moderators SHOULD include HTTP caching directives ({{HTTP-CACHING}}), such as
-`Cache-Control: public, max-age=3600`, together with an `ETag` validator
-({{Section 8.8.3 of HTTP}}), using a short cache lifetime aligned with their key
-rotation and revocation requirements. Consumers (such as consistency mirrors,
+Moderators SHOULD include HTTP caching directives ({{HTTP-CACHING}}), using a
+short cache lifetime aligned with their key rotation and revocation
+requirements. For instance, a Moderator might include
+`Cache-Control: public, max-age=3600` together with an `ETag`
+({{Section 8.8.3 of HTTP}}) or `Last-Modified` validator. Consumers (such as consistency mirrors,
 distribution services, or Clients) SHOULD follow standard HTTP caching semantics
 ({{HTTP-CACHING}}) without sharing cache state with normal web traffic (see
 {{privacy-considerations}}), while enforcing a minimum update interval as
@@ -160,11 +160,11 @@ Moderator configurations reference each Credential public key by its `COSE_Key`
 Thumbprint (`key_thumbprint`, {{COSE-THUMBPRINT}}) and a separate `https` URI
 (`key_url`) rather than inlining raw key material in JSON.
 
-Each `key_url` resource is retrieved via HTTP `GET` over HTTPS. A successful
-response MUST carry status code `200` (`OK`) (or `304` (`Not Modified`) for a
-conditional request) with the `application/cose-key` media type ({{COSE}}).
-Consumers MUST NOT follow HTTP redirects when fetching `key_url`. The response
-body MUST be a single valid, deterministically encoded CBOR map
+Each `key_url` resource is retrieved over HTTPS. When a
+response returns a key representation, it MUST carry the `application/cose-key`
+media type ({{COSE}}). Consumers MUST NOT follow HTTP redirects when fetching
+`key_url`. The response body MUST be a single valid, deterministically encoded
+CBOR map
 ({{Section 4.2.1 of CBOR}}, {{Section 5.3 of CBOR}}) with no trailing bytes,
 containing only the key type's required public parameters ({{COSE-THUMBPRINT}})
 and `alg` (`3`) as a CBOR integer identifying the MOLE credential protocol and
@@ -187,7 +187,7 @@ Clients MUST inspect each entry's `alg` field before fetching `key_url` and skip
 entries whose `alg` is not supported ({{moderator-configuration-format}}).
 Before storing or using a retrieved `COSE_Key`, consumers MUST:
 
-* Verify an HTTP `200` (`OK`) response with media type `application/cose-key`
+* Verify a successful response carrying media type `application/cose-key`
   ({{Section 8.3.1 of HTTP}}) within an implementation-defined maximum size
   limit.
 * Validate the response body as a single valid, deterministically encoded CBOR
@@ -241,21 +241,27 @@ anchor-entry = {
   * tstr => any
 }
 ~~~
+{: #configuration-cddl title="Moderator Configuration CDDL"}
 
 Moderator configuration SHOULD be retrieved by the client at any point before the Issuance or Presentation steps.
 
 [[OPEN ISSUE: Determine where `initial_balance` (the initial credential balance `T_init`) should be configured – on the Moderator, per credential key, or per Anchor (accounting for potential privacy leakage across Anchors); see [issue #221](https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/221). Note that this should be `1` through `2^53 - 1` because of the I-JSON integer size limit ({{Section 2.2 of I-JSON}}).]]
 [[TODO: Update the `endorsement_policies` / `anchor-entry` format in a follow-up PR to align with the `COSE_Key` representation used for `credential_keys`.]]
 
-* `moderator_url`: MUST be an `https` URI ({{Section 4.2.2 of HTTP}}) without
-  userinfo, query, or fragment identifying this configuration resource.
-  Consumers fetching a configuration directly over HTTP MUST verify exact string
-  equality against the requested URI and reject any mismatch. Including
-  `moderator_url` makes each configuration self-identifying when copied verbatim
-  into consistency mirrors, logs, or snapshots, and binds it to its URI if
-  hashed or signed.
-* `issue_url`, `present_url`, and `finalize_url`: MUST be `https` URIs
-  ({{Section 4.2.2 of HTTP}}) without userinfo, query, or fragment.
+All endpoint and resource URLs in the configuration (`moderator_url`,
+`issue_url`, `present_url`, `finalize_url`, and `key_url`) MUST be `https` URIs
+({{Section 4.2.2 of HTTP}}) consisting solely of an `https` origin (`scheme`,
+`host`, and optional `port`; {{Section 4.3.1 of HTTP}}) and a path component
+(omitting userinfo, query, and fragment).
+
+* `moderator_url`: Identifies this configuration resource itself. Consumers
+  fetching a configuration directly over HTTP MUST verify exact string equality
+  against the requested URI and reject any mismatch. Including `moderator_url`
+  makes each configuration self-identifying when copied verbatim into
+  consistency mirrors, logs, or snapshots, and binds it to its URI if hashed or
+  signed.
+* `issue_url`, `present_url`, and `finalize_url`: Endpoint URLs for Credential
+  issuance, presentation, and finalization.
 * `endorsement_policies`: MUST be a non-empty array of accepted Endorsement policies.
   Each policy's `type` is a Privacy Pass token type registered with
   `Issuer-Hiding: Y` ({{ENDORSEMENT}}). Clients MUST ignore policies of
@@ -285,10 +291,8 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
     ({{Section 5 of BASE64}}, rejecting padding and non-zero trailing bits per
     {{Section 3.5 of BASE64}}) of the `COSE_Key` Thumbprint defined in
     {{moderator-public-key-resource}}.
-  * `key_url`: MUST be an `https` URI ({{Section 4.2.2 of HTTP}}) without
-    userinfo, query, or fragment pointing to the unique, immutable
-    `application/cose-key` resource for this entry
-    ({{moderator-public-key-resource}}).
+  * `key_url`: Points to the unique, immutable `application/cose-key` resource
+    for this entry ({{moderator-public-key-resource}}).
 * For each supported `alg`, the first entry in `credential_keys` with that `alg`
   is the active issuance key; any subsequent entries for the same `alg` are
   retiring keys that remain active for Presentation and updates of existing
