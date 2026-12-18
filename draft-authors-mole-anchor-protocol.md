@@ -212,12 +212,12 @@ nullifier, replay_scope = VerifyEndorsement(
     token, policies, redemption_context, challenge_digest)
 ~~~
 
-`PresentEndorsement` and `VerifyEndorsement` denote these abstract operations;
-the Token type specifies the cryptographic API, wire encoding, and
+`PresentEndorsement` and `VerifyEndorsement` denote these abstract operations.
+The Token type specifies the cryptographic API, wire encoding, and
 `replay_scope`. `VerifyEndorsement` validates `token` under one of the accepted
 `policies` matching `token`'s type and returns the nullifier and `replay_scope`
-for that policy. The concrete token types below are profiles of this interface;
-they do not restrict which registered issuer-hiding Endorsement types MOLE can
+for that policy. The concrete token types below are profiles of this interface.
+They do not restrict which registered issuer-hiding Endorsement types MOLE can
 use.
 
 # Anchor Configuration {#anchor-configuration}
@@ -435,7 +435,7 @@ the Anchors in `anchor_pks` issued `endorsement` for `issuance_context`
 without revealing which Anchor issued it or linking the presentation to
 issuance. Before presenting, the Client MUST verify that the policy's token
 type has `Issuer-Hiding: Y` ({{iana-token-types}}), that `anchor_pks` contains
-at least two distinct keys (or a Client-configured minimum; {{ARCHITECTURE}}),
+at least two distinct keys (or a Client-configured minimum, {{ARCHITECTURE}}),
 and that the issuing Anchor's `pk` is contained in `anchor_pks`.
 
 ### Presentation Creation {#presentation-creation}
