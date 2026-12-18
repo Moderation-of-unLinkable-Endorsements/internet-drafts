@@ -264,8 +264,12 @@ Cache-Control: max-age=86400
       "presentation_limit": 1,
       "anchors": [
         {
-          "public_key": "<base64url Anchor key>",
-          "grant_url": "https://anchor.example/request"
+          "public_key": "<base64url Anchor A key>",
+          "grant_url": "https://anchor-a.example/request"
+        },
+        {
+          "public_key": "<base64url Anchor B key>",
+          "grant_url": "https://anchor-b.example/request"
         }
       ]
     }
