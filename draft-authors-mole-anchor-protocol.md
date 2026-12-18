@@ -195,24 +195,30 @@ An Endorsement type used by MOLE MUST support late binding to the 16-octet
 Its presentation operation MUST bind both into the Token's proof,
 and its verification operation MUST reject a Token bound to different values.
 Each type specifies its own Anchor Set construction, presentation encoding,
-verification, and nullifier derivation. It MUST hide the issuing Anchor
-within the accepted Anchor Set, support the configured presentation limit
-and a `show_index` for each presentation, and provide a nullifier suitable
-for the Moderator's replay check ({{MODERATOR}}).
+verification, nullifier derivation, and replay scope. It MUST hide the issuing
+Anchor within the accepted Anchor Set, support the configured presentation
+limit and a `show_index` for each presentation, and provide a nullifier
+suitable for the Moderator's replay check ({{MODERATOR}}).
 
 Conceptually, a Client presents a stored Endorsement using the accepted
-policy, a fresh show index, and these MOLE-layer values:
+policy, a fresh show index, and these MOLE-layer values, and a Moderator
+verifies the resulting Token against its accepted policies:
 
 ~~~
 token = PresentEndorsement(
     endorsement, policy, redemption_context, challenge_digest, show_index, rng)
+
+nullifier, replay_scope = VerifyEndorsement(
+    token, policies, redemption_context, challenge_digest)
 ~~~
 
-The Moderator dispatches Token verification to the selected Endorsement type
-using the same policy and values. `PresentEndorsement` denotes this abstract
-operation; the Token type specifies the cryptographic API and wire encoding.
-The concrete token types below are profiles of this interface; they do not
-restrict which registered issuer-hiding Endorsement types MOLE can use.
+`PresentEndorsement` and `VerifyEndorsement` denote these abstract operations;
+the Token type specifies the cryptographic API, wire encoding, and
+`replay_scope`. `VerifyEndorsement` validates `token` under one of the accepted
+`policies` matching `token`'s type and returns the nullifier and `replay_scope`
+for that policy. The concrete token types below are profiles of this interface;
+they do not restrict which registered issuer-hiding Endorsement types MOLE can
+use.
 
 # Anchor Configuration {#anchor-configuration}
 
@@ -230,6 +236,8 @@ For `VOLE-AT` (`0x7013`) and `VOLE-IHAT` (`0x7014`), each `token-key` is the
 {{VOLE-IHAT}}). Keys MUST NOT be reused across token types or other protocols.
 The 32-octet key identifier is `token_key_id = SHA-256(pk)` ({{SHS}}), and
 `truncated_token_key_id` is its least-significant octet
+({{Section 6.5 of PRIVACYPASS-PROTOCOLS}}). Anchors SHOULD ensure active keys
+have distinct `truncated_token_key_id` values
 ({{Section 6.5 of PRIVACYPASS-PROTOCOLS}}).
 
 # VOLE-AT Token Type {#vole-at}
@@ -426,8 +434,9 @@ Anchor Set ({{ARCHITECTURE}}): the Client proves in zero knowledge that one of
 the Anchors in `anchor_pks` issued `endorsement` for `issuance_context`
 without revealing which Anchor issued it or linking the presentation to
 issuance. Before presenting, the Client MUST verify that the policy's token
-type has `Issuer-Hiding: Y` ({{iana-token-types}}) and that the issuing Anchor's `pk` is
-contained in `anchor_pks`.
+type has `Issuer-Hiding: Y` ({{iana-token-types}}), that `anchor_pks` contains
+at least two distinct keys (or a Client-configured minimum; {{ARCHITECTURE}}),
+and that the issuing Anchor's `pk` is contained in `anchor_pks`.
 
 ### Presentation Creation {#presentation-creation}
 
@@ -437,10 +446,10 @@ they are computed as specified in {{MODERATOR}}. The `challenge_digest`
 parameter of the IHAT API does not require an interactive Moderator challenge.
 
 Given the ordered list of distinct Anchor public keys `anchor_pks`,
-`issuance_context`, and `presentation_limit` (`>= 1`) from the Moderator's
-configuration, plus the next unused `show_index`
-(`0 <= show_index < presentation_limit`) for
-`(endorsement, redemption_context)`, the Client computes:
+`issuance_context`, and 16-bit `presentation_limit`
+(`1 <= presentation_limit <= 65535`) from the Moderator's configuration, plus
+the next unused 16-bit `show_index` (`0 <= show_index < presentation_limit`)
+for `(endorsement, redemption_context)`, the Client computes:
 
 ~~~ rust
 let anchors = ihat::AnchorSet::new(&anchor_pks).expect("valid Anchor Set");
@@ -453,6 +462,9 @@ let presentation = endorsement.redeem_request(
 ~~~
 
 `anchor_pks` MUST preserve the exact key order in the Moderator's configuration.
+Because `AnchorSet` and `RedeemConfig` depend only on the policy and context,
+Clients and Moderators SHOULD precompute and reuse them rather than rebuilding
+them per presentation.
 The Client MUST atomically increment and persist `show_index` for
 `(endorsement, redemption_context)` before sending the request.
 
@@ -495,7 +507,11 @@ Verification fails if `finalize_redeem` returns no nullifier. On success it
 returns a nullifier that is identical on repeated presentations of the same
 Endorsement with the same `(issuance_context, redemption_context, show_index)`,
 regardless of the Anchor Set or `challenge_digest`. Nullifiers for different
-Moderator contexts or show indices are unlinkable. The Moderator's atomic
+Moderator contexts or show indices are unlinkable. For `VOLE-IHAT`,
+`replay_scope` is `(token_type, issuance_context, redemption_context)`.
+Because `Token` omits `token_key_id` and `issuance_context`, a Moderator
+accepting multiple `VOLE-IHAT` policies tries verification against each
+matching policy until one succeeds or all fail. The Moderator's atomic
 replay check and Credential issuance are specified in {{MODERATOR}}.
 
 > Implementation note. A verifier can perform a read-only replay lookup
