@@ -434,9 +434,12 @@ Anchor Set ({{ARCHITECTURE}}): the Client proves in zero knowledge that one of
 the Anchors in `anchor_pks` issued `endorsement` for `issuance_context`
 without revealing which Anchor issued it or linking the presentation to
 issuance. Before presenting, the Client MUST verify that the policy's token
-type has `Issuer-Hiding: Y` ({{iana-token-types}}), that `anchor_pks` contains
-at least two distinct keys (or a Client-configured minimum, {{ARCHITECTURE}}),
-and that the issuing Anchor's `pk` is contained in `anchor_pks`.
+type has `Issuer-Hiding: Y` ({{iana-token-types}}) and that the issuing
+Anchor's `pk` is contained in `anchor_pks`. Clients SHOULD enforce a
+minimum Anchor Set size for Anchor-hiding ({{ARCHITECTURE}}). Distinct
+keys in `anchor_pks` do not guarantee distinct Anchors, since a single
+Anchor can operate multiple keys. Clients therefore need Anchor diversity,
+not merely key diversity.
 
 ### Presentation Creation {#presentation-creation}
 
@@ -463,8 +466,8 @@ let presentation = endorsement.redeem_request(
 
 `anchor_pks` MUST preserve the exact key order in the Moderator's configuration.
 Because `AnchorSet` and `RedeemConfig` depend only on the policy and context,
-Clients and Moderators SHOULD precompute and reuse them rather than rebuilding
-them per presentation.
+Clients and Moderators MAY precompute and reuse them rather than rebuilding
+them per presentation, trading memory for lower per-presentation latency.
 The Client MUST atomically increment and persist `show_index` for
 `(endorsement, redemption_context)` before sending the request.
 
@@ -511,7 +514,9 @@ Moderator contexts or show indices are unlinkable. For `VOLE-IHAT`,
 `replay_scope` is `(token_type, issuance_context, redemption_context)`.
 Because `Token` omits `token_key_id` and `issuance_context`, a Moderator
 accepting multiple `VOLE-IHAT` policies tries verification against each
-matching policy until one succeeds or all fail. The Moderator's atomic
+matching policy until one succeeds or all fail. Moderators SHOULD keep
+the number of accepted candidate policies small to bound verification
+cost. The Moderator's atomic
 replay check and Credential issuance are specified in {{MODERATOR}}.
 
 > Implementation note. A verifier can perform a read-only replay lookup
