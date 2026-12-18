@@ -823,8 +823,7 @@ Mole-Spend-Receipt: receipt=:<base64-encoded Receipt>:
 ~~~
 
 The `Mole-Spend-Receipt` header only tells the Relying Party which update is
-outstanding, so that it can respond with `Mole-Update`. The Relying Party MUST
-NOT treat it as a proof of spend or establish a new session from it.
+outstanding, so that it can respond with `Mole-Update`. The Relying Party MUST NOT treat the presence of this header as a new presentation. The Receipt is sent to the Relying Party's response_url as proof of spend, at which point the Relying Party can install state that stores this fact. The Relying Party MUST NOT establish a new session from a Receipt in the header, and MUST authorize the request from existing session state instead.
 
 ## Receipts {#receipts}
 
