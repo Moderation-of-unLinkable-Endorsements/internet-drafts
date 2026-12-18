@@ -1052,7 +1052,7 @@ svg {
 </tr></thead>
 <tfoot><tr>
 <td class="left">Schlesinger, et al.</td>
-<td class="center">Expires 19 June 2027</td>
+<td class="center">Expires 21 June 2027</td>
 <td class="right">[Page]</td>
 </tr></tfoot>
 </table>
@@ -1065,12 +1065,12 @@ svg {
 <dd class="internet-draft">draft-jms-mole-architecture-latest</dd>
 <dt class="label-published">Published:</dt>
 <dd class="published">
-<time datetime="2026-12-16" class="published">16 December 2026</time>
+<time datetime="2026-12-18" class="published">18 December 2026</time>
     </dd>
 <dt class="label-intended-status">Intended Status:</dt>
 <dd class="intended-status">Informational</dd>
 <dt class="label-expires">Expires:</dt>
-<dd class="expires"><time datetime="2027-06-19">19 June 2027</time></dd>
+<dd class="expires"><time datetime="2027-06-21">21 June 2027</time></dd>
 <dt class="label-authors">Authors:</dt>
 <dd class="authors">
 <div class="author">
@@ -1125,7 +1125,7 @@ svg {
         time. It is inappropriate to use Internet-Drafts as reference
         material or to cite them other than as "work in progress."<a href="#section-boilerplate.1-3" class="pilcrow">¶</a></p>
 <p id="section-boilerplate.1-4">
-        This Internet-Draft will expire on 19 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
+        This Internet-Draft will expire on 21 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="copyright">
@@ -1758,34 +1758,35 @@ transcripts.<a href="#section-6.1-2.2.1" class="pilcrow">¶</a></p>
           </figcaption></figure>
 </div>
 <p id="section-7.1-2">The Endorsement flow allows an Anchor to provide a Client with an Endorsement, signalling its trust in the client. Depending on the deployment, the Endorsement flow might be triggered by the Anchor pro-actively, or it may be requested by the Client according to need.<a href="#section-7.1-2" class="pilcrow">¶</a></p>
-<p id="section-7.1-3">An Anchor will endorse a client according to its own criteria for trust in the client.
+<p id="section-7.1-3">A Client builds an Endorsement request, which it sends to the Anchor. The Anchor <strong>grants</strong> an Endorsement to the Client by building and sending back an Endorsement response. The Client <strong>finalizes</strong> this response into an Endorsement, which it stores.<a href="#section-7.1-3" class="pilcrow">¶</a></p>
+<p id="section-7.1-4">An Anchor will endorse a client according to its own criteria for trust in the client.
 This may be because of some kind of strong authentication like a login, weak authentication
 like a CAPTCHA or any other mechanism that the Anchor deems suitable. Moderators will choose
-whether to trust a specific Anchor on the basis of its criteria for endorsing users.<a href="#section-7.1-3" class="pilcrow">¶</a></p>
-<p id="section-7.1-4">In order to be useful, Anchors will need to constrain how many times they will Endorse a given user.
+whether to trust a specific Anchor on the basis of its criteria for endorsing users.<a href="#section-7.1-4" class="pilcrow">¶</a></p>
+<p id="section-7.1-5">In order to be useful, Anchors will need to constrain how many times they will Endorse a given user.
 This is because Endorsements are valuable to Clients and Moderators insofar as they are scarce. If
 an Anchor gave out a very large number of Endorsements, this would reduce the effectiveness of rate limiting
-applied by Moderators.<a href="#section-7.1-4" class="pilcrow">¶</a></p>
-<p id="section-7.1-5">Anchors furnish each Endorsement with the necessary metadata to identify the Anchor that used it and for the Client to evaluate whether a given Moderator can consume that Endorsement. This metadata may enumerate specific Moderators (in a small deployment) or identify authentication material like a public key which can be used later to evaluate whether a given Moderator is authorized.<a href="#section-7.1-5" class="pilcrow">¶</a></p>
-<p id="section-7.1-6">The specific properties of the Endorsement vary based on the exact protocol used. Important properties are described below:<a href="#section-7.1-6" class="pilcrow">¶</a></p>
-<ol start="1" type="1" class="normal type-1" id="section-7.1-7">
-<li id="section-7.1-7.1">
-            <p id="section-7.1-7.1.1">Public Verifiability: any party with knowledge of the Anchor can verify that the Endorsement is valid without needing access to secret key material held by the Anchor.<a href="#section-7.1-7.1.1" class="pilcrow">¶</a></p>
+applied by Moderators.<a href="#section-7.1-5" class="pilcrow">¶</a></p>
+<p id="section-7.1-6">Anchors furnish each Endorsement with the necessary metadata to identify the Anchor that used it and for the Client to evaluate whether a given Moderator can consume that Endorsement. This metadata may enumerate specific Moderators (in a small deployment) or identify authentication material like a public key which can be used later to evaluate whether a given Moderator is authorized.<a href="#section-7.1-6" class="pilcrow">¶</a></p>
+<p id="section-7.1-7">The specific properties of the Endorsement vary based on the exact protocol used. Important properties are described below:<a href="#section-7.1-7" class="pilcrow">¶</a></p>
+<ol start="1" type="1" class="normal type-1" id="section-7.1-8">
+<li id="section-7.1-8.1">
+            <p id="section-7.1-8.1.1">Public Verifiability: any party with knowledge of the Anchor can verify that the Endorsement is valid without needing access to secret key material held by the Anchor.<a href="#section-7.1-8.1.1" class="pilcrow">¶</a></p>
 </li>
-          <li id="section-7.1-7.2">
-            <p id="section-7.1-7.2.1">Blind Redemption: a Client redeeming the Endorsement does not reveal any information other than that the Endorsement is from one of a set of Anchors trusted by a Moderator.<a href="#section-7.1-7.2.1" class="pilcrow">¶</a></p>
+          <li id="section-7.1-8.2">
+            <p id="section-7.1-8.2.1">Blind Redemption: a Client redeeming the Endorsement does not reveal any information other than that the Endorsement is from one of a set of Anchors trusted by a Moderator.<a href="#section-7.1-8.2.1" class="pilcrow">¶</a></p>
 </li>
-          <li id="section-7.1-7.3">
-            <p id="section-7.1-7.3.1">Unlinkable Redemption: even if the Anchor colludes with another party at which the Endorsement is redeemed, they can't link the redemption to the session in which it was granted.<a href="#section-7.1-7.3.1" class="pilcrow">¶</a></p>
+          <li id="section-7.1-8.3">
+            <p id="section-7.1-8.3.1">Unlinkable Redemption: even if the Anchor colludes with another party at which the Endorsement is redeemed, they can't link the redemption to the session in which it was granted.<a href="#section-7.1-8.3.1" class="pilcrow">¶</a></p>
 </li>
-          <li id="section-7.1-7.4">
-            <p id="section-7.1-7.4.1">Expiry:  A Client redeeming the Endorsement can prove that the Endorsement was granted within a particular time period.<a href="#section-7.1-7.4.1" class="pilcrow">¶</a></p>
+          <li id="section-7.1-8.4">
+            <p id="section-7.1-8.4.1">Expiry:  A Client redeeming the Endorsement can prove that the Endorsement was granted within a particular time period.<a href="#section-7.1-8.4.1" class="pilcrow">¶</a></p>
 </li>
-          <li id="section-7.1-7.5">
-            <p id="section-7.1-7.5.1">One-Time-Use: A Moderator can prevent the redemption of the same Endorsement twice.<a href="#section-7.1-7.5.1" class="pilcrow">¶</a></p>
+          <li id="section-7.1-8.5">
+            <p id="section-7.1-8.5.1">One-Time-Use: A Moderator can prevent the redemption of the same Endorsement twice.<a href="#section-7.1-8.5.1" class="pilcrow">¶</a></p>
 </li>
-          <li id="section-7.1-7.6">
-            <p id="section-7.1-7.6.1">One-More Unforgability: A Client granted an Endorsement cannot forge an another valid Endorsement.<a href="#section-7.1-7.6.1" class="pilcrow">¶</a></p>
+          <li id="section-7.1-8.6">
+            <p id="section-7.1-8.6.1">One-More Unforgability: A Client granted an Endorsement cannot forge an another valid Endorsement.<a href="#section-7.1-8.6.1" class="pilcrow">¶</a></p>
 </li>
         </ol>
 </section>
@@ -1816,7 +1817,7 @@ applied by Moderators.<a href="#section-7.1-4" class="pilcrow">¶</a></p>
                 <path d="M 296,94 L 384,94" fill="none" stroke="black"></path>
                 <path d="M 296,98 L 384,98" fill="none" stroke="black"></path>
                 <path d="M 40,160 L 64,160" fill="none" stroke="black"></path>
-                <path d="M 360,160 L 384,160" fill="none" stroke="black"></path>
+                <path d="M 336,160 L 384,160" fill="none" stroke="black"></path>
                 <path d="M 48,176 L 128,176" fill="none" stroke="black"></path>
                 <path d="M 296,176 L 392,176" fill="none" stroke="black"></path>
                 <polygon class="arrowhead" points="392,160 380,154.4 380,165.6" fill="black" transform="rotate(0,384,160)"></polygon>
@@ -1829,7 +1830,7 @@ applied by Moderators.<a href="#section-7.1-4" class="pilcrow">¶</a></p>
                   <text x="164" y="100">Anchor</text>
                   <text x="240" y="100">Negotiation</text>
                   <text x="88" y="132">EndorsementRedemption</text>
-                  <text x="212" y="164">EndorsementToken+CredentialRequest</text>
+                  <text x="200" y="164">RedeemRequest+CredentialRequest</text>
                   <text x="212" y="180">CredentialResponse</text>
                   <text x="92" y="212">CredentialFinalization</text>
                   <text x="40" y="228">|</text>
@@ -1847,19 +1848,20 @@ Client to present a valid Credential. The challenge should contain enough inform
 to identify the Moderator and the Anchors whose Endorsements it will trust for redemption.
 If the Client wishes to complete the presentation and has suitable Endorsements, it will
 begin the Redeem &amp; Issue flow. In some circumstances, the Moderator may not require any Anchors for redemption, i.e. it has some local means of establishing trust in this case.<a href="#section-7.2-3" class="pilcrow">¶</a></p>
-<p id="section-7.2-4">In Redeem &amp; Issue, the Client redeems an Endorsement, proving to the Moderator that it holds a suitable Endorsement from an
-Anchor trusted by the Moderator without revealing which specific Anchor was used. In order to translate this into a tangible privacy property for clients, the see the Privacy Considerations section for a discussion around anonymity sets and maximizing them. The redemption must be unlinkable to the grant of the Endorsement so that even if the Anchor and Moderator collude they can't link the two sessions.<a href="#section-7.2-4" class="pilcrow">¶</a></p>
-<p id="section-7.2-5">Further, the redemption of the Endorsement must ensure that even in the presence of a dishonest client, a Moderator will only issue a Credential once for a given Endorsement in order to mitigate attempts to bypass rate limits.<a href="#section-7.2-5" class="pilcrow">¶</a></p>
-<p id="section-7.2-6">The properties of the Credential issued by the Moderator will vary depending on the exact protocol used. However, they must support:<a href="#section-7.2-6" class="pilcrow">¶</a></p>
-<ol start="1" type="1" class="normal type-1" id="section-7.2-7">
-<li id="section-7.2-7.1">
-            <p id="section-7.2-7.1.1">Unlinkable Presentation: A Client presenting a Credential reveals nothing beyond the result of the Moderator's predicate. Two successful presentations cannot be linked to one another, to the Redeem &amp; Issue session that produced the Credential, or to any prior update, even if the Moderator records every transcript.<a href="#section-7.2-7.1.1" class="pilcrow">¶</a></p>
+<p id="section-7.2-4">When contacting a Moderator, the Client <strong>presents</strong> the stored Endorsement in a given redemption context to generate a single-use redemption request. It sends this request to the Moderator to <strong>redeem</strong> the Endorsement and obtain a Credential.<a href="#section-7.2-4" class="pilcrow">¶</a></p>
+<p id="section-7.2-5">In Redeem &amp; Issue, the Client redeems an Endorsement, proving to the Moderator that it holds a suitable Endorsement from an
+Anchor trusted by the Moderator without revealing which specific Anchor was used. In order to translate this into a tangible privacy property for clients, the see the Privacy Considerations section for a discussion around anonymity sets and maximizing them. The redemption must be unlinkable to the grant of the Endorsement so that even if the Anchor and Moderator collude they can't link the two sessions.<a href="#section-7.2-5" class="pilcrow">¶</a></p>
+<p id="section-7.2-6">Further, the redemption of the Endorsement must ensure that even in the presence of a dishonest client, a Moderator will only issue a Credential once for a given Endorsement in order to mitigate attempts to bypass rate limits.<a href="#section-7.2-6" class="pilcrow">¶</a></p>
+<p id="section-7.2-7">The properties of the Credential issued by the Moderator will vary depending on the exact protocol used. However, they must support:<a href="#section-7.2-7" class="pilcrow">¶</a></p>
+<ol start="1" type="1" class="normal type-1" id="section-7.2-8">
+<li id="section-7.2-8.1">
+            <p id="section-7.2-8.1.1">Unlinkable Presentation: A Client presenting a Credential reveals nothing beyond the result of the Moderator's predicate. Two successful presentations cannot be linked to one another, to the Redeem &amp; Issue session that produced the Credential, or to any prior update, even if the Moderator records every transcript.<a href="#section-7.2-8.1.1" class="pilcrow">¶</a></p>
 </li>
-          <li id="section-7.2-7.2">
-            <p id="section-7.2-7.2.1">One-More Unforgeability: Even a dishonest Client cannot forge a Credential or derive additional valid Credentials from those it holds.<a href="#section-7.2-7.2.1" class="pilcrow">¶</a></p>
+          <li id="section-7.2-8.2">
+            <p id="section-7.2-8.2.1">One-More Unforgeability: Even a dishonest Client cannot forge a Credential or derive additional valid Credentials from those it holds.<a href="#section-7.2-8.2.1" class="pilcrow">¶</a></p>
 </li>
-          <li id="section-7.2-7.3">
-            <p id="section-7.2-7.3.1">Rate Limiting: The Credential enables the Moderator to apply a rate limiting policy to the client which may be dynamically adjusted.<a href="#section-7.2-7.3.1" class="pilcrow">¶</a></p>
+          <li id="section-7.2-8.3">
+            <p id="section-7.2-8.3.1">Rate Limiting: The Credential enables the Moderator to apply a rate limiting policy to the client which may be dynamically adjusted.<a href="#section-7.2-8.3.1" class="pilcrow">¶</a></p>
 </li>
         </ol>
 </section>

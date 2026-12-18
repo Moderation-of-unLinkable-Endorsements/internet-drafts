@@ -5,14 +5,14 @@
 Network Working Group                                           E. Kovac
 Internet-Draft                                                Google LLC
 Intended status: Informational                                D. Jackson
-Expires: 19 June 2027                                            Mozilla
+Expires: 21 June 2027                                            Mozilla
                                                               T. Meunier
                                                               Cloudflare
                                                           B. VanderSloot
                                                                  Mozilla
                                                               C. A. Wood
                                                               Cloudflare
-                                                        16 December 2026
+                                                        18 December 2026
 
 
                       The MOLE Moderator Protocol
@@ -55,7 +55,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 19 June 2027.
+   This Internet-Draft will expire on 21 June 2027.
 
 Copyright Notice
 

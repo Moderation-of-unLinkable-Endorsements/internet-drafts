@@ -5,10 +5,10 @@
 Network Working Group                                     S. Schlesinger
 Internet-Draft                                                Google LLC
 Intended status: Informational                                D. Jackson
-Expires: 19 June 2027                                            Mozilla
+Expires: 21 June 2027                                            Mozilla
                                                               T. Meunier
                                                               Cloudflare
-                                                        16 December 2026
+                                                        18 December 2026
 
 
        Moderation of unLinkable Endorsements (MOLE) Architecture
@@ -61,7 +61,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 19 June 2027.
+   This Internet-Draft will expire on 21 June 2027.
 
 Copyright Notice
 
@@ -525,6 +525,11 @@ Table of Contents
    deployment, the Endorsement flow might be triggered by the Anchor
    pro-actively, or it may be requested by the Client according to need.
 
+   A Client builds an Endorsement request, which it sends to the Anchor.
+   The Anchor *grants* an Endorsement to the Client by building and
+   sending back an Endorsement response.  The Client *finalizes* this
+   response into an Endorsement, which it stores.
+
    An Anchor will endorse a client according to its own criteria for
    trust in the client.  This may be because of some kind of strong
    authentication like a login, weak authentication like a CAPTCHA or
@@ -579,7 +584,7 @@ Table of Contents
        |                                           |
    EndorsementRedemption                           |
        |                                           |
-       +--- EndorsementToken+CredentialRequest --->|
+       +--- RedeemRequest+CredentialRequest ------>|
        |<---------- CredentialResponse ------------+
        |                                           |
    CredentialFinalization                          |
@@ -600,6 +605,11 @@ Table of Contents
    some circumstances, the Moderator may not require any Anchors for
    redemption, i.e. it has some local means of establishing trust in
    this case.
+
+   When contacting a Moderator, the Client *presents* the stored
+   Endorsement in a given redemption context to generate a single-use
+   redemption request.  It sends this request to the Moderator to
+   *redeem* the Endorsement and obtain a Credential.
 
    In Redeem & Issue, the Client redeems an Endorsement, proving to the
    Moderator that it holds a suitable Endorsement from an Anchor trusted
