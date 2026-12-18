@@ -1762,9 +1762,12 @@ Anchor Set (<span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</
 the Anchors in <code>anchor_pks</code> issued <code>endorsement</code> for <code>issuance_context</code>
 without revealing which Anchor issued it or linking the presentation to
 issuance. Before presenting, the Client <span class="bcp14">MUST</span> verify that the policy's token
-type has <code>Issuer-Hiding: Y</code> (<a href="#iana-token-types" class="auto internal xref">Section 11.2</a>), that <code>anchor_pks</code> contains
-at least two distinct keys (or a Client-configured minimum, <span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>),
-and that the issuing Anchor's <code>pk</code> is contained in <code>anchor_pks</code>.<a href="#section-7.2-1" class="pilcrow">¶</a></p>
+type has <code>Issuer-Hiding: Y</code> (<a href="#iana-token-types" class="auto internal xref">Section 11.2</a>) and that the issuing
+Anchor's <code>pk</code> is contained in <code>anchor_pks</code>. Clients <span class="bcp14">SHOULD</span> enforce a
+minimum Anchor Set size for Anchor-hiding (<span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>). Distinct
+keys in <code>anchor_pks</code> do not guarantee distinct Anchors, since a single
+Anchor can operate multiple keys. Clients therefore need Anchor diversity,
+not merely key diversity.<a href="#section-7.2-1" class="pilcrow">¶</a></p>
 <div id="presentation-creation">
 <section id="section-7.2.1">
           <h4 id="name-presentation-creation">
@@ -1792,8 +1795,8 @@ let presentation = endorsement.redeem_request(
 </div>
 <p id="section-7.2.1-4"><code>anchor_pks</code> <span class="bcp14">MUST</span> preserve the exact key order in the Moderator's configuration.
 Because <code>AnchorSet</code> and <code>RedeemConfig</code> depend only on the policy and context,
-Clients and Moderators <span class="bcp14">SHOULD</span> precompute and reuse them rather than rebuilding
-them per presentation.
+Clients and Moderators <span class="bcp14">MAY</span> precompute and reuse them rather than rebuilding
+them per presentation, trading memory for lower per-presentation latency.
 The Client <span class="bcp14">MUST</span> atomically increment and persist <code>show_index</code> for
 <code>(endorsement, redemption_context)</code> before sending the request.<a href="#section-7.2.1-4" class="pilcrow">¶</a></p>
 <p id="section-7.2.1-5">The <code>VOLE-IHAT</code> <code>Token</code> omits <code>token_key_id</code> so the issuing Anchor is hidden:<a href="#section-7.2.1-5" class="pilcrow">¶</a></p>
@@ -1843,7 +1846,9 @@ Moderator contexts or show indices are unlinkable. For <code>VOLE-IHAT</code>,
 <code>replay_scope</code> is <code>(token_type, issuance_context, redemption_context)</code>.
 Because <code>Token</code> omits <code>token_key_id</code> and <code>issuance_context</code>, a Moderator
 accepting multiple <code>VOLE-IHAT</code> policies tries verification against each
-matching policy until one succeeds or all fail. The Moderator's atomic
+matching policy until one succeeds or all fail. Moderators <span class="bcp14">SHOULD</span> keep
+the number of accepted candidate policies small to bound verification
+cost. The Moderator's atomic
 replay check and Credential issuance are specified in <span>[<a href="#MODERATOR" class="cite xref">MODERATOR</a>]</span>.<a href="#section-7.2.2-3" class="pilcrow">¶</a></p>
 <ul class="normal ulEmpty">
 <li class="normal ulEmpty" id="section-7.2.2-4.1">
