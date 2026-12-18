@@ -366,7 +366,8 @@ effective balance `t + x`:
    - the updated state is valid, i.e., `t'` is at least `0` but no greater than
      a maximum value specified by the parameters of the protocol.
 
-   Finally, the Client sends `nf, d, c', pf_spend` to the Issuer.
+   The proof `pf_spend` is bound to a 32-byte `challenge_digest` agreed upon
+   out of band. Finally, the Client sends `nf, d, c', pf_spend` to the Issuer.
 
 1. The Issuer checks that `nf` has not been spent and verifies `pf_spend`. It
    then chooses a refund `x'`, certifies the updated state by sampling a
@@ -708,6 +709,12 @@ the updated state; it is the responsibility of the caller to ensure `nf` has not
 been spent. The Issuer may also grant a refund `x'`, which it binds to the
 updated state via the tag ({{tag}}).
 
+Before spending, the Client and Issuer also agree on `challenge_digest`, which
+binds the spend proof to the challenge (or request) that triggered it. Passing
+`challenge_digest` as the `msg` input to `VOLEitH.Prove()` and
+`VOLEitH.Verify()` adds zero proof bytes ({{preliminaries}}); this document
+treats `challenge_digest` as an opaque byte string of length `32`.
+
 The witness for the spend proof is the current state, the signature that
 certifies it, and the updated state. The relation checks that the current state
 was certified by the Issuer (V1), that the updated state is consistent with the
@@ -753,16 +760,17 @@ ctx_iss`.
 
 ### Spend Request
 
-To spend `d` credits from a token, the Client runs the following procedure using
-the Issuer's public key.
+To spend `d` credits from a token under `challenge_digest`, the Client runs the
+following procedure using the Issuer's public key.
 
 ~~~~pseudocode
-SpendRequest(P, token, d, ctx_iss):
+SpendRequest(P, token, d, ctx_iss, challenge_digest):
   Input:
     - P: Issuer public key
     - token: the token to spend
     - d: credits to spend, in [2^(8*L)]
     - ctx_iss: issuance context, in F_q^ctx_len
+    - challenge_digest: challenge digest, in F_q^32
 
   Output:
     - pending_spend: Client state
@@ -782,6 +790,7 @@ SpendRequest(P, token, d, ctx_iss):
           SpendRelation,              // relation
           (P, nf, d, c', ctx_iss),    // instance
           (t, r, x, s, nf', t', r'),  // witness
+          challenge_digest,           // message
         )
     10. request := (nf, d, c', pf_spend)
     11. pending_spend := (nf', t', r', c')
@@ -791,16 +800,17 @@ SpendRequest(P, token, d, ctx_iss):
 ### Spend Response
 
 To process a spend, the Issuer runs the following procedure on its public key,
-the trapdoor for its public key, the request, the issuance context it expects,
-and the refund `x'` it grants.
+the trapdoor for its public key, the request, the issuance context and
+challenge digest it expects, and the refund `x'` it grants.
 
 ~~~~pseudocode
-SpendResponse(P, td, request, ctx_iss, x'):
+SpendResponse(P, td, request, ctx_iss, challenge_digest, x'):
   Input:
     - P: Issuer public key
     - td: Issuer secret key
     - request: spend request
     - ctx_iss: issuance context, in F_q^ctx_len
+    - challenge_digest: challenge digest, in F_q^32
     - x': granted refund, in [2^(8*L)]
 
   Output:
@@ -816,6 +826,7 @@ SpendResponse(P, td, request, ctx_iss, x'):
          SpendRelation,            // relation
          (P, nf, d, c', ctx_iss),  // instance
          pf_spend,
+         challenge_digest,         // message
        )
     5. if v = 0: return INVALID
     6. s' := UOV.DerivePreimage(td, Tag(c', x'))
