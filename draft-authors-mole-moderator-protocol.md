@@ -216,7 +216,7 @@ moderator-configuration = {
   "present_url": tstr,             ; presentation endpoint https URI
   "finalize_url": tstr,            ; finalization endpoint https URI
   "credential_keys": [+ credential-key], ; ordered by preference for Issuance
-  "endorsements": [+ endorsement-policy],
+  "endorsement_policies": [+ endorsement-policy],
   * tstr => any
 }
 
@@ -245,7 +245,7 @@ anchor-entry = {
 Moderator configuration SHOULD be retrieved by the client at any point before the Issuance or Presentation steps.
 
 [[OPEN ISSUE: Determine where `initial_balance` (the initial credential balance `T_init`) should be configured – on the Moderator, per credential key, or per Anchor (accounting for potential privacy leakage across Anchors); see [issue #221](https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/221). Note that this should be `1` through `2^53 - 1` because of the I-JSON integer size limit ({{Section 2.2 of I-JSON}}).]]
-[[TODO: Update the `endorsements` / `anchor-entry` format in a follow-up PR to align with the `COSE_Key` representation used for `credential_keys`.]]
+[[TODO: Update the `endorsement_policies` / `anchor-entry` format in a follow-up PR to align with the `COSE_Key` representation used for `credential_keys`.]]
 
 * `moderator_url`: MUST be an `https` URI ({{Section 4.2.2 of HTTP}}) without
   userinfo, query, or fragment identifying this configuration resource.
@@ -256,7 +256,7 @@ Moderator configuration SHOULD be retrieved by the client at any point before th
   hashed or signed.
 * `issue_url`, `present_url`, and `finalize_url`: MUST be `https` URIs
   ({{Section 4.2.2 of HTTP}}) without userinfo, query, or fragment.
-* `endorsements`: MUST be a non-empty array of accepted Endorsement policies.
+* `endorsement_policies`: MUST be a non-empty array of accepted Endorsement policies.
   Each policy's `type` is a Privacy Pass token type registered with
   `Issuer-Hiding: Y` ({{ENDORSEMENT}}). Clients MUST ignore policies of
   unsupported types.
@@ -336,7 +336,7 @@ ETag: "v1-2026-12"
   "issue_url": "https://moderator.example/issue",
   "present_url": "https://moderator.example/present",
   "finalize_url": "https://moderator.example/finalize",
-  "endorsements": [
+  "endorsement_policies": [
     {
       "type": <registered issuer-hiding token type>,
       "issuance_context": "ZXBvY2ggMjAyNi0xMC0wNg",
@@ -660,7 +660,7 @@ be selected adaptively per Client.
 To begin issuance of a new Credential, the Client selects the first entry in
 the Moderator's `credential_keys` configuration for its chosen supported `alg`
 ({{moderator-configuration-format}}), and a supported policy from
-`endorsements`. No preliminary request to the Moderator is needed. The Client
+`endorsement_policies`. No preliminary request to the Moderator is needed. The Client
 creates an encoded Credential `IssuanceRequest` for the selected `alg` before
 presenting a matching Endorsement as a Token. Let `issuance_request` be the
 exact encoded `IssuanceRequest` bytes, before base64url encoding into the
@@ -730,7 +730,7 @@ those values. The same decoded request bytes MUST be used for Credential
 issuance. Conceptually, its processing is:
 
 ~~~
-policies = AcceptedPoliciesForTokenType(token, configuration.endorsements)
+policies = AcceptedPoliciesForTokenType(token, configuration.endorsement_policies)
 if policies is empty: reject
 
 redemption_context = DeriveRedemptionContext(moderator_origin)
