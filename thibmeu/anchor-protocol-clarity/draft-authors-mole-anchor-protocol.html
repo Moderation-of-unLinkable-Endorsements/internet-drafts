@@ -1490,12 +1490,12 @@ nullifier, replay_scope = VerifyEndorsement(
     token, policies, redemption_context, challenge_digest)
 </pre><a href="#section-4-4" class="pilcrow">¶</a>
 </div>
-<p id="section-4-5"><code>PresentEndorsement</code> and <code>VerifyEndorsement</code> denote these abstract operations;
-the Token type specifies the cryptographic API, wire encoding, and
+<p id="section-4-5"><code>PresentEndorsement</code> and <code>VerifyEndorsement</code> denote these abstract operations.
+The Token type specifies the cryptographic API, wire encoding, and
 <code>replay_scope</code>. <code>VerifyEndorsement</code> validates <code>token</code> under one of the accepted
 <code>policies</code> matching <code>token</code>'s type and returns the nullifier and <code>replay_scope</code>
-for that policy. The concrete token types below are profiles of this interface;
-they do not restrict which registered issuer-hiding Endorsement types MOLE can
+for that policy. The concrete token types below are profiles of this interface.
+They do not restrict which registered issuer-hiding Endorsement types MOLE can
 use.<a href="#section-4-5" class="pilcrow">¶</a></p>
 </section>
 </div>
@@ -1763,7 +1763,7 @@ the Anchors in <code>anchor_pks</code> issued <code>endorsement</code> for <code
 without revealing which Anchor issued it or linking the presentation to
 issuance. Before presenting, the Client <span class="bcp14">MUST</span> verify that the policy's token
 type has <code>Issuer-Hiding: Y</code> (<a href="#iana-token-types" class="auto internal xref">Section 11.2</a>), that <code>anchor_pks</code> contains
-at least two distinct keys (or a Client-configured minimum; <span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>),
+at least two distinct keys (or a Client-configured minimum, <span>[<a href="#ARCHITECTURE" class="cite xref">ARCHITECTURE</a>]</span>),
 and that the issuing Anchor's <code>pk</code> is contained in <code>anchor_pks</code>.<a href="#section-7.2-1" class="pilcrow">¶</a></p>
 <div id="presentation-creation">
 <section id="section-7.2.1">
