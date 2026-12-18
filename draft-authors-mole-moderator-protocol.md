@@ -835,7 +835,7 @@ is not specified.
 
 The receipt MUST authenticate the spend challenge and presentation, including
 the spend context and presentation nullifier, and MUST let the Relying Party
-determine which of its spend challenges it answers.
+identify the spend challenge it answers
 
 [[TODO: extract nullifier from the presentation]]
 
