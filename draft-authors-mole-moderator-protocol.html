@@ -1861,20 +1861,31 @@ server choose it.]]<a href="#section-5-16" class="pilcrow">¶</a></p>
 Party and Moderator to authenticate the spend challenge parameters. Without such
 a mechanism, Clients could tamper with the spend parameters and cause the Relying
 Party to accept receipt for a different amount.<a href="#section-5.1-1" class="pilcrow">¶</a></p>
-<p id="section-5.1-2">The only requirement for the spend context is that it authenticates the spend
-parameters, including the <code>moderator_url</code>, <code>spend</code>, and <code>max_top_up</code>. This
-specification imposes no other constraints on its construction.<a href="#section-5.1-2" class="pilcrow">¶</a></p>
+<p id="section-5.1-2">The spend context <span class="bcp14">MUST</span> authenticate the spend parameters, including the
+<code>moderator_url</code>, <code>spend</code>, and <code>max_top_up</code>, the origin of the Relying Party
+that issued the spend challenge, and a fresh value that is unique to this
+challenge, such as a random nonce. Without the fresh value, every challenge
+with the same parameters has the same spend context, and one receipt can be
+used to establish any number of Relying Party sessions. Without the origin,
+Relying Parties that share a key with the Moderator accept each other's
+receipts. This specification imposes no other constraints on its construction.<a href="#section-5.1-2" class="pilcrow">¶</a></p>
 <p id="section-5.1-3">In the case where the Moderator and Relying Party are co-located, i.e., operated
 on the same host or same platform, one way to construct it is by producing a
 MAC that covers the spend parameters. For example:<a href="#section-5.1-3" class="pilcrow">¶</a></p>
 <div class="alignLeft art-text artwork" id="section-5.1-4">
 <pre>
-input = I2OSP(spend, 4) || I2OSP(max_top_up, 4) || len(moderator_url) || moderator_url
-spend_context = HMAC(k, input)
+nonce = random(32)
+input = I2OSP(spend, 4) || I2OSP(max_top_up, 4) ||
+        len(moderator_url) || moderator_url ||
+        len(origin) || origin || nonce
+spend_context = nonce || HMAC(k, input)
 </pre><a href="#section-5.1-4" class="pilcrow">¶</a>
 </div>
-<p id="section-5.1-5">The Moderator, having the same shared key, can verify this spend context as
-needed before processing more information.<a href="#section-5.1-5" class="pilcrow">¶</a></p>
+<p id="section-5.1-5">Here <code>origin</code> is the ASCII serialization of the Relying Party's origin
+(<span>[<a href="#ORIGIN" class="cite xref">ORIGIN</a>]</span>). The Moderator, having the same shared key, can verify this spend
+context as needed before processing more information, using the <code>origin</code> from
+the presentation request. The Relying Party keeps each nonce it issues until
+the challenge is answered or expires.<a href="#section-5.1-5" class="pilcrow">¶</a></p>
 <p id="section-5.1-6">If the Moderator and Relying Party are not co-located, they could replace the
 MAC with a suitable digital signature. Alternatively, if key management is
 an issue, it is also possible for Moderator and Relying Party to use an
@@ -2081,7 +2092,7 @@ Host: moderator.example
 Content-Type: application/mole-presentation-and-update+json
 
 {
-  "origin": "origin.example",
+  "origin": "https://origin.example",
   "spend": 2,
   "max_top_up": 1,
   "spend_context": "&lt;base64url-encoded spend_context&gt;",
@@ -2089,8 +2100,12 @@ Content-Type: application/mole-presentation-and-update+json
 }
 </pre><a href="#section-7-5" class="pilcrow">¶</a>
 </div>
-<p id="section-7-6">The Moderator first verifies the spend parameters using the spend context; see
-<a href="#spend-context" class="auto internal xref">Section 5.1</a> for more information. If this succeeds, the Moderator uses the
+<p id="section-7-6">The <code>origin</code> member is the ASCII serialization (<span>[<a href="#ORIGIN" class="cite xref">ORIGIN</a>]</span>) of the origin of
+the Relying Party that issued the spend challenge, which is also the origin of
+its <code>response_url</code>. The Moderator first verifies the spend parameters, including
+<code>origin</code>, using the spend context, and <span class="bcp14">MUST</span> reject the request if the spend
+context does not cover this origin; see <a href="#spend-context" class="auto internal xref">Section 5.1</a> for more
+information. If this succeeds, the Moderator uses the
 supplied parameters to verify the Presentation, like so:<a href="#section-7-6" class="pilcrow">¶</a></p>
 <p id="section-7-7">[[TODO: describe how PresentationAndUpdate is verified and processed]]<a href="#section-7-7" class="pilcrow">¶</a></p>
 <p id="section-7-8">If verification fails, the Moderator <span class="bcp14">MUST</span> return an HTTP 422 (Unprocessable
@@ -2142,8 +2157,11 @@ Content-Length: &lt;length of Receipt&gt;
 </pre><a href="#section-7-19" class="pilcrow">¶</a>
 </div>
 <p id="section-7-20">The Relying Party verifies the Receipt using an implementation-defined
-mechanism; see <a href="#receipts" class="auto internal xref">Section 7.1</a>. If the Receipt verifies successfully, the Relying
-Party <span class="bcp14">MUST</span> send a successful (<code>2xx</code>) response with <code>Cache-Control: no-store</code>,
+mechanism; see <a href="#receipts" class="auto internal xref">Section 7.1</a>. It <span class="bcp14">MUST</span> accept a Receipt only for a spend
+challenge that it issued and that has not already been answered, and <span class="bcp14">MUST</span>
+mark that challenge as answered when it accepts the Receipt, so that one
+Receipt establishes at most one session. If the Receipt verifies successfully,
+the Relying Party <span class="bcp14">MUST</span> send a successful (<code>2xx</code>) response with <code>Cache-Control: no-store</code>,
 and <span class="bcp14">MAY</span> establish session state (for example, by setting a cookie) so that
 subsequent requests from the Client are authorized without re-presenting the
 Receipt:<a href="#section-7-20" class="pilcrow">¶</a></p>
@@ -2170,6 +2188,8 @@ Host: origin.example
 Mole-Spend-Receipt: receipt=:&lt;base64-encoded Receipt&gt;:
 </pre><a href="#section-7-24" class="pilcrow">¶</a>
 </div>
+<p id="section-7-25">The <code>Mole-Spend-Receipt</code> header only tells the Relying Party which update is
+outstanding, so that it can respond with <code>Mole-Update</code>. The Relying Party <span class="bcp14">MUST NOT</span> treat the presence of this header as a new presentation. The Receipt is sent to the Relying Party's response_url as proof of spend, at which point the Relying Party can install state that stores this fact. The Relying Party <span class="bcp14">MUST NOT</span> establish a new session from a Receipt in the header, and <span class="bcp14">MUST</span> authorize the request from existing session state instead.<a href="#section-7-25" class="pilcrow">¶</a></p>
 <div id="receipts">
 <section id="section-7.1">
         <h3 id="name-receipts">
@@ -2179,9 +2199,9 @@ Mole-Spend-Receipt: receipt=:&lt;base64-encoded Receipt&gt;:
 used by the Moderator and Relying Party to demonstrate that the Client's
 presentation was accepted for the spend challenge. Its exact construction
 is not specified.<a href="#section-7.1-1" class="pilcrow">¶</a></p>
-<p id="section-7.1-2">The only requirement for the receipt is that it authenticates the spend
-challenge and presentation, including the spend context and presentation
-nullifier.<a href="#section-7.1-2" class="pilcrow">¶</a></p>
+<p id="section-7.1-2">The receipt <span class="bcp14">MUST</span> authenticate the spend challenge and presentation, including
+the spend context and presentation nullifier, and <span class="bcp14">MUST</span> let the Relying Party
+identify the spend challenge it answers<a href="#section-7.1-2" class="pilcrow">¶</a></p>
 <p id="section-7.1-3">[[TODO: extract nullifier from the presentation]]<a href="#section-7.1-3" class="pilcrow">¶</a></p>
 <p id="section-7.1-4">In the case where the Moderator and Relying Party are co-located, i.e., operated
 on the same host or same platform, one way to construct it is by producing a
@@ -2189,12 +2209,13 @@ MAC that covers the spend parameters. For example:<a href="#section-7.1-4" class
 <div class="alignLeft art-text artwork" id="section-7.1-5">
 <pre>
 input = len(spend_context) || spend_context || len(nullifier) || nullifier
-receipt = HMAC(k, input)
+receipt = input || HMAC(k, input)
 </pre><a href="#section-7.1-5" class="pilcrow">¶</a>
 </div>
-<p id="section-7.1-6">The Relying Party, having the same shared key, can verify this receipt as
+<p id="section-7.1-6">The Relying Party finds the corresponding spend challenge from the nonce in <code>spend_context</code>.<a href="#section-7.1-6" class="pilcrow">¶</a></p>
+<p id="section-7.1-7">The Relying Party, having the same shared key, can verify this receipt as
 needed before processing more information. Alternatives such as digital
-signatures or an out-of-band mechanism are also possible.<a href="#section-7.1-6" class="pilcrow">¶</a></p>
+signatures or an out-of-band mechanism are also possible.<a href="#section-7.1-7" class="pilcrow">¶</a></p>
 </section>
 </div>
 </section>
