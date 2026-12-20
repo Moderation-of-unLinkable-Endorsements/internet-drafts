@@ -1,6 +1,6 @@
 {
   "magic": "E!vIA5L86J2I",
-  "timestamp": "2026-12-17T05:06:07.521048+00:00",
+  "timestamp": "2026-12-20T04:10:18.343165+00:00",
   "repo": "Moderation-of-unLinkable-Endorsements/internet-drafts",
   "labels": [
     {
@@ -2009,6 +2009,78 @@
       "body": "Openned because that was part of @sandormajor and @chris-wood changes\n\nThe moderator will provide multiple anchor keys to clients. This can be done as follow\n\nIn place\n\n```\n{\n  \"anchor_keys\": [\n    { type: \"0x0002\", public_key: \"base64\" }\n  ]\n}\n```\n\nBy reference\n\n```\n{\n  \"anchor_keys\": [\n    {type: \"0x0002\", public_key_url: \"https://example.com\", thumbprint: \"base64\", kid: \"key1\"}\n  ]\n}\n```\n\n\nthere are likely other patterns, like having `anchor_keys_uri` refering to a centraly managed set, or even configuration that are specific per anchor (`initial_balance` per anchor)",
       "createdAt": "2026-12-15T15:54:52Z",
       "updatedAt": "2026-12-15T15:54:52Z",
+      "closedAt": null,
+      "comments": []
+    },
+    {
+      "number": 221,
+      "id": "I_kwDOSX6krs8AAAABpkL9EA",
+      "title": "Where to put `initial_balance`?",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/221",
+      "state": "OPEN",
+      "author": "sandormajor",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "This is a followup to https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/213/\n\n`initial_balance` needs to be added to the [Moderator Configuration](https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/blob/main/draft-authors-mole-moderator-protocol.md#moderator-configuration-moderator-configuration) to convey `T_init` ([VOLE_ACT](https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-authors-mole-vole-act.html#section-3-5)). We need to decide if `initial_balance` is a property of the moderator, the key, or the anchor.",
+      "createdAt": "2026-12-17T17:46:55Z",
+      "updatedAt": "2026-12-18T16:22:04Z",
+      "closedAt": null,
+      "comments": [
+        {
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "Note that `initial_balance` should be `1` through `2^53 - 1` because of the I-JSON integer size limit ({{Section 2.2 of I-JSON}}). This needs to be added as a comment or something to make sure implementers are aware",
+          "createdAt": "2026-12-18T16:22:04Z",
+          "updatedAt": "2026-12-18T16:22:04Z"
+        }
+      ]
+    },
+    {
+      "number": 224,
+      "id": "I_kwDOSX6krs8AAAABp2kKsw",
+      "title": "Question: Should we have both credential and endorsement holdbacks?",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/224",
+      "state": "OPEN",
+      "author": "bvandersloot-mozilla",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "In the moderation spec we probabalistically fail to issue or present credentials for a given moderator context. This is good to grease to make sure we don't rely on these things. But, this gives the chance for multiple moderators to coordinate and combine information to determine if a user has a particular anchor. I think it may make sense to have a (client, anchor) holdback as well, depending on the eventual anchor set policies.",
+      "createdAt": "2026-12-18T14:03:29Z",
+      "updatedAt": "2026-12-18T14:03:29Z",
+      "closedAt": null,
+      "comments": []
+    },
+    {
+      "number": 225,
+      "id": "I_kwDOSX6krs8AAAABp3Fipg",
+      "title": "Where does a Client get the issuance_context?",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/225",
+      "state": "OPEN",
+      "author": "bvandersloot-mozilla",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "It's a bit of a weird thing. It's on the moderator's config, but I need it to get the endorsement from an anchor. When I'm being endorsed, I'm not touching a moderator yet. It's a risk for fragmentation, where we need to pick a set of moderators for an endorsement to work for at endorsement time. Should we specify it as an epoch for the web and pick a way to derive it?",
+      "createdAt": "2026-12-18T14:31:54Z",
+      "updatedAt": "2026-12-18T14:31:54Z",
+      "closedAt": null,
+      "comments": []
+    },
+    {
+      "number": 228,
+      "id": "I_kwDOSX6krs8AAAABp5ucxA",
+      "title": "url -> uri",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/228",
+      "state": "OPEN",
+      "author": "sandormajor",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [],
+      "labels": [],
+      "body": "if we say this is a `URI`, let's be consistent\r\n\r\n```suggestion\r\n  * `key_uri`: MUST be an `https` URI ({{Section 4.2.2 of HTTP}}) without\r\n```\r\n\r\n_Originally posted by @thibmeu in https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/213#discussion_r4975181007_\r\n\r\n\r\nAll docs need to use the same terminology",
+      "createdAt": "2026-12-18T16:56:10Z",
+      "updatedAt": "2026-12-18T16:56:10Z",
       "closedAt": null,
       "comments": []
     }
@@ -17857,13 +17929,13 @@
       "labels": [],
       "body": "A followup to this discussion: https://github.com/Moderation-of-unLinkable-Endorsements/mole-implementations/pull/4#issuecomment-7719377441\r\n\r\nUpdates `draft-authors-mole-moderator-protocol.md` for post-quantum `VOLE-ACT` Moderator configurations:\r\n\r\n- Adds `moderator_url` to `moderator-configuration` (with fetch-URL verification) and references it in `#moderator-configuration`.\r\n- Replaces inline `public_key` and `P256-SHA256` examples with externalized raw binary public keys (`public_key_id` 32-byte `SHAKE256` digest, `public_key_url`, and `application/mole-public-key`).\r\n- Drops `balance_width` and adds optional `initial_credits` (required for `VOLE-ACT`).\r\n- Adds the IANA `MOLE Credential Types` registry with `0x0001` for `VOLE-ACT` and registers `application/mole-public-key`.",
       "createdAt": "2026-12-15T00:48:51Z",
-      "updatedAt": "2026-12-17T02:14:42Z",
+      "updatedAt": "2026-12-18T17:10:28Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
-      "baseRefOid": "7440ecb414ed48457461feefb6271f4db60b85e6",
+      "baseRefOid": "3426881b9bf04d6e5d27fe5de8aebc7ad5ca8ccd",
       "headRepository": "sandormajor/mole-internet-drafts",
       "headRefName": "pq-moderator-config",
-      "headRefOid": "8104c0a780310989bffcc6cc39a661191e6f94ba",
+      "headRefOid": "6683ce3ca2ca6b0474c833198c82889195e08c2e",
       "closedAt": null,
       "mergedAt": null,
       "mergedBy": null,
@@ -17889,6 +17961,13 @@
           "body": "I updated the PR according to the discussions, please take a look",
           "createdAt": "2026-12-17T02:14:42Z",
           "updatedAt": "2026-12-17T02:14:42Z"
+        },
+        {
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "> approving as i think the direction is right, and this is overall an improvement. i've left comments that could be addressed in a follow up PR (let's make sure we have issues for these)\r\n> \r\n> One question that I have though: if the key is in CBOR, but the moderator configuration is in JSON, it means we are asking clients to support both. I'd rather only have one.\r\n\r\nThanks for the review! The split is intentional: JSON keeps the small metadata config human readable and consistent with the rest of the HTTP endpoints (`/issue`, etc), while CBOR avoids the bloat and the `binary -> base64 -> JSON -> brotli -> un-brotli -> JSON -> un-base64` pipeline for the keys. In practice browsers already ship a CBOR parser (e.g. for WebAuthn/CTAP), and for constrained clients a Core Deterministic CBOR parser for is tiny. Switching the whole config to CBOR hurts operator debuggability for negligible savings, while JWK brings back the base64 bloat across thousands of keys.",
+          "createdAt": "2026-12-18T16:39:26Z",
+          "updatedAt": "2026-12-18T16:39:26Z"
         }
       ],
       "reviews": [
@@ -18123,6 +18202,240 @@
               "updatedAt": "2026-12-16T00:49:14Z"
             }
           ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfW0Yiw",
+          "commit": {
+            "abbreviatedOid": "e7a86ae"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-17T20:08:34Z",
+          "updatedAt": "2026-12-17T20:08:34Z",
+          "comments": [
+            {
+              "originalPosition": 78,
+              "body": "If we leave the moderator to chose fingerprinting mechanism then we'll lose global uniqueness",
+              "createdAt": "2026-12-17T20:08:34Z",
+              "updatedAt": "2026-12-17T20:08:34Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfeIsbQ",
+          "commit": {
+            "abbreviatedOid": "afec0e5"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "approving as i think the direction is right, and this is overall an improvement. i've left comments that could be addressed in a follow up PR (let's make sure we have issues for these)\n\nOne question that I have though: if the key is in CBOR, but the moderator configuration is in JSON, it means we are asking clients to support both. I'd rather only have one.",
+          "createdAt": "2026-12-18T08:11:19Z",
+          "updatedAt": "2026-12-18T08:59:34Z",
+          "comments": [
+            {
+              "originalPosition": 58,
+              "body": "note: this is long",
+              "createdAt": "2026-12-18T08:11:19Z",
+              "updatedAt": "2026-12-18T08:59:34Z"
+            },
+            {
+              "originalPosition": 57,
+              "body": "i'm not sure the status code actually help here. we just need to mention \"a response\", and that would cover both the 200, 304, or other responses. The fact we have \"do not follow redirects\" seems sufficient",
+              "createdAt": "2026-12-18T08:13:05Z",
+              "updatedAt": "2026-12-18T08:59:34Z"
+            },
+            {
+              "originalPosition": 68,
+              "body": "```suggestion\nModerators SHOULD include HTTP caching directives ({{HTTP-CACHING}}).\nFor instance,\n```\n\nmarking this as an example. one could image you favor last-modified instead of etag, or any other type of configuration",
+              "createdAt": "2026-12-18T08:14:24Z",
+              "updatedAt": "2026-12-18T08:59:34Z"
+            },
+            {
+              "originalPosition": 83,
+              "body": "nit: why is COSE Key written `COSE_Key`? (mostly a curiosity question)",
+              "createdAt": "2026-12-18T08:15:06Z",
+              "updatedAt": "2026-12-18T08:59:34Z"
+            },
+            {
+              "originalPosition": 87,
+              "body": "this is true, though i could imagine some clients using HEAD to check freshness, instead of conditional GET for instance\n\ngenerally, i think we could be slightly less prescriptive here.",
+              "createdAt": "2026-12-18T08:17:39Z",
+              "updatedAt": "2026-12-18T08:59:34Z"
+            },
+            {
+              "originalPosition": 162,
+              "body": "this would help refering to the configuration through the text\n\n```suggestion\n~~~\n{: #configuration-cddl title=\"Moderator Configuration CDDL\"}\n```",
+              "createdAt": "2026-12-18T08:52:04Z",
+              "updatedAt": "2026-12-18T08:59:34Z"
+            },
+            {
+              "originalPosition": 198,
+              "body": "based on the anchor protocol draft, this would be [Privacy Pass Token Type Registry](https://www.iana.org/assignments/privacy-pass). The only thing we need to do here is constraint it, for instance enforcing \"issuer hiding\" (part of anchor protocol)",
+              "createdAt": "2026-12-18T08:53:30Z",
+              "updatedAt": "2026-12-18T08:59:34Z"
+            },
+            {
+              "originalPosition": 199,
+              "body": "now that it's an issue, worth deleting this comment?",
+              "createdAt": "2026-12-18T08:53:48Z",
+              "updatedAt": "2026-12-18T08:59:34Z"
+            },
+            {
+              "originalPosition": 201,
+              "body": "instead of without, I think we could define a model of the components we want. I'm thinking of https://www.rfc-editor.org/info/rfc9110/#section-4.3",
+              "createdAt": "2026-12-18T08:55:04Z",
+              "updatedAt": "2026-12-18T08:59:34Z"
+            },
+            {
+              "originalPosition": 221,
+              "body": "if we say this is a `URI`, let's be consistent\n\n```suggestion\n  * `key_uri`: MUST be an `https` URI ({{Section 4.2.2 of HTTP}}) without\n```",
+              "createdAt": "2026-12-18T08:57:12Z",
+              "updatedAt": "2026-12-18T08:59:34Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABflA2pQ",
+          "commit": {
+            "abbreviatedOid": "afec0e5"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T16:33:44Z",
+          "updatedAt": "2026-12-18T16:33:44Z",
+          "comments": [
+            {
+              "originalPosition": 198,
+              "body": "Resolved by merging main into this",
+              "createdAt": "2026-12-18T16:33:44Z",
+              "updatedAt": "2026-12-18T16:33:44Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABflHnqQ",
+          "commit": {
+            "abbreviatedOid": "afec0e5"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T16:41:18Z",
+          "updatedAt": "2026-12-18T16:41:18Z",
+          "comments": [
+            {
+              "originalPosition": 221,
+              "body": "Every other URI field in this draft currently uses `*_url` (moderator_url, issue_url, present_url, finalize_url, grant_url, response_url). Let's keep `key_url` consistent within this PR and track a draft-wide `*_url` \u2192 `*_uri` rename in a follow-up issue/PR",
+              "createdAt": "2026-12-18T16:41:18Z",
+              "updatedAt": "2026-12-18T16:41:18Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABflJt7w",
+          "commit": {
+            "abbreviatedOid": "afec0e5"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T16:43:24Z",
+          "updatedAt": "2026-12-18T16:43:25Z",
+          "comments": [
+            {
+              "originalPosition": 58,
+              "body": "Agreed, this is verbose. it was pre-existing on main, so let's keep it unchanged in this PR and open a follow-up issue if we want to shorten the media type (e.g. `application/mole-config+json`?).",
+              "createdAt": "2026-12-18T16:43:25Z",
+              "updatedAt": "2026-12-18T16:43:25Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABflM_hg",
+          "commit": {
+            "abbreviatedOid": "afec0e5"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T16:46:28Z",
+          "updatedAt": "2026-12-18T16:46:28Z",
+          "comments": [
+            {
+              "originalPosition": 199,
+              "body": "done",
+              "createdAt": "2026-12-18T16:46:28Z",
+              "updatedAt": "2026-12-18T16:46:28Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABflQHfA",
+          "commit": {
+            "abbreviatedOid": "afec0e5"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T16:49:12Z",
+          "updatedAt": "2026-12-18T16:49:12Z",
+          "comments": [
+            {
+              "originalPosition": 83,
+              "body": "That's the CDDL defined in RFC 9052 and I saw other specs also referring to it as such so I just went with that. It's a bit similar to how I refer to `moderator_url`. Both are fine for me in prose",
+              "createdAt": "2026-12-18T16:49:12Z",
+              "updatedAt": "2026-12-18T16:49:12Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABflVfog",
+          "commit": {
+            "abbreviatedOid": "e7a86ae"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T16:54:13Z",
+          "updatedAt": "2026-12-18T16:54:13Z",
+          "comments": [
+            {
+              "originalPosition": 89,
+              "body": "I added more explanation about it in the doc",
+              "createdAt": "2026-12-18T16:54:13Z",
+              "updatedAt": "2026-12-18T16:54:13Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABflXpjg",
+          "commit": {
+            "abbreviatedOid": "afec0e5"
+          },
+          "author": "sandormajor",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T16:56:29Z",
+          "updatedAt": "2026-12-18T16:56:29Z",
+          "comments": [
+            {
+              "originalPosition": 221,
+              "body": "opened https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues/228",
+              "createdAt": "2026-12-18T16:56:29Z",
+              "updatedAt": "2026-12-18T16:56:29Z"
+            }
+          ]
         }
       ]
     },
@@ -18131,7 +18444,7 @@
       "id": "PR_kwDOSX6krs8AAAABXIgQYg",
       "title": "[architecture] Clarify endorsement issuance and redemption",
       "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/219",
-      "state": "OPEN",
+      "state": "MERGED",
       "author": "thibmeu",
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [
@@ -18140,17 +18453,19 @@
       "labels": [],
       "body": "Spell out Endorsement request, response, finalization, and presenting a stored Endorsement to obtain and redeem a single-use token.\n\nRef: https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/212#discussion_r4931045485\n\nfyi @chris-wood @cjpatton ",
       "createdAt": "2026-12-15T16:13:04Z",
-      "updatedAt": "2026-12-16T08:20:36Z",
+      "updatedAt": "2026-12-18T10:24:22Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "9a2d0d758e0e2c2c90ec7727f06d7f2ebeebc7d4",
       "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "headRefName": "thibmeu/arch-endorsement-flow",
       "headRefOid": "5e3731344b8dc76bcd1c7bffd51a08bb756f1001",
-      "closedAt": null,
-      "mergedAt": null,
-      "mergedBy": null,
-      "mergeCommit": null,
+      "closedAt": "2026-12-18T10:24:17Z",
+      "mergedAt": "2026-12-18T10:24:17Z",
+      "mergedBy": "thibmeu",
+      "mergeCommit": {
+        "oid": "3426881b9bf04d6e5d27fe5de8aebc7ad5ca8ccd"
+      },
       "comments": [],
       "reviews": [
         {
@@ -18172,6 +18487,19 @@
               "updatedAt": "2026-12-15T16:55:29Z"
             }
           ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABff02IA",
+          "commit": {
+            "abbreviatedOid": "5e37313"
+          },
+          "author": "dennisjackson",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "",
+          "createdAt": "2026-12-18T10:22:58Z",
+          "updatedAt": "2026-12-18T10:22:58Z",
+          "comments": []
         }
       ]
     },
@@ -18216,6 +18544,360 @@
           "comments": []
         }
       ]
+    },
+    {
+      "number": 222,
+      "id": "PR_kwDOSX6krs8AAAABYBLS9w",
+      "title": "moderator: bind spend_context to a nonce and the RP origin",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/222",
+      "state": "MERGED",
+      "author": "chris-wood",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [
+        "chris-wood"
+      ],
+      "labels": [
+        "moderator"
+      ],
+      "body": "Before: spend_context covers only spend, max_top_up and moderator_url, so one Receipt can open any number of RP sessions (chris-wood/internet-drafts#4), and RPs that share a Moderator key accept each other's Receipts (chris-wood/internet-drafts#6). \n\nAfter: spend_context also covers a fresh nonce and the RP origin. The RP accepts a Receipt only for an unanswered challenge it issued and marks it answered, `/present`'s `origin` member is defined and the Moderator rejects a request whose spend_context doesn't cover it, and `Mole-Spend-Receipt` only points at the pending update, not proof of spend.\n\nThe example Receipt now carries its inputs (`receipt = input || HMAC(k, input)`), so the RP can check it and find the challenge from the nonce.\n\n**Attacks this closes**\n- Replay (chris-wood/internet-drafts#4): present once, post the same Receipt to `response_url` or in `Mole-Spend-Receipt` again and again, get a new session each time. With the nonce, the second post finds its challenge already answered.\n- Cross-RP (chris-wood/internet-drafts#6): get a Receipt for RP1, post it to RP2 on the same platform key. With the origin in spend_context, the Moderator won't sign for an origin the challenge didn't name, and RP2's check fails.\n\n**Backing analysis** ([chris-wood/mole-formal-analysis](https://github.com/chris-wood/mole-formal-analysis) at b97f5d4)\n- Tamarin, [model/mole_security.spthy](https://github.com/chris-wood/mole-formal-analysis/blob/b97f5d4/model/mole_security.spthy): `S8_receipt_single_session` verifies under `FIX_SPEND_NONCE` (run `fixed.S8_receipt_single_session`), and the shared-key cross-RP trace is gone under `FIX_ORIGIN` (run `fixed_shared.S9_shared_key_cross_rp_witness`).\n- Lean, [lean/MoleGames/Moderation/Theorems.lean](https://github.com/chris-wood/mole-formal-analysis/blob/b97f5d4/lean/MoleGames/Moderation/Theorems.lean): `S8_game` (nonce) and `S9_game` (per-RP keys or origin) bound the attacker by HMAC; `replay_game` and `crossRP_game` show the draft without them loses with probability 1.\n- The models encode the fix flags, not this exact text, so it's worth rerunning the analysis on this branch.\n\nCost: the RP keeps outstanding nonces until each challenge is answered or expires.\n\nFixes chris-wood/internet-drafts#4, fixes chris-wood/internet-drafts#6.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n",
+      "createdAt": "2026-12-18T12:13:39Z",
+      "updatedAt": "2026-12-18T20:56:14Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "3426881b9bf04d6e5d27fe5de8aebc7ad5ca8ccd",
+      "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "headRefName": "spend-context-nonce-origin",
+      "headRefOid": "24fb6ff2c84e4374190bef7f77060ef8241e3ae3",
+      "closedAt": "2026-12-18T20:56:14Z",
+      "mergedAt": "2026-12-18T20:56:14Z",
+      "mergedBy": "chris-wood",
+      "mergeCommit": {
+        "oid": "006b9ee8f2bf22a95d241c324bbb7b015b3469c9"
+      },
+      "comments": [],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfiWeQA",
+          "commit": {
+            "abbreviatedOid": "17c445d"
+          },
+          "author": "bvandersloot-mozilla",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "Nice find.\n\nAny chance you can open up or add me to [chris-wood/mole-formal-analysis](https://github.com/chris-wood/mole-formal-analysis)? I'm interested in the assumptions",
+          "createdAt": "2026-12-18T13:36:10Z",
+          "updatedAt": "2026-12-18T13:45:50Z",
+          "comments": [
+            {
+              "originalPosition": 84,
+              "body": "> The Relying Party MUST NOT treat it as a proof of spend or establish a new session from it.\n\nI think this is a little confusing. While it isn't a proof-of-new-spend, it does prove some spend happened earlier in the session.",
+              "createdAt": "2026-12-18T13:36:10Z",
+              "updatedAt": "2026-12-18T13:45:50Z"
+            },
+            {
+              "originalPosition": 73,
+              "body": "Answered isn't right here. Updated is the right verb to use, but takes a bit of rewording",
+              "createdAt": "2026-12-18T13:44:22Z",
+              "updatedAt": "2026-12-18T13:45:50Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfitcPQ",
+          "commit": {
+            "abbreviatedOid": "17c445d"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "APPROVED",
+          "body": "these are two nice finds",
+          "createdAt": "2026-12-18T13:57:44Z",
+          "updatedAt": "2026-12-18T14:00:17Z",
+          "comments": [
+            {
+              "originalPosition": 35,
+              "body": "note: this is possibly a DoS vector",
+              "createdAt": "2026-12-18T13:57:44Z",
+              "updatedAt": "2026-12-18T14:00:17Z"
+            },
+            {
+              "originalPosition": 98,
+              "body": "```suggestion\nidentify the spend challenge it answers\n```\n\nslightly shorter",
+              "createdAt": "2026-12-18T13:58:29Z",
+              "updatedAt": "2026-12-18T14:00:17Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfjCd3w",
+          "commit": {
+            "abbreviatedOid": "17c445d"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T14:21:42Z",
+          "updatedAt": "2026-12-18T14:21:43Z",
+          "comments": [
+            {
+              "originalPosition": 35,
+              "body": "It already has to hang onto the challenge information anyway, so I don't think it's anything new.",
+              "createdAt": "2026-12-18T14:21:43Z",
+              "updatedAt": "2026-12-18T14:21:43Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfjDj_g",
+          "commit": {
+            "abbreviatedOid": "17c445d"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T14:22:48Z",
+          "updatedAt": "2026-12-18T14:22:49Z",
+          "comments": [
+            {
+              "originalPosition": 73,
+              "body": "I don't think that's right. Receipts are the answer to a challenge. An update is what happens after that receipt has been accepted.",
+              "createdAt": "2026-12-18T14:22:48Z",
+              "updatedAt": "2026-12-18T14:22:49Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfjJWAw",
+          "commit": {
+            "abbreviatedOid": "857994a"
+          },
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T14:28:31Z",
+          "updatedAt": "2026-12-18T14:28:32Z",
+          "comments": [
+            {
+              "originalPosition": 84,
+              "body": "Good catch -- how about this?\n\n```suggestion\noutstanding, so that it can respond with `Mole-Update`. The Relying Party MUST NOT treat the presence of this header as a new presentation. The Receipt is sent to the Relying Party's response_url as proof of spend, at which point the Relying Party can install state that stores this fact. The Relying Party MUST NOT establish a new session from a Receipt in the header, and MUST authorize the request from existing session state instead.\n```",
+              "createdAt": "2026-12-18T14:28:32Z",
+              "updatedAt": "2026-12-18T14:28:32Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfjV_kw",
+          "commit": {
+            "abbreviatedOid": "17c445d"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T14:41:16Z",
+          "updatedAt": "2026-12-18T14:41:16Z",
+          "comments": [
+            {
+              "originalPosition": 35,
+              "body": "agree. it's mostly that this will need to be written in some operational consideration/security clearly",
+              "createdAt": "2026-12-18T14:41:16Z",
+              "updatedAt": "2026-12-18T14:41:16Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfjhtgQ",
+          "commit": {
+            "abbreviatedOid": "17c445d"
+          },
+          "author": "bvandersloot-mozilla",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T14:53:29Z",
+          "updatedAt": "2026-12-18T14:53:30Z",
+          "comments": [
+            {
+              "originalPosition": 73,
+              "body": "Ah, I see what this is doing now. I was imagining a world in which we retransmitted the receipt on subsequent requests to the moderator, rather than using the MAY in the next line. LGTM",
+              "createdAt": "2026-12-18T14:53:29Z",
+              "updatedAt": "2026-12-18T14:53:30Z"
+            }
+          ]
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfjimew",
+          "commit": {
+            "abbreviatedOid": "17c445d"
+          },
+          "author": "bvandersloot-mozilla",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T14:54:16Z",
+          "updatedAt": "2026-12-18T14:54:16Z",
+          "comments": [
+            {
+              "originalPosition": 84,
+              "body": "I like it",
+              "createdAt": "2026-12-18T14:54:16Z",
+              "updatedAt": "2026-12-18T14:54:16Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 223,
+      "id": "PR_kwDOSX6krs8AAAABYBLlvA",
+      "title": "moderator: RP-set default refund, one update per receipt",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/223",
+      "state": "OPEN",
+      "author": "chris-wood",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [
+        "chris-wood"
+      ],
+      "labels": [
+        "moderator"
+      ],
+      "body": "Before: a Client can finalize before the RP decides and get the Moderator's default update, and the immediate update in the `/present` response is issued before the RP has decided anything (chris-wood/internet-drafts#5).\n\nAfter: the RP states a default refund in the spend challenge (`default_refund`, optional, 0 if absent, at most `max_top_up`), and it's covered by spend_context like the other spend parameters. When the RP sends no update (the Client finalizes early, or the Moderator returns an immediate update), the Moderator gives that default. The Moderator checks the default against spend_context at `/present`, stores it with the Receipt, and uses only that stored value later, never one the Client sends at finalize. The Moderator issues at most one update per Receipt (an immediate update counts) and rejects a later finalize with a 400, and the RP issues one refund_context per Receipt. New sections: One Update per Receipt and Default Refund.\n\n**Attack this closes**\nThe Client presents, the RP decides to refund nothing, and the Client calls `POST /finalize` itself without the RP's refund_context to get the default update. With this change that update carries the default the RP chose up front, which the Client can't change without breaking spend_context. Once it's issued, the Moderator won't issue another for the same Receipt. An RP that may want to refund nothing sets the default to 0.\n\n**Backing analysis** ([chris-wood/mole-formal-analysis](https://github.com/chris-wood/mole-formal-analysis) at b97f5d4)\n- Lean, [lean/MoleGames/Moderation/Theorems.lean](https://github.com/chris-wood/mole-formal-analysis/blob/b97f5d4/lean/MoleGames/Moderation/Theorems.lean): `S10_game` proves the RP's refund decision holds under a zero default plus one update per Receipt, assuming HMAC is unforgeable; `finalize_breaks_S10` in [Attacks.lean](https://github.com/chris-wood/mole-formal-analysis/blob/b97f5d4/lean/MoleGames/Moderation/Attacks.lean) shows the draft without it loses with probability 1.\n- Tamarin, [model/mole_security.spthy](https://github.com/chris-wood/mole-formal-analysis/blob/b97f5d4/model/mole_security.spthy): `S10_rp_revocation_enforced` is falsified against the draft (run `shortcut.S10_rp_revocation_enforced`). Under `FIX_ZERO_DEFAULT` + `FIX_ONE_UPDATE` it found no attack but didn't finish in 15 minutes (`fixed.S10_rp_revocation_enforced`).\n- Both models still check the zero default, which is this PR with `default_refund` = 0. A general default needs the property restated as \"the Client gets what the RP decided or the RP's own stated default\", and the models haven't been changed for that yet.\n\nTradeoff: a Client can always take the default by finalizing early, so the default works as a floor the RP commits to.\n\nNote: this PR and #222 both extend the spend_context example, so whichever merges second needs a small conflict fix.\n\nFixes chris-wood/internet-drafts#5.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n",
+      "createdAt": "2026-12-18T12:14:00Z",
+      "updatedAt": "2026-12-18T16:48:53Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "3426881b9bf04d6e5d27fe5de8aebc7ad5ca8ccd",
+      "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "headRefName": "default-refund",
+      "headRefOid": "3ea885214b3e1cef8944d1150c631ca2c2ab2ac3",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [
+        {
+          "author": "chris-wood",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "That's still possible. This change is simply allowing for the moderator to refund with a safe default when it has decided it does _not_ want to invalidate the credential.",
+          "createdAt": "2026-12-18T15:01:41Z",
+          "updatedAt": "2026-12-18T15:01:41Z"
+        },
+        {
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "body": "I'll add some comments to that extent then. It was unclear to me",
+          "createdAt": "2026-12-18T15:03:23Z",
+          "updatedAt": "2026-12-18T15:03:23Z"
+        }
+      ],
+      "reviews": [
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfjmvYg",
+          "commit": {
+            "abbreviatedOid": "3ea8852"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "I'm unsure how this change allows the moderator to end a Credential chain. A refund of 0 still allows the Client to obtain a new Credential with the remaining balance, whereas withholding an Update ends the chain, voiding the Credential.\n\nI think the ability to void a Credential is a property we want to retain.",
+          "createdAt": "2026-12-18T14:58:43Z",
+          "updatedAt": "2026-12-18T14:58:43Z",
+          "comments": []
+        },
+        {
+          "id": "PRR_kwDOSX6krs8AAAABfjt58Q",
+          "commit": {
+            "abbreviatedOid": "3ea8852"
+          },
+          "author": "thibmeu",
+          "authorAssociation": "CONTRIBUTOR",
+          "state": "COMMENTED",
+          "body": "",
+          "createdAt": "2026-12-18T15:06:30Z",
+          "updatedAt": "2026-12-18T15:06:30Z",
+          "comments": [
+            {
+              "originalPosition": 7,
+              "body": "```suggestion\n- `default_refund`: The refund amount to use in the absence of a refund\n  decision from the Relying Party. It MUST be an integer between 0 and\n  `max_top_up`, inclusive. If omitted, it defaults to 0. See {{default-refund}}.\n```",
+              "createdAt": "2026-12-18T15:06:30Z",
+              "updatedAt": "2026-12-18T15:06:30Z"
+            },
+            {
+              "originalPosition": 81,
+              "body": "```suggestion\nIf the Moderator issues an Update, it uses the `default_refund` stored\nwith the Receipt unless it obtains the Relying Party's refund decision\nby coordinating with the origin. See {{default-refund}}.\n```",
+              "createdAt": "2026-12-18T15:06:30Z",
+              "updatedAt": "2026-12-18T15:06:30Z"
+            },
+            {
+              "originalPosition": 113,
+              "body": "```suggestion\nThe Moderator MAY withhold an Update to invalidate a Credential.\nIssuing an Update with a refund of 0 preserves the remaining balance.\n\nThe Moderator MUST verify that the spend context authenticates the\n`default_refund` and store the verified value with the Receipt. When\nissuing an Update without a refund decision from the Relying Party,\nthe Moderator MUST use this stored value.\n\nSince the Client can request an Update before the Relying Party decides,\nthe Relying Party SHOULD set `default_refund` to the least it is willing\nto refund.\n```",
+              "createdAt": "2026-12-18T15:06:30Z",
+              "updatedAt": "2026-12-18T15:06:30Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 226,
+      "id": "PR_kwDOSX6krs8AAAABYFP6yQ",
+      "title": "docs(anchor-protocol): clarify verification interface, key IDs, and bounds",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/226",
+      "state": "OPEN",
+      "author": "thibmeu",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [
+        "thibmeu"
+      ],
+      "labels": [
+        "endorsement"
+      ],
+      "body": "Tightens `draft-authors-mole-anchor-protocol.md` for security, performance, and alignment with the architecture and moderator drafts:\n\n- Recommend that Clients enforce a minimum Anchor Set size for Anchor-hiding (`draft-jms-mole-architecture`), distinguish Anchor diversity from key diversity, and update the single-Anchor configuration example in `draft-authors-mole-moderator-protocol.md` to show two Anchors.\n- Recommend distinct `truncated_token_key_id` values across active Anchor keys (RFC 9578 Section 6.5).\n- Align `presentation_limit` (`1..65535`) and `show_index` (16-bit) bounds with `draft-authors-mole-moderator-protocol`.\n- Note that Clients and Moderators `MAY` precompute and reuse `AnchorSet` and `RedeemConfig` across presentations, trading memory for lower latency.\n- Add `VerifyEndorsement`, define `VOLE-IHAT`'s `replay_scope` as `(token_type, issuance_context, redemption_context)`, note trial verification across multiple matching policies, and recommend keeping the number of candidate policies small to bound verification cost.",
+      "createdAt": "2026-12-18T16:42:47Z",
+      "updatedAt": "2026-12-18T17:00:08Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "3426881b9bf04d6e5d27fe5de8aebc7ad5ca8ccd",
+      "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "headRefName": "thibmeu/anchor-protocol-clarity",
+      "headRefOid": "8d1b19418a139f8013e27fbdb124d52981ebec47",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [],
+      "reviews": []
+    },
+    {
+      "number": 227,
+      "id": "PR_kwDOSX6krs8AAAABYFQuOw",
+      "title": "chore: remove superseded jms protocols and http-transport drafts",
+      "url": "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/pull/227",
+      "state": "OPEN",
+      "author": "thibmeu",
+      "authorAssociation": "CONTRIBUTOR",
+      "assignees": [
+        "thibmeu"
+      ],
+      "labels": [],
+      "body": "Removes `draft-jms-mole-http-transport.md` and `draft-jms-mole-protocols.md`, which have been superseded by `draft-authors-mole-anchor-protocol.md` and `draft-authors-mole-moderator-protocol.md` (along with the individual cryptographic protocol drafts).\n\nAlso updates `README.md` to remove the old links and add `draft-authors-mole-anchor-protocol.html`.",
+      "createdAt": "2026-12-18T16:43:34Z",
+      "updatedAt": "2026-12-18T16:48:27Z",
+      "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "baseRefName": "main",
+      "baseRefOid": "3426881b9bf04d6e5d27fe5de8aebc7ad5ca8ccd",
+      "headRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
+      "headRefName": "thibmeu/remove-superseded-drafts",
+      "headRefOid": "3821a0522a36f4ecf43bc1ccaaedcacb2512a624",
+      "closedAt": null,
+      "mergedAt": null,
+      "mergedBy": null,
+      "mergeCommit": null,
+      "comments": [],
+      "reviews": []
     }
   ]
 }
