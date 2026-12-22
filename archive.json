@@ -1,6 +1,6 @@
 {
   "magic": "E!vIA5L86J2I",
-  "timestamp": "2026-12-20T04:10:18.343165+00:00",
+  "timestamp": "2026-12-22T05:57:37.990709+00:00",
   "repo": "Moderation-of-unLinkable-Endorsements/internet-drafts",
   "labels": [
     {
@@ -17927,9 +17927,9 @@
       "authorAssociation": "CONTRIBUTOR",
       "assignees": [],
       "labels": [],
-      "body": "A followup to this discussion: https://github.com/Moderation-of-unLinkable-Endorsements/mole-implementations/pull/4#issuecomment-7719377441\r\n\r\nUpdates `draft-authors-mole-moderator-protocol.md` for post-quantum `VOLE-ACT` Moderator configurations:\r\n\r\n- Adds `moderator_url` to `moderator-configuration` (with fetch-URL verification) and references it in `#moderator-configuration`.\r\n- Replaces inline `public_key` and `P256-SHA256` examples with externalized raw binary public keys (`public_key_id` 32-byte `SHAKE256` digest, `public_key_url`, and `application/mole-public-key`).\r\n- Drops `balance_width` and adds optional `initial_credits` (required for `VOLE-ACT`).\r\n- Adds the IANA `MOLE Credential Types` registry with `0x0001` for `VOLE-ACT` and registers `application/mole-public-key`.",
+      "body": "A followup to this discussion: https://github.com/Moderation-of-unLinkable-Endorsements/mole-implementations/pull/4#issuecomment-7719377441\r\n\r\nUpdates `draft-authors-mole-moderator-protocol.md` for post-quantum `VOLE-ACT` Moderator configurations",
       "createdAt": "2026-12-15T00:48:51Z",
-      "updatedAt": "2026-12-18T17:10:28Z",
+      "updatedAt": "2026-12-21T17:28:44Z",
       "baseRepository": "Moderation-of-unLinkable-Endorsements/internet-drafts",
       "baseRefName": "main",
       "baseRefOid": "3426881b9bf04d6e5d27fe5de8aebc7ad5ca8ccd",
