@@ -19,8 +19,11 @@ module imports all of them. The book that presents them is a separate library, `
 * `MoleSpec.Games`: games, adversaries, and the hops between games.
 * `MoleSpec.Endorsement`: salted, proof-free, late-binding VOLE-IHAT security, privacy and
   necessity results.
+* `MoleSpec.Credential`: abstract and salted, proof-free VOLE-ACT credentials (including 16-bit
+  balances and the binary specialization), primitive discharges, selective failure and binding
+  ablation counterexamples.
 * `MoleSpec.Auth`, `MoleSpec.Deploy`, `MoleSpec.Moderation`: authenticated values, concrete
   encodings and deployments (MAC, signature, lookup), and the moderation protocol with its
   security bounds and necessity counterexamples.
-* `MoleSpec.Credential`, `MoleSpec.Composed`: entry points for the remaining layers, empty so far.
+* `MoleSpec.Composed`: entry point for the composed three-layer protocol, empty so far.
 -/

@@ -5,18 +5,20 @@ it, and a book that presents both. It follows the drafts in the parent directory
 section.
 
 This is a work in progress. So far it contains the shared vocabulary, the framework for security
-games, the Endorsement layer, and the authenticator, deployment and moderation protocol layers.
-Credentials, the composed three-layer protocol and the matching book chapters are still to come.
+games, and all three individual protocol layers: Endorsements, Credentials, and the
+authenticator, deployment and moderation protocol layers. The composed three-layer protocol and
+the matching book chapters are still to come.
 
 | Path | Contents |
 | --- | --- |
 | `MoleSpec/Architecture.lean` | Parties, messages, corruption, credit balances, Moderator configuration |
 | `MoleSpec/Games.lean` | Games with oracles, adversaries, and the hops between games |
 | `MoleSpec/Endorsement.lean`, `Endorsement/` | Endorsement (VOLE-IHAT) security, batch privacy, key secrecy and necessity results |
+| `MoleSpec/Credential.lean`, `Credential/` | Credential (VOLE-ACT) conservation, revocation, binary specialization, privacy, discharges and ablations |
 | `MoleSpec/Auth.lean`, `Auth/` | Abstract authenticated-value scheme and multi-key unforgeability split |
 | `MoleSpec/Deploy.lean`, `Deploy/` | Encodings (`draftEnc`, `taggedEnc`) and MAC, signature and lookup deployments |
 | `MoleSpec/Moderation.lean`, `Moderation/` | Moderation protocol, security bounds, 16-bit refund caps and necessity counterexamples |
-| `MoleSpec/Credential.lean`, `Composed.lean` | Entry points for the remaining layers, empty so far |
+| `MoleSpec/Composed.lean` | Entry point for the composed three-layer protocol, empty so far |
 | `MoleSpec/Book/` | The book, written with [Verso](https://github.com/leanprover/verso) |
 | `scripts/CheckAxioms.lean` | Audit of the axioms every declaration depends on |
 
