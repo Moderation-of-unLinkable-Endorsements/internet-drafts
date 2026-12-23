@@ -17,7 +17,10 @@ module imports all of them. The book that presents them is a separate library, `
 
 * `MoleSpec.Architecture`: parties, messages, corruption, balances and configuration.
 * `MoleSpec.Games`: games, adversaries, and the hops between games.
-* `MoleSpec.Endorsement`, `MoleSpec.Credential`, `MoleSpec.Auth`, `MoleSpec.Deploy`,
-  `MoleSpec.Moderation`, `MoleSpec.Composed`: the layers of the protocol, each importing the
-  modules of its directory. They are empty so far.
+* `MoleSpec.Endorsement`: salted, proof-free, late-binding VOLE-IHAT security, privacy and
+  necessity results.
+* `MoleSpec.Auth`, `MoleSpec.Deploy`, `MoleSpec.Moderation`: authenticated values, concrete
+  encodings and deployments (MAC, signature, lookup), and the moderation protocol with its
+  security bounds and necessity counterexamples.
+* `MoleSpec.Credential`, `MoleSpec.Composed`: entry points for the remaining layers, empty so far.
 -/
