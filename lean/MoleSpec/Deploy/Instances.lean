@@ -1,0 +1,765 @@
+module
+
+public import MoleSpec.Deploy.Encoding
+
+/-!
+# Three deployments of the authenticator
+
+The Moderator Protocol names three ways for a Relying Party and a Moderator to authenticate
+spend contexts, receipts and refund contexts (`{#spend-context}`): a MAC under a shared key, a
+digital signature, and an identifier that the verifier looks up out of band. This module builds
+each as an `AuthScheme` and states what its unforgeability rests on.
+
+* **MAC.** With the role-labelled encoding the deployment is exactly as unforgeable as the MAC
+  (`macTagged_ufAdv`). With the encoding of the draft it is not unforgeable at all: one tag
+  serves two roles (`macDraft_roleSepAdv`). The encoding of the draft is safe again when each
+  role has its own key (`macPerRole_ufAdv`, `macPerRole_ufAdv_eq_sufAdv`).
+* **Signature.** The deployment is exactly as unforgeable as the signature scheme is *strongly*
+  unforgeable (`sig_suf_ufAdv`). Strong unforgeability cannot be weakened to existential
+  unforgeability: a scheme whose signatures carry one ignored bit loses nothing in existential
+  unforgeability (`Sig.pad_eufAdv`), and the deployment over it is forged with probability one
+  (`sig_malleable_ufAdv`, `sigTagged_malleable_ufAdv`).
+* **Lookup.** When the verifier looks the value up in the issuer's records, kept per role,
+  nothing can be forged (`lookup_ufAdv`). When the records are octet strings under the encoding
+  of the draft, shared by the roles, the lookup stays unforgeable within a role and binding
+  (`lookupBytes_ufRoleAdv`, `lookupBytes_bindAdv`), yet confuses roles like the MAC does
+  (`lookupBytes_roleSepAdv`).
+
+The unforgeability notion for the MAC and for the signature scheme is the game of
+`MoleSpec.Auth`: many keys, tagging and verification queries, adaptive corruption of keys, and a
+forgery counted when it is verified. For one key and no corruption it is the textbook strong
+unforgeability under chosen-message attack with verification queries.
+
+## Main definitions
+
+* `MoleSpec.Deploy.Mac`, `MoleSpec.Deploy.Mac.ofDet`, `MoleSpec.Deploy.Mac.auth`,
+  `MoleSpec.Deploy.Mac.sufAdv`: a MAC, a deterministic MAC such as HMAC, the authenticator it
+  gives, and its strong unforgeability advantage.
+* `MoleSpec.Deploy.macTagged`, `MoleSpec.Deploy.macDraft`, `MoleSpec.Deploy.macPerRole`: the
+  three MAC deployments.
+* `MoleSpec.Deploy.Sig`, `MoleSpec.Deploy.Sig.auth`, `MoleSpec.Deploy.Sig.sufAdv`,
+  `MoleSpec.Deploy.Sig.eufAdv`, `MoleSpec.Deploy.sigTagged`: a signature scheme, its strong and
+  existential unforgeability advantages, and its deployment.
+* `MoleSpec.Deploy.Sig.pad`: the signature scheme with one ignored bit.
+* `MoleSpec.Deploy.lookup`, `MoleSpec.Deploy.lookupBytes`: the two lookup deployments.
+-/
+
+@[expose] public section
+
+namespace MoleSpec.Deploy
+
+open Cslib Cslib.Crypto Cslib.Probability Auth
+
+variable {I K W T β : Type}
+
+/-! ### MAC -/
+
+/-- A message authentication code for messages of type `W`: a tagging algorithm, which may be
+randomized, and a deterministic verification algorithm. -/
+structure Mac (K W T : Type) where
+  /-- Compute a tag for a message. -/
+  tag : K → W → ProbComp T
+  /-- Decide whether a tag is valid for a message. -/
+  verify : K → W → T → Bool
+
+namespace Mac
+
+/-- A MAC is complete when every tag it computes verifies. -/
+def Complete (mac : Mac K W T) : Prop :=
+  ∀ k w, ∀ t ∈ (ProbComp.eval (mac.tag k w)).support, mac.verify k w t = true
+
+/-- A deterministic MAC, such as HMAC, whose verification recomputes the tag and compares for
+equality. -/
+def ofDet [DecidableEq T] (tag : K → W → T) : Mac K W T where
+  tag k w := pure (tag k w)
+  verify k w t := decide (tag k w = t)
+
+/-- Every deterministic MAC built with `ofDet` is complete. -/
+theorem complete_ofDet [DecidableEq T] (tag : K → W → T) : (ofDet tag).Complete := by
+  intro k w t ht
+  have ht : t = tag k w := by simpa [ofDet] using ht
+  simp [ofDet, ht]
+
+/-- The authenticator a MAC gives, for keys sampled by `keyGen`: tag to issue, verify to
+verify. It has no public parameters and ignores the records. -/
+def auth (mac : Mac K W T) (keyGen : ProbComp (I → K)) : AuthScheme I K Unit W T where
+  keyGen := (fun keys => ((), keys)) <$> keyGen
+  issue k _ _ w := mac.tag k w
+  verify k _ _ w t := pure (mac.verify k w t)
+
+/-- The authenticator of a complete MAC is complete. -/
+theorem Complete.auth {mac : Mac K W T} (h : mac.Complete) (keyGen : ProbComp (I → K)) :
+    (mac.auth keyGen).Complete where
+  verify_of_issue pk _ _ i w t ht _ _ ok hok := by
+    have hok : ok = mac.verify (pk.2 i) w t := by simpa [Mac.auth] using hok
+    rw [hok]
+    exact h (pk.2 i) w t ht
+
+variable [DecidableEq I] [DecidableEq W] [DecidableEq T]
+
+/-- **Strong unforgeability of a MAC**, with many keys, verification queries and corruption:
+the probability that the adversary has a message accepted, under a key that is not corrupted,
+with a tag that the tagging oracle did not return for that message under that key. -/
+noncomputable def sufAdv (mac : Mac K W T) (keyGen : ProbComp (I → K))
+    (A : Adversary I K Unit W T β) : ℝ :=
+  (mac.auth keyGen).ufAdv A
+
+/-- The MAC that has one key for each role: a message is tagged, and verified, under the key
+of the role it is labelled with. -/
+def perRole (mac : Mac K W T) : Mac (AuthRole → K) (AuthRole × W) T where
+  tag keys x := mac.tag (keys x.1) x.2
+  verify keys x t := mac.verify (keys x.1) x.2 t
+
+omit [DecidableEq W] [DecidableEq T] in
+/-- Keying a complete MAC by role keeps it complete. -/
+theorem Complete.perRole {mac : Mac K W T} (h : mac.Complete) : mac.perRole.Complete :=
+  fun keys x t ht => h (keys x.1) x.2 t ht
+
+/-- Forward a query against a role-keyed MAC (index `I`, key `AuthRole → K`) to the same MAC
+indexed by `I × AuthRole`. Corrupting an index corrupts its three role keys. -/
+def uncurryQuery : (q : Query I (AuthRole × W) T) →
+    ProbOracleComp (Spec (I × AuthRole) K W T) (q.Resp (AuthRole → K))
+  | .issue i (r, w) =>
+    ProbOracleComp.query (spec := Spec (I × AuthRole) K W T) (.issue (i, r) w)
+  | .verify i (r, w) t =>
+    ProbOracleComp.query (spec := Spec (I × AuthRole) K W T) (.verify (i, r) w t)
+  | .corrupt i => do
+    let k₁ ← ProbOracleComp.query (spec := Spec (I × AuthRole) K W T) (.corrupt (i, .spendContext))
+    let k₂ ← ProbOracleComp.query (spec := Spec (I × AuthRole) K W T) (.corrupt (i, .receipt))
+    let k₃ ← ProbOracleComp.query (spec := Spec (I × AuthRole) K W T) (.corrupt (i, .refundContext))
+    pure fun
+      | .spendContext => k₁
+      | .receipt => k₂
+      | .refundContext => k₃
+
+/-- Turn an adversary against `mac.perRole` (indexed by `I`) into an adversary against `mac`
+indexed by `I × AuthRole`. Each `issue` or `verify` query becomes one query; each `corrupt` query
+becomes three. -/
+def uncurryAdversary (A : Adversary I (AuthRole → K) Unit (AuthRole × W) T β) :
+    Adversary (I × AuthRole) K Unit W T β :=
+  fun pub => ProbOracleComp.simulate uncurryQuery (A pub)
+
+private theorem isCostBounded_mul {ι : Type*} {spec : OracleSpec ι} {α : Type*}
+    {cost : ι → ℕ} {program : OracleComp spec α} {n : ℕ}
+    (h : OracleComp.IsCostBounded cost program n) (k : ℕ) :
+    OracleComp.IsCostBounded (fun q => k * cost q) program (k * n) := by
+  induction h with
+  | pure a n => exact .pure a (k * n)
+  | liftBind q cont n _ ih => exact Nat.mul_add k n (cost q) ▸ .liftBind q cont (k * n) ih
+
+omit [DecidableEq I] [DecidableEq W] [DecidableEq T] in
+/-- `uncurryAdversary` makes at most three times as many queries as `A`. -/
+theorem isQueryBounded_uncurryAdversary {A : Adversary I (AuthRole → K) Unit (AuthRole × W) T β}
+    {n : ℕ} (hA : ∀ pub, (A pub).IsQueryBounded n) (pub : Unit) :
+    (uncurryAdversary A pub).IsQueryBounded (3 * n) := by
+  refine ProbOracleComp.isCostBounded_simulate (cost := fun _ => 3) (fun q => ?_) ?_
+  · rcases q with ⟨i, ⟨r, w⟩⟩ | ⟨i, ⟨r, w⟩, t⟩ | i
+    · exact (ProbOracleComp.IsQueryBounded.query _).mono (by omega)
+    · exact (ProbOracleComp.IsQueryBounded.query _).mono (by omega)
+    · refine ((ProbOracleComp.IsQueryBounded.query _).bind fun _ =>
+        (ProbOracleComp.IsQueryBounded.query _).bind fun _ =>
+          (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0).mono (by omega)
+  · exact (isCostBounded_mul (hA pub) 3).of_le fun q => by cases q <;> simp
+
+private def uncurryIssued (x : Issued I (AuthRole × W) T) : Issued (I × AuthRole) W T :=
+  ⟨(x.key, x.value.1), x.value.2, x.tag⟩
+
+omit [DecidableEq I] [DecidableEq W] [DecidableEq T] in
+private theorem uncurryIssued_injective :
+    Function.Injective (uncurryIssued (I := I) (W := W) (T := T)) := by
+  rintro ⟨i, ⟨r, w⟩, t⟩ ⟨j, ⟨r', w'⟩, t'⟩ h
+  simp only [uncurryIssued, Issued.mk.injEq, Prod.mk.injEq] at h
+  obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := h
+  rfl
+
+private def uncurryState (a : State I (AuthRole → K) (AuthRole × W) T) :
+    State (I × AuthRole) K W T where
+  keys := Function.uncurry a.keys
+  log := a.log.map uncurryIssued
+  corrupted := a.corrupted.flatMap fun i =>
+    [(i, .refundContext), (i, .receipt), (i, .spendContext)]
+  forgeries := a.forgeries.map fun f => ⟨uncurryIssued f.record, f.before.map uncurryIssued⟩
+
+private theorem uncurryState_verified (a : State I (AuthRole → K) (AuthRole × W) T)
+    (x : Issued I (AuthRole × W) T) (ok : Bool) :
+    uncurryState (a.verified x ok) = (uncurryState a).verified (uncurryIssued x) ok := by
+  have hcor : (uncurryIssued x).key ∈ (uncurryState a).corrupted ↔ x.key ∈ a.corrupted := by
+    rcases x with ⟨i, ⟨r, w⟩, t⟩
+    cases r <;> simp [uncurryState, uncurryIssued]
+  have hfresh : (uncurryState a).Fresh (uncurryIssued x) ↔ a.Fresh x := by
+    rw [State.Fresh, State.Fresh, hcor]
+    simp only [uncurryState, List.mem_map_of_injective uncurryIssued_injective]
+  simp only [State.verified, hfresh]
+  split_ifs
+  · simp [uncurryState]
+  · rfl
+
+/-- **Keying a MAC by role is a multi-key MAC.** Strong unforgeability of `mac.perRole` over key
+indices `I` equals strong unforgeability of `mac` over key indices `I × AuthRole`, with at most a
+factor-of-three query overhead from corrupting the three role keys of an index together. -/
+theorem perRole_sufAdv (mac : Mac K W T) (keyGen : ProbComp (I → AuthRole → K))
+    (A : Adversary I (AuthRole → K) Unit (AuthRole × W) T β) :
+    mac.perRole.sufAdv keyGen A =
+      mac.sufAdv (Function.uncurry <$> keyGen) (uncurryAdversary A) := by
+  unfold sufAdv AuthScheme.ufAdv AuthScheme.ufExp exp
+  have hop : ProbComp.eval ((game (mac.perRole.auth keyGen) fun _ a => a.forged).run A) =
+      ProbComp.eval (((game (mac.auth (Function.uncurry <$> keyGen)) fun _ a => a.forged).comap
+        (uncurryQuery (K := K))).run A) := by
+    refine OracleGame.eval_run_eq_of_represent _ _ uncurryState ?_ ?_ ?_ A
+    · simp only [game, OracleGame.init_comap, Mac.auth, ProbComp.eval_map, PMF.map_comp]
+      rfl
+    · intro q a
+      rw [OracleGame.oracleLaw_comap]
+      rcases q with ⟨i, ⟨r, w⟩⟩ | ⟨i, ⟨r, w⟩, t⟩ | i
+      · simp only [OracleGame.oracleLaw, game, oracle, uncurryQuery, ProbOracleComp.runWith_query,
+          issueOracle, Mac.auth, Mac.perRole, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind,
+          PMF.pure_map, Prod.map_apply, id_eq]
+        congr 1; funext t
+        simp [uncurryState, uncurryIssued, State.issued]
+      · simp only [OracleGame.oracleLaw, game, oracle, uncurryQuery, ProbOracleComp.runWith_query,
+          verifyOracle, Mac.auth, Mac.perRole, ProbComp.eval_bind, ProbComp.eval_pure,
+          PMF.pure_bind, PMF.pure_map, Prod.map_apply, id_eq, uncurryState_verified]
+        rfl
+      · simp only [OracleGame.oracleLaw, game, oracle, uncurryQuery, ProbOracleComp.runWith_bind,
+          ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, corruptOracle,
+          ProbComp.eval_pure, PMF.pure_bind, PMF.pure_map, Prod.map_apply, id_eq,
+          State.keys_corrupt]
+        have hfn : (fun r : AuthRole => match r with
+            | .spendContext => a.keys i .spendContext
+            | .receipt => a.keys i .receipt
+            | .refundContext => a.keys i .refundContext) = a.keys i := by
+          funext r; cases r <;> rfl
+        simp only [uncurryState, Function.uncurry_apply_pair, State.corrupt, List.flatMap_cons,
+          List.cons_append, List.nil_append, hfn]
+    · intro _ a
+      simp [game, State.forged, uncurryState]
+  rw [hop, OracleGame.eval_run_comap]
+  rfl
+
+end Mac
+
+section MacDeployments
+
+variable [DecidableEq I] [DecidableEq T]
+
+/-- The MAC deployment with the role-labelled encoding: the tag of a value is the MAC of
+`taggedEnc` of the value. -/
+def macTagged (mac : Mac K OctetString T) (keyGen : ProbComp (I → K)) :
+    AuthScheme I K Unit WireMsg T :=
+  (mac.auth keyGen).comap taggedEnc
+
+/-- **The role-labelled MAC deployment is exactly as unforgeable as the MAC.** The advantage of
+an adversary `A` against the deployment is the strong unforgeability advantage against the MAC
+of the adversary that encodes the queries of `A`. Both role separation and unforgeability
+within a role follow, by `AuthScheme.roleSepAdv_le_ufAdv` and `AuthScheme.ufRoleAdv_le_ufAdv`. -/
+theorem macTagged_ufAdv (mac : Mac K OctetString T) (keyGen : ProbComp (I → K))
+    (A : Adversary I K Unit WireMsg T β) :
+    (macTagged mac keyGen).ufAdv A = mac.sufAdv keyGen (A.comap taggedEnc) :=
+  AuthScheme.ufAdv_comap _ taggedEnc_injective A
+
+/-- The MAC deployment the draft describes: one key for the three roles, and the tag of a value
+is the MAC of `draftEnc` of the value. -/
+def macDraft (mac : Mac K OctetString T) (keyGen : ProbComp (I → K)) :
+    AuthScheme I K Unit WireMsg T :=
+  (mac.auth keyGen).comap draftEnc
+
+/-- **The MAC deployment of the draft confuses roles, whatever the MAC.** For every complete
+MAC, the adversary that obtains the tag of the spend context `collidingSpend` and presents it
+for the refund context `collidingRefund` wins the role-separation game with probability one.
+The MAC is not broken: both values have the same encoding. -/
+theorem macDraft_roleSepAdv {mac : Mac K OctetString T} (hmac : mac.Complete)
+    (keyGen : ProbComp (I → K)) (i : I) :
+    (macDraft mac keyGen).roleSepAdv WireMsg.role
+      (transplant i collidingSpend collidingRefund) = 1 :=
+  roleSepAdv_comap_draftEnc (hmac.auth keyGen) i
+
+/-- A deployment with role-separation advantage one is forged with probability one. -/
+theorem macDraft_ufAdv {mac : Mac K OctetString T} (hmac : mac.Complete)
+    (keyGen : ProbComp (I → K)) (i : I) :
+    (macDraft mac keyGen).ufAdv (transplant i collidingSpend collidingRefund) = 1 :=
+  le_antisymm (Probability.PMF.toReal_apply_le_one _ _)
+    ((macDraft_roleSepAdv hmac keyGen i).symm.le.trans
+      (AuthScheme.roleSepAdv_le_ufAdv _ _ _))
+
+/-- The MAC deployment with a key for each role: the tag of a value is the MAC of `draftEnc` of
+the value under the key of the value's role. -/
+def macPerRole (mac : Mac K OctetString T) (keyGen : ProbComp (I → AuthRole → K)) :
+    AuthScheme I (AuthRole → K) Unit WireMsg T :=
+  (mac.perRole.auth keyGen).comap fun x => (x.role, draftEnc x)
+
+/-- **With a key for each role, the encoding of the draft suffices.** The advantage of an
+adversary against the deployment with per-role keys is the strong unforgeability advantage
+against the MAC keyed by role. The encoding of the draft is injective within a role
+(`draftEnc_injective_of_role`), and the key separates the roles. -/
+theorem macPerRole_ufAdv (mac : Mac K OctetString T) (keyGen : ProbComp (I → AuthRole → K))
+    (A : Adversary I (AuthRole → K) Unit WireMsg T β) :
+    (macPerRole mac keyGen).ufAdv A =
+      mac.perRole.sufAdv keyGen (A.comap fun x => (x.role, draftEnc x)) :=
+  AuthScheme.ufAdv_comap _ role_draftEnc_injective A
+
+/-- The per-role MAC deployment reduces directly to the multi-key strong unforgeability of `mac`
+indexed by `I × AuthRole`. -/
+theorem macPerRole_ufAdv_eq_sufAdv (mac : Mac K OctetString T)
+    (keyGen : ProbComp (I → AuthRole → K))
+    (A : Adversary I (AuthRole → K) Unit WireMsg T β) :
+    (macPerRole mac keyGen).ufAdv A =
+      mac.sufAdv (Function.uncurry <$> keyGen)
+        (Mac.uncurryAdversary (A.comap fun x => (x.role, draftEnc x))) := by
+  rw [macPerRole_ufAdv, Mac.perRole_sufAdv]
+
+end MacDeployments
+
+/-! ### Signatures -/
+
+variable {SK VK : Type}
+
+/-- A signature scheme for messages of type `W`: a signing algorithm, which may be randomized,
+and a deterministic verification algorithm under the public key. -/
+structure Sig (SK VK W T : Type) where
+  /-- Sign a message. -/
+  sign : SK → W → ProbComp T
+  /-- Decide whether a signature is valid for a message. -/
+  verify : VK → W → T → Bool
+
+namespace Sig
+
+/-- A signature scheme is complete for a key generator when, for every key pair the generator
+can produce, every signature verifies. -/
+def Complete (sig : Sig SK VK W T) (keyGen : ProbComp (I → SK × VK)) : Prop :=
+  ∀ keys ∈ (ProbComp.eval keyGen).support, ∀ i w,
+    ∀ t ∈ (ProbComp.eval (sig.sign (keys i).1 w)).support, sig.verify (keys i).2 w t = true
+
+/-- The authenticator a signature scheme gives, for key pairs sampled by `keyGen`: sign to
+issue, verify to verify. The public parameters are the verification keys. It ignores the
+records. -/
+def auth (sig : Sig SK VK W T) (keyGen : ProbComp (I → SK × VK)) :
+    AuthScheme I (SK × VK) (I → VK) W T where
+  keyGen := (fun keys => (fun i => (keys i).2, keys)) <$> keyGen
+  issue k _ _ w := sig.sign k.1 w
+  verify k _ _ w t := pure (sig.verify k.2 w t)
+
+/-- The authenticator of a complete signature scheme is complete. -/
+theorem Complete.auth {sig : Sig SK VK W T} {keyGen : ProbComp (I → SK × VK)}
+    (h : sig.Complete keyGen) : (sig.auth keyGen).Complete where
+  verify_of_issue pk hpk _ i w t ht _ _ ok hok := by
+    have hok : ok = sig.verify (pk.2 i).2 w t := by simpa [Sig.auth] using hok
+    obtain ⟨keys, hkeys, rfl⟩ : ∃ keys ∈ (ProbComp.eval keyGen).support,
+        ((fun i => (keys i).2, keys) : (I → VK) × (I → SK × VK)) = pk := by
+      simpa [Sig.auth] using hpk
+    rw [hok]
+    exact h keys hkeys i w t ht
+
+variable [DecidableEq I] [DecidableEq W] [DecidableEq T]
+
+/-- **Strong unforgeability of a signature scheme**, with many keys and corruption: the
+adversary, given the verification keys, has a message accepted, under a key that is not
+corrupted, with a signature that the signing oracle did not return for that message under that
+key. A new signature on a signed message counts. -/
+noncomputable def sufAdv (sig : Sig SK VK W T) (keyGen : ProbComp (I → SK × VK))
+    (A : Adversary I (SK × VK) (I → VK) W T β) : ℝ :=
+  (sig.auth keyGen).ufAdv A
+
+/-- The scheme whose signatures carry one extra bit that verification ignores. Signing appends
+`false`. A signature on a message can be turned into a second one by flipping the bit, but no
+signature on a new message is any easier to find. -/
+def pad (sig : Sig SK VK W T) : Sig SK VK W (T × Bool) where
+  sign sk w := (fun t => (t, false)) <$> sig.sign sk w
+  verify vk w t := sig.verify vk w t.1
+
+omit [DecidableEq I] [DecidableEq W] [DecidableEq T] in
+/-- Padding keeps completeness. -/
+theorem Complete.pad {sig : Sig SK VK W T} {keyGen : ProbComp (I → SK × VK)}
+    (h : sig.Complete keyGen) : sig.pad.Complete keyGen := by
+  intro keys hkeys i w t ht
+  obtain ⟨t₀, ht₀, rfl⟩ : ∃ t₀ ∈ (ProbComp.eval (sig.sign (keys i).1 w)).support,
+      (t₀, false) = t := by
+    simpa [Sig.pad] using ht
+  exact h keys hkeys i w t₀ ht₀
+
+/-- Whether a forgery is on a message that was never signed before under the same key (ignoring
+the signature). -/
+def isNewMessage {T' : Type} (f : Forgery I W T') : Bool :=
+  !f.before.any fun y => decide (y.key = f.record.key) && decide (y.value = f.record.value)
+
+/-- **Existential unforgeability of a signature scheme**, with many keys and corruption: the
+adversary, given the verification keys, has a message accepted under an uncorrupted key when no
+signature had been issued for that message under that key. A new signature on an already-signed
+message does not count. -/
+noncomputable def eufAdv (sig : Sig SK VK W T) (keyGen : ProbComp (I → SK × VK))
+    (A : Adversary I (SK × VK) (I → VK) W T β) : ℝ :=
+  Pr[exp (sig.auth keyGen) (fun _ a => a.forgeries.any isNewMessage) A]
+
+/-- Existential unforgeability is implied by strong unforgeability. -/
+theorem eufAdv_le_sufAdv (sig : Sig SK VK W T) (keyGen : ProbComp (I → SK × VK))
+    (A : Adversary I (SK × VK) (I → VK) W T β) :
+    sig.eufAdv keyGen A ≤ sig.sufAdv keyGen A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, -⟩ := List.any_eq_true.mp hz
+  simp [State.forged, List.ne_nil_of_mem hf]
+
+/-- Forward a query against `sig.pad` to `sig` by appending `false` to issued signatures and
+dropping the extra bit on verification. -/
+def unpadQuery : (q : Query I W (T × Bool)) →
+    ProbOracleComp (Spec I (SK × VK) W T) (q.Resp (SK × VK))
+  | .issue i w => do
+    let t ← ProbOracleComp.query (spec := Spec I (SK × VK) W T) (.issue i w)
+    pure (t, false)
+  | .verify i w t => ProbOracleComp.query (spec := Spec I (SK × VK) W T) (.verify i w t.1)
+  | .corrupt i => ProbOracleComp.query (spec := Spec I (SK × VK) W T) (.corrupt i)
+
+/-- The adversary against `sig` that runs an adversary `A` against `sig.pad` and strips the
+ignored bit. It makes the same number of queries as `A`. -/
+def unpadAdversary (A : Adversary I (SK × VK) (I → VK) W (T × Bool) β) :
+    Adversary I (SK × VK) (I → VK) W T β :=
+  fun pub => ProbOracleComp.simulate unpadQuery (A pub)
+
+omit [DecidableEq I] [DecidableEq W] [DecidableEq T] in
+/-- Stripping the ignored bit preserves the query budget. -/
+theorem isQueryBounded_unpadAdversary {A : Adversary I (SK × VK) (I → VK) W (T × Bool) β}
+    {n : ℕ} (hA : ∀ pub, (A pub).IsQueryBounded n) (pub : I → VK) :
+    (unpadAdversary A pub).IsQueryBounded n :=
+  OracleGame.isQueryBounded_simulate (fun q => by
+    cases q with
+    | issue i w => exact (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0
+    | verify i w t => exact ProbOracleComp.IsQueryBounded.query _
+    | corrupt i => exact ProbOracleComp.IsQueryBounded.query _) hA pub
+
+private def unpadIssued (x : Issued I W (T × Bool)) : Issued I W T := ⟨x.key, x.value, x.tag.1⟩
+
+private def unpadForgery (f : Forgery I W (T × Bool)) : Forgery I W T :=
+  ⟨unpadIssued f.record, f.before.map unpadIssued⟩
+
+private def unpadState (a : State I (SK × VK) W (T × Bool)) : State I (SK × VK) W T where
+  keys := a.keys
+  log := a.log.map unpadIssued
+  corrupted := a.corrupted
+  forgeries := (a.forgeries.filter fun f =>
+    decide (unpadIssued f.record ∉ f.before.map unpadIssued)).map unpadForgery
+
+private theorem unpadState_verified (a : State I (SK × VK) W (T × Bool))
+    (x : Issued I W (T × Bool)) (ok : Bool) :
+    unpadState (a.verified x ok) = (unpadState a).verified (unpadIssued x) ok := by
+  cases ok with
+  | false => simp
+  | true =>
+    have hku : (unpadIssued x).key = x.key := rfl
+    by_cases hk : x.key ∈ a.corrupted
+    · simp only [State.verified, State.Fresh, unpadState, hku, hk, not_true_eq_false, false_and,
+        and_false, ↓reduceIte]
+    · by_cases hu : unpadIssued x ∈ a.log.map unpadIssued
+      · by_cases hx : x ∈ a.log
+        · simp only [State.verified, State.Fresh, unpadState, hku, hk, hx, hu, not_true_eq_false,
+            not_false_eq_true, and_false, ↓reduceIte]
+        · simp only [State.verified, State.Fresh, unpadState, hku, hk, hx, hu, not_false_eq_true,
+            not_true_eq_false, and_self, and_false, ↓reduceIte, List.filter_append,
+            List.filter_cons, List.filter_nil, decide_false, Bool.false_eq_true, List.append_nil]
+      · have hx : x ∉ a.log := fun h => hu (List.mem_map_of_mem h)
+        simp only [State.verified, State.Fresh, unpadState, hku, hk, hx, hu, not_false_eq_true,
+          and_self, ↓reduceIte, List.filter_append, List.filter_cons, List.filter_nil, decide_true,
+          List.map_append, List.map_cons, List.map_nil, unpadForgery]
+
+omit [DecidableEq T] in
+private theorem isNewMessage_unpadForgery (f : Forgery I W (T × Bool)) :
+    isNewMessage (unpadForgery f) = isNewMessage f := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [isNewMessage, Bool.not_eq_true', List.any_eq_false, Bool.and_eq_true,
+    decide_eq_true_eq, not_and]
+  simp [unpadForgery, unpadIssued]
+
+/-- **Padding does not affect existential unforgeability.** Every adversary against `sig.pad` has
+the exact same existential unforgeability advantage as `unpadAdversary A` against `sig`, with the
+same query budget. Together with `sig_malleable_ufAdv`, this separates existential from strong
+unforgeability for authenticators. -/
+theorem pad_eufAdv (sig : Sig SK VK W T) (keyGen : ProbComp (I → SK × VK))
+    (A : Adversary I (SK × VK) (I → VK) W (T × Bool) β) :
+    sig.pad.eufAdv keyGen A = sig.eufAdv keyGen (unpadAdversary A) := by
+  unfold eufAdv exp
+  have hop : ProbComp.eval ((game (sig.pad.auth keyGen)
+        fun _ a => a.forgeries.any isNewMessage).run A) =
+      ProbComp.eval (((game (sig.auth keyGen)
+        fun _ a => a.forgeries.any isNewMessage).comap (unpadQuery (SK := SK) (VK := VK))).run
+        A) := by
+    refine OracleGame.eval_run_eq_of_represent _ _ unpadState ?_ ?_ ?_ A
+    · simp only [game, OracleGame.init_comap, Sig.auth, ProbComp.eval_map, PMF.map_comp]
+      rfl
+    · intro q a
+      rw [OracleGame.oracleLaw_comap]
+      cases q with
+      | issue i w =>
+        simp only [OracleGame.oracleLaw, game, oracle, unpadQuery, ProbOracleComp.runWith_bind,
+          ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, issueOracle, Sig.auth,
+          Sig.pad, ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map,
+          PMF.map_bind, PMF.pure_bind, PMF.pure_map, PMF.bind_bind, Function.comp_def,
+          Prod.map_apply, id_eq]
+        congr 1; funext t
+        simp [unpadState, unpadIssued, State.issued]
+      | verify i w t =>
+        simp only [OracleGame.oracleLaw, game, oracle, unpadQuery, ProbOracleComp.runWith_query,
+          verifyOracle, Sig.auth, Sig.pad, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind,
+          PMF.pure_map, Prod.map_apply, id_eq, unpadState_verified]
+        rfl
+      | corrupt i =>
+        simp only [OracleGame.oracleLaw, game, oracle, unpadQuery, ProbOracleComp.runWith_query,
+          corruptOracle, ProbComp.eval_pure, PMF.pure_map, Prod.map_apply, id_eq]
+        rfl
+    · intro _ a
+      apply Bool.eq_iff_iff.mpr
+      simp only [game, OracleGame.finish_comap, unpadState, List.any_eq_true, List.mem_map,
+        List.mem_filter, decide_eq_true_eq]
+      constructor
+      · rintro ⟨f, hf, hnew⟩
+        refine ⟨unpadForgery f, ⟨f, ⟨hf, ?_⟩, rfl⟩, ?_⟩
+        · rintro ⟨y, hy, hyx⟩
+          simp only [isNewMessage, Bool.not_eq_true', List.any_eq_false, Bool.and_eq_true,
+            decide_eq_true_eq, not_and] at hnew
+          simp only [unpadIssued, Issued.mk.injEq] at hyx
+          exact hnew y hy hyx.1 hyx.2.1
+        · rwa [isNewMessage_unpadForgery]
+      · rintro ⟨_, ⟨f, ⟨hf, -⟩, rfl⟩, hnew⟩
+        exact ⟨f, hf, by rwa [← isNewMessage_unpadForgery]⟩
+  rw [hop, OracleGame.eval_run_comap]
+  rfl
+
+end Sig
+
+section SigDeployments
+
+variable [DecidableEq I] [DecidableEq T]
+
+/-- The signature deployment: the tag of a value is a signature on `taggedEnc` of the value,
+by the party that issues it. -/
+def sigTagged (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK)) :
+    AuthScheme I (SK × VK) (I → VK) WireMsg T :=
+  (sig.auth keyGen).comap taggedEnc
+
+/-- **The signature deployment is exactly as unforgeable as the signature scheme is strongly
+unforgeable.** The advantage of an adversary `A` against the deployment is the strong
+unforgeability advantage against the signature scheme of the adversary that encodes the queries
+of `A`. -/
+theorem sig_suf_ufAdv (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK))
+    (A : Adversary I (SK × VK) (I → VK) WireMsg T β) :
+    (sigTagged sig keyGen).ufAdv A = sig.sufAdv keyGen (A.comap taggedEnc) :=
+  AuthScheme.ufAdv_comap _ taggedEnc_injective A
+
+variable [DecidableEq W]
+
+/-- The adversary that asks for a signature on the value `w` under the index `i`, flips the
+last bit of the signature, and has the value verified against the result. -/
+def maul (i : I) (w : W) : Adversary I (SK × VK) (I → VK) W (T × Bool) Unit := fun _ => do
+  let t ← ProbOracleComp.query (spec := Spec I (SK × VK) W (T × Bool)) (.issue i w)
+  let _ ← ProbOracleComp.query (spec := Spec I (SK × VK) W (T × Bool)) (.verify i w (t.1, !t.2))
+  pure ()
+
+/-- **Strong unforgeability is necessary.** Over the padded scheme, whose signatures can be
+changed without changing what they sign, the adversary `maul` forges with probability one: the
+flipped signature verifies and was never issued. Existential unforgeability of the signature
+scheme, which padding does not affect, is therefore not enough for an authenticator. -/
+theorem sig_malleable_ufAdv {sig : Sig SK VK W T} {keyGen : ProbComp (I → SK × VK)}
+    (hsig : sig.Complete keyGen) (i : I) (w : W) :
+    (sig.pad.auth keyGen).ufAdv (maul i w) = 1 := by
+  refine pr_exp_eq_one fun z hz => ?_
+  obtain ⟨pk, hpk, hrun⟩ := mem_support_law.mp hz
+  simp only [maul, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+    ProbOracleComp.runWith_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hrun
+  obtain ⟨⟨t, a₁⟩, h₁, ⟨ok, a₂⟩, h₂, rfl⟩ := hrun
+  obtain ⟨ht, ha₁⟩ := mem_support_step_issue.mp h₁
+  obtain ⟨hok, ha₂⟩ := mem_support_step_verify.mp h₂
+  dsimp only [Issues, Verdict] at ht ha₁ hok ha₂ ⊢
+  subst ha₁ ha₂
+  obtain ⟨keys, hkeys, rfl⟩ : ∃ keys ∈ (ProbComp.eval keyGen).support,
+      ((fun i => (keys i).2, keys) : (I → VK) × (I → SK × VK)) = pk := by
+    simpa [Sig.auth] using hpk
+  obtain ⟨t₀, ht₀, rfl⟩ : ∃ t₀ ∈ (ProbComp.eval (sig.sign (keys i).1 w)).support,
+      (t₀, false) = t := by
+    simpa [Sig.auth, Sig.pad] using ht
+  have hok : ok = true := by
+    have hok : ok = sig.verify (keys i).2 w t₀ := by simpa [Sig.auth, Sig.pad] using hok
+    rw [hok]
+    exact hsig keys hkeys i w t₀ ht₀
+  have hfresh : ((State.init keys : State I (SK × VK) W (T × Bool)).issued
+      ⟨i, w, (t₀, false)⟩).Fresh ⟨i, w, (t₀, true)⟩ := by
+    simp [State.Fresh]
+  rw [hok]
+  simp [State.forged, State.forgeries_verified_of_fresh hfresh]
+
+/-- A role-labelled encoding does not stop signature malleability: `sigTagged` over a padded
+signature scheme is still forged with probability one by `maul`. -/
+theorem sigTagged_malleable_ufAdv {sig : Sig SK VK OctetString T}
+    {keyGen : ProbComp (I → SK × VK)} (hsig : sig.Complete keyGen) (i : I) (w : WireMsg) :
+    (sigTagged sig.pad keyGen).ufAdv (maul i w) = 1 := by
+  rw [sig_suf_ufAdv]
+  have hmaul : (maul (SK := SK) (VK := VK) (T := T) i w).comap taggedEnc =
+      maul i (taggedEnc w) := by
+    funext _
+    simp [Adversary.comap, maul, encodeQuery]
+  rw [hmaul]
+  exact sig_malleable_ufAdv hsig i (taggedEnc w)
+
+end SigDeployments
+
+/-! ### Out-of-band lookup -/
+
+section Lookup
+
+variable {V : Type} [DecidableEq I] [DecidableEq V]
+
+/-- The out-of-band deployment: the issuer keeps what it issued and returns an identifier for
+it, here the number of records so far, and the verifier asks the issuer whether the identifier
+belongs to the value. There are no keys. Since the value kept includes its role, this is one
+table for each role. -/
+def lookup (I V : Type) [DecidableEq I] [DecidableEq V] : AuthScheme I Unit Unit V ℕ where
+  keyGen := pure ((), fun _ => ())
+  issue _ log _ _ := pure log.length
+  verify _ log i v t := pure (decide (⟨i, v, t⟩ ∈ log))
+
+/-- A lookup accepts the identifiers it issued. -/
+theorem lookup_complete : (lookup I V).Complete where
+  verify_of_issue _ _ _ i v t _ log' hlog' ok hok := by
+    have hok : ok = decide ((⟨i, v, t⟩ : Issued I V ℕ) ∈ log') := by simpa [lookup] using hok
+    rw [hok]
+    simpa using hlog'
+
+/-- **A lookup in per-role records cannot be forged.** The verifier accepts a value only if the
+issuer recorded it, so no adversary, however many queries it makes and whatever it corrupts,
+has a forgery accepted. -/
+theorem lookup_ufAdv (A : Adversary I Unit Unit V ℕ β) : (lookup I V).ufAdv A = 0 := by
+  refine pr_exp_eq_zero fun z hz => ?_
+  refine State.forged_eq_false_iff.mpr
+    (law_invariant (fun a => a.forgeries = []) (fun _ => rfl) (fun q a ha z hz => ?_) A z hz)
+  cases q with
+  | issue i v => rw [(mem_support_step_issue.mp hz).2]; exact ha
+  | verify i v t =>
+    obtain ⟨hok, hz⟩ := mem_support_step_verify.mp hz
+    have hok : z.1 = decide ((⟨i, v, t⟩ : Issued I V ℕ) ∈ a.log) := by
+      simpa [lookup, Verdict] using hok
+    rw [hz]
+    by_cases hmem : (⟨i, v, t⟩ : Issued I V ℕ) ∈ a.log
+    · rw [State.verified_of_not_fresh fun h => h.2 hmem]
+      exact ha
+    · rw [hok, decide_eq_false hmem, State.verified_false]
+      exact ha
+  | corrupt i => rw [mem_support_step_corrupt.mp hz]; exact ha
+
+/-- The out-of-band deployment in which the issuer keeps, in one table for the three roles, the
+octet strings that `draftEnc` gives. -/
+def lookupBytes (I : Type) [DecidableEq I] : AuthScheme I Unit Unit WireMsg ℕ :=
+  (lookup I OctetString).comap draftEnc
+
+/-- **A lookup in shared records of octet strings confuses roles.** With one table of
+`draftEnc` encodings for the three roles, the identifier issued for the spend context
+`collidingSpend` is accepted for the refund context `collidingRefund`, with probability one. -/
+theorem lookupBytes_roleSepAdv (i : I) :
+    (lookupBytes I).roleSepAdv WireMsg.role
+      (transplant i collidingSpend collidingRefund) = 1 :=
+  roleSepAdv_comap_draftEnc lookup_complete i
+
+section LookupComap
+
+variable [DecidableEq W]
+
+private theorem lookup_comap_forgeries_cross {enc : V → W} {role : V → AuthRole}
+    (hinj : ∀ {x y : V}, role x = role y → enc x = enc y → x = y)
+    (A : Adversary I Unit Unit V ℕ β) :
+    ∀ z ∈ (law ((lookup I W).comap enc) A).support,
+      ∀ f ∈ z.2.forgeries, Forgery.crossesRoles role f = true ∧
+        Forgery.rebinds role f = false := by
+  intro z hz
+  refine (law_invariant
+    (fun a => (∀ x ∈ a.log, x.tag < a.log.length) ∧ (a.log.map Issued.tag).Nodup ∧
+      ∀ f ∈ a.forgeries, Forgery.crossesRoles role f = true ∧ Forgery.rebinds role f = false)
+    (fun _ => ⟨fun _ hx => absurd hx List.not_mem_nil, by simp,
+      fun _ hf => absurd hf List.not_mem_nil⟩)
+    (fun q a ⟨hlt, hnd, ha⟩ z' hz' => ?_) A z hz).2.2
+  cases q with
+  | issue i v =>
+    obtain ⟨ht, hz'⟩ := mem_support_step_issue.mp hz'
+    have ht : z'.1 = a.log.length := by
+      simpa [lookup, AuthScheme.comap, Issues] using ht
+    rw [hz', ht]
+    refine ⟨?_, ?_, ha⟩
+    · intro x hx
+      simp only [State.log_issued, List.length_append, List.length_singleton]
+      rcases List.mem_append.mp hx with hx | hx
+      · exact Nat.lt_succ_of_lt (hlt x hx)
+      · rw [List.mem_singleton.mp hx]; exact Nat.lt_succ_self _
+    · simp only [State.log_issued, List.map_append, List.map_singleton]
+      refine List.Nodup.append hnd (List.nodup_singleton _) fun n hn hn' => ?_
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hn
+      have := hlt x hx
+      rw [List.mem_singleton.mp hn'] at this
+      exact Nat.lt_irrefl _ this
+  | corrupt i =>
+    rw [mem_support_step_corrupt.mp hz']
+    exact ⟨hlt, hnd, ha⟩
+  | verify i v t =>
+    obtain ⟨hok, hz'⟩ := mem_support_step_verify.mp hz'
+    have hok : z'.1 = decide ((⟨i, enc v, t⟩ : Issued I W ℕ) ∈ a.log.map (Issued.map enc)) := by
+      simpa [lookup, AuthScheme.comap, Verdict] using hok
+    rw [hz']
+    refine ⟨by simpa using hlt, by simpa using hnd, ?_⟩
+    rw [State.verified]
+    split_ifs with hc
+    · obtain ⟨hz1, -, hnot⟩ := hc
+      have hmem : (⟨i, enc v, t⟩ : Issued I W ℕ) ∈ a.log.map (Issued.map enc) :=
+        of_decide_eq_true (hok.symm.trans hz1)
+      obtain ⟨y, hy, hyx⟩ := List.mem_map.mp hmem
+      simp only [Issued.map, Issued.mk.injEq] at hyx
+      obtain ⟨hyk, hyenc, hyt⟩ := hyx
+      have hne : y.value ≠ v := by
+        intro hv
+        apply hnot
+        have hyeq : y = ⟨i, v, t⟩ := by cases y; simp_all
+        exact hyeq ▸ hy
+      have hrole : role y.value ≠ role v := fun hr => hne (hinj hr hyenc)
+      intro f hf
+      rcases List.mem_append.mp hf with hf | hf
+      · exact ha f hf
+      · obtain rfl := List.mem_singleton.mp hf
+        refine ⟨List.any_eq_true.mpr ⟨y, hy, by simp [hyk, hyt, hrole]⟩, ?_⟩
+        rw [Forgery.rebinds, Forgery.reuses, List.any_eq_false]
+        intro y' hy'
+        simp only [Bool.and_eq_true, decide_eq_true_eq, not_and]
+        rintro ⟨_, hy't⟩ hy'r
+        have hyy' : y = y' := List.inj_on_of_nodup_map hnd hy hy' (hyt.trans hy't.symm)
+        exact hrole (hyy' ▸ hy'r)
+    · exact ha
+
+/-- A lookup table indexed through an encoding that is injective on each role cannot be forged
+within a role: every accepted forgery moves an identifier from one role to another. -/
+theorem lookup_comap_ufRoleAdv {enc : V → W} {role : V → AuthRole}
+    (hinj : ∀ {x y : V}, role x = role y → enc x = enc y → x = y)
+    (A : Adversary I Unit Unit V ℕ β) :
+    ((lookup I W).comap enc).ufRoleAdv role A = 0 := by
+  refine pr_exp_eq_zero fun z hz => ?_
+  rw [List.any_eq_false]
+  intro f hf
+  simp [(lookup_comap_forgeries_cross hinj A z hz f hf).1]
+
+/-- A lookup table indexed through an encoding that is injective on each role is perfectly binding
+within each role: each issued identifier is unique and determines its value once the role is
+fixed. -/
+theorem lookup_comap_bindAdv {enc : V → W} {role : V → AuthRole}
+    (hinj : ∀ {x y : V}, role x = role y → enc x = enc y → x = y)
+    (A : Adversary I Unit Unit V ℕ β) :
+    ((lookup I W).comap enc).bindAdv role A = 0 := by
+  refine pr_exp_eq_zero fun z hz => ?_
+  rw [List.any_eq_false]
+  intro f hf
+  simp [(lookup_comap_forgeries_cross hinj A z hz f hf).2]
+
+end LookupComap
+
+/-- The shared-table lookup deployment under `draftEnc` is unforgeable within every role. Together
+with `lookupBytes_roleSepAdv`, this shows its only failure is role separation. -/
+theorem lookupBytes_ufRoleAdv (A : Adversary I Unit Unit WireMsg ℕ β) :
+    (lookupBytes I).ufRoleAdv WireMsg.role A = 0 :=
+  lookup_comap_ufRoleAdv draftEnc_injective_of_role A
+
+/-- The shared-table lookup deployment under `draftEnc` is binding within every role. -/
+theorem lookupBytes_bindAdv (A : Adversary I Unit Unit WireMsg ℕ β) :
+    (lookupBytes I).bindAdv WireMsg.role A = 0 :=
+  lookup_comap_bindAdv draftEnc_injective_of_role A
+
+end Lookup
+
+end MoleSpec.Deploy

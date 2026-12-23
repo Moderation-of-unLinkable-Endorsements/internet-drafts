@@ -1,0 +1,520 @@
+module
+
+public import MoleSpec.Auth.Defs
+import CslibFrontier.Probability.PMF.Event
+
+/-!
+# Unforgeability of an authenticator
+
+The security of an authenticator is one game. A challenger samples the keys and answers three
+kinds of query: issue a tag for a value under a key index, verify a value against a tag, and
+corrupt a key index, which reveals its key. The challenger records every value it issues. When
+it accepts, under a key that is not corrupted, a value with a tag that it had not issued for
+that value under that key, it records a *forgery*, together with the records issued before it.
+
+The game has no final forgery output: a forgery is counted when it is verified. This is the form
+a protocol needs, where the two parties verify many values during a run and the first accepted
+forgery already breaks the protocol. Tags are part of the record, so the notion is *strong*
+unforgeability: a new tag for an old value is a forgery.
+
+Forgeries are of two kinds. Either the tag was issued, under the same key, for a value of a
+different role, so that the adversary only moved a tag from one role to another; or it was not.
+The first kind is a failure of *role separation* and the second of *unforgeability within a
+role*. A third question, *binding*, is whether a tag issued for one value of a role is accepted
+for another value of that role. The three are measured on the same run of the same game, so the
+split of the unforgeability advantage is a union bound and needs no reduction.
+
+## Main definitions
+
+* `MoleSpec.Auth.Query`, `MoleSpec.Auth.State`, `MoleSpec.Auth.game`: the queries, the
+  challenger's state, and the game.
+* `MoleSpec.Auth.exp`, `MoleSpec.Auth.law`: the experiment that runs an adversary and decides
+  the outcome by a predicate of the final state, and the law of the final state.
+* `MoleSpec.AuthScheme.ufAdv`: the probability of a forgery.
+* `MoleSpec.AuthScheme.ufRoleAdv`, `MoleSpec.AuthScheme.roleSepAdv`,
+  `MoleSpec.AuthScheme.bindAdv`: the probabilities of a forgery within a role, of a forgery
+  across roles, and of a forgery that breaks binding.
+
+## Main results
+
+* `MoleSpec.Auth.pr_exp_mono`, `MoleSpec.Auth.pr_exp_eq_zero`, `MoleSpec.Auth.pr_exp_eq_one`:
+  outcomes of the game are compared, excluded or forced by looking at the reachable final states.
+* `MoleSpec.Auth.law_invariant`: a property that initialization establishes and every query
+  preserves holds of every reachable final state.
+* `MoleSpec.AuthScheme.ufAdv_le_ufRoleAdv_add_roleSepAdv`: unforgeability is unforgeability
+  within a role together with role separation.
+* `MoleSpec.AuthScheme.ufRoleAdv_le_ufAdv`, `MoleSpec.AuthScheme.roleSepAdv_le_ufAdv`,
+  `MoleSpec.AuthScheme.bindAdv_le_ufAdv`: each of the three is implied by unforgeability.
+-/
+
+@[expose] public section
+
+namespace MoleSpec
+
+open Cslib Cslib.Crypto Cslib.Probability
+
+namespace Auth
+
+variable {I K P V T β : Type}
+
+/-! ### Queries and state -/
+
+/-- The queries of the unforgeability game. -/
+inductive Query (I V T : Type) where
+  /-- Issue a tag for the value `v` under the key of index `i`. -/
+  | issue (i : I) (v : V)
+  /-- Verify the value `v` against the tag `t` under the key of index `i`. -/
+  | verify (i : I) (v : V) (t : T)
+  /-- Corrupt the index `i`: reveal its key. -/
+  | corrupt (i : I)
+
+/-- The answer to a query: a tag, a verdict, or a key. -/
+@[reducible] def Query.Resp (K : Type) : Query I V T → Type
+  | .issue _ _ => T
+  | .verify _ _ _ => Bool
+  | .corrupt _ => K
+
+/-- The interface of the unforgeability game: the answer type of each query. -/
+abbrev Spec (I K V T : Type) : Query I V T → Type := Query.Resp K
+
+/-- A forgery: a record that was accepted without having been issued, and the records that had
+been issued when it was accepted. -/
+structure Forgery (I V T : Type) where
+  /-- The accepted key index, value and tag. -/
+  record : Issued I V T
+  /-- The records issued before the forgery was accepted. -/
+  before : List (Issued I V T)
+
+/-- The challenger's state in the unforgeability game. -/
+structure State (I K V T : Type) where
+  /-- The key of every index. -/
+  keys : I → K
+  /-- The records of the values issued so far, oldest first. -/
+  log : List (Issued I V T) := []
+  /-- The corrupted indices. -/
+  corrupted : List I := []
+  /-- The forgeries accepted so far, oldest first. -/
+  forgeries : List (Forgery I V T) := []
+
+namespace State
+
+/-- The state at the start of the game. -/
+def init (keys : I → K) : State I K V T := { keys := keys }
+
+@[simp] theorem keys_init (keys : I → K) : (init keys : State I K V T).keys = keys := rfl
+
+@[simp] theorem log_init (keys : I → K) : (init keys : State I K V T).log = [] := rfl
+
+@[simp] theorem corrupted_init (keys : I → K) : (init keys : State I K V T).corrupted = [] := rfl
+
+@[simp] theorem forgeries_init (keys : I → K) : (init keys : State I K V T).forgeries = [] := rfl
+
+/-- Whether a forgery has been accepted. -/
+def forged (a : State I K V T) : Bool := !a.forgeries.isEmpty
+
+@[simp] theorem forged_init (keys : I → K) : (init keys : State I K V T).forged = false := rfl
+
+theorem forged_eq_false_iff {a : State I K V T} : a.forged = false ↔ a.forgeries = [] := by
+  simp [forged]
+
+/-- Record an issued value. -/
+def issued (a : State I K V T) (x : Issued I V T) : State I K V T :=
+  { a with log := a.log ++ [x] }
+
+@[simp] theorem keys_issued (a : State I K V T) (x : Issued I V T) :
+    (a.issued x).keys = a.keys := rfl
+
+@[simp] theorem log_issued (a : State I K V T) (x : Issued I V T) :
+    (a.issued x).log = a.log ++ [x] := rfl
+
+@[simp] theorem corrupted_issued (a : State I K V T) (x : Issued I V T) :
+    (a.issued x).corrupted = a.corrupted := rfl
+
+@[simp] theorem forgeries_issued (a : State I K V T) (x : Issued I V T) :
+    (a.issued x).forgeries = a.forgeries := rfl
+
+@[simp] theorem forged_issued (a : State I K V T) (x : Issued I V T) :
+    (a.issued x).forged = a.forged := rfl
+
+/-- Record a corruption. -/
+def corrupt (a : State I K V T) (i : I) : State I K V T :=
+  { a with corrupted := i :: a.corrupted }
+
+@[simp] theorem keys_corrupt (a : State I K V T) (i : I) : (a.corrupt i).keys = a.keys := rfl
+
+@[simp] theorem log_corrupt (a : State I K V T) (i : I) : (a.corrupt i).log = a.log := rfl
+
+@[simp] theorem corrupted_corrupt (a : State I K V T) (i : I) :
+    (a.corrupt i).corrupted = i :: a.corrupted := rfl
+
+@[simp] theorem forgeries_corrupt (a : State I K V T) (i : I) :
+    (a.corrupt i).forgeries = a.forgeries := rfl
+
+@[simp] theorem forged_corrupt (a : State I K V T) (i : I) :
+    (a.corrupt i).forged = a.forged := rfl
+
+variable [DecidableEq I] [DecidableEq V] [DecidableEq T]
+
+/-- Whether accepting the record `x` now would be a forgery: its key is not corrupted and the
+record was not issued. -/
+def Fresh (a : State I K V T) (x : Issued I V T) : Prop := x.key ∉ a.corrupted ∧ x ∉ a.log
+
+instance (a : State I K V T) (x : Issued I V T) : Decidable (a.Fresh x) :=
+  inferInstanceAs (Decidable (_ ∧ _))
+
+/-- Record the verdict `ok` of verifying the record `x`: an accepted fresh record is a
+forgery. -/
+def verified (a : State I K V T) (x : Issued I V T) (ok : Bool) : State I K V T :=
+  if ok = true ∧ a.Fresh x then { a with forgeries := a.forgeries ++ [⟨x, a.log⟩] } else a
+
+@[simp] theorem keys_verified (a : State I K V T) (x : Issued I V T) (ok : Bool) :
+    (a.verified x ok).keys = a.keys := by
+  unfold verified; split_ifs <;> rfl
+
+@[simp] theorem log_verified (a : State I K V T) (x : Issued I V T) (ok : Bool) :
+    (a.verified x ok).log = a.log := by
+  unfold verified; split_ifs <;> rfl
+
+@[simp] theorem corrupted_verified (a : State I K V T) (x : Issued I V T) (ok : Bool) :
+    (a.verified x ok).corrupted = a.corrupted := by
+  unfold verified; split_ifs <;> rfl
+
+@[simp] theorem verified_false (a : State I K V T) (x : Issued I V T) :
+    a.verified x false = a := by
+  simp [verified]
+
+/-- Verifying a record that is not fresh records nothing. -/
+theorem verified_of_not_fresh {a : State I K V T} {x : Issued I V T} (h : ¬a.Fresh x)
+    (ok : Bool) : a.verified x ok = a := by
+  simp [verified, h]
+
+/-- Accepting a fresh record records a forgery. -/
+theorem forgeries_verified_of_fresh {a : State I K V T} {x : Issued I V T} (h : a.Fresh x) :
+    (a.verified x true).forgeries = a.forgeries ++ [⟨x, a.log⟩] := by
+  simp [verified, h]
+
+/-- A forgery, once accepted, stays. -/
+theorem forged_verified_of_forged {a : State I K V T} (h : a.forged = true)
+    (x : Issued I V T) (ok : Bool) : (a.verified x ok).forged = true := by
+  unfold verified
+  split_ifs
+  · simp [forged]
+  · exact h
+
+/-- **Verification without forgery.** If no forgery has been accepted after a verification,
+none had been before, and an accepted record under an uncorrupted key had been issued. -/
+theorem of_forged_verified_eq_false {a : State I K V T} {x : Issued I V T} {ok : Bool}
+    (h : (a.verified x ok).forged = false) :
+    a.forged = false ∧ (ok = true → x.key ∉ a.corrupted → x ∈ a.log) := by
+  unfold verified at h
+  split_ifs at h with hc
+  · simp [forged] at h
+  · refine ⟨h, fun hok hkey => ?_⟩
+    by_contra hx
+    exact hc ⟨hok, hkey, hx⟩
+
+/-- If no forgery has been accepted after a record was accepted under an uncorrupted key, the
+record is among the issued ones. -/
+theorem mem_log_of_forged_verified_eq_false {a : State I K V T} {x : Issued I V T}
+    (h : (a.verified x true).forged = false) (hk : x.key ∉ (a.verified x true).corrupted) :
+    x ∈ (a.verified x true).log := by
+  rw [log_verified]
+  rw [corrupted_verified] at hk
+  exact (of_forged_verified_eq_false h).2 rfl hk
+
+end State
+
+/-! ### The game -/
+
+section Game
+
+variable [DecidableEq I] [DecidableEq V] [DecidableEq T]
+
+/-- Answer an issue query: run the authenticator and record the value with its tag. -/
+def issueOracle (S : AuthScheme I K P V T) (i : I) (v : V) :
+    StateT (State I K V T) ProbComp T := fun a => do
+  let t ← S.issue (a.keys i) a.log i v
+  pure (t, a.issued ⟨i, v, t⟩)
+
+/-- Answer a verify query: run the authenticator, and record a forgery if it accepts a fresh
+record. -/
+def verifyOracle (S : AuthScheme I K P V T) (i : I) (v : V) (t : T) :
+    StateT (State I K V T) ProbComp Bool := fun a => do
+  let ok ← S.verify (a.keys i) a.log i v t
+  pure (ok, a.verified ⟨i, v, t⟩ ok)
+
+/-- Answer a corrupt query: reveal the key and record the corruption. -/
+def corruptOracle (i : I) : StateT (State I K V T) ProbComp K := fun a =>
+  pure (a.keys i, a.corrupt i)
+
+/-- The oracle procedures of the unforgeability game. -/
+def oracle (S : AuthScheme I K P V T) :
+    (q : Query I V T) → StateT (State I K V T) ProbComp (q.Resp K)
+  | .issue i v => issueOracle S i v
+  | .verify i v t => verifyOracle S i v t
+  | .corrupt i => corruptOracle i
+
+/-- The unforgeability game of the authenticator `S`, with the outcome decided by the predicate
+`win` of the adversary's output and the final state. The adversary's input is the public
+parameters. -/
+def game (S : AuthScheme I K P V T) (win : β → State I K V T → Bool) :
+    OracleGame (Spec I K V T) (State I K V T) P β where
+  init := (fun pk => (pk.1, State.init pk.2)) <$> S.keyGen
+  oracle := oracle S
+  finish := win
+
+/-- An adversary against an authenticator: a program that receives the public parameters and
+queries the challenger. -/
+abbrev Adversary (I K P V T β : Type) : Type := P → ProbOracleComp (Spec I K V T) β
+
+/-- Run the adversary `A` against the game of `S` and decide the outcome by `win`. -/
+def exp (S : AuthScheme I K P V T) (win : β → State I K V T → Bool)
+    (A : Adversary I K P V T β) : Experiment :=
+  (game S win).run A
+
+/-- The joint law of the adversary's output and the challenger's final state. It does not depend
+on how the outcome is decided. -/
+noncomputable def law (S : AuthScheme I K P V T) (A : Adversary I K P V T β) :
+    PMF (β × State I K V T) :=
+  (game S fun _ _ => false).law A
+
+/-- The transition law of a query. -/
+noncomputable def step (S : AuthScheme I K P V T) (q : Query I V T) :
+    StateT (State I K V T) PMF (q.Resp K) :=
+  fun a => ProbComp.eval (oracle S q a)
+
+theorem law_eq (S : AuthScheme I K P V T) (A : Adversary I K P V T β) :
+    law S A = (ProbComp.eval S.keyGen).bind fun pk =>
+      ProbOracleComp.runWith (step S) (A pk.1) (State.init pk.2) := by
+  simp only [law, OracleGame.law, game, ProbComp.eval_map, PMF.bind_map]
+  rfl
+
+/-- A final state is reachable when some keys and some run of the adversary lead to it. -/
+theorem mem_support_law {S : AuthScheme I K P V T} {A : Adversary I K P V T β}
+    {z : β × State I K V T} :
+    z ∈ (law S A).support ↔ ∃ pk ∈ (ProbComp.eval S.keyGen).support,
+      z ∈ (ProbOracleComp.runWith (step S) (A pk.1) (State.init pk.2)).support := by
+  rw [law_eq, PMF.mem_support_bind_iff]
+
+/-! ### Outcomes and reachable states -/
+
+/-- The probability of an outcome is the probability of the final states that produce it. -/
+theorem pr_exp (S : AuthScheme I K P V T) (win : β → State I K V T → Bool)
+    (A : Adversary I K P V T β) :
+    Pr[exp S win A] = Pr[law S A, {z | win z.1 z.2 = true}] := by
+  unfold exp
+  rw [OracleGame.eval_run_true]
+  rfl
+
+/-- If on every reachable final state one outcome implies another, the first is at most as
+likely as the second. -/
+theorem pr_exp_mono {S : AuthScheme I K P V T} {win win' : β → State I K V T → Bool}
+    {A : Adversary I K P V T β}
+    (h : ∀ z ∈ (law S A).support, win z.1 z.2 = true → win' z.1 z.2 = true) :
+    Pr[exp S win A] ≤ Pr[exp S win' A] := by
+  rw [pr_exp, pr_exp]
+  exact ENNReal.toReal_mono (Probability.PMF.toOuterMeasure_ne_top _ _)
+    (PMF.toOuterMeasure_mono _ fun z hz => h z hz.2 hz.1)
+
+/-- If on every reachable final state an outcome implies one of two others, it is at most as
+likely as the two together. -/
+theorem pr_exp_le_add {S : AuthScheme I K P V T} {win win₁ win₂ : β → State I K V T → Bool}
+    {A : Adversary I K P V T β}
+    (h : ∀ z ∈ (law S A).support, win z.1 z.2 = true →
+      win₁ z.1 z.2 = true ∨ win₂ z.1 z.2 = true) :
+    Pr[exp S win A] ≤ Pr[exp S win₁ A] + Pr[exp S win₂ A] := by
+  rw [pr_exp, pr_exp, pr_exp,
+    ← ENNReal.toReal_add (Probability.PMF.toOuterMeasure_ne_top _ _)
+      (Probability.PMF.toOuterMeasure_ne_top _ _)]
+  refine ENNReal.toReal_mono (ENNReal.add_ne_top.mpr
+    ⟨Probability.PMF.toOuterMeasure_ne_top _ _, Probability.PMF.toOuterMeasure_ne_top _ _⟩) ?_
+  refine le_trans (PMF.toOuterMeasure_mono _ (t := {z : β × State I K V T | win₁ z.1 z.2 = true} ∪
+    {z | win₂ z.1 z.2 = true}) fun z hz => h z hz.2 hz.1) ?_
+  exact MeasureTheory.measure_union_le _ _
+
+/-- An outcome that no reachable final state produces has probability zero. -/
+theorem pr_exp_eq_zero {S : AuthScheme I K P V T} {win : β → State I K V T → Bool}
+    {A : Adversary I K P V T β}
+    (h : ∀ z ∈ (law S A).support, win z.1 z.2 = false) : Pr[exp S win A] = 0 := by
+  rw [pr_exp, (PMF.toOuterMeasure_apply_eq_zero_iff _ _).mpr, ENNReal.toReal_zero]
+  refine Set.disjoint_left.mpr fun z hz hw => ?_
+  have hw' : win z.1 z.2 = true := hw
+  rw [h z hz] at hw'
+  exact Bool.false_ne_true hw'
+
+/-- An outcome that every reachable final state produces has probability one. -/
+theorem pr_exp_eq_one {S : AuthScheme I K P V T} {win : β → State I K V T → Bool}
+    {A : Adversary I K P V T β}
+    (h : ∀ z ∈ (law S A).support, win z.1 z.2 = true) : Pr[exp S win A] = 1 := by
+  rw [pr_exp, (PMF.toOuterMeasure_apply_eq_one_iff _ _).mpr fun z hz => h z hz,
+    ENNReal.toReal_one]
+
+/-! ### One query -/
+
+/-- In the state `a`, issuing the value of the record `x` under its key can return its tag. -/
+def Issues (S : AuthScheme I K P V T) (a : State I K V T) (x : Issued I V T) : Prop :=
+  x.tag ∈ (ProbComp.eval (S.issue (a.keys x.key) a.log x.key x.value)).support
+
+/-- In the state `a`, verifying the record `x` can return the verdict `ok`. -/
+def Verdict (S : AuthScheme I K P V T) (a : State I K V T) (x : Issued I V T) (ok : Bool) :
+    Prop :=
+  ok ∈ (ProbComp.eval (S.verify (a.keys x.key) a.log x.key x.value x.tag)).support
+
+/-- The possible outcomes of an issue query. -/
+theorem mem_support_step_issue {S : AuthScheme I K P V T} {i : I} {v : V}
+    {a : State I K V T} {z : T × State I K V T} :
+    z ∈ (step S (.issue i v) a).support ↔
+      Issues S a ⟨i, v, z.1⟩ ∧ z.2 = a.issued ⟨i, v, z.1⟩ := by
+  obtain ⟨t, a'⟩ := z
+  simp only [step, oracle, issueOracle, Issues, ProbComp.eval_bind, ProbComp.eval_pure,
+    PMF.mem_support_bind_iff, PMF.mem_support_pure_iff, Prod.mk.injEq]
+  exact ⟨fun ⟨t', ht', h₁, h₂⟩ => h₁ ▸ ⟨ht', h₂⟩, fun ⟨ht, h⟩ => ⟨t, ht, rfl, h⟩⟩
+
+/-- The possible outcomes of a verify query. -/
+theorem mem_support_step_verify {S : AuthScheme I K P V T} {i : I} {v : V} {t : T}
+    {a : State I K V T} {z : Bool × State I K V T} :
+    z ∈ (step S (.verify i v t) a).support ↔
+      Verdict S a ⟨i, v, t⟩ z.1 ∧ z.2 = a.verified ⟨i, v, t⟩ z.1 := by
+  obtain ⟨ok, a'⟩ := z
+  simp only [step, oracle, verifyOracle, Verdict, ProbComp.eval_bind, ProbComp.eval_pure,
+    PMF.mem_support_bind_iff, PMF.mem_support_pure_iff, Prod.mk.injEq]
+  exact ⟨fun ⟨ok', hok', h₁, h₂⟩ => h₁ ▸ ⟨hok', h₂⟩, fun ⟨hok, h⟩ => ⟨ok, hok, rfl, h⟩⟩
+
+/-- The outcome of a corrupt query. -/
+theorem mem_support_step_corrupt {S : AuthScheme I K P V T} {i : I}
+    {a : State I K V T} {z : K × State I K V T} :
+    z ∈ (step S (.corrupt i) a).support ↔ z = (a.keys i, a.corrupt i) := by
+  simp only [step, oracle, corruptOracle, ProbComp.eval_pure, PMF.mem_support_pure_iff]
+
+/-- **Invariants.** A property of the challenger's state that holds initially and that every
+query preserves holds of every reachable final state. -/
+theorem law_invariant {S : AuthScheme I K P V T} (inv : State I K V T → Prop)
+    (hinit : ∀ keys, inv (State.init keys))
+    (hstep : ∀ (q : Query I V T) a, inv a → ∀ z ∈ (step S q a).support, inv z.2)
+    (A : Adversary I K P V T β) : ∀ z ∈ (law S A).support, inv z.2 := by
+  intro z hz
+  obtain ⟨pk, -, hrun⟩ := mem_support_law.mp hz
+  exact ProbOracleComp.runWith_invariant (step S) inv
+    (fun q a ha r a' h => hstep q a ha (r, a') h) (A pk.1) _ (hinit pk.2) z.1 z.2 hrun
+
+/-- The forgeries only grow: a query keeps every forgery accepted so far. -/
+theorem forged_step {S : AuthScheme I K P V T} {q : Query I V T} {a : State I K V T}
+    (h : a.forged = true) : ∀ z ∈ (step S q a).support, z.2.forged = true := by
+  intro z hz
+  cases q with
+  | issue i v => rw [(mem_support_step_issue.mp hz).2]; exact h
+  | verify i v t =>
+    rw [(mem_support_step_verify.mp hz).2]
+    exact State.forged_verified_of_forged h _ _
+  | corrupt i => rw [mem_support_step_corrupt.mp hz]; exact h
+
+end Game
+
+end Auth
+
+/-! ### Advantages -/
+
+namespace AuthScheme
+
+open Auth
+
+variable {I K P V T β : Type} [DecidableEq I] [DecidableEq V] [DecidableEq T]
+
+/-- The unforgeability experiment: the adversary wins when the challenger accepts a forgery. -/
+def ufExp (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : Experiment :=
+  exp S (fun _ a => a.forged) A
+
+/-- **Unforgeability.** The probability that the challenger accepts, under a key that is not
+corrupted, a value with a tag that it did not issue for that value under that key. -/
+noncomputable def ufAdv (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : ℝ :=
+  Pr[S.ufExp A]
+
+end AuthScheme
+
+namespace Auth
+
+variable {I V T : Type} [DecidableEq I] [DecidableEq T]
+
+/-- Whether the tag of a forgery was issued before, under the same key, for a value that
+stands in the relation `rel` to the forged value. -/
+def Forgery.reuses (f : Forgery I V T) (rel : V → V → Bool) : Bool :=
+  f.before.any fun y =>
+    decide (y.key = f.record.key) && decide (y.tag = f.record.tag) && rel y.value f.record.value
+
+/-- A forgery crosses roles when its tag was issued, under the same key, for a value of a
+different role. -/
+def Forgery.crossesRoles (role : V → AuthRole) (f : Forgery I V T) : Bool :=
+  f.reuses fun v w => decide (role v ≠ role w)
+
+/-- A forgery rebinds a tag when its tag was issued, under the same key, for another value of
+the same role. -/
+def Forgery.rebinds (role : V → AuthRole) (f : Forgery I V T) : Bool :=
+  f.reuses fun v w => decide (role v = role w)
+
+end Auth
+
+namespace AuthScheme
+
+open Auth
+
+variable {I K P V T β : Type} [DecidableEq I] [DecidableEq V] [DecidableEq T]
+
+/-- **Role separation.** The probability that the challenger accepts a forgery whose tag it had
+issued, under the same key, for a value of a different role. -/
+noncomputable def roleSepAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
+    (A : Adversary I K P V T β) : ℝ :=
+  Pr[exp S (fun _ a => a.forgeries.any (Forgery.crossesRoles role)) A]
+
+/-- **Unforgeability within a role.** The probability that the challenger accepts a forgery
+whose tag it had not issued, under the same key, for a value of a different role. Such a forgery
+owes nothing to the other roles. -/
+noncomputable def ufRoleAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
+    (A : Adversary I K P V T β) : ℝ :=
+  Pr[exp S (fun _ a => a.forgeries.any fun f => !Forgery.crossesRoles role f) A]
+
+/-- **Binding.** The probability that the challenger accepts a forgery whose tag it had issued,
+under the same key, for another value of the same role: the tag did not bind its value. -/
+noncomputable def bindAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
+    (A : Adversary I K P V T β) : ℝ :=
+  Pr[exp S (fun _ a => a.forgeries.any (Forgery.rebinds role)) A]
+
+/-- **Unforgeability splits by role.** A forgery either reuses a tag of a different role or
+does not, so the unforgeability advantage is at most the advantage within a role plus the
+role-separation advantage, of the same adversary in the same game. -/
+theorem ufAdv_le_ufRoleAdv_add_roleSepAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
+    (A : Adversary I K P V T β) : S.ufAdv A ≤ S.ufRoleAdv role A + S.roleSepAdv role A := by
+  refine pr_exp_le_add fun z _ hz => ?_
+  obtain ⟨f, fs, hfs⟩ := List.exists_cons_of_ne_nil
+    (l := z.2.forgeries) (by simpa [State.forged] using hz)
+  cases hf : Forgery.crossesRoles role f
+  · exact Or.inl (by simp [hfs, hf])
+  · exact Or.inr (by simp [hfs, hf])
+
+/-- A forgery within a role is a forgery. -/
+theorem ufRoleAdv_le_ufAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
+    (A : Adversary I K P V T β) : S.ufRoleAdv role A ≤ S.ufAdv A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, -⟩ := List.any_eq_true.mp hz
+  simp [State.forged, List.ne_nil_of_mem hf]
+
+/-- A forgery across roles is a forgery. -/
+theorem roleSepAdv_le_ufAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
+    (A : Adversary I K P V T β) : S.roleSepAdv role A ≤ S.ufAdv A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, -⟩ := List.any_eq_true.mp hz
+  simp [State.forged, List.ne_nil_of_mem hf]
+
+/-- A forgery that rebinds a tag is a forgery. -/
+theorem bindAdv_le_ufAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
+    (A : Adversary I K P V T β) : S.bindAdv role A ≤ S.ufAdv A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, -⟩ := List.any_eq_true.mp hz
+  simp [State.forged, List.ne_nil_of_mem hf]
+
+/-- An advantage is a probability. -/
+theorem ufAdv_nonneg (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : 0 ≤ S.ufAdv A :=
+  ENNReal.toReal_nonneg
+
+end AuthScheme
+
+end MoleSpec
