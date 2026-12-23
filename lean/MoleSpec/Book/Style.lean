@@ -300,6 +300,148 @@ private def endorsementFlowSvg : String := r##"
 </figure>
 "##
 
+private def credentialFlowSvg : String := r##"
+<figure class="mole-figure">
+  <svg viewBox="0 0 680 358" role="img"
+       aria-label="Salted proof-free VOLE-ACT lifecycle and selective-failure tagging"
+       class="mole-svg">
+    <defs>
+      <marker id="mole-arr-c" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#355568"/>
+      </marker>
+      <marker id="mole-arr-c-red" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#8a1f1f"/>
+      </marker>
+      <marker id="mole-arr-c-ok" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#145a3d"/>
+      </marker>
+    </defs>
+
+    <!-- Phase bands (behind lifelines) -->
+    <rect x="16" y="54" width="470" height="66" rx="6" fill="#f8fafb" stroke="#dce5ea"/>
+    <rect x="16" y="128" width="470" height="56" rx="6" fill="#f8fafb" stroke="#dce5ea"/>
+    <rect x="16" y="192" width="470" height="56" rx="6" fill="#f8fafb" stroke="#dce5ea"/>
+
+    <!-- Role headers -->
+    <rect x="20" y="12" width="130" height="32" rx="6" fill="#e6f0f5" stroke="#355568"
+          stroke-width="1.4"/>
+    <text x="85" y="32" text-anchor="middle" class="svg-role">Client</text>
+    <rect x="336" y="12" width="150" height="32" rx="6" fill="#eef4f7" stroke="#6f90a2"/>
+    <text x="411" y="32" text-anchor="middle" class="svg-role">Moderator (pk, sk)</text>
+    <rect x="502" y="12" width="162" height="32" rx="6" fill="#f2f6f8" stroke="#98b2c0"/>
+    <text x="583" y="32" text-anchor="middle" class="svg-role">State &amp; balance</text>
+
+    <!-- Lifelines -->
+    <line x1="85" y1="44" x2="85" y2="250" stroke="#98b2c0" stroke-dasharray="4 4"/>
+    <line x1="411" y1="44" x2="411" y2="250" stroke="#c3d3dc" stroke-dasharray="4 4"/>
+
+    <!-- Phase 1: Issuance -->
+    <text x="98" y="68" class="svg-phase">1. ISSUANCE (proof-free, is_init = true)</text>
+    <line x1="90" y1="86" x2="405" y2="86" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-c)"/>
+    <text x="248" y="81" text-anchor="middle" class="svg-msg">c₀ = Com(nf₀, ctx, 0; o₀)</text>
+    <line x1="406" y1="110" x2="91" y2="110" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-c)"/>
+    <text x="248" y="105" text-anchor="middle" class="svg-msg">
+      (salt₀, σ₀) · tag(c₀, salt₀, true, ctx, c)
+    </text>
+
+    <!-- Phase 2: Spend -->
+    <text x="98" y="142" class="svg-phase">2. SPEND (atomic nullifier check, S5)</text>
+    <line x1="90" y1="160" x2="405" y2="160" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-c)"/>
+    <text x="248" y="155" text-anchor="middle" class="svg-msg">(nf₀, s, c', π)</text>
+    <text x="248" y="175" text-anchor="middle" class="svg-note">
+      c' = Com(nf', ctx, t'; o') · t + x = t' + s, t' &lt; 2ʷ
+    </text>
+
+    <!-- Phase 3: Update or revocation -->
+    <text x="98" y="206" class="svg-phase">3. UPDATE / REVOCATION (is_init = false)</text>
+    <line x1="406" y1="224" x2="91" y2="224" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-c)"/>
+    <text x="248" y="219" text-anchor="middle" class="svg-msg">
+      (r, salt', σ') · at most once per spend
+    </text>
+    <text x="248" y="239" text-anchor="middle" class="svg-note">
+      tag(c', salt', false, ctx, r) · Client checks t' + r &lt; 2ʷ
+    </text>
+
+    <!-- Right-side balance chain -->
+    <rect x="502" y="56" width="162" height="60" rx="6" fill="#eef4f7" stroke="#98b2c0"/>
+    <text x="583" y="74" text-anchor="middle" class="svg-phase">INITIAL CREDENTIAL</text>
+    <text x="583" y="91" text-anchor="middle" class="svg-msg-sm">t = 0, x = c</text>
+    <text x="583" y="106" text-anchor="middle" class="svg-note">
+      balance c &lt; 2ʷ (16-bit: U16)
+    </text>
+
+    <line x1="583" y1="116" x2="583" y2="128" stroke="#355568" stroke-width="1.2"
+          marker-end="url(#mole-arr-c)"/>
+
+    <rect x="502" y="130" width="162" height="50" rx="6" fill="#f8fafb" stroke="#98b2c0"/>
+    <text x="583" y="147" text-anchor="middle" class="svg-phase">LEDGER CHECK</text>
+    <text x="583" y="162" text-anchor="middle" class="svg-msg-sm">(ctx, nf₀) ∉ seen</text>
+    <text x="583" y="174" text-anchor="middle" class="svg-note">record nf₀, spend s ≤ c</text>
+
+    <line x1="583" y1="180" x2="583" y2="191" stroke="#355568" stroke-width="1.2"
+          marker-end="url(#mole-arr-c)"/>
+
+    <rect x="502" y="193" width="162" height="25" rx="5" fill="#e6f4ee" stroke="#9bcab3"/>
+    <text x="583" y="209" text-anchor="middle" class="svg-msg-sm svg-ok">
+      bal' = c − s + r (chain)
+    </text>
+    <rect x="502" y="222" width="162" height="25" rx="5" fill="#fbeaea" stroke="#d9a7a7"/>
+    <text x="583" y="238" text-anchor="middle" class="svg-msg-sm svg-warn">
+      bal' = 0 → revoked (S6)
+    </text>
+
+    <!-- Phase 4: Selective-failure tagging -->
+    <rect x="16" y="262" width="648" height="86" rx="6" fill="#f8fafb" stroke="#cfdce3"/>
+    <text x="28" y="278" class="svg-phase">
+      4. SELECTIVE-FAILURE TAGGING (P_CRED · paired presentation and update)
+    </text>
+
+    <rect x="28" y="288" width="176" height="48" rx="5" fill="#e6f0f5" stroke="#6f90a2"/>
+    <text x="116" y="305" text-anchor="middle" class="svg-msg-sm">presentPair(0, 1, chal, 0)</text>
+    <text x="116" y="320" text-anchor="middle" class="svg-note">hidden bit b swaps order</text>
+    <text x="116" y="331" text-anchor="middle" class="svg-note">returns (p₁, p₂)</text>
+
+    <line x1="204" y1="312" x2="226" y2="312" stroke="#355568" stroke-width="1.4"
+          marker-end="url(#mole-arr-c)"/>
+
+    <rect x="228" y="288" width="170" height="48" rx="5" fill="#fcf3e3" stroke="#d4b170"/>
+    <text x="313" y="305" text-anchor="middle" class="svg-msg-sm">updatePair(upd, none)</text>
+    <text x="313" y="320" text-anchor="middle" class="svg-note">p₁ gets valid update (r = 0)</text>
+    <text x="313" y="331" text-anchor="middle" class="svg-note">p₂ is withheld (none)</text>
+
+    <line x1="398" y1="302" x2="424" y2="299" stroke="#8a1f1f" stroke-width="1.3"
+          marker-end="url(#mole-arr-c-red)"/>
+    <line x1="398" y1="322" x2="424" y2="325" stroke="#145a3d" stroke-width="1.3"
+          marker-end="url(#mole-arr-c-ok)"/>
+
+    <rect x="426" y="286" width="226" height="24" rx="5" fill="#fbeaea" stroke="#d9a7a7"/>
+    <text x="539" y="302" text-anchor="middle" class="svg-msg-sm svg-warn">
+      .individual: probe C₀ → Adv = 1
+    </text>
+    <rect x="426" y="314" width="226" height="24" rx="5" fill="#e6f4ee" stroke="#9bcab3"/>
+    <text x="539" y="330" text-anchor="middle" class="svg-msg-sm svg-ok">
+      .joint / .retire: both idle → ≤ 2·sim
+    </text>
+  </svg>
+  <figcaption>
+    Top: a VOLE-ACT Credential splits its balance <code>t + x</code> between the committed credit
+    <code>t</code> and the signed tag amount <code>x</code>; initial issuance sets
+    <code>is_init = true</code> and carries no proof, while each spend reveals <code>nf</code> and
+    proves <code>spendRel</code> over the integers. Bottom: answering only one of two paired
+    presentations links Client 0 in 7 queries under <code>PairRule.individual</code>;
+    <code>.joint</code> (which also requires <code>sameRefund</code>) and <code>.retire</code>
+    leave both Clients idle.
+  </figcaption>
+</figure>
+"##
+
 private def moderationFlowSvg : String := r##"
 <figure class="mole-figure">
   <svg viewBox="0 0 680 296" role="img"
@@ -386,6 +528,7 @@ block_extension Block.staticFigure (which : String) where
       match data with
       | .str "draftEnc" => pure (Html.raw draftEncCollisionHtml)
       | .str "endorsementFlow" => pure (Html.raw endorsementFlowSvg)
+      | .str "credentialFlow" => pure (Html.raw credentialFlowSvg)
       | .str "moderationFlow" => pure (Html.raw moderationFlowSvg)
       | _ => reportError s!"Unknown static figure: {data.compress}"; pure .empty
 
@@ -398,6 +541,11 @@ def draftEncFigure : BlockCommandOf Unit
 @[block_command]
 def endorsementFlowFigure : BlockCommandOf Unit
   | () => ``(Verso.Doc.Block.other (Block.staticFigure "endorsementFlow") #[])
+
+/-- Render the VOLE-ACT lifecycle and selective-failure tagging figure. -/
+@[block_command]
+def credentialFlowFigure : BlockCommandOf Unit
+  | () => ``(Verso.Doc.Block.other (Block.staticFigure "credentialFlow") #[])
 
 /-- Render the Moderation protocol message-flow figure. -/
 @[block_command]
@@ -477,13 +625,26 @@ main a:hover {
   color: #12364d;
 }
 
-/* Inline and block code */
-main :not(pre) > code:not(.hl) {
+/* Inline and block code (exclude Verso's code.math wrappers for KaTeX) */
+main :not(pre) > code:not(.hl):not(.math) {
   background: #f2f5f7;
   border: 1px solid #e1e8ec;
   border-radius: 0.25rem;
   padding: 0.06rem 0.28rem;
   font-size: 0.87em;
+}
+
+main code.math.display {
+  display: block;
+  max-width: 100%;
+}
+
+main .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.75rem 0;
+  padding: 0.2rem 0;
 }
 
 main code.hl.lean.inline {
@@ -823,6 +984,20 @@ main table.tabular th code {
   font-family: var(--verso-code-font-family);
   font-size: 10.5px;
   fill: #15222c;
+}
+
+.mole-svg .svg-msg-sm {
+  font-family: var(--verso-code-font-family);
+  font-size: 9.2px;
+  fill: #15222c;
+}
+
+.mole-svg .svg-ok {
+  fill: #145a3d;
+}
+
+.mole-svg .svg-warn {
+  fill: #8a1f1f;
 }
 
 .mole-svg .svg-note {

@@ -82,6 +82,64 @@ tag := "attacks-endorsement"
 :::
 ::::
 
+## Credential layer
+%%%
+tag := "attacks-credential"
+%%%
+
+::::scroll
+:::table +header (align := left)
+*
+  * Gap / dropped rule
+  * Goal
+  * Before (counterexample)
+  * After (repair & bound)
+*
+  * `PairRule.individual` (selective failure)
+  * `P_CRED`
+  * {badge "attack"}[Adv = 1]
+    {name Credential.selective_failure_links}`selective_failure_links`,
+    {name Credential.selective_failure_links_voleAct}`selective_failure_links_voleAct`
+    (7 queries)
+  * `.joint` (with `sameRefund`) or `.retire` →
+    {name Credential.pCredAdv_voleAct_le}`pCredAdv_voleAct_le`
+*
+  * Tag omits `is_init` (`noInit`)
+  * `S4`
+  * {badge "attack"}[Pr = 1]
+    {name Credential.noInit_breaks_conservation}`noInit_breaks_conservation`,
+    {name Credential.noInit_breaks_s4}`noInit_breaks_s4` (2 queries)
+  * Bind `is_init` in `TagMsg` → {name Credential.s4_voleAct}`s4_voleAct`
+*
+  * No `ctx_cred` in `Com` or `Tag` (`noCtx`)
+  * `S4`
+  * {badge "attack"}[Pr = 1]
+    {name Credential.noCtx_breaks_conservation}`noCtx_breaks_conservation`,
+    {name Credential.noCtx_breaks_s4}`noCtx_breaks_s4` (2 queries)
+  * Bind `ctx_cred` (`Binding.full`) → {name Credential.s4_voleAct}`s4_voleAct`
+*
+  * Cross-context replay (`noCtx`)
+  * Total `S4`
+  * {badge "attack"}[Pr = 1]
+    {name Credential.noCtx_double_spend}`noCtx_double_spend` (3 queries, `2 > 1`)
+  * Bind `ctx_cred` (`Binding.full`) →
+    {name Credential.actConservationAdv_voleAct_le}`actConservationAdv_voleAct_le`
+*
+  * Modular balance check (`noRange`)
+  * `S6`
+  * {badge "attack"}[Pr = 1]
+    {name Credential.noRange_breaks_revocation}`noRange_breaks_revocation`,
+    {name Credential.noRange_breaks_s6}`noRange_breaks_s6` (3 queries)
+  * Integer `t + x = t' + s ∧ t' < 2^w` → {name Credential.s6_voleAct}`s6_voleAct`
+*
+  * Modular balance check (`noRange`)
+  * `S4`
+  * {badge "attack"}[Pr = 1]
+    {name Credential.noRange_breaks_conservation}`noRange_breaks_conservation` (2 queries)
+  * Integer `t + x = t' + s ∧ t' < 2^w` → {name Credential.s4_voleAct}`s4_voleAct`
+:::
+::::
+
 ## Encodings and authenticator deployments
 %%%
 tag := "attacks-deploy"
@@ -194,8 +252,8 @@ tag := "attacks-moderation"
 tag := "attacks-sharpness"
 %%%
 
-Three results go beyond exhibiting a broken variant: they show that individual terms in the
-positive inequalities are attained, and that the boolean `Fixes` boundary for `S10` has no slack.
+Four results go beyond exhibiting a broken variant: they show that individual terms in the
+positive inequalities are attained, and that the `PairRule` and `Fixes` boundaries have no slack.
 
 * *Both terms of `S3a`/`S3b` are needed:*
   {name Endorsement.bindingGame_le_sharp}`bindingGame_le_sharp`
@@ -207,6 +265,12 @@ positive inequalities are attained, and that the boolean `Fixes` boundary for `S
   {name Endorsement.P_CROSS_simAdv_ge}`P_CROSS_simAdv_ge` proves
   `1 - Pr[collision] ≤ 2 * ihatSimAdv` for any genuine `CrossChallenge` whose reuse side reveals
   one nullifier twice (for instance, when `deriveNf` ignores `ctx_red`).
+* *Exact `PairRule` boundary for `P_CRED`:* on the single 16-bit instance
+  {name Credential.Witness.privPrims}`Credential.Witness.privPrims`,
+  {name Credential.Witness.priv_pCredAdv_eq_zero}`priv_pCredAdv_eq_zero` gives `pCredAdv = 0` for
+  both `.joint` and `.retire` against every adversary, while
+  {name Credential.Witness.priv_selective_failure_eq_one}`priv_selective_failure_eq_one` gives
+  `pCredAdv = 1` for `.individual` in 7 queries—even though `actSimAdv = 0` under all three rules.
 * *Exact `S10` truth table:* every assignment to `(zeroDefault, oneUpdate, spendNonce,
   originBound)`—where `originBound` means `origin = true ∨ Function.Injective keyOf`—is completely
   classified as either `≤ ufAdv` or `Pr = 1`.
@@ -324,6 +388,35 @@ example :
    Witness.origin_replay_eq_one⟩
 ```
 
+```lean
+open Credential in
+example (c : U16) :
+    let S := voleAct 16 .full Witness.privPrims
+    let A := selectiveFailureAdv S.toActScheme false () c 0
+    pCredAdv S .individual 2 A = 1 ∧
+    pCredAdv S .joint 2 A = 0 ∧
+    pCredAdv S .retire 2 A = 0 :=
+  ⟨Witness.priv_selective_failure_eq_one c 0,
+   Witness.priv_pCredAdv_eq_zero .joint (by decide) 2 _,
+   Witness.priv_pCredAdv_eq_zero .retire (by decide) 2 _⟩
+```
+
+```lean
+open Credential in
+example :
+    actConservationAdv
+      (voleAct 16 noInit
+        (Witness.soundPrims 16 noInit)).toActScheme
+      (noInitAttack 16
+        (Witness.soundPrims 16 noInit) false ()) = 1 ∧
+    actHonestZeroForgeAdv
+      (voleAct 16 noRange
+        (Witness.soundPrims 16 noRange)).toActScheme
+      (noRangeAttack 16
+        (Witness.soundPrims 16 noRange) false ()) = 1 :=
+  ⟨Witness.noInit_eq_one, Witness.noRange_eq_one⟩
+```
+
 # How to read these counterexamples carefully
 %%%
 tag := "attacks-caveats"
@@ -364,9 +457,24 @@ Each negative result should be cited for exactly what it proves, and no more:
    `tag`, not its `spent` body. And {name Moderation.Witness.trivialSig}`Witness.trivialSig` only
    witnesses completeness; the separation from EUF-CMA is
    {name Deploy.Sig.pad_eufAdv}`Sig.pad_eufAdv` applied to an arbitrary signature scheme.
-
-:::callout (kind := "pending") (title := "Pending Credential-layer counterexamples")
-Counterexamples for `VOLE-ACT`—including selective-failure linking against `P_CRED` and ablations
-dropping `is_init`, `ctx_cred`, or the balance range check—will join this catalog alongside the
-{module}`MoleSpec.Credential` chapter.
-:::
+7. *`Credential.Witness.soundPrims` is not an unforgeable signature.*
+   Its commitment is perfectly binding and its proof system is perfectly knowledge-sound
+   (`crsAdvantage = ksAdv = bindAdv = 0`), so it eliminates three of the four terms in
+   {name Credential.Witness.sound_conservation_le_sigUfAdv}`sound_conservation_le_sigUfAdv` and
+   {name Credential.Witness.sound_revocation_le_sigUfAdv}`sound_revocation_le_sigUfAdv`, while its
+   always-accepting signature only witnesses correctness and inhabitation. The general ablation
+   theorems ({name Credential.noInit_breaks_conservation}`noInit_breaks_conservation`,
+   {name Credential.noCtx_breaks_conservation}`noCtx_breaks_conservation`,
+   {name Credential.noRange_breaks_revocation}`noRange_breaks_revocation`) hold for _every_ correct
+   signature scheme and complete proof system, including EUF-CMA-secure ones.
+8. *Exact scope of `noRange`, `noCtx`, and zero-balance issuance.*
+   {name Credential.noRange}`noRange` replaces integer `t + x = t' + s ∧ t' < 2 ^ w` with equality
+   modulo `2 ^ w`; at `w = 16`, the attack sets `t' = 65535` (which is itself `< 2 ^ 16`) and
+   exploits modular wraparound `0 ≡ 65535 + 1 (mod 2 ^ 16)`. {name Credential.noCtx}`noCtx` removes
+   `ctx_cred` from _both_ `comMsg` and `tagMsg` at once rather than from one alone. The `noInit`
+   and `noRange` adversaries start from an initial issuance of balance `0`, which `voleAct` permits.
+9. *Selective failure uses a zero-credit probe.*
+   {name Credential.selectiveFailureAdv}`selectiveFailureAdv` calls `presentPair` and `present`
+   with `s = 0` and `r = 0` (so it applies to every `c : Balance w`, in at most 7 queries). A
+   deployment that rejects zero-credit spends would still face the same tagging mechanism with
+   `s = 1` once `c ≥ 1`, though that variant is not separately formalized.

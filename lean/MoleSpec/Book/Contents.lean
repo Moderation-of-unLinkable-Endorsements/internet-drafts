@@ -3,6 +3,7 @@ import MoleSpec.Book.Style
 import MoleSpec.Book.Architecture
 import MoleSpec.Book.Games
 import MoleSpec.Book.Endorsement
+import MoleSpec.Book.Credential
 import MoleSpec.Book.AuthDeploy
 import MoleSpec.Book.Moderation
 import MoleSpec.Book.Assumptions
@@ -57,10 +58,11 @@ and current status:
     discharges, and necessity
   * {badge "proved"}[Checked]
 *
-  * Credentials
-  * `draft-authors-mole-vole-act`
-  * Full 16-bit VOLE-ACT: `H2`, `S4`, `S5`, `S6`, `P_CRED`, and selective-failure linking
-  * {badge "pending"}[Pending]
+  * {ref "credential"}[Credentials]
+  * `draft-authors-mole-vole-act`, `draft-authors-mole-moderator-protocol`
+  * Salted proof-free VOLE-ACT (`U16` & binary): `H2`, `S4`, `S5`, `S6`, `P_CRED`, discharges,
+    and ablations
+  * {badge "proved"}[Checked]
 *
   * {ref "auth-deploy"}[Authenticators and Deployments]
   * `draft-authors-mole-moderator-protocol`
@@ -119,6 +121,8 @@ diverges from the current draft text.
 {include 0 MoleSpec.Book.Games}
 
 {include 0 MoleSpec.Book.Endorsement}
+
+{include 0 MoleSpec.Book.Credential}
 
 {include 0 MoleSpec.Book.AuthDeploy}
 
