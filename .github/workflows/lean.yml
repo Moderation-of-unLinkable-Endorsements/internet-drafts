@@ -1,0 +1,82 @@
+name: Lean specification
+
+on:
+  pull_request:
+    paths:
+      - "lean/**"
+      - ".github/workflows/lean.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "lean/**"
+      - ".github/workflows/lean.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Where Lake keeps downloaded build outputs, so that the cache step below can save them.
+  LAKE_CACHE_DIR: ${{ github.workspace }}/lean/.lake/artifacts
+
+jobs:
+  build:
+    name: Build, audit and render
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: lean
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install elan
+        run: |
+          curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # Verso and its dependencies have no prebuilt outputs, and compiling them is the slow part
+      # of a cold build. Mathlib is downloaded below on every run rather than cached here.
+      - name: Restore compiled Verso and downloaded outputs
+        uses: actions/cache@v5
+        with:
+          path: |
+            lean/.lake/packages/verso
+            lean/.lake/packages/subverso
+            lean/.lake/packages/MD4Lean
+            lean/.lake/packages/illuminate
+            lean/.lake/artifacts
+          key: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain', 'lean/lake-manifest.json') }}
+
+      - name: Download prebuilt Mathlib
+        run: lake exe cache get
+
+      - name: Download prebuilt cslib-frontier
+        run: |
+          get() {
+            lake cache get --service="$1" --package=cslib-frontier \
+              --repo=cslib-community/complexitylib --mappings-only
+          }
+          get cslib-frontier || get cslib-frontier-mirror ||
+            echo "::warning::No prebuilt cslib-frontier outputs; compiling from source."
+
+      - name: Build the specification, the proofs and the book
+        run: lake build --wfail
+
+      - name: Audit axioms
+        run: lake env lean scripts/CheckAxioms.lean
+
+      - name: Render the book
+        run: lake exe mole-spec-book
+
+      - name: Upload the book
+        uses: actions/upload-artifact@v6
+        with:
+          name: mole-spec-book
+          path: lean/_site
+          if-no-files-found: error
