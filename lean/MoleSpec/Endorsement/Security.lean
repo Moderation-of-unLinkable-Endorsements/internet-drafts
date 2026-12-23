@@ -3,12 +3,25 @@ module
 public import MoleSpec.Endorsement.Invariant
 
 /-!
-# Grant traceability and bounded multishow
+# Zero-grant unforgeability and bounded multishow
 
-Anchor Protocol `#presentation-creation`, `#presentation-verification`. The target is any
-Moderator and one of its fixed policies. The bound is per redemption context, not a global
-budget across Moderators. Issuance can be adaptive. Verification and replay checking are public,
-so the reduction can evaluate them locally, without a signing query per presentation.
+Anchor Protocol `{#presentation-creation}`, `{#presentation-verification}`. The target is a fixed
+Moderator `m` and a single policy `policy pks` (determined by the honest Anchor public keys before
+issuance). The bound is per redemption context and per policy, not a global budget across
+Moderators or a simultaneous union bound. Issuance queries are adaptive. Verification and replay
+checking are public, so the reduction evaluates them locally without a signing query per
+presentation.
+
+## Scope boundaries
+
+* `S1` is **zero-grant unforgeability** (`grants = 0 ∧ 0 < accepted`), a special case of `S2`, not
+  per-presentation traceability when `grants ≥ 1` (compare
+  `MoleSpec.SecurityGoal.endorsementOneToOne`).
+* There is no adaptive Anchor-corruption oracle (all keys in `(policy pks).anchorSet` must lie
+  among the `N` honest Anchors), and no adaptive choice of `m` or `policy` after issuance queries
+  (even though `IHAT.omufExperiment` permits it).
+* Only a single policy is tracked; a shared nullifier store spanning multiple policies with
+  different Anchor Sets (Moderator Protocol, "Issuance") is outside this game.
 -/
 
 @[expose] public section
@@ -40,8 +53,11 @@ noncomputable def ihatOneMoreAdv (B : OmufAdversary (ihatTypes C) N) : ℝ≥0 :
 
 /-- The transcript common to the two rate games and their reduction. -/
 structure GrantTrace (C : IhatCarriers) (N : ℕ) (R : Type) where
+  /-- Public keys of the `N` honest Anchors sampled for the run. -/
   pks : Fin N → C.PK
+  /-- Redemption attempts returned by the adversary, most recent first. -/
   attempts : Attempts C R
+  /-- Issuance-oracle log recording every successful `(anchor, ctxIss)` grant. -/
   state : OmufState (ihatTypes C) N
 
 /-- Sample the Anchor keys and run the adaptive issuance phase, logging successful grants. -/
@@ -87,7 +103,11 @@ theorem rateGame_le (bad : ℕ → ℕ → ℕ → Prop)
   obtain ⟨hp, hh, hb⟩ := ht
   exact oneMore_of_overflow _ _ _ _ _ _ hp hh (imp _ _ _ hb)
 
-/-- **S1 — grant traceability.** Accepting even one presentation with no matching grant. -/
+/-- **S1 — zero-grant unforgeability.** Bounds the probability of accepting at least one
+presentation when zero grants were issued for the target policy's Anchor Set and issuance context
+(`g = 0 ∧ 0 < a`). This is a special case of `S2`, not per-presentation traceability when
+`g ≥ 1`. It applies to a fixed Moderator `m` and a single `pks`-determined policy, with no
+adaptive Anchor corruption and no shared nullifier store across multiple policies. -/
 theorem S1 :
     Experiment.succProbability (rateGame S H m policy A (fun _ g a => g = 0 ∧ 0 < a)) ≤
       ihatOneMoreAdv S (oneMoreReduction S H m policy A) := by
@@ -95,8 +115,11 @@ theorem S1 :
   rintro l _ a ⟨rfl, ha⟩
   simpa using ha
 
-/-- **S2 — bounded multishow.** At every Moderator, except with the displayed probability,
-`accepted ≤ presentation_limit * grants` for the fixed policy and issuance context. -/
+/-- **S2 — bounded multishow.** At the fixed Moderator `m` and single `pks`-determined policy,
+except with the displayed probability, `accepted ≤ presentation_limit * grants` for that policy's
+Anchor Set and issuance context. This is a per-Moderator, single-policy bound (not a simultaneous
+union bound), with no adaptive Anchor corruption, no post-issuance choice of `m` or `policy`, and
+no shared nullifier store across multiple policies. -/
 theorem S2 :
     Experiment.succProbability (rateGame S H m policy A (fun l g a => l * g < a)) ≤
       ihatOneMoreAdv S (oneMoreReduction S H m policy A) :=

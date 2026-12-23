@@ -8,7 +8,7 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinator
 /-!
 # Replacing the blinded issuance requests
 
-Anchor Protocol `#vole-ihat-request`. After proof simulation the openings are no longer used.
+Anchor Protocol `{#vole-ihat-request}`. After proof simulation the openings are no longer used.
 This is the point at which each commitment can be replaced by a commitment to a dummy message.
 The reduction may remember the entire key vector for computing the real nullifiers.
 -/
