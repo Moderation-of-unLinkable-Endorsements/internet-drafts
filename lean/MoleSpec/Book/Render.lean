@@ -1,5 +1,6 @@
 import VersoManual
 import MoleSpec.Book.Contents
+import MoleSpec.Book.Style
 
 /-!
 # Rendering the book
@@ -25,6 +26,7 @@ def config : RenderConfig where
   emitHtmlSingle := .no
   emitHtmlMulti := .immediately
   htmlDepth := 1
+  extraCss := Std.HashSet.ofList [Style.css]
   sourceLink := some "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts"
   issueLink :=
     some "https://github.com/Moderation-of-unLinkable-Endorsements/internet-drafts/issues"

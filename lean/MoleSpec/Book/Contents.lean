@@ -1,9 +1,16 @@
 import VersoManual
+import MoleSpec.Book.Style
 import MoleSpec.Book.Architecture
 import MoleSpec.Book.Games
+import MoleSpec.Book.Endorsement
+import MoleSpec.Book.AuthDeploy
+import MoleSpec.Book.Moderation
+import MoleSpec.Book.Assumptions
+import MoleSpec.Book.Attacks
 
 open Verso.Genre Manual
 open Verso.Genre.Manual.InlineLean
+open MoleSpec.Book.Style
 
 #doc (Manual) "A Lean Specification of MOLE" =>
 %%%
@@ -20,19 +27,67 @@ Internet-Drafts.
 
 This book is a specification of the same protocol in Lean 4, with proofs about it. It follows
 the drafts section by section: each Lean definition names the section it transcribes, and where
-the drafts state a security or privacy goal the book states a theorem.
+the drafts state a security or privacy goal the book states a theorem. Hover over any highlighted
+Lean identifier to inspect its type and documentation, or click it to jump to its definition.
 
-:::paragraph
-The book is a work in progress. It has two chapters so far:
+The book is a work in progress. The table below maps each layer of the MOLE stack to its chapter
+and current status:
 
- * {ref "architecture"}[Architecture] fixes the vocabulary: parties, messages, corruption,
-   credit balances and the configuration a Moderator publishes.
- * {ref "games"}[Games] fixes how security is stated and proved: games with oracles,
-   adversaries that query them, and the moves between games.
-
-Neither chapter makes a cryptographic claim. Chapters on Endorsements, Credentials, the
-moderation protocol and their composition will build on these two.
+::::scroll
+:::table +header (align := left)
+*
+  * Chapter
+  * Primary draft(s)
+  * Contents
+  * Status
+*
+  * {ref "architecture"}[Architecture]
+  * `draft-jms-mole-architecture`, Moderator, VOLE-IHAT/ACT
+  * Roles, messages, corruption, balances, and Moderator configuration
+  * {badge "proved"}[Checked]
+*
+  * {ref "games"}[Games]
+  * — (proof framework)
+  * Oracle games, concrete advantage, game hops, and query-bounded reductions
+  * {badge "proved"}[Checked]
+*
+  * {ref "endorsement"}[Endorsements]
+  * `draft-authors-mole-anchor-protocol`, `draft-authors-mole-vole-ihat`
+  * Salted proof-free VOLE-IHAT: `S1`, `S2`, `S3a`/`S3b`, `P_GRANT`/`P_CROSS`/`P_MULTI`, `H1`,
+    discharges, and necessity
+  * {badge "proved"}[Checked]
+*
+  * Credentials
+  * `draft-authors-mole-vole-act`
+  * Full 16-bit VOLE-ACT: `H2`, `S4`, `S5`, `S6`, `P_CRED`, and selective-failure linking
+  * {badge "pending"}[Pending]
+*
+  * {ref "auth-deploy"}[Authenticators and Deployments]
+  * `draft-authors-mole-moderator-protocol`
+  * Abstract `AuthScheme`, `draftEnc` collision vs. `taggedEnc`, MAC, signature, and lookup
+  * {badge "proved"}[Checked]
+*
+  * {ref "moderation"}[The Moderation Protocol]
+  * `draft-authors-mole-moderator-protocol`
+  * Multi-RP/Moderator protocol, `Fixes`, `S5`, `S7`–`S10b`, 16-bit refund caps, and necessity
+  * {badge "proved"}[Checked]
+*
+  * Three-layer composition
+  * All five drafts
+  * End-to-end spend cap, binding, revocation, and unlinkability across all three layers
+  * {badge "pending"}[Pending]
+*
+  * {ref "assumptions"}[Assumptions and Axiom Ledger]
+  * Cross-cutting reference
+  * Goal catalog, discharged vs. assumed primitives, query overhead, and axiom audit
+  * {badge "proved"}[Checked]
+*
+  * {ref "attacks"}[Counterexamples and Sharpness]
+  * Cross-cutting reference
+  * Before/after gap catalog, exact `S10` boundary, and zero-hypothesis witnesses
+  * {badge "proved"}[Checked]
 :::
+::::
 
 # What is checked
 %%%
@@ -49,14 +104,26 @@ Three things stand behind a theorem stated here:
  * Lean's kernel has checked its proof.
  * The proof uses no axiom beyond the three of Lean's standard logic, {lean}`propext`,
    {lean}`Classical.choice` and {lean}`Quot.sound`. A script audits every declaration of the
-   library for this, so an unfinished proof cannot be passed off as a result.
+   library for this, so an unfinished proof cannot be passed off as a result (see
+   {ref "axiom-audit"}[The axiom-audit contract]).
  * The library builds without warnings.
 :::
 
 One thing does not: nothing checks that a Lean definition says what the corresponding draft
 says. That is a matter of reading the two side by side, which is why each definition cites its
-section and why the definitions are kept short.
+section, why the definitions are kept short, and why each chapter calls out where its model
+diverges from the current draft text.
 
 {include 0 MoleSpec.Book.Architecture}
 
 {include 0 MoleSpec.Book.Games}
+
+{include 0 MoleSpec.Book.Endorsement}
+
+{include 0 MoleSpec.Book.AuthDeploy}
+
+{include 0 MoleSpec.Book.Moderation}
+
+{include 0 MoleSpec.Book.Assumptions}
+
+{include 0 MoleSpec.Book.Attacks}

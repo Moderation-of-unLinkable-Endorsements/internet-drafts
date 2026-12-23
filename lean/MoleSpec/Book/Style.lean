@@ -1,0 +1,928 @@
+import VersoManual
+
+/-!
+# Visual components and stylesheet for the MOLE book
+
+Small, script-free Verso extensions and CSS rules shared by the chapters of `MoleSpecBook`:
+editorial callouts, scrollable table wrappers, game-hop chains, compact status badges, and three
+static figures (the Endorsement flow, the 12-octet `draftEnc` collision, and the Moderation flow).
+All HTML and SVG are self-contained, with no inline scripts or external assets.
+-/
+
+open Lean Elab
+open Verso ArgParse Doc Elab Genre.Manual Html
+open Verso.Output
+
+namespace MoleSpec.Book.Style
+
+/-! ## Callout boxes -/
+
+/-- Configuration for a `callout` directive. -/
+structure CalloutConfig where
+  /-- Visual tone: `"note"`, `"scope"`, `"caution"`, or `"pending"`. -/
+  kind : String
+  /-- Short heading shown at the top of the box. -/
+  title : String
+
+section
+variable {m : Type → Type} [Monad m] [MonadInfoTree m] [MonadLiftT CoreM m] [MonadEnv m]
+  [MonadError m]
+
+instance : FromArgs CalloutConfig m where
+  fromArgs := CalloutConfig.mk <$> .namedD' `kind "note" <*> .namedD' `title "Note"
+
+end
+
+block_extension Block.callout (kind : String) (title : String) where
+  data := ToJson.toJson (kind, title)
+  traverse _ _ _ := pure none
+  toTeX := some fun _ goB _ _ content => content.mapM goB
+  toHtml :=
+    open Verso.Output.Html in
+    some fun _ goB _ data content => do
+      let .ok (kind, title) := FromJson.fromJson? (α := String × String) data
+        | reportError s!"Invalid callout metadata: {data.compress}"; return .empty
+      let cls := s!"mole-callout mole-callout-{kind}"
+      pure html%{
+        <aside class={cls}>
+          <div class="mole-callout-title">{title}</div>
+          <div class="mole-callout-body">{← content.mapM goB}</div>
+        </aside>
+      }
+
+/-- An editorial callout box for scope notes, caveats, and pending-chapter notices. -/
+@[directive]
+def callout : DirectiveExpanderOf CalloutConfig
+  | cfg, stxs => do
+    unless cfg.kind ∈ ["note", "scope", "caution", "pending"] do
+      throwError "Expected callout kind 'note', 'scope', 'caution', or 'pending', got {cfg.kind}"
+    let args ← stxs.mapM elabBlock
+    ``(Verso.Doc.Block.other (Block.callout $(quote cfg.kind) $(quote cfg.title)) #[$args,*])
+
+/-! ## Scrollable table wrapper -/
+
+block_extension Block.scroll where
+  traverse _ _ _ := pure none
+  toTeX := some fun _ goB _ _ content => content.mapM goB
+  toHtml :=
+    open Verso.Output.Html in
+    some fun _ goB _ _ content => do
+      pure html%{
+        <div class="mole-table-wrap">{← content.mapM goB}</div>
+      }
+
+/-- Wraps a wide table so it scrolls inside its own box on narrow screens rather than widening the
+page. -/
+@[directive]
+def scroll : DirectiveExpanderOf Unit
+  | (), stxs => do
+    let args ← stxs.mapM elabBlock
+    ``(Verso.Doc.Block.other Block.scroll #[$args,*])
+
+/-! ## Game-hop chains -/
+
+block_extension Block.hops where
+  traverse _ _ _ := pure none
+  toTeX := some fun _ goB _ _ content => content.mapM goB
+  toHtml :=
+    open Verso.Output.Html in
+    some fun _ goB _ _ content => do
+      pure html%{
+        <div class="mole-hops">{← content.mapM goB}</div>
+      }
+
+/-- Container for a vertical sequence of `hop` cards in a game-hopping proof. -/
+@[directive]
+def hops : DirectiveExpanderOf Unit
+  | (), stxs => do
+    let args ← stxs.mapM elabBlock
+    ``(Verso.Doc.Block.other Block.hops #[$args,*])
+
+/-- Configuration for one card in a `hops` chain. -/
+structure HopConfig where
+  /-- Game or step label, such as `"Game 0 → Game 1"`. -/
+  step : String
+  /-- Short cost or status label shown on the right. -/
+  cost : String
+
+section
+variable {m : Type → Type} [Monad m] [MonadInfoTree m] [MonadLiftT CoreM m] [MonadEnv m]
+  [MonadError m]
+
+instance : FromArgs HopConfig m where
+  fromArgs := HopConfig.mk <$> .named' `step false <*> .namedD' `cost ""
+
+end
+
+block_extension Block.hop (step : String) (cost : String) where
+  data := ToJson.toJson (step, cost)
+  traverse _ _ _ := pure none
+  toTeX := some fun _ goB _ _ content => content.mapM goB
+  toHtml :=
+    open Verso.Output.Html in
+    some fun _ goB _ data content => do
+      let .ok (step, cost) := FromJson.fromJson? (α := String × String) data
+        | reportError s!"Invalid hop metadata: {data.compress}"; return .empty
+      let costHtml :=
+        if cost.isEmpty then Html.empty
+        else html%{<span class="mole-hop-cost">{cost}</span>}
+      pure html%{
+        <div class="mole-hop">
+          <div class="mole-hop-head">
+            <span class="mole-hop-step">{step}</span>
+            {costHtml}
+          </div>
+          <div class="mole-hop-body">{← content.mapM goB}</div>
+        </div>
+      }
+
+/-- One game or transition card inside a `hops` chain. -/
+@[directive]
+def hop : DirectiveExpanderOf HopConfig
+  | cfg, stxs => do
+    let args ← stxs.mapM elabBlock
+    ``(Verso.Doc.Block.other (Block.hop $(quote cfg.step) $(quote cfg.cost)) #[$args,*])
+
+/-! ## Inline status badges -/
+
+/-- Configuration for a compact inline `badge` role. -/
+structure BadgeConfig where
+  /-- Visual tone: `"zero"`, `"proved"`, `"attack"`, `"sharp"`, `"assumed"`, or `"pending"`. -/
+  kind : String
+
+section
+variable {m : Type → Type} [Monad m] [MonadInfoTree m] [MonadLiftT CoreM m] [MonadEnv m]
+  [MonadError m]
+
+instance : FromArgs BadgeConfig m where
+  fromArgs := BadgeConfig.mk <$> .positional `kind .string
+
+end
+
+inline_extension Inline.badge (kind : String) where
+  data := Json.str kind
+  traverse _ _ _ := pure none
+  toTeX := some fun goI _ _ content => content.mapM goI
+  toHtml :=
+    open Verso.Output.Html in
+    some fun goI _ data content => do
+      let .str kind := data
+        | reportError s!"Invalid badge kind: {data.compress}"; return .empty
+      pure html%{
+        <span class={s!"mole-badge mole-badge-{kind}"}>{← content.mapM goI}</span>
+      }
+
+/-- A compact inline status pill for tables and summaries. -/
+@[role]
+def badge : RoleExpanderOf BadgeConfig
+  | cfg, inls => do
+    unless cfg.kind ∈ ["zero", "proved", "attack", "sharp", "assumed", "pending"] do
+      throwError "Unknown badge kind '{cfg.kind}'"
+    let args ← inls.mapM elabInline
+    ``(Verso.Doc.Inline.other (Inline.badge $(quote cfg.kind)) #[$args,*])
+
+/-! ## Static diagrams -/
+
+private def draftEncCollisionHtml : String := r##"
+<figure class="mole-figure">
+  <div class="mole-figure-title">
+    Two parses of the same 12 octets under <code>draftEnc</code>
+  </div>
+  <div class="mole-table-wrap mole-bytes-wrap">
+    <table class="mole-bytes" aria-label="12-octet collision between spend and refund encodings">
+      <thead>
+        <tr class="mole-bytes-idx">
+          <th class="mole-bytes-lbl">octet</th>
+          <th>0</th><th>1</th><th>2</th><th>3</th>
+          <th>4</th><th>5</th><th>6</th><th>7</th>
+          <th>8</th><th>9</th><th>10</th><th>11</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="mole-bytes-hex">
+          <td class="mole-bytes-lbl">bytes</td>
+          <td>00</td><td>00</td><td>00</td><td>00</td>
+          <td class="hi">00</td><td class="hi">06</td>
+          <td>00</td><td>00</td>
+          <td>00</td><td>00</td><td>00</td><td>00</td>
+        </tr>
+        <tr class="mole-bytes-parse">
+          <td class="mole-bytes-lbl">spend</td>
+          <td colspan="4" class="seg-a"><code>I2OSP(spend, 4)</code> = 0</td>
+          <td colspan="4" class="seg-b"><code>I2OSP(maxTopUp, 4)</code> = 393216</td>
+          <td colspan="2" class="seg-c"><code>lp(url)</code></td>
+          <td colspan="2" class="seg-d"><code>lp(origin)</code></td>
+        </tr>
+        <tr class="mole-bytes-parse">
+          <td class="mole-bytes-lbl">refund</td>
+          <td colspan="4" class="seg-a"><code>I2OSP(amount, 4)</code> = 0</td>
+          <td colspan="2" class="seg-warn"><code>len(r)</code> = 6</td>
+          <td colspan="6" class="seg-e"><code>receipt</code> (6 zero octets)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="mole-bytes-sub">
+    <div class="mole-bytes-tag">
+      <span class="tag-pill tag-spend">01 00</span>
+      <span><code>taggedEnc collidingSpend</code> (16 octets; trailing <code>00 00</code> for
+      <code>lp(nonce)</code>)</span>
+    </div>
+    <div class="mole-bytes-tag">
+      <span class="tag-pill tag-refund">03 00</span>
+      <span><code>taggedEnc collidingRefund</code> (14 octets; distinct first octet)</span>
+    </div>
+  </div>
+  <figcaption>
+    In <code>collidingSpend</code>, the trailing nonce is empty (0 octets) and
+    <code>maxTopUp</code> is 6 × 2<sup>16</sup> = 393,216. Its upper two octets
+    (<code>00 06</code>) double as the two-octet receipt length of <code>collidingRefund</code>.
+    Prepending <code>roleOctet</code> and <code>0x00</code> breaks the collision at octet 0.
+  </figcaption>
+</figure>
+"##
+
+private def endorsementFlowSvg : String := r##"
+<figure class="mole-figure">
+  <svg viewBox="0 0 680 236" role="img"
+       aria-label="Salted proof-free VOLE-IHAT issuance and late-bound redemption flow"
+       class="mole-svg">
+    <defs>
+      <marker id="mole-arr-e" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#355568"/>
+      </marker>
+    </defs>
+    <rect x="20" y="14" width="130" height="34" rx="6" fill="#eef4f7" stroke="#6f90a2"/>
+    <text x="85" y="36" text-anchor="middle" class="svg-role">Anchor (sk, pk)</text>
+    <rect x="275" y="14" width="130" height="34" rx="6" fill="#e6f0f5" stroke="#355568"
+          stroke-width="1.4"/>
+    <text x="340" y="36" text-anchor="middle" class="svg-role">Client</text>
+    <rect x="530" y="14" width="130" height="34" rx="6" fill="#eef4f7" stroke="#6f90a2"/>
+    <text x="595" y="36" text-anchor="middle" class="svg-role">Moderator (m)</text>
+
+    <line x1="85" y1="48" x2="85" y2="218" stroke="#c3d3dc" stroke-dasharray="4 4"/>
+    <line x1="340" y1="48" x2="340" y2="218" stroke="#98b2c0" stroke-dasharray="4 4"/>
+    <line x1="595" y1="48" x2="595" y2="218" stroke="#c3d3dc" stroke-dasharray="4 4"/>
+
+    <rect x="24" y="60" width="312" height="72" rx="6" fill="#f8fafb" stroke="#dce5ea"/>
+    <text x="34" y="75" class="svg-phase">1. ISSUANCE (proof-free, before choosing m)</text>
+    <line x1="336" y1="94" x2="91" y2="94" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-e)"/>
+    <text x="212" y="89" text-anchor="middle" class="svg-msg">c = Com(k, ctx_iss; r)</text>
+    <line x1="89" y1="120" x2="334" y2="120" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-e)"/>
+    <text x="212" y="115" text-anchor="middle" class="svg-msg">
+      pack(salt, signBody(sk, tag, salt))
+    </text>
+
+    <rect x="344" y="142" width="312" height="72" rx="6" fill="#f8fafb" stroke="#dce5ea"/>
+    <text x="354" y="157" class="svg-phase">2. REDEMPTION (late-bound, issuer-hiding)</text>
+    <line x1="344" y1="176" x2="589" y2="176" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-e)"/>
+    <text x="467" y="171" text-anchor="middle" class="svg-msg">
+      req, (nf, pf)
+    </text>
+    <text x="467" y="193" text-anchor="middle" class="svg-note">
+      binds (anchorSet, L, ctx_red, chal)
+    </text>
+    <text x="467" y="206" text-anchor="middle" class="svg-note">
+      nf = deriveNf(k, ctx_red, i), 0 ≤ i &lt; L
+    </text>
+  </svg>
+  <figcaption>
+    Issuance commits only to the per-Endorsement key <code>k</code> and shared
+    <code>ctx_iss</code>; the Anchor signs <code>tag = tag(c, ctx_iss)</code> with a fresh salt and
+    checks no issuance proof.
+    Redemption binds the ordered Anchor Set, <code>presentation_limit</code> (<code>L</code>),
+    <code>ctx_red = red(m)</code>, and <code>chal = digest(ctx_red, req)</code>.
+  </figcaption>
+</figure>
+"##
+
+private def moderationFlowSvg : String := r##"
+<figure class="mole-figure">
+  <svg viewBox="0 0 680 296" role="img"
+       aria-label="Moderation protocol message flow through the Client"
+       class="mole-svg">
+    <defs>
+      <marker id="mole-arr-m" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#355568"/>
+      </marker>
+    </defs>
+    <rect x="20" y="12" width="140" height="34" rx="6" fill="#eef4f7" stroke="#6f90a2"/>
+    <text x="90" y="34" text-anchor="middle" class="svg-role">Relying Party (r)</text>
+    <rect x="275" y="12" width="130" height="34" rx="6" fill="#e6f0f5" stroke="#355568"
+          stroke-width="1.4"/>
+    <text x="340" y="34" text-anchor="middle" class="svg-role">Client / Adv</text>
+    <rect x="520" y="12" width="140" height="34" rx="6" fill="#eef4f7" stroke="#6f90a2"/>
+    <text x="590" y="34" text-anchor="middle" class="svg-role">Moderator (m)</text>
+
+    <line x1="90" y1="46" x2="90" y2="278" stroke="#c3d3dc" stroke-dasharray="4 4"/>
+    <line x1="340" y1="46" x2="340" y2="278" stroke="#98b2c0" stroke-dasharray="4 4"/>
+    <line x1="590" y1="46" x2="590" y2="278" stroke="#c3d3dc" stroke-dasharray="4 4"/>
+
+    <line x1="94" y1="76" x2="334" y2="76" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-m)"/>
+    <text x="214" y="70" text-anchor="middle" class="svg-msg">1. challenge → (params, ctx)</text>
+    <text x="214" y="89" text-anchor="middle" class="svg-note">issue .spend under keyOf r</text>
+
+    <line x1="344" y1="114" x2="584" y2="114" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-m)"/>
+    <text x="464" y="108" text-anchor="middle" class="svg-msg">
+      2. present(origin, params, ctx, nf)
+    </text>
+    <line x1="586" y1="142" x2="346" y2="142" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-m)"/>
+    <text x="464" y="136" text-anchor="middle" class="svg-msg">
+      receipt tag rt (+ opt. update)
+    </text>
+    <text x="464" y="155" text-anchor="middle" class="svg-note">
+      PresentOk; verify .spend, issue .receipt (2 queries)
+    </text>
+
+    <line x1="336" y1="182" x2="96" y2="182" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-m)"/>
+    <text x="214" y="176" text-anchor="middle" class="svg-msg">3. deliver(r, receipt) → ok</text>
+    <text x="214" y="195" text-anchor="middle" class="svg-note">
+      DeliverOk; verify .receipt; open session
+    </text>
+
+    <line x1="94" y1="224" x2="334" y2="224" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-m)"/>
+    <text x="214" y="218" text-anchor="middle" class="svg-msg">
+      4. authorize(r, rec, amt) → rctx
+    </text>
+    <text x="214" y="237" text-anchor="middle" class="svg-note">
+      AuthorizeOk; issue .refund under keyOf r
+    </text>
+
+    <line x1="344" y1="258" x2="584" y2="258" stroke="#355568" stroke-width="1.5"
+          marker-end="url(#mole-arr-m)"/>
+    <text x="464" y="252" text-anchor="middle" class="svg-msg">
+      5. finalize(receipt, refund?) → amt?
+    </text>
+    <text x="464" y="271" text-anchor="middle" class="svg-note">
+      CapOk; verify .refund (or defaultRefund); applyUpdate
+    </text>
+  </svg>
+  <figcaption>
+    Every step of <code>Moderation.handler</code> passes through the Client (played by the
+    adversary). The Relying Party and Moderator share key index <code>i = keyOf r</code>, with
+    <code>m = moderatorOf i</code>; <code>corrupt</code> and <code>forge</code> give the adversary
+    adaptive compromise of chosen Relying Parties.
+  </figcaption>
+</figure>
+"##
+
+block_extension Block.staticFigure (which : String) where
+  data := Json.str which
+  traverse _ _ _ := pure none
+  toTeX := some fun _ _ _ _ _ => pure .empty
+  toHtml :=
+    open Verso.Output.Html in
+    some fun _ _ _ data _ => do
+      match data with
+      | .str "draftEnc" => pure (Html.raw draftEncCollisionHtml)
+      | .str "endorsementFlow" => pure (Html.raw endorsementFlowSvg)
+      | .str "moderationFlow" => pure (Html.raw moderationFlowSvg)
+      | _ => reportError s!"Unknown static figure: {data.compress}"; pure .empty
+
+/-- Render the 12-octet `draftEnc` collision figure. -/
+@[block_command]
+def draftEncFigure : BlockCommandOf Unit
+  | () => ``(Verso.Doc.Block.other (Block.staticFigure "draftEnc") #[])
+
+/-- Render the VOLE-IHAT issuance and redemption flow figure. -/
+@[block_command]
+def endorsementFlowFigure : BlockCommandOf Unit
+  | () => ``(Verso.Doc.Block.other (Block.staticFigure "endorsementFlow") #[])
+
+/-- Render the Moderation protocol message-flow figure. -/
+@[block_command]
+def moderationFlowFigure : BlockCommandOf Unit
+  | () => ``(Verso.Doc.Block.other (Block.staticFigure "moderationFlow") #[])
+
+/-! ## Book-wide stylesheet -/
+
+/-- Restrained editorial CSS layered on top of Verso's default manual theme. Selectors on
+`table.tabular` and `.namedocs` are scoped under `main` so they deterministically override
+extension stylesheets regardless of `HashSet` emission order. -/
+def css : CSS := CSS.mk r##"
+:root {
+  --verso-content-max-width: 52rem;
+  --verso-text-color: #1c242b;
+  --verso-structure-color: #15222c;
+  --verso-code-color: #1a2732;
+  --verso-code-font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas,
+    "Liberation Mono", monospace;
+  --verso-tooltip-bg-color: #f4f7f9;
+  --verso-tooltip-border-color: #6f90a2;
+  --verso-tooltip-separator-color: #cddae1;
+  --verso-selected-color: #e2eef5;
+}
+
+body {
+  font-family: var(--verso-text-font-family);
+  color: var(--verso-text-color);
+  background: #ffffff;
+}
+
+#toc .split-toc li a code,
+#toc .split-toc td a code {
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+header {
+  border-bottom: 1px solid #dce5ea;
+  box-shadow: 0 1px 4px rgb(21 34 44 / 5%);
+}
+
+header .header-title {
+  font-size: 1.35rem;
+  letter-spacing: -0.01em;
+  color: #15222c;
+  padding-left: var(--verso--content-padding-x);
+  box-sizing: border-box;
+}
+
+main p, main li, main dt, main dd {
+  line-height: 1.55;
+}
+
+main h1 {
+  letter-spacing: -0.015em;
+  color: #15222c;
+}
+
+main section > h2 {
+  margin-top: 2.25rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid #dce5ea;
+  color: #15222c;
+}
+
+main section > h3 {
+  margin-top: 1.65rem;
+  color: #243b4a;
+}
+
+main a {
+  color: #1f5475;
+}
+
+main a:hover {
+  color: #12364d;
+}
+
+/* Inline and block code */
+main :not(pre) > code:not(.hl) {
+  background: #f2f5f7;
+  border: 1px solid #e1e8ec;
+  border-radius: 0.25rem;
+  padding: 0.06rem 0.28rem;
+  font-size: 0.87em;
+}
+
+main code.hl.lean.inline {
+  font-size: 0.89em;
+}
+
+main code.hl.lean.block,
+main pre.hl.lean.block,
+main section > pre,
+main div.paragraph > pre {
+  background: #f8fafb;
+  border: 1px solid #dce5ea;
+  border-radius: 0.45rem;
+  padding: 0.75rem 1rem;
+  margin-left: 0;
+  margin-right: 0;
+  font-size: 0.88rem;
+  line-height: 1.48;
+  overflow-x: auto;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+main .namedocs code.hl.lean.block,
+main .namedocs pre.hl.lean.block {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+/* Docstring cards */
+main .namedocs {
+  border-color: #98b2c0;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(21 34 44 / 4%);
+}
+
+main .namedocs .signature {
+  margin-right: var(--verso--box-padding) !important;
+  overflow-x: auto;
+  font-size: 0.87rem;
+  line-height: 1.42;
+}
+
+main .namedocs .label {
+  color: #2c4a5c;
+  font-weight: 600;
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+  background: #f4f7f9;
+}
+
+main .namedocs .text {
+  border-top-color: #cddae1;
+  font-size: 0.96rem;
+}
+
+/* Tables */
+.mole-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 1.35rem 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mole-table-wrap > table.tabular {
+  margin: 0;
+}
+
+main table.tabular {
+  width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+  margin: 1.35rem 0;
+  font-size: 0.875rem;
+  line-height: 1.42;
+  border-top: 2px solid #6f90a2;
+  border-bottom: 1.5px solid #6f90a2;
+}
+
+main table.tabular thead th {
+  background: #f2f6f8;
+  color: #15222c;
+  font-weight: 600;
+  border-bottom: 1.5px solid #98b2c0;
+  padding: 0.55rem 0.65rem;
+  text-align: left;
+  vertical-align: bottom;
+}
+
+main table.tabular td {
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid #e3ebf0;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+main table.tabular tr:last-child td {
+  border-bottom: none;
+}
+
+main table.tabular tr:nth-child(even) td {
+  background: #fafcfd;
+}
+
+main table.tabular tr:hover td {
+  background: #f3f7fa;
+}
+
+main table.tabular td code,
+main table.tabular th code {
+  font-size: 0.81em;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* Callouts */
+.mole-callout {
+  margin: 1.35rem 0;
+  padding: 0.85rem 1.05rem;
+  border-radius: 0 0.4rem 0.4rem 0;
+  border: 1px solid #d5e0e6;
+  border-left: 4px solid #4a748c;
+  background: #f6f9fb;
+  font-size: 0.94rem;
+}
+
+.mole-callout-title {
+  font-family: var(--verso-structure-font-family);
+  font-weight: 600;
+  font-size: 0.88rem;
+  letter-spacing: 0.01em;
+  color: #213e50;
+  margin-bottom: 0.35rem;
+}
+
+.mole-callout-body > :first-child {
+  margin-top: 0;
+}
+
+.mole-callout-body > :last-child {
+  margin-bottom: 0;
+}
+
+.mole-callout-scope {
+  border-left-color: #3f6e8a;
+  background: #f4f8fa;
+}
+
+.mole-callout-caution {
+  border-color: #e6d5b8;
+  border-left-color: #b57614;
+  background: #fcf9f2;
+}
+
+.mole-callout-caution .mole-callout-title {
+  color: #7c4f09;
+}
+
+.mole-callout-pending {
+  border-color: #d6d3e6;
+  border-left-color: #675c96;
+  background: #f8f7fc;
+}
+
+.mole-callout-pending .mole-callout-title {
+  color: #463d6e;
+}
+
+/* Game-hop chains */
+.mole-hops {
+  position: relative;
+  margin: 1.4rem 0;
+  padding-left: 1.25rem;
+  border-left: 2px solid #98b2c0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.mole-hop {
+  position: relative;
+  border: 1px solid #cfdce3;
+  border-radius: 0.4rem;
+  background: #fbfdfe;
+  padding: 0.65rem 0.9rem;
+}
+
+.mole-hop::before {
+  content: "";
+  position: absolute;
+  left: calc(-1.25rem - 6px);
+  top: 1rem;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #355568;
+  border: 2px solid #ffffff;
+}
+
+.mole-hop-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.3rem;
+}
+
+.mole-hop-step {
+  font-family: var(--verso-structure-font-family);
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: #15222c;
+}
+
+.mole-hop-cost {
+  font-family: var(--verso-code-font-family);
+  font-size: 0.78rem;
+  color: #21455c;
+  background: #e9f1f5;
+  border: 1px solid #c5d6e0;
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  white-space: nowrap;
+}
+
+.mole-hop-body {
+  font-size: 0.92rem;
+}
+
+.mole-hop-body > :first-child {
+  margin-top: 0;
+}
+
+.mole-hop-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* Status badges */
+.mole-badge {
+  display: inline-block;
+  font-family: var(--verso-structure-font-family);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+
+.mole-badge-zero {
+  background: #e6f4ee;
+  color: #145a3d;
+  border-color: #b7decb;
+}
+
+.mole-badge-proved {
+  background: #e8f1f6;
+  color: #1b4965;
+  border-color: #bdd3e0;
+}
+
+.mole-badge-attack {
+  background: #fbeaea;
+  color: #8a1f1f;
+  border-color: #ecc1c1;
+}
+
+.mole-badge-sharp {
+  background: #fcf3e3;
+  color: #7d4e08;
+  border-color: #ead0a1;
+}
+
+.mole-badge-assumed {
+  background: #f0f2f4;
+  color: #3a4650;
+  border-color: #cfd6dc;
+}
+
+.mole-badge-pending {
+  background: #f1eff9;
+  color: #4b407a;
+  border-color: #d2cbe8;
+}
+
+/* Figures and byte-layout table */
+.mole-figure {
+  margin: 1.5rem 0;
+  padding: 1rem 1.05rem 0.85rem;
+  border: 1px solid #cfdce3;
+  border-radius: 0.5rem;
+  background: #fcfdfe;
+}
+
+.mole-figure-title {
+  font-family: var(--verso-structure-font-family);
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: #15222c;
+  margin-bottom: 0.65rem;
+}
+
+.mole-figure figcaption {
+  margin-top: 0.65rem;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: #465764;
+}
+
+.mole-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.mole-svg .svg-role {
+  font-family: var(--verso-structure-font-family);
+  font-size: 13px;
+  font-weight: 600;
+  fill: #15222c;
+}
+
+.mole-svg .svg-phase {
+  font-family: var(--verso-structure-font-family);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  fill: #4b687a;
+}
+
+.mole-svg .svg-msg {
+  font-family: var(--verso-code-font-family);
+  font-size: 10.5px;
+  fill: #15222c;
+}
+
+.mole-svg .svg-note {
+  font-family: var(--verso-text-font-family);
+  font-size: 9.8px;
+  fill: #4c5f6d;
+}
+
+.mole-bytes-wrap {
+  margin: 0;
+}
+
+table.mole-bytes {
+  width: 100%;
+  min-width: 34rem;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+table.mole-bytes th,
+table.mole-bytes td {
+  border: 1px solid #c6d5de;
+  padding: 0.35rem 0.25rem;
+}
+
+table.mole-bytes .mole-bytes-lbl {
+  text-align: left;
+  padding-left: 0.5rem;
+  padding-right: 0.6rem;
+  font-weight: 600;
+  color: #3a4f5e;
+  background: #f2f6f8;
+  width: 4.5rem;
+}
+
+table.mole-bytes .mole-bytes-idx th {
+  background: #f2f6f8;
+  color: #556877;
+  font-weight: 600;
+  font-size: 0.72rem;
+}
+
+table.mole-bytes .mole-bytes-hex td:not(.mole-bytes-lbl) {
+  font-family: var(--verso-code-font-family);
+  font-weight: 600;
+  background: #ffffff;
+}
+
+table.mole-bytes .mole-bytes-hex td.hi {
+  background: #fbeaea;
+  color: #8a1f1f;
+}
+
+table.mole-bytes .mole-bytes-parse td:not(.mole-bytes-lbl) {
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+
+main table.mole-bytes code:not(.hl) {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 0.92em;
+  color: inherit;
+}
+
+table.mole-bytes .seg-a { background: #eaf2f7; color: #1b4965; }
+table.mole-bytes .seg-b { background: #fcf3e3; color: #7a4b06; }
+table.mole-bytes .seg-c { background: #edf5ef; color: #1d573b; }
+table.mole-bytes .seg-d { background: #f1eff9; color: #483d75; }
+table.mole-bytes .seg-e { background: #eef1f4; color: #2f3d47; }
+table.mole-bytes .seg-warn { background: #fbeaea; color: #8a1f1f; font-weight: 600; }
+
+.mole-bytes-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.7rem;
+  font-size: 0.82rem;
+  color: #263845;
+}
+
+.mole-bytes-tag {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.tag-pill {
+  font-family: var(--verso-code-font-family);
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 0.25rem;
+}
+
+.tag-spend { background: #e6f4ee; color: #145a3d; border: 1px solid #b7decb; }
+.tag-refund { background: #e8f1f6; color: #1b4965; border: 1px solid #bdd3e0; }
+"##
+
+end MoleSpec.Book.Style
