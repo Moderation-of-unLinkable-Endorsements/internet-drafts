@@ -27,8 +27,8 @@ other, whatever the authenticator underneath, and role separation fails with cer
 ## Main results
 
 * `MoleSpec.Auth.Adversary.isQueryBounded_comap`: encoding queries preserves the query budget.
-* `MoleSpec.AuthScheme.ufAdv_comap`: an injective encoding preserves the unforgeability
-  advantage exactly.
+* `MoleSpec.AuthScheme.ufAdv_comap`, `MoleSpec.AuthScheme.eufAdv_comap`: an injective encoding
+  preserves strong and existential unforgeability advantages exactly.
 * `MoleSpec.AuthScheme.roleSepAdv_comap_eq_one`: an encoding that identifies two values of
   different roles gives role-separation advantage one.
 * `MoleSpec.AuthScheme.bindAdv_comap_eq_one`: an encoding that identifies two values of the same
@@ -59,6 +59,12 @@ theorem Complete.comap {S : AuthScheme I K P W T} (h : S.Complete) (enc : V → 
     h.verify_of_issue pk hpk _ i (enc v) t ht _
       (List.mem_map_of_mem (f := Issued.map enc) hlog') ok hok
 
+/-- Authenticating through an encoding preserves deterministic issuance. -/
+theorem Deterministic.comap {S : AuthScheme I K P W T} (h : S.Deterministic) (enc : V → W) :
+    (S.comap enc).Deterministic :=
+  fun pk hpk log₁ log₂ i v t₁ ht₁ t₂ ht₂ =>
+    h pk hpk (log₁.map (Issued.map enc)) (log₂.map (Issued.map enc)) i (enc v) t₁ ht₁ t₂ ht₂
+
 end AuthScheme
 
 namespace Auth
@@ -74,17 +80,32 @@ def State.map (enc : V → W) (a : State I K V T) : State I K W T where
   corrupted := a.corrupted
   forgeries := a.forgeries.map (Forgery.map enc)
 
+/-- Encoding the initial state gives the initial state. -/
 @[simp] theorem State.map_init (enc : V → W) (keys : I → K) :
     (State.init keys : State I K V T).map enc = State.init keys := rfl
 
+/-- Encoding a state preserves whether a forgery has been accepted. -/
 @[simp] theorem State.forged_map (enc : V → W) (a : State I K V T) :
     (a.map enc).forged = a.forged := by
   simp [State.forged, State.map]
 
+/-- Encoding a state with an injective encoding preserves whether an existential forgery has been
+accepted. -/
+theorem State.eufForged_map [DecidableEq I] [DecidableEq V] [DecidableEq W] {enc : V → W}
+    (henc : Function.Injective enc) (a : State I K V T) :
+    (a.map enc).eufForged = a.eufForged := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [State.eufForged, State.map, List.any_eq_true, List.mem_map, exists_exists_and_eq_and,
+    Forgery.newValue, Bool.not_eq_true', List.any_eq_false, Bool.and_eq_true, decide_eq_true_eq,
+    not_and, Forgery.map, Issued.map_key, Issued.map_value, forall_exists_index, and_imp,
+    forall_apply_eq_imp_iff₂, henc.eq_iff]
+
+/-- Encoding commutes with recording an issued value. -/
 @[simp] theorem State.map_issued (enc : V → W) (a : State I K V T) (x : Issued I V T) :
     (a.issued x).map enc = (a.map enc).issued (x.map enc) := by
   simp [State.map, State.issued]
 
+/-- Encoding commutes with recording a corruption. -/
 @[simp] theorem State.map_corrupt (enc : V → W) (a : State I K V T) (i : I) :
     (a.corrupt i).map enc = (a.map enc).corrupt i := rfl
 
@@ -127,6 +148,12 @@ def transplant (i : I) (x y : V) : Adversary I K P V T Unit := fun _ => do
   let _ ← ProbOracleComp.query (spec := Spec I K V T) (.verify i y t)
   pure ()
 
+/-- `transplant` makes at most two queries (one `issue` and one `verify`). -/
+theorem isQueryBounded_transplant (i : I) (x y : V) (pub : P) :
+    (transplant (K := K) (P := P) (T := T) i x y pub).IsQueryBounded 2 :=
+  (ProbOracleComp.IsQueryBounded.query _).bind (m := 1) fun _ =>
+    (ProbOracleComp.IsQueryBounded.query _).bind (m := 0) fun _ => .pure () 0
+
 /-- What the challenger's state is after `transplant`: the value `x` was issued with some tag
 `t`, and the verdict of verifying `y` against `t` was recorded. -/
 theorem transplant_support [DecidableEq I] [DecidableEq V] [DecidableEq T]
@@ -154,17 +181,14 @@ open Auth
 
 variable [DecidableEq I] [DecidableEq V] [DecidableEq W] [DecidableEq T]
 
-/-- **An injective encoding preserves unforgeability exactly.** The game against `S.comap enc`
-is the game against `S` in which every value is replaced by its encoding. When `enc` is
-injective a record was issued exactly when its encoding was, so the two games accept the same
-forgeries, and the advantage of `A` against `S.comap enc` is the advantage against `S` of the
-adversary that encodes the queries of `A`. -/
-theorem ufAdv_comap (S : AuthScheme I K P W T) {enc : V → W} (henc : Function.Injective enc)
-    (A : Adversary I K P V T β) : (S.comap enc).ufAdv A = S.ufAdv (A.comap enc) := by
-  unfold ufAdv ufExp exp
-  -- Hop 1: encode the challenger's state.
-  have hop₁ : ProbComp.eval ((game (S.comap enc) fun _ a => a.forged).run A) =
-      ProbComp.eval (((game S fun _ a => a.forged).comap (encodeQuery (K := K) enc)).run A) := by
+private theorem eval_exp_comap (S : AuthScheme I K P W T) {enc : V → W}
+    (henc : Function.Injective enc) (win : β → State I K V T → Bool)
+    (win' : β → State I K W T → Bool) (hwin : ∀ out a, win out a = win' out (a.map enc))
+    (A : Adversary I K P V T β) :
+    ProbComp.eval (exp (S.comap enc) win A) = ProbComp.eval (exp S win' (A.comap enc)) := by
+  unfold exp
+  have hop₁ : ProbComp.eval ((game (S.comap enc) win).run A) =
+      ProbComp.eval (((game S win').comap (encodeQuery (K := K) enc)).run A) := by
     refine OracleGame.eval_run_eq_of_represent _ _ (State.map enc) ?_ ?_ ?_ A
     · simp only [game, OracleGame.init_comap, ProbComp.eval_map, PMF.map_comp]
       rfl
@@ -188,10 +212,27 @@ theorem ufAdv_comap (S : AuthScheme I K P W T) {enc : V → W} (henc : Function.
           Prod.map_apply, id_eq, State.map_corrupt]
         rfl
     · intro out a
-      simp [game]
-  -- Hop 2: move the encoding from the challenger to the adversary.
+      exact hwin out a
   rw [hop₁, OracleGame.eval_run_comap]
   rfl
+
+/-- **An injective encoding preserves strong unforgeability exactly.** The game against
+`S.comap enc` is the game against `S` in which every value is replaced by its encoding. When `enc`
+is injective a record was issued exactly when its encoding was, so the two games accept the same
+forgeries, and the advantage of `A` against `S.comap enc` is the advantage against `S` of the
+adversary that encodes the queries of `A`. -/
+theorem ufAdv_comap (S : AuthScheme I K P W T) {enc : V → W} (henc : Function.Injective enc)
+    (A : Adversary I K P V T β) : (S.comap enc).ufAdv A = S.ufAdv (A.comap enc) := by
+  unfold ufAdv ufExp
+  rw [eval_exp_comap S henc _ (fun _ a => a.forged) (fun _ a => (State.forged_map enc a).symm) A]
+
+/-- **An injective encoding preserves existential unforgeability exactly.** The existential
+unforgeability advantage of `A` against `S.comap enc` equals that of `A.comap enc` against `S`. -/
+theorem eufAdv_comap (S : AuthScheme I K P W T) {enc : V → W} (henc : Function.Injective enc)
+    (A : Adversary I K P V T β) : (S.comap enc).eufAdv A = S.eufAdv (A.comap enc) := by
+  unfold eufAdv eufExp
+  rw [eval_exp_comap S henc _ (fun _ a => a.eufForged)
+    (fun _ a => (State.eufForged_map henc a).symm) A]
 
 omit [DecidableEq W] in
 /-- **An encoding that confuses roles breaks role separation.** Let `enc x = enc y` for values
