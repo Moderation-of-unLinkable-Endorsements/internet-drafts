@@ -1,0 +1,236 @@
+module
+
+public import MoleSpec.Auth.Adv
+
+/-!
+# Authenticating a value through its encoding
+
+A MAC or a signature scheme authenticates octet strings, while the protocol authenticates
+structured values: spend parameters, a receipt, a refund. A deployment therefore authenticates
+the *encoding* of a value. `AuthScheme.comap` is that construction: it pulls an authenticator for
+encodings back along the encoding function.
+
+Everything then depends on the encoding. If it is injective, the game against the pulled-back
+authenticator is the game against the original one, played by the adversary that encodes its
+queries: the unforgeability advantage is preserved exactly (`AuthScheme.ufAdv_comap`). If two
+values of different roles have the same encoding, a tag issued for one is accepted for the
+other, whatever the authenticator underneath, and role separation fails with certainty
+(`AuthScheme.roleSepAdv_comap_eq_one`).
+
+## Main definitions
+
+* `MoleSpec.AuthScheme.comap`: the authenticator for values that authenticates their encodings.
+* `MoleSpec.Auth.Adversary.comap`: the adversary that encodes the values in its queries.
+* `MoleSpec.Auth.transplant`: the adversary that asks for a tag on one value and verifies
+  another value against it.
+
+## Main results
+
+* `MoleSpec.Auth.Adversary.isQueryBounded_comap`: encoding queries preserves the query budget.
+* `MoleSpec.AuthScheme.ufAdv_comap`: an injective encoding preserves the unforgeability
+  advantage exactly.
+* `MoleSpec.AuthScheme.roleSepAdv_comap_eq_one`: an encoding that identifies two values of
+  different roles gives role-separation advantage one.
+* `MoleSpec.AuthScheme.bindAdv_comap_eq_one`: an encoding that identifies two values of the same
+  role gives binding advantage one.
+-/
+
+@[expose] public section
+
+namespace MoleSpec
+
+open Cslib Cslib.Crypto Cslib.Probability
+
+variable {I K P V W T β : Type}
+
+namespace AuthScheme
+
+/-- The authenticator for values of type `V` that authenticates their encodings under `enc`
+with the authenticator `S`. The records `S` reads are the encoded ones. -/
+def comap (S : AuthScheme I K P W T) (enc : V → W) : AuthScheme I K P V T where
+  keyGen := S.keyGen
+  issue k log i v := S.issue k (log.map (Issued.map enc)) i (enc v)
+  verify k log i v t := S.verify k (log.map (Issued.map enc)) i (enc v) t
+
+/-- Authenticating through an encoding keeps completeness. -/
+theorem Complete.comap {S : AuthScheme I K P W T} (h : S.Complete) (enc : V → W) :
+    (S.comap enc).Complete where
+  verify_of_issue pk hpk _ i v t ht _ hlog' ok hok :=
+    h.verify_of_issue pk hpk _ i (enc v) t ht _
+      (List.mem_map_of_mem (f := Issued.map enc) hlog') ok hok
+
+end AuthScheme
+
+namespace Auth
+
+/-- A forgery with its values encoded. -/
+def Forgery.map (enc : V → W) (f : Forgery I V T) : Forgery I W T :=
+  ⟨f.record.map enc, f.before.map (Issued.map enc)⟩
+
+/-- The challenger's state with every value encoded. -/
+def State.map (enc : V → W) (a : State I K V T) : State I K W T where
+  keys := a.keys
+  log := a.log.map (Issued.map enc)
+  corrupted := a.corrupted
+  forgeries := a.forgeries.map (Forgery.map enc)
+
+@[simp] theorem State.map_init (enc : V → W) (keys : I → K) :
+    (State.init keys : State I K V T).map enc = State.init keys := rfl
+
+@[simp] theorem State.forged_map (enc : V → W) (a : State I K V T) :
+    (a.map enc).forged = a.forged := by
+  simp [State.forged, State.map]
+
+@[simp] theorem State.map_issued (enc : V → W) (a : State I K V T) (x : Issued I V T) :
+    (a.issued x).map enc = (a.map enc).issued (x.map enc) := by
+  simp [State.map, State.issued]
+
+@[simp] theorem State.map_corrupt (enc : V → W) (a : State I K V T) (i : I) :
+    (a.corrupt i).map enc = (a.map enc).corrupt i := rfl
+
+/-- Encoding commutes with recording a verdict when the encoding is injective: a record was
+issued exactly when its encoding was. -/
+theorem State.map_verified [DecidableEq I] [DecidableEq V] [DecidableEq W] [DecidableEq T]
+    {enc : V → W} (henc : Function.Injective enc) (a : State I K V T) (x : Issued I V T)
+    (ok : Bool) : (a.verified x ok).map enc = (a.map enc).verified (x.map enc) ok := by
+  have hfresh : (a.map enc).Fresh (x.map enc) ↔ a.Fresh x := by
+    simp only [State.Fresh, State.map, Issued.map_key,
+      List.mem_map_of_injective (Issued.map_injective henc)]
+  simp only [State.verified, hfresh]
+  split_ifs
+  · simp [State.map, Forgery.map]
+  · rfl
+
+/-- Encode the value of a query. -/
+def encodeQuery (enc : V → W) :
+    (q : Query I V T) → ProbOracleComp (Spec I K W T) (q.Resp K)
+  | .issue i v => ProbOracleComp.query (spec := Spec I K W T) (.issue i (enc v))
+  | .verify i v t => ProbOracleComp.query (spec := Spec I K W T) (.verify i (enc v) t)
+  | .corrupt i => ProbOracleComp.query (spec := Spec I K W T) (.corrupt i)
+
+/-- The adversary against an authenticator for encodings that runs `A` and encodes the values
+in its queries. It makes the same number of queries as `A`. -/
+def Adversary.comap (A : Adversary I K P V T β) (enc : V → W) : Adversary I K P W T β :=
+  fun pub => ProbOracleComp.simulate (encodeQuery enc) (A pub)
+
+/-- Encoding the values of queries preserves the query budget. -/
+theorem Adversary.isQueryBounded_comap {A : Adversary I K P V T β} (enc : V → W) {n : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded n) (pub : P) :
+    (A.comap enc pub).IsQueryBounded n :=
+  OracleGame.isQueryBounded_simulate
+    (fun q => by cases q <;> exact ProbOracleComp.IsQueryBounded.query _) hA pub
+
+/-- The adversary that asks for a tag on the value `x` under the index `i`, and then verifies
+the value `y` against that tag. -/
+def transplant (i : I) (x y : V) : Adversary I K P V T Unit := fun _ => do
+  let t ← ProbOracleComp.query (spec := Spec I K V T) (.issue i x)
+  let _ ← ProbOracleComp.query (spec := Spec I K V T) (.verify i y t)
+  pure ()
+
+/-- What the challenger's state is after `transplant`: the value `x` was issued with some tag
+`t`, and the verdict of verifying `y` against `t` was recorded. -/
+theorem transplant_support [DecidableEq I] [DecidableEq V] [DecidableEq T]
+    {S : AuthScheme I K P V T} {i : I} {x y : V} {z : Unit × State I K V T}
+    (hz : z ∈ (law S (transplant i x y)).support) :
+    ∃ pk ∈ (ProbComp.eval S.keyGen).support, ∃ t ok,
+      t ∈ (ProbComp.eval (S.issue (pk.2 i) [] i x)).support ∧
+      ok ∈ (ProbComp.eval (S.verify (pk.2 i) [⟨i, x, t⟩] i y t)).support ∧
+      z.2 = ((State.init pk.2).issued ⟨i, x, t⟩).verified ⟨i, y, t⟩ ok := by
+  obtain ⟨pk, hpk, hrun⟩ := mem_support_law.mp hz
+  simp only [transplant, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+    ProbOracleComp.runWith_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hrun
+  obtain ⟨⟨t, a₁⟩, h₁, ⟨ok, a₂⟩, h₂, rfl⟩ := hrun
+  obtain ⟨ht, ha₁⟩ := mem_support_step_issue.mp h₁
+  obtain ⟨hok, ha₂⟩ := mem_support_step_verify.mp h₂
+  dsimp only [Issues, Verdict] at ht ha₁ hok ha₂ ⊢
+  subst ha₁ ha₂
+  exact ⟨pk, hpk, t, ok, ht, hok, rfl⟩
+
+end Auth
+
+namespace AuthScheme
+
+open Auth
+
+variable [DecidableEq I] [DecidableEq V] [DecidableEq W] [DecidableEq T]
+
+/-- **An injective encoding preserves unforgeability exactly.** The game against `S.comap enc`
+is the game against `S` in which every value is replaced by its encoding. When `enc` is
+injective a record was issued exactly when its encoding was, so the two games accept the same
+forgeries, and the advantage of `A` against `S.comap enc` is the advantage against `S` of the
+adversary that encodes the queries of `A`. -/
+theorem ufAdv_comap (S : AuthScheme I K P W T) {enc : V → W} (henc : Function.Injective enc)
+    (A : Adversary I K P V T β) : (S.comap enc).ufAdv A = S.ufAdv (A.comap enc) := by
+  unfold ufAdv ufExp exp
+  -- Hop 1: encode the challenger's state.
+  have hop₁ : ProbComp.eval ((game (S.comap enc) fun _ a => a.forged).run A) =
+      ProbComp.eval (((game S fun _ a => a.forged).comap (encodeQuery (K := K) enc)).run A) := by
+    refine OracleGame.eval_run_eq_of_represent _ _ (State.map enc) ?_ ?_ ?_ A
+    · simp only [game, OracleGame.init_comap, ProbComp.eval_map, PMF.map_comp]
+      rfl
+    · intro q a
+      cases q with
+      | issue i v =>
+        simp only [OracleGame.oracleLaw, OracleGame.comap, game, oracle, encodeQuery,
+          ProbOracleComp.runState_query, issueOracle, comap, ProbComp.eval_bind,
+          ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, Prod.map_apply, id_eq,
+          State.map_issued]
+        rfl
+      | verify i v t =>
+        simp only [OracleGame.oracleLaw, OracleGame.comap, game, oracle, encodeQuery,
+          ProbOracleComp.runState_query, verifyOracle, comap, ProbComp.eval_bind,
+          ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, Prod.map_apply, id_eq,
+          State.map_verified henc]
+        rfl
+      | corrupt i =>
+        simp only [OracleGame.oracleLaw, OracleGame.comap, game, oracle, encodeQuery,
+          ProbOracleComp.runState_query, corruptOracle, ProbComp.eval_pure, PMF.pure_map,
+          Prod.map_apply, id_eq, State.map_corrupt]
+        rfl
+    · intro out a
+      simp [game]
+  -- Hop 2: move the encoding from the challenger to the adversary.
+  rw [hop₁, OracleGame.eval_run_comap]
+  rfl
+
+omit [DecidableEq W] in
+/-- **An encoding that confuses roles breaks role separation.** Let `enc x = enc y` for values
+`x` and `y` of different roles. Against `S.comap enc`, for any complete `S`, the adversary that
+asks for a tag on `x` and verifies `y` against it wins the role-separation game with
+probability one. -/
+theorem roleSepAdv_comap_eq_one {S : AuthScheme I K P W T} (hS : S.Complete) {enc : V → W}
+    {role : V → AuthRole} {x y : V} (hrole : role x ≠ role y) (henc : enc x = enc y) (i : I) :
+    (S.comap enc).roleSepAdv role (transplant i x y) = 1 := by
+  refine pr_exp_eq_one fun z hz => ?_
+  obtain ⟨pk, hpk, t, ok, ht, hok, hz⟩ := transplant_support hz
+  have hxy : x ≠ y := fun h => hrole (h ▸ rfl)
+  have hok : ok = true := by
+    refine hS.verify_of_issue pk hpk _ i (enc x) t ht [⟨i, enc x, t⟩] (by simp) ok ?_
+    simpa [comap, Issued.map, henc] using hok
+  have hfresh : ((State.init pk.2 : State I K V T).issued ⟨i, x, t⟩).Fresh ⟨i, y, t⟩ := by
+    simp [State.Fresh, hxy.symm]
+  rw [hz, hok, State.forgeries_verified_of_fresh hfresh]
+  simp [Forgery.crossesRoles, Forgery.reuses, hrole]
+
+omit [DecidableEq W] in
+/-- **An encoding that confuses two values of a role breaks binding.** Let `enc x = enc y` for
+distinct values `x` and `y` of the same role. Against `S.comap enc`, for any complete `S`, the
+adversary that asks for a tag on `x` and verifies `y` against it wins the binding game with
+probability one. -/
+theorem bindAdv_comap_eq_one {S : AuthScheme I K P W T} (hS : S.Complete) {enc : V → W}
+    {role : V → AuthRole} {x y : V} (hxy : x ≠ y) (hrole : role x = role y)
+    (henc : enc x = enc y) (i : I) :
+    (S.comap enc).bindAdv role (transplant i x y) = 1 := by
+  refine pr_exp_eq_one fun z hz => ?_
+  obtain ⟨pk, hpk, t, ok, ht, hok, hz⟩ := transplant_support hz
+  have hok : ok = true := by
+    refine hS.verify_of_issue pk hpk _ i (enc x) t ht [⟨i, enc x, t⟩] (by simp) ok ?_
+    simpa [comap, Issued.map, henc] using hok
+  have hfresh : ((State.init pk.2 : State I K V T).issued ⟨i, x, t⟩).Fresh ⟨i, y, t⟩ := by
+    simp [State.Fresh, hxy.symm]
+  rw [hz, hok, State.forgeries_verified_of_fresh hfresh]
+  simp [Forgery.rebinds, Forgery.reuses, hrole]
+
+end AuthScheme
+
+end MoleSpec
