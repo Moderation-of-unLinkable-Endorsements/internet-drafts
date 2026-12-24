@@ -8,6 +8,7 @@ open MoleSpec.Book.Style
 
 open Cslib Cslib.Crypto Cslib.Probability
 open MoleSpec
+open MoleSpec.RequestBinding
 
 #doc (Manual) "Counterexamples and Sharpness" =>
 %%%
@@ -380,6 +381,99 @@ tag := "attacks-composed"
   * `.joint` or `.retire` →
     {name Composed.e2e_unlinkability_dynamic}`e2e_unlinkability_dynamic`,
     {name Composed.e2e_unlinkability}`e2e_unlinkability`
+:::
+::::
+
+## Request binding (Mode 1: MOLE-only)
+%%%
+tag := "attacks-request-binding-m1"
+%%%
+
+All eleven probability-`1` counterexamples and both probability-`0` nullifier-pollution controls
+live in {module}`MoleSpec.RequestBinding.MoleOnly.Necessity` (see
+{ref "reqbind-m1-necessity"}[Request Binding]); each holds without assuming weakness of the
+remaining, non-ablated primitives.
+
+::::scroll
+:::table +header (align := left)
+*
+  * Gap / dropped rule
+  * Goal
+  * Before (counterexample)
+  * After (repair & bound)
+*
+  * Request-free `spendDigest`
+  * Mode 1b `reqBind`
+  * {badge "attack"}[Pr = 1]
+    {name MoleOnly.reqFree_spend_transplant_eq_one}`reqFree_spend_…_eq_one` (`≤ 3` q)
+  * Bind `sb` → {name MoleOnly.moleOnly_act_reqBind}`moleOnly_act_reqBind`
+*
+  * Colliding `spendDigest`
+  * Mode 1b `reqBind`
+  * {badge "attack"}[Pr = 1]
+    {name MoleOnly.colliding_spend_digest_transplant_eq_one}`colliding_spend_…_eq_one` (`≤ 3` q)
+  * CR `pairDigest` → {name MoleOnly.moleOnly_act_reqBind_voleAct}`…_reqBind_voleAct`
+*
+  * `chal`-ignoring `S.verify`
+  * Mode 1b `actBindAdv`
+  * {badge "attack"}[Adv = 1]
+    {name MoleOnly.chalFree_spend_transplant_eq_one}`chalFree_spend_…_eq_one` (`≤ 3` q, `hsep`)
+  * Sim-ext proof → {name MoleOnly.actBindAdv_voleAct_le_hiding}`actBindAdv_…_le_hiding`
+*
+  * Omitted `content-digest`
+  * Mode 1b body bind
+  * {badge "attack"}[Pr = 1]
+    {name MoleOnly.omitted_body_digest_swap_eq_one}`omitted_body_…_eq_one` (`≤ 3` q)
+  * `requireContentDigest` / `StrictBodyBound` →
+    {name MoleOnly.moleOnly_act_reqBind_body}`…_body`,
+    {name MoleOnly.moleOnly_act_reqBind_body_strict}`…_body_strict`
+*
+  * Colliding `bodyHash`
+  * Mode 1b body bind
+  * {badge "attack"}[Pr = 1]
+    {name MoleOnly.colliding_body_digest_swap_eq_one}`colliding_body_…_eq_one` (`≤ 3` q, `hcd`)
+  * CR `bodyHash` → {name MoleOnly.moleOnly_act_reqBind_body_voleAct}`…_body_voleAct`
+*
+  * `rawIssue` in `.full` (`voleAct`)
+  * Mode 1b `reqBind`
+  * {badge "attack"}[Pr = 1]
+    {name MoleOnly.rawIssue_shadows_spend_nf_eq_one}`rawIssue_shadows_…_eq_one`
+    (`≤ 4` q; `Conserved` holds)
+  * `SpendSignMode.honest` → {name MoleOnly.moleOnly_act_reqBind_voleAct_u16}`…_voleAct_u16`
+*
+  * Request-free `challengeDigest`
+  * Mode 1a `reqBind`
+  * {badge "attack"}[Pr = 1]
+    {name MoleOnly.reqFree_endorsement_transplant_eq_one}`reqFree_endorse_…_eq_one`
+  * Bind `sb` → {name MoleOnly.moleOnly_ihat_reqBind}`moleOnly_ihat_reqBind`
+*
+  * Colliding `challengeDigest`
+  * Mode 1a `reqBind`
+  * {badge "attack"}[Pr = 1]
+    {name MoleOnly.colliding_digest_transplant_eq_one}`colliding_digest_…_eq_one`
+  * CR `challengeDigest` → {name MoleOnly.moleOnly_ihat_reqBind_discharge}`…_reqBind_discharge`
+*
+  * `chal`-ignoring `redeemSys`
+  * Mode 1a `reqBind`
+  * {badge "attack"}[Pr = 1]
+    {name MoleOnly.chalFree_endorsement_transplant_eq_one}`chalFree_endorse_…_eq_one`
+  * Sim-ext proof → {name MoleOnly.moleOnly_ihat_reqBind_discharge}`…_reqBind_discharge`
+*
+  * Omitted `content-digest`
+  * Mode 1a body bind
+  * {badge "attack"}[Pr = 1]
+    {name MoleOnly.omitted_body_digest_swap_ihat_eq_one}`omitted_body_…_ihat_eq_one`
+  * `requireContentDigest` / `StrictBodyBound` →
+    {name MoleOnly.moleOnly_ihat_reqBind_body}`…_body`,
+    {name MoleOnly.moleOnly_ihat_reqBind_body_strict}`…_body_strict`
+*
+  * `VerifyOrder.polluting`
+  * Mode 1a DoS / `seen`
+  * {badge "attack"}[Pr = 1]
+    {name MoleOnly.polluting_nullifier_dos_eq_one}`polluting_nf_dos_eq_one` (`≤ 3` q)
+  * `.fastPath` / `.verifyFirst` ({badge "zero"}[Pr = 0]) →
+    {name MoleOnly.fastPath_no_polluting_dos_eq_zero}`fastPath_no_…_eq_zero`,
+    {name MoleOnly.verifyFirst_no_polluting_dos_eq_zero}`verifyFirst_no_…_eq_zero`
 :::
 ::::
 
@@ -782,6 +876,65 @@ example :
        xorCommit _ id 0 0 1)⟩
 ```
 
+For Mode 1 (MOLE-only request signing), the request-free spend transplant, `rawIssue` nullifier
+shadowing in `.full` (preserving `Ledger.Conserved`), and pre-verification nullifier-pollution DoS
+(versus `.fastPath` and `.verifyFirst`) likewise evaluate to exact `0` and `1` with no extra
+hypotheses:
+
+```lean
+open Credential MoleOnly MoleOnly.Witness in
+example (mode : SpendSignMode) :
+    let S := (voleAct 16 .full
+      (reqSoundPrims 16)).toActScheme
+    let A := spendTransplantAdv false
+      (⟨100, by decide⟩ : U16) 25 "spend-v1" req0
+      (fullParams .header) "spend-v1" req1
+      (fullParams .header)
+    let win : Unit → SpendSignState
+        (voleActTypes (reqSoundTypes 16))
+        String String (List Bool) → Bool :=
+      fun _ st => decide (SignedTransplanted st fun e a =>
+        decide (e.req ≠ a.req))
+    Pr[spendSignExperiment S constSpendBinding strictPol
+        mode win A] = 1 ∧
+    Pr[spendSignExperiment S idSpendBinding strictPol
+        mode win A] = 0 ∧
+    Pr[spendSignExperiment S idSpendBinding strictPol .full
+        (fun _ st => decide (SignedTransplanted st
+          (fun e a => decide (e.req ≠ a.req)) ∧
+          st.ledger.Conserved false))
+        (rawIssueShadowAdv 16 (reqSoundPrims 16)
+          idSpendBinding false (⟨100, by decide⟩ : U16) 25
+          "spend-v1" req0 (fullParams .header) "spend-v1"
+          req1 (fullParams .header)
+          (postSb (idBodyHash.eval ()) body1 .header))]
+      = 1 := by
+  dsimp only
+  exact ⟨reqSound_reqFree_spend_transplant_eq_one mode,
+    reqSound_spendTransplant_eq_zero mode,
+    reqSound_rawIssue_shadows_eq_one⟩
+
+open MoleOnly MoleOnly.Witness in
+example :
+    let sb0 := postSb (idBodyHash.eval ()) body0 .header
+    let A := pollutingDosAdv ihatScheme idIhatBinding
+      origin0 (fun _ => ihatPolicy) (0 : Fin 1) req0
+      (fullParams .header) sb0 none
+    let g := fun ord fin =>
+      (ihatReqGame ihatScheme idIhatBinding strictPol
+        origin0 (fun _ => ihatPolicy) ord fin).run A
+    Pr[g .polluting fun dos st => dos && decide
+        (st.rp.accepted = [] ∧ st.rp.seen.length = 1)]
+      = 1 ∧
+    Pr[g .fastPath fun dos st => dos || decide
+        (st.rp.accepted.length ≠ 1)] = 0 ∧
+    Pr[g .verifyFirst fun dos st => dos || decide
+        (st.rp.accepted.length ≠ 1)] = 0 :=
+  ⟨ihat_polluting_dos_eq_one,
+   ihat_fastPath_no_dos_eq_zero,
+   ihat_verifyFirst_no_dos_eq_zero⟩
+```
+
 # How to read these counterexamples carefully
 %%%
 tag := "attacks-caveats"
@@ -905,3 +1058,33 @@ Each negative result should be cited for exactly what it proves, and no more:
     {name RequestBinding.Sender.Witness.tableMac}`tableMac` is a 1-bit tag used solely in hiding
     witnesses where the Moderator holds `k`. Dropping `rp.msch` unforgeability, `enc` injectivity,
     `SaltSource.const`, or the `used` replay check is not separately modeled in `Sender.Necessity`.
+13. *Scope of Mode 1 `MoleOnly` counterexamples and witnesses.*
+    {name MoleOnly.chalFree_spend_transplant_eq_one}`chalFree_spend_transplant_eq_one` proves
+    `actBindAdv = 1` assuming `B.spendDigest` separates the two pairs (`hsep`), whereas
+    {name MoleOnly.chalFree_endorsement_transplant_eq_one}`chalFree_endorsement_transplant_eq_one`
+    proves `ihatReqBindGame` `succProbability = 1` (not `ihatMalleateAdv = 1`).
+    {name MoleOnly.omitted_body_digest_swap_eq_one}`omitted_body_digest_swap_eq_one` and
+    {name MoleOnly.omitted_body_digest_swap_ihat_eq_one}`omitted_body_digest_swap_ihat_eq_one`
+    require `requireContentDigest`, `requireStrictBodyBound`, and `requireFullCoverage` all
+    `false`; {name MoleOnly.colliding_body_digest_swap_eq_one}`colliding_body_digest_swap_eq_one`
+    assumes `content-digest` is covered (`hcd`). All four `ihatTransplantBinder` attacks are
+    non-oracle `IhatReqBinder`s taking a total, non-aborting verified-signature `sign`.
+    {name MoleOnly.rawIssue_shadows_spend_nf_eq_one}`rawIssue_shadows_spend_nf_eq_one` is specific
+    to `voleAct w .full P` (with no `actBindAdv = 1` corollary; `c = 0, s = 0` also works in
+    `voleAct`, unlike `{#issuance}` rejecting `T_init = 0`) and shows disabling `rawIssue` is
+    necessary for `UnrevealedHonestNf`-based binding—it does not show disabling `refund` or
+    `finalize` on unmodified honest `spendSign` outputs is necessary (`corruptClient` + `submit` +
+    `refund` is a second, unmechanized shadowing vector via `nf' := nf` in `com'`).
+    {name MoleOnly.polluting_nullifier_dos_eq_one}`polluting_nullifier_dos_eq_one` and its two
+    `Pr = 0` controls (which check `dos || decide (st.rp.accepted.length ≠ 1)`) self-issue from a
+    singleton `anchorSet = [pks anchor]` and assume a universally rejected `badPf` (`hbad`).
+    {name MoleOnly.Witness.reqSound_spendTransplant_eq_zero}`reqSound_spendTransplant_eq_zero` and
+    {name MoleOnly.Witness.ihat_transplant_bound_eq_zero}`ihat_transplant_bound_eq_zero` are
+    verbatim-replay baselines only, and the `MoleOnly.Witness` discharge instantiations are
+    hypothesis-inhabitation checks with surviving RHS terms (not `Pr = 0` or tightness claims; see
+    {ref "reqbind-m1-witness"}[Mode 1 witnesses]). Checks not ablated in `MoleOnly.Necessity`
+    include `requireAuthority`, `requireContentType`, `requireFullCoverage = false` with
+    `requireContentDigest = true`, `expected*`/`now`, `sctx` omission, `B.red` collision,
+    Endorsement `bodyHash` collision, `s' = s`, `carrier`/envelope checks, `PairRule.individual`,
+    `SpendPrivDistinctQuery` guards, `CredentialSpendBind` pollution order, and
+    `refund`/`finalize`.

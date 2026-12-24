@@ -34,10 +34,11 @@ the drafts state a security or privacy goal the book states a theorem. Hover ove
 Lean identifier to inspect its type and documentation, or click any documented name to jump to its
 definition.
 
-Every layer of the VOLE-based MOLE stack, their three-layer composition, and Mode 2 request
-binding (tying a spend to an external sender authenticator) are checked in this revision (the
-repository's other four drafts—EC-IHAT, EC-ACT, HTTP transport, and `draft-jms-mole-protocols`—are
-outside `lean/`). The table below maps each chapter to its primary drafts and current status:
+Every layer of the VOLE-based MOLE stack, their three-layer composition, and both request-binding
+modes—Mode 1 (MOLE-only HTTP request signing over RFC 9421) and Mode 2 (tying a spend to an
+external sender authenticator)—are checked in this revision (the repository's other four
+drafts—EC-IHAT, EC-ACT, HTTP transport, and `draft-jms-mole-protocols`—are outside `lean/`). The
+table below maps each chapter to its primary drafts and current status:
 
 ::::scroll
 :::table +header (align := left)
@@ -91,9 +92,11 @@ outside `lean/`). The table below maps each chapter to its primary drafts and cu
   * {badge "proved"}[Checked]
 *
   * {ref "request-binding"}[Request Binding]
-  * Proposed `sender-binding` (extending `draft-authors-mole-moderator-protocol`)
-  * Mode 2 (`RequestBinding.Sender`): encodings, `Mode.keep`/`Mode.commit`, binding, vouching,
-    Moderator hiding, instances (incl. `Sig.eufAdv` bridge), necessity, and witnesses
+  * RFC 9421, Anchor, VOLE-IHAT/ACT, proposed `sender-binding` (Moderator)
+  * Mode 1 (`RequestBinding.MoleOnly`): RFC 9421 & candidate `;body` framing, `HashCR`, Endorsement
+    & Credential spend signing, `actBindAdv` discharge, fast path, unlinkability, necessity, and
+    witnesses. Mode 2 (`RequestBinding.Sender`): encodings, `Mode.keep`/`Mode.commit`, binding,
+    vouching, Moderator hiding, instances (incl. `Sig.eufAdv` bridge), necessity, and witnesses
   * {badge "proved"}[Checked]
 *
   * {ref "assumptions"}[Assumptions and Axiom Ledger]

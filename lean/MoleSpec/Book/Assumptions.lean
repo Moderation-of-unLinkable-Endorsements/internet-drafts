@@ -8,6 +8,7 @@ open MoleSpec.Book.Style
 
 open Cslib Cslib.Crypto
 open MoleSpec
+open MoleSpec.RequestBinding
 
 #doc (Manual) "Assumptions and Axiom Ledger" =>
 %%%
@@ -641,6 +642,153 @@ query budget (with `q₁`, `q₂` for `prepare` and `spend` in `e2ePrivGame`), `
 :::
 ::::
 
+## Request binding (Mode 1: MOLE-only)
+%%%
+tag := "catalog-request-binding-m1"
+%%%
+
+All Mode 1 theorems live in `MoleSpec.RequestBinding.MoleOnly` (see
+{ref "reqbind-m1-rfc9421"}[Request Binding]). Here `q` is the adversary's query budget, `N` is the
+number of Anchors in `ihatReqGame`, and `n` is the number of Moderators in `*_multi` (or the
+security parameter in `*_keyed` and `HashCR` bridges).
+
+::::scroll
+:::table +header (align := left)
+*
+  * Goal
+  * Lean theorem
+  * Key hypotheses
+  * Bound & status
+  * Queries / loss
+*
+  * RFC 9421 & `;body`
+  * {name MoleOnly.eq_or_body_coll_of_sigBase_eq}`eq_or_body_coll_…`,
+    {name MoleOnly.wrapBody_zero_circularity}`wrapBody_zero_circ…`,
+    {name MoleOnly.extractAny_wrapHeader}`extractAny_wrapHeader`,
+    {name MoleOnly.extractAny_wrapBody}`extractAny_wrapBody`,
+    {name MoleOnly.SignatureBase.encodeBits_injective}`encodeBits_injective`
+  * `FullyCovered` / `BodyWellFormed` / `hcap` (`maxBodyBytes = none` for `wrapBody_zero_…`)
+  * {badge "proved"}[exact / inj]
+  * Deterministic
+*
+  * 1a fast path & replay
+  * {name MoleOnly.fastPath_equiv}`fastPath_equiv`,
+    {name MoleOnly.ihatWire_fastPath_equiv}`ihatWire_fastPath_equiv`,
+    {name MoleOnly.failedVerify_preserves_nullifiers_pr}`failedVerify_…_pr`,
+    {name MoleOnly.moleOnly_ihat_single_use_pr}`…_ihat_single_use_pr`
+  * `order ≠ .polluting` (sequential/atomic, uniform `Option` reject)
+  * {badge "zero"}[eq / Pr = 0]
+  * Unconditional
+*
+  * 1a `S1` / `S2` (IHAT)
+  * {name MoleOnly.moleOnly_ihat_S1}`moleOnly_ihat_S1`,
+    {name MoleOnly.moleOnly_ihat_S2}`…_S2`,
+    {name MoleOnly.moleOnly_ihat_wire_S1}`…_wire_S1`,
+    {name MoleOnly.moleOnly_ihat_wire_S2}`…_wire_S2`,
+    {name MoleOnly.moleOnly_ihat_S1_discharge}`…_S1_discharge`,
+    {name MoleOnly.moleOnly_ihat_S2_discharge}`…_S2_discharge`
+  * `order ≠ .polluting`; fixed `orig`, `WellFormed` policy, static honest Anchors
+  * {badge "proved"}[Discharged] `N·euf + tag + bind + ext`
+  * `≤ q` sig, `≤ q` proofs (`N ×`)
+*
+  * 1a `reqBind` (IHAT)
+  * {name MoleOnly.moleOnly_ihat_reqBind}`moleOnly_ihat_reqBind`,
+    {name MoleOnly.moleOnly_ihat_reqBind_body_strict}`…_body_strict`,
+    {name MoleOnly.moleOnly_ihat_reqBind_origin_ctxRed}`…_origin_ctxRed`,
+    {name MoleOnly.moleOnly_ihat_reqBind_wire}`…_wire`,
+    {name MoleOnly.moleOnly_ihat_reqBind_discharge}`…_discharge`,
+    {name MoleOnly.moleOnly_ihat_reqBind_keyed}`…_keyed`
+  * `hfc` / `hsbb` / `hcd` / `hauth`; `hwrap` (`_wire`); `_keyed` is `sigBase`-only, unkeyed
+    `bodyHash`
+  * {badge "proved"}[Discharged] 7 terms (fixed `d`)
+  * `1` q each (`ext`, `zk`, `prf`)
+*
+  * 1a unlink (IHAT)
+  * {name MoleOnly.moleOnly_ihat_unlink}`moleOnly_ihat_unlink`,
+    {name MoleOnly.moleOnly_ihat_unlink_grant}`…_grant`,
+    {name MoleOnly.moleOnly_ihat_unlink_multishow}`…_multishow`,
+    {name MoleOnly.moleOnly_ihat_unlink_cross}`…_cross`,
+    {name MoleOnly.moleOnly_ihat_unlink_wire}`…_wire`,
+    {name MoleOnly.moleOnly_ihat_unlink_discharge}`…_discharge`
+  * Static `Schedule`; `2 ≤ v` & inj. index (`_multishow`); `B.red` sep. (`_cross`)
+  * {badge "proved"}[Discharged] `2 · max primCost`
+  * Upstream `Endorsement`
+*
+  * 1b `S5` (single-use)
+  * {name MoleOnly.moleOnly_act_S5}`moleOnly_act_S5`,
+    {name MoleOnly.moleOnly_act_S5_multi}`…_S5_multi`,
+    {name MoleOnly.spend_failedVerify_preserves_nullifiers}`spend_failedVerify_…`
+  * All `SpendSignMode`s
+  * {badge "zero"}[Pr = 0]
+  * Unconditional
+*
+  * 1b `S4` / `H2` (ACT)
+  * {name MoleOnly.moleOnly_act_S4}`moleOnly_act_S4`,
+    {name MoleOnly.moleOnly_act_S4_u16}`…_u16`,
+    {name MoleOnly.moleOnly_act_S4_binary}`…_binary`,
+    {name MoleOnly.moleOnly_act_S4_multi}`…_multi`,
+    {name MoleOnly.moleOnly_act_H2}`…_H2`,
+    {name MoleOnly.moleOnly_act_S4_voleAct}`…_S4_voleAct`,
+    {name MoleOnly.moleOnly_act_S4_voleAct_ksOne}`…_ksOne`,
+    {name MoleOnly.moleOnly_act_H2_voleAct}`…_H2_voleAct`
+  * All modes; `1 < 2 ^ w` (`S4` VOLE), `extSetup` (`H2` needs no `bind`)
+  * {badge "proved"}[Discharged] `crs + ks + sig (+ bind)`
+  * `≤ 2q` (`2×` loose); `∑` over `n`
+*
+  * 1b `S6` (revocation)
+  * {name MoleOnly.moleOnly_act_S6}`moleOnly_act_S6`,
+    {name MoleOnly.moleOnly_act_S6_cover}`…_cover`,
+    {name MoleOnly.moleOnly_act_S6_all}`…_all`,
+    {name MoleOnly.moleOnly_act_S6_multi}`…_multi`,
+    {name MoleOnly.moleOnly_act_S6_voleAct_ksOne}`…_voleAct_ksOne`,
+    {name MoleOnly.moleOnly_act_S6_voleAct_u16}`…_voleAct_u16`,
+    {name MoleOnly.revoked_client_cannot_spendSign}`revoked_client_…`
+  * `.honest`, `PublicNullifier`, `P.sig.Correct` (VOLE); `revoked_…`: all modes, `1 ≤ s`
+  * {badge "proved"}[Discharged] `crs + ks + sig + bind`
+  * `≤ q` sig/proofs; `∑` over `n`
+*
+  * 1b `reqBind` (ACT)
+  * {name MoleOnly.moleOnly_act_reqBind}`moleOnly_act_reqBind`,
+    {name MoleOnly.moleOnly_act_reqBind_body_strict}`…_body_strict`,
+    {name MoleOnly.moleOnly_act_reqBind_amount}`…_amount`,
+    {name MoleOnly.moleOnly_act_reqBind_wire}`…_wire`,
+    {name MoleOnly.moleOnly_act_reqBind_multi}`…_multi`,
+    {name MoleOnly.moleOnly_act_reqBind_keyed}`…_keyed`
+  * All modes (abstract); `hfc` / `hsbb` / `hcd` / `hauth`; `_keyed` in `ℝ≥0`, `sigBase`-only
+  * {badge "proved"}[Reduced] `actBind + 2 coll` (`_amount`: 0 coll)
+  * `≤ q` (`_wire`, `_multi`)
+*
+  * 1b `reqBind` (VOLE)
+  * {name MoleOnly.actBindAdv_voleAct_le_hiding}`actBindAdv_…_hiding`,
+    {name MoleOnly.moleOnly_act_reqBind_voleAct}`…_reqBind_voleAct`,
+    {name MoleOnly.moleOnly_act_reqBind_voleAct_u16}`…_voleAct_u16`,
+    {name MoleOnly.moleOnly_act_reqBind_body_voleAct}`…_body_voleAct`,
+    {name MoleOnly.moleOnly_act_reqBind_amount_voleAct}`…_amount_voleAct`
+  * `.honest`, `1 < 2 ^ w`, `P.sig.Correct`, joint-CRS `hse`, `q`-bounded `A`
+  * {badge "proved"}[Discharged] `zk + se + euf + (1+q)bind + q·hide (+ 2 coll)`
+  * `≤ q` zk/se/sig; `≤ 1` hide
+*
+  * 1b unlink (ACT)
+  * {name MoleOnly.moleOnly_act_unlink}`moleOnly_act_unlink`,
+    {name MoleOnly.moleOnly_act_unlink_voleAct_hiding}`…_voleAct_hiding`,
+    {name MoleOnly.moleOnly_act_unlink_voleAct_u16}`…_voleAct_u16`,
+    {name MoleOnly.moleOnly_act_unlink_distinct}`…_distinct`,
+    {name MoleOnly.moleOnly_act_unlink_distinct_voleAct}`…_distinct_voleAct`
+  * `rule ≠ .individual` (shared req); `.retire` & shared `(pk, ctx, s)` (`_distinct`)
+  * {badge "proved"}[Discharged] `2 × (zk + hide)`
+  * `2q` / branch (`8q` distinct)
+*
+  * Honest traces
+  * {name MoleOnly.Witness.honest_spend_100_to_75_eq_one}`honest_spend_100_to_75…`,
+    {name MoleOnly.Witness.honest_spend_wire_eq_one}`honest_spend_wire…`,
+    {name MoleOnly.Witness.honest_ihat_req_eq_one}`honest_ihat_req…`,
+    {name MoleOnly.Witness.honest_ihat_wire_eq_one}`honest_ihat_wire…`
+  * Both carriers; both modes (ACT); `order ≠ .polluting` (IHAT); `maxBodyBytes = none` (wire)
+  * {badge "proved"}[Pr = 1]
+  * `2` / `3` / `2` / `2`
+:::
+::::
+
 ## Request binding (Mode 2: sender authentication)
 %%%
 tag := "catalog-request-binding"
@@ -932,6 +1080,45 @@ tag := "discharged-notions"
   * `2 · E[ihatSimAdv] + 2 · actSimAdvMax` (dynamic) or `2 · ihatSimAdv + 2 · actSimAdvMax`
     (static)
 *
+  * {name MoleOnly.digestCollAdv}`MoleOnly.digestCollAdv` (`HashCR`)
+  * {name MoleOnly.HashCR.digestCollAdv_eq_collisionExperiment}`…_eq_collisionExperiment`,
+    {name MoleOnly.HashCR.keyedCollAdv_eq_collisionGameFor}`…_eq_collisionGameFor`,
+    {name MoleOnly.HashCR.keyedCollAdv_eq_collisionGame}`…_eq_collisionGame`,
+    {name MoleOnly.HashCR.digestCollAdv_toFixedBytes_eq}`…_toFixedBytes_eq`,
+    {name MoleOnly.digestCollAdv_le_collisionExperiment_on}`…_collisionExperiment_on`
+  * `cslib-frontier` `collisionExperiment`, `collisionGameFor`, `collisionGame` (underlying
+    `CollisionResistantFor` / `CollisionResistant`; `_on` handles domain-restricted `enc` and
+    custom `valid` at fixed `d`)
+*
+  * {name MoleOnly.crsSimExtractAdv}`MoleOnly.crsSimExtractAdv`
+  * {name MoleOnly.eval_crsSimExtractExperiment_eq_simExtractFail}`eval_crsSimExtract…`,
+    {name MoleOnly.eval_fst_simExtOfSimSetup}`eval_fst_simExtOfSimSetup`,
+    {name MoleOnly.crsSimExtractAdv_eq_zero_of_sound}`…_eq_zero_of_sound`
+  * `cslib-frontier` `MintPresent.simExtractFailExperiment` averaged over joint-CRS `seSetup`
+*
+  * Mode 1a (`EndorsementBind`)
+  * {name MoleOnly.moleOnly_ihat_S1_discharge}`…_ihat_S1_discharge`,
+    {name MoleOnly.moleOnly_ihat_S2_discharge}`…_ihat_S2_discharge`,
+    {name MoleOnly.moleOnly_ihat_reqBind_discharge}`…_ihat_reqBind_discharge`,
+    {name MoleOnly.moleOnly_ihat_unlink_discharge}`…_ihat_unlink_discharge`
+  * `VOLE-IHAT` primitives (`N · eufCma`, `tag`, `bind`, `multiExtract`; `simExtractFail`,
+    `uniformTarget`, `targetHideCost`, `PRF.advantage`, `Endorsement.zkAdv`; `2 · max primCost`)
+    + two `collisionExperiment` terms (`reqBind`, fixed shared `d`)
+*
+  * {name MoleOnly.actBindAdv}`MoleOnly.actBindAdv` & Mode 1b
+  * {name MoleOnly.actBindAdv_voleAct_le}`actBindAdv_voleAct_le`,
+    {name MoleOnly.actBindAdv_voleAct_le_hiding}`…_le_hiding`,
+    {name MoleOnly.moleOnly_act_reqBind_voleAct}`…_reqBind_voleAct`,
+    {name MoleOnly.moleOnly_act_S4_voleAct}`…_S4_voleAct`,
+    {name MoleOnly.moleOnly_act_H2_voleAct}`…_H2_voleAct`,
+    {name MoleOnly.moleOnly_act_S6_voleAct}`…_S6_voleAct`,
+    {name MoleOnly.moleOnly_act_unlink_voleAct_hiding}`…_unlink_voleAct_hiding`,
+    {name MoleOnly.moleOnly_act_unlink_distinct_voleAct}`…_distinct_voleAct`
+  * `Credential.zkAdv`, `crsSimExtractAdv`, `eufCmaExperiment`, `bindingExperiment` (`1 + q`
+    total), `q · hidingExperiment` (+ 2 `collisionExperiment` in `reqBind_voleAct*`); `S4`/`H2`/`S6`
+    and `unlink*` discharge via `VOLE-ACT` (`_ksOne`/`_all_voleAct` and `actBindAdv_voleAct_le`
+    keep `sigUfAdv`/`bindAdv`/`hideAdv`)
+*
   * `Sender` binding & `draftHashCommitment`
   * {name RequestBinding.Sender.sameSaltBindAdv_le_bindingExperiment}`sameSaltBindAdv_le_…`,
     {name RequestBinding.Sender.draftHashCommitment_binding_le_hashColl}`draftHashCommitment_…`,
@@ -953,8 +1140,8 @@ tag := "discharged-notions"
 tag := "leaf-assumptions"
 %%%
 
-The `Used by` column lists base-layer goals; the composed `e2e_*` theorems inherit the leaf
-assumptions of the layers they reduce to.
+The `Used by` column lists base-layer and request-binding goals; the composed `e2e_*` and Mode 1
+`moleOnly_*` theorems inherit the leaf assumptions of the layers they reduce to.
 
 ::::scroll
 :::table +header (align := left)
@@ -1038,17 +1225,17 @@ assumptions of the layers they reduce to.
 *
   * Moderator tag signature
   * {name Credential.sigUfAdv}`sigUfAdv` = `eufCmaExperiment` on `TagMsg` (incl. `Salt`)
-  * `H2`, `S4`, `S6`
+  * `H2`, `S4`, `S6`, Mode 1b `reqBind`
   * {badge "assumed"}[Assumed]
 *
   * Credential commitment (binding)
   * {name Credential.bindAdv}`bindAdv` = `bindingExperiment` on `ComMsg`
-  * `S4`, `S6`
+  * `S4`, `S6`, Mode 1b `reqBind` (`1 + q`)
   * {badge "assumed"}[Assumed]
 *
   * Credential commitment (hiding)
   * Single-message `hidingExperiment` (via `hideAdv_eq_mul_hidingExperiment`)
-  * `P_CRED`
+  * `P_CRED`, Mode 1b `reqBind` (`q ×`)
   * {badge "assumed"}[Assumed]
 *
   * Spend proof (CRS indist.)
@@ -1063,9 +1250,23 @@ assumptions of the layers they reduce to.
   * {badge "assumed"}[Assumed]
 *
   * Spend proof (ZK)
-  * {name Credential.zkAdv}`zkAdv` (multi-query; embeds `zkAdvantage` via
+  * {name Credential.zkAdv}`zkAdv` (multi-theorem adaptive; embeds `zkAdvantage` via
     {name Credential.zkAdv_twoStageToZkAdv}`zkAdv_twoStageToZkAdv`)
-  * `P_CRED`
+  * `P_CRED`, Mode 1b `reqBind`
+  * {badge "assumed"}[Assumed]
+*
+  * Spend proof (joint-CRS sim-ext)
+  * {name MoleOnly.crsSimExtractAdv}`crsSimExtractAdv` = `simExtractFailExperiment` over `seSetup`
+    (fresh-statement/weak SE, allows false `simProve`, deterministic stateless `E`; excludes
+    dual-mode and statistically-ZK NIZKs)
+  * Mode 1b `reqBind` (`.honest`)
+  * {badge "assumed"}[Assumed]
+*
+  * Mode 1 request, body & origin hashes
+  * `collisionExperiment` / `collisionGameFor` / `collisionGame` (via `HashCR`, fixed shared `d` in
+    discharges, `valid = true`, non-dependent `Digest`); `digestCollAdv` on `B.red` (16 B, ~64-bit
+    birthday)
+  * Mode 1a/1b `reqBind`
   * {badge "assumed"}[Assumed]
 *
   * Deployment MAC (e.g. HMAC)
@@ -1221,8 +1422,59 @@ tag := "modeling-boundaries"
   (zero only without positive updates), `e2e_rev_*` carry `act.Correct` to reuse
   `revInv_of_mem_support` and bound `mod.updates` rather than `honestSpend`'s `refund`, and
   `e2e_*_ctx` inherit known-key `collAdv`; see {ref "composed"}[Three-Layer Composition].
-* *Request-binding (Mode 2) simplifications:* Mode 1 (MOLE-only) is outside
-  {module}`MoleSpec.RequestBinding.Sender`. Mode 2 does not prove who paid, uses a static `J`/`E`
+* *Request-binding (Mode 1) simplifications:* {module}`MoleSpec.RequestBinding.MoleOnly` assumes
+  pre-normalized HTTP fields, canonicalized `host[:port]` `Origin` under a fixed `https` scheme (no
+  `@scheme`, `origin`/`targetUri` consistency assumed), and exact case-sensitive `Content-Type`
+  matching; it omits HTTP/1.1 vs. HTTP/2 framing, `@path`/`@query`/`@query-param`/`@request-target`,
+  component parameters (`;key=`, `;sf`, `;bs`, `;req`, `;tr`), stripping of `content-length`/
+  `transfer-encoding`/`content-encoding`/`repr-digest`, multi-algorithm RFC 9530 dictionaries,
+  `requireMethod`/`requireTargetUri`/`maxValidity`/`nonce` checks, and `created ≤ expires` when
+  `now = none` (with static `pol.now`, and `withOrigin` overwriting `expectedOrigin`).
+  `SignatureParams.serialize` is fixed-order with mandatory fields and unbounded `ℕ` timestamps;
+  `escapeSfString` does not reject non-printable ASCII; `formatRfc9421` does not reject CR/LF,
+  erases `ComponentValue` tags, and has no mechanized injectivity proof (so `HashCR`, which requires
+  global `encode_injective`, cannot wrap it directly; use fixed-parameter
+  `digestCollAdv_le_collisionExperiment_on`). `HashCR` fixes `valid = true` (no `< 2 ^ 64`-bit
+  limit) and non-dependent `Digest` (concrete single-`n` only for fixed finite `Digest` such as
+  `Octets 32`), with a fixed shared `d` in end-to-end discharges; no concrete domain-separation tag
+  or length-prefixed framing is fixed, so cross-protocol replay is outside the model. The `;body` /
+  `application/http-signed-body+cbor` framing is a candidate/prototype (not standardized);
+  `DeterministicEnvelopeCodec` omits `< 2 ^ 64` CBOR bounds, RFC 8941 `key` syntax, and unique
+  `Proof` encoding, allows nested envelopes and `GET`/`HEAD`, and `extractBody` permits absent wire
+  `Content-Digest`; standalone `extractHeader` is uncapped (while `extractSigned`/`extractAny`
+  enforce `maxBodyBytes` on both carriers), and default `requireContentDigest = true` rejects
+  bodyless `;body` requests (use `requireStrictBodyBound = true` or `requireFullCoverage = true`).
+  In Mode 1a, `EndorsementBind` omits the `0x7014` `Token` wrapper and fallible wire-length parsing
+  and inherits `Endorsement.Defs` divergences, `bindingTrace` (fixed-target, single-show,
+  same-nullifier, stored-`pk`), and `Schedule` (static-batch, all-or-nothing abort, stored-`pk`);
+  `fastPath_equiv` is sequential/atomic only (concurrent verifiers need atomic post-verify
+  insert-if-absent) with uniform `Option` rejection (distinct error codes, timing, or
+  `calledProofVerify` distinguish `.fastPath` from `.verifyFirst`), and `acceptsMeta` (plus
+  `extractAny` in `ihatWireGame`) runs before the `seen` lookup. In Mode 1b, the five property
+  families are separate theorems (not one joint bound: `S4`/`H2`/`S6` take `extSetup`,
+  `reqBind_*voleAct*` take joint-CRS `seSetup`, and `unlink*` use a separate malicious-Moderator
+  game), with co-located verification and `Ledger`, unauthenticated `sctx`, no `.full`-mode
+  per-client quota-theft bound, permitted `s = 0` spends, unbound `com'` and `π`, final-state
+  predicates (no `q ^ 2 / |Nf|` birthday term), one shared `pol`, and `SpendWireQuery.inner`
+  forwarding unwrapped queries (conservative for upper bounds). In `SpendSignMode.honest`,
+  `rawIssue` and `refund` return `none` while `finalize` returns `false`, making `spendSign`
+  terminal per slot (trapping it in `.pending` and stranding change `bal - s`); `corruptClient` and
+  `present` act only on `.live` slots (never leaking `ps`). `moleOnly_{ihat,act}_reqBind_keyed` are
+  `sigBase`-only with unkeyed `bodyHash`, `collisionGameFor` only, and undischarged
+  `Endorsement.changed`/`SpendChanged`. `moleOnly_act_unlink_distinct` requires `.retire` and
+  shared `(pk, ctx, s)` and gates on `ShadowClient` (no direct `RealState` equivalence lemma);
+  neither ACT unlinkability theorem covers distinct requests on continuing `PairRule.joint` chains.
+  `voleAct` inherits the five divergences in {module}`MoleSpec.Credential.VoleAct` and the
+  `CK = Unit` / CRS-vs.-ROM notes in {module}`MoleSpec.Credential.Prims`, and `SpendStmt` (in
+  `MoleSpec.Credential.VoleAct`) carries `pk : V.SPK` directly rather than
+  `draft-authors-mole-vole-act`'s 32-byte SHAKE256 `PKDigest(P)`. `bindSigReduction`,
+  `bindCollReduction`, `bindHideReduction`, and `bindOpenCollReduction` invoke `seSetup`,
+  `simProve`, and `E` internally, and `ext` runs inside `ihatOmufSingleKeyForger`,
+  `ihatOmufTagCollider`, `ihatOmufComBinder`, `targetHider`, `targetPRF`, and `uniformReduction`
+  (no running-time bounds); see
+  {ref "request-binding"}[Request Binding].
+* *Request-binding (Mode 2) simplifications:* {module}`MoleSpec.RequestBinding.Sender` models Mode 2
+  separately from Mode 1 above. Mode 2 does not prove who paid, uses a static `J`/`E`
   sender partition and static key-independent `SenderAuth.ident` (no `keyGen`/thumbprint/hash
   collision term), models a single RP with abstract `Msg` (no `AuthScheme.comap` bridge to
   `Encoding.lean`), assumes an honest Moderator (uncorrupted `Unit`-indexed `rp.msch`) in
@@ -1249,8 +1501,13 @@ adversaries in {module}`MoleSpec.Moderation.Necessity`—the three newer ones do
 `IsQueryBounded` proofs—and `Composed.Witness.soundBinder` and
 `Composed.Witness.constBindReplayBinder`; `macTagged`, `macAsciiTagged`, `sigTagged`, and
 `sigAsciiTagged` compose `isQueryBounded_comap` with `isQueryBounded_toVqForger` /
-`isQueryBounded_toSufForger` rather than adding standalone wrappers). The table below indexes the
-main theorems:
+`isQueryBounded_toSufForger` rather than adding standalone wrappers; likewise, in
+`RequestBinding.MoleOnly`, `moleOnly_ihat_wire_S1`/`_S2` compose `isQueryBounded_ihatWireToReq`,
+`moleOnly_ihat_unlink_discharge` reuses `Endorsement.{privacyZK,hideReduction,rfCost}_queries`, and
+four one-line composed wrappers—for `moleOnly_act_S4_binary_voleAct`,
+`moleOnly_act_S4_multi`/`_H2_multi`, `moleOnly_act_S6_multi`, and `lrAdv` applied to
+`spendPrivToAct`—are composed directly from the indexed lemmas rather than duplicated). The table
+below indexes the main theorems:
 
 ::::scroll
 :::table +header (align := left)
@@ -1599,6 +1856,93 @@ main theorems:
   * `2 * q` / `8` / `7` / `2` / `2`
   * `Composed.Witness` runs
 *
+  * {name MoleOnly.isQueryBounded_ihatReqGrantAdv}`MoleOnly.…_ihatReqGrantAdv`,
+    {name MoleOnly.isQueryBounded_ihatReqOneMore}`…_ihatReqOneMore`,
+    {name MoleOnly.isQueryBounded_ihatReqSingleKeyForger}`…_ihatReqSingleKeyForger`,
+    {name MoleOnly.isQueryBounded_ihatWireToReq}`…_ihatWireToReq`
+  * `q`
+  * `q`
+  * `Issue` / OMUF / 1-key `eufCma` (`N ×`) / `ihatReqGame`
+*
+  * {name MoleOnly.length_le_ihatReqRedeemExtract}`MoleOnly.length_le_ihatReq…`
+  * `q`
+  * `≤ q`
+  * `multiExtractFail` proof list
+*
+  * {name MoleOnly.isQueryBounded_ihatBind_extract}`MoleOnly.…_ihatBind_extract`,
+    {name MoleOnly.isQueryBounded_ihatBind_zk}`…_ihatBind_zk`,
+    {name MoleOnly.isQueryBounded_ihatBind_prf}`…_ihatBind_prf`
+  * —
+  * `1`
+  * `simExtractFail` / `zkAdv` / `PRF`
+*
+  * {name MoleOnly.isQueryBounded_multiSpendSignReduction}`MoleOnly.…_multiSpendSign…`,
+    {name MoleOnly.isQueryBounded_binSpendToSpendSign}`…_binSpendToSpendSign`,
+    {name MoleOnly.isQueryBounded_spendWireToInner}`…_spendWireToInner`
+  * `q`
+  * `q`
+  * `spendSignGame`
+*
+  * {name MoleOnly.isQueryBounded_spendConsAdv}`MoleOnly.…_spendConsAdv`,
+    {name MoleOnly.isQueryBounded_spendCons_sigReduction}`…_spendCons_sigReduction`,
+    {name MoleOnly.isQueryBounded_spendForge_sigReduction}`…_spendForge_sigReduction`
+  * `q`
+  * `2 * q`
+  * `ModQuery` / `eufCma` (`sig`: 2× loose)
+*
+  * {name MoleOnly.length_le_spendCons_ksReduction}`MoleOnly.length_le_spendCons…`,
+    {name MoleOnly.length_le_spendHonest_ksReduction}`…_spendHonest_ksReduction`
+  * `q`
+  * `≤ 2 * q` / `≤ q`
+  * `ksAdv` proof list (`Cons`: 2× loose)
+*
+  * {name MoleOnly.isQueryBounded_spendHonestAdv}`MoleOnly.…_spendHonestAdv`,
+    {name MoleOnly.isQueryBounded_spendHonest_sigReduction}`…_spendHonest_sigReduction`
+  * `q`
+  * `q`
+  * `HonestQuery` / `eufCma`
+*
+  * {name MoleOnly.isQueryBounded_bindZkReduction}`MoleOnly.…_bindZkReduction`,
+    {name MoleOnly.isQueryBounded_bindSeReduction}`…_bindSeReduction`,
+    {name MoleOnly.isQueryBounded_bindSigReduction}`…_bindSigReduction`
+  * `q`
+  * `q`
+  * `Credential.zkAdv` / `crsSimExtract` / `eufCma`
+*
+  * {name MoleOnly.isQueryBounded_bindHideReduction}`MoleOnly.…_bindHideReduction`
+  * any
+  * `1`
+  * `hideGame` (no `hA` needed; `q ×` outer)
+*
+  * {name MoleOnly.isQueryBounded_spendPrivToAct}`MoleOnly.…_spendPrivToAct`,
+    {name MoleOnly.isQueryBounded_spendPriv_zkReduction}`…_spendPriv_zkReduction`,
+    {name MoleOnly.isQueryBounded_spendPriv_hideReduction}`…_spendPriv_hideReduction`
+  * `q`
+  * `q` / `2 * q` / `2 * q`
+  * `PrivQuery` / `zkAdv` / `hideGame`
+*
+  * {name MoleOnly.isQueryBounded_distinctPairAdv}`MoleOnly.…_distinctPairAdv`,
+    {name MoleOnly.isQueryBounded_spendPrivDistinct_zkReduction}`…_Distinct_zkReduction`,
+    {name MoleOnly.isQueryBounded_spendPrivDistinct_hideReduction}`…_Distinct_hideReduction`
+  * `q`
+  * `4 * q` / `8 * q` / `8 * q`
+  * `PrivQuery` / `zk` / `hide` (`8q`: 4× loose)
+*
+  * {name MoleOnly.isQueryBounded_spendTransplantAdv}`MoleOnly.…_spendTransplantAdv`,
+    {name MoleOnly.isQueryBounded_rawIssueShadowAdv}`…_rawIssueShadowAdv`,
+    {name MoleOnly.isQueryBounded_pollutingDosAdv}`…_pollutingDosAdv`
+  * —
+  * `3` / `4` / `3`
+  * `spendSignGame` / `ihatReqGame` (attacks)
+*
+  * {name MoleOnly.Witness.isQueryBounded_honestSpend100To75Adv}`MoleOnly.…_honestSpend100…`,
+    {name MoleOnly.Witness.isQueryBounded_honestSpendWireAdv}`…_honestSpendWireAdv`,
+    {name MoleOnly.Witness.isQueryBounded_honestIhatReqAdv}`…_honestIhatReqAdv`,
+    {name MoleOnly.Witness.isQueryBounded_honestIhatWireAdv}`…_honestIhatWireAdv`
+  * —
+  * `2` / `3` / `2` / `2`
+  * `MoleOnly.Witness` honest traces
+*
   * {name RequestBinding.Sender.isQueryBounded_authAdv}`Sender.…_authAdv`
   * `q`
   * `2 * q`
@@ -1650,9 +1994,16 @@ main theorems:
 The live-key binding reduction `Config.bindingRedAt` is an `Endorsement.Binder` whose two
 oracle-free `ProbComp` callbacks (`issue` and `finish`) resume phases 2 and 3 (`A.issue` and
 `A.run`) locally from the embedded snapshot `snap`, so it needs no `IsQueryBounded` theorem.
-Likewise, `Endorsement.adaptiveCollisionFinder` and the seven `RequestBinding.Sender` collision
+Likewise, `Endorsement.adaptiveCollisionFinder`, the seven `RequestBinding.Sender` collision
 reductions (`bindRed`, `sameSaltRed`, `coverRed`, `bodyCoverRed`, `digestRed`, `sharedKeyCollRed`,
-`repeatedSaltCollRed`) are oracle-free `ProbComp` programs.
+`repeatedSaltCollRed`), and the `RequestBinding.MoleOnly` collision, binding, and adapter
+reductions (`ihatSigBaseCollFinder`, `ihatOriginCollFinder`, `ihatBodyCollFinder`,
+`spendDigestCollFinder`, `spendBodyCollFinder`, `bindCollReduction`, `bindOpenCollReduction`,
+`ihatWireBinder`, `IhatReqBinder.toBinder`, `ihatTransplantBinder`, `HashCR.toFinder`, and
+`HashCR.toConstFinder`, alongside upstream `uniformReduction`, `targetHider`, `ihatOmufTagCollider`,
+`ihatOmufComBinder`, `consCrsDist`, `forgeCrsDist`, `revCrsDist`, `consBindReduction`,
+`revBindReduction`, `guessProof`, and `hideOneReduction`) are oracle-free `ProbComp`, two-stage, or
+binder programs.
 
 Query bounds compose cleanly. For example, running an `n`-request moderation adversary over an
 encoded per-role MAC makes at most `3 * (2 * n)` queries to the underlying multi-key MAC:
@@ -1694,10 +2045,11 @@ A separate lightweight workflow (`.github/workflows/lean-refs.yml`) runs
 edits are checked without rebuilding Lean.
 
 The axiom audit inspects *every* declaration stored in every compiled `MoleSpec.*` module—currently
-11,799 declarations across 80 modules (80 on disk), including instances, generated declarations,
+15,247 declarations across 88 modules (88 on disk), including instances, generated declarations,
 and private helper lemmas—excluding only the prose and examples under `MoleSpec.Book.*` (which
-render to 14 HTML pages in `_site`). All protocol layers, their three-layer composition, and Mode 2
-request binding are included; no placeholder modules remain. It enforces four invariants:
+render to 14 HTML pages in `_site`). All protocol layers, their three-layer composition, and both
+Mode 1 and Mode 2 request binding are included; no placeholder modules remain. It enforces four
+invariants:
 
 1. *Standard axioms only:* every declaration's transitive axiom set is a subset of
    {lean}`propext`, {lean}`Classical.choice`, and {lean}`Quot.sound`. Any unfinished proof
@@ -1709,14 +2061,15 @@ request binding are included; no placeholder modules remain. It enforces four in
    `T.ctorIdx` and `T.ctorIdx._impl` on safe inductives with `numCtors ≠ 1`, and `f._unsafe_rec`
    matching a safe, non-extern recursive definition `f` of the same type.
 3. *Complete module coverage:* every non-book `.lean` module on disk (`MoleSpec.lean` and
-   `MoleSpec/` excluding `MoleSpec/Book/`) must be imported by {module}`MoleSpec` (80 loaded, 80 on
+   `MoleSpec/` excluding `MoleSpec/Book/`) must be imported by {module}`MoleSpec` (88 loaded, 88 on
    disk), so an unimported file cannot bypass the audit.
 4. *Duplicate-free headline registry:* across the scaffold (11), the five base-layer barrel modules
-   (588), the composition suite (193), and the Mode 2 sender-binding suite (187), 979 unique
-   headline theorems are registered in `scripts/CheckAxioms.lean` and checked to be distinct,
-   present, and theorems in the compiled environment (`Architecture`: 5, `Games`: 6,
-   `Endorsement`: 98, `Credential`: 156, `Auth`: 23, `Deploy`: 104, `Moderation`: 207,
-   `Composed`: 193, `RequestBinding.Sender`: 187; the `Credential` group includes
+   (588), the composition suite (193), the Mode 2 sender-binding suite (187), and the Mode 1
+   MOLE-only request-binding suite (206), 1,185 unique headline theorems are registered in
+   `scripts/CheckAxioms.lean` and checked to be distinct, present, and theorems in the compiled
+   environment (`Architecture`: 5, `Games`: 6, `Endorsement`: 98, `Credential`: 156, `Auth`: 23,
+   `Deploy`: 104, `Moderation`: 207, `Composed`: 193, `RequestBinding.Sender`: 187,
+   `RequestBinding.MoleOnly`: 206; the `Credential` group includes
    {name OracleGame.run_of_readOnly}`OracleGame.run_of_readOnly`,
    {name OracleGame.toOuterMeasure_bad_eq_of_identicalUntilBad}`…_identicalUntilBad`, and
    {name OracleGame.eval_run_eq_of_kernel}`OracleGame.eval_run_eq_of_kernel`, and the `Deploy`
@@ -1731,6 +2084,6 @@ definition beside its cited section; satisfiability is checked by the concrete `
 namespaces in {ref "endorsement-witness"}[Endorsements],
 {ref "credential-witness"}[Credentials],
 {ref "moderation-witness"}[The Moderation Protocol],
-{ref "composed-witness"}[Three-Layer Composition], and
-{ref "reqbind-witness"}[Request Binding].
+{ref "composed-witness"}[Three-Layer Composition], and Request Binding
+({ref "reqbind-m1-witness"}[Mode 1] and {ref "reqbind-witness"}[Mode 2]).
 :::

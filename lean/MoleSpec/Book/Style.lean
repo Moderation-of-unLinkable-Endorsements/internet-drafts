@@ -685,23 +685,23 @@ private def requestBindingFlowSvg : String := r##"
       1. TWO REQUEST-BINDING MODES
     </text>
 
-    <rect x="16" y="29" width="298" height="62" rx="6" fill="#f4f7f9" stroke="#9fb5c2"
-          stroke-dasharray="4 3"/>
-    <text x="165" y="48" text-anchor="middle" class="svg-role">Mode 1: MOLE-only</text>
-    <text x="165" y="64" text-anchor="middle" class="svg-note">
+    <rect x="16" y="29" width="316" height="62" rx="6" fill="#e6f0f5" stroke="#355568"
+          stroke-width="1.3"/>
+    <text x="174" y="48" text-anchor="middle" class="svg-role">Mode 1: MOLE-only</text>
+    <text x="174" y="64" text-anchor="middle" class="svg-note">
       Single proof binds request &amp; proves quota
     </text>
-    <text x="165" y="79" text-anchor="middle" class="svg-note">
-      No separate sender credential (outside Sender)
+    <text x="174" y="79" text-anchor="middle" class="svg-msg-sm svg-ok">
+      MoleSpec.RequestBinding.MoleOnly (checked here)
     </text>
 
-    <rect x="330" y="29" width="334" height="62" rx="6" fill="#e6f0f5" stroke="#355568"
+    <rect x="346" y="29" width="318" height="62" rx="6" fill="#e6f0f5" stroke="#355568"
           stroke-width="1.3"/>
-    <text x="497" y="48" text-anchor="middle" class="svg-role">Mode 2: MOLE + sender auth</text>
-    <text x="497" y="64" text-anchor="middle" class="svg-note">
+    <text x="505" y="48" text-anchor="middle" class="svg-role">Mode 2: MOLE + sender auth</text>
+    <text x="505" y="64" text-anchor="middle" class="svg-note">
       Receipt + external proof (RFC 9421, TLS, DPoP, cookie)
     </text>
-    <text x="497" y="79" text-anchor="middle" class="svg-msg-sm svg-ok">
+    <text x="505" y="79" text-anchor="middle" class="svg-msg-sm svg-ok">
       MoleSpec.RequestBinding.Sender (checked here)
     </text>
 
@@ -807,8 +807,10 @@ private def requestBindingFlowSvg : String := r##"
     </text>
   </svg>
   <figcaption>
-    Top: Mode 1 uses one MOLE proof to bind a request; Mode 2 ties a MOLE Receipt to a separate
-    sender credential. Middle: in Mode 2, the Relying Party issues <code>(n, com?, sc)</code>, any
+    Top: both request-binding modes are checked in this chapter—Mode 1 uses one MOLE proof
+    (Endorsement redemption or Credential spend, with no separate sender credential) to sign an
+    RFC 9421 request, while Mode 2 ties a MOLE Receipt to a separate sender credential. Middle: in
+    Mode 2, the Relying Party issues <code>(n, com?, sc)</code>, any
     Credential holder may obtain <code>rc</code> from the Moderator, and <code>post</code> delivers
     <code>body</code> with optional sender evidence <code>ev</code>. Bottom: <code>Mode.keep</code>
     stores <code>chal[n]</code> locally and sends no commitment; <code>Mode.commit</code> commits
