@@ -50,7 +50,9 @@ The layer is in three parts.
   differential overflow) or `PairRule.retire`, with honest `pp`, a single pending pair, shared
   `pk`/`ctx`/`s`/`chal`, and no post-pair `reveal`, reduced to the simulation advantage of the
   scheme; and the selective-failure attack, which links with probability one under
-  `PairRule.individual` (for `s = 0` and for any `s ≤ c.val`).
+  `PairRule.individual` (for `s = 0` and for any `s ≤ c.val`, including explicit malformed
+  `some badUpd` responses via `selective_failure_links_invalid`), plus the generic 5-query
+  missing-issuer-key-check attack `noKeyCheck_links` (advantage `1` for every `PairRule`).
 
 **VOLE-ACT.**
 
@@ -75,7 +77,8 @@ The layer is in three parts.
   signature scheme, rejecting amounts `≥ 2 ^ w`), its 16-bit `echoSig` instantiation
   `Witness.soundPrims` (with probability-zero separation under `Binding.full`, explicitly not
   EUF-CMA), and `Witness.privPrims` (perfectly hiding and zero-knowledge, rejecting invalid
-  signatures).
+  signatures), plus `voleActNoKeyCheck` and `Witness.twoKeyPrivPrims` (`0`-vs-`1` `P_CRED`
+  separation for omitting `P.sig.verify pk`).
 
 ## Headline results
 
@@ -211,6 +214,35 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Credential.Witness.priv_rejects_invalid_sig,
 `MoleSpec.Credential.Witness.priv_actSimAdv_eq_zero,
 `MoleSpec.Credential.Witness.priv_pCredAdv_eq_zero,
-`MoleSpec.Credential.Witness.priv_selective_failure_eq_one
+`MoleSpec.Credential.Witness.priv_selective_failure_eq_one,
+-- MoleSpec.Credential: simultaneous multi-Moderator/context, stored-cred H2, invalid/no-key-check
+`MoleSpec.Credential.eval_run_multiGameAny_le,
+`MoleSpec.Credential.isQueryBounded_multiReductionAny,
+`MoleSpec.Credential.isQueryBounded_multiHonestAnyReduction,
+`MoleSpec.Credential.s6_revocation_sticks_any,
+`MoleSpec.Credential.s6_honest_credentials_cover_any,
+`MoleSpec.Credential.consAny_iff_exists_ctx,
+`MoleSpec.Credential.forgeAny_iff_exists_ctx,
+`MoleSpec.Credential.binAny_iff_exists_ctx,
+`MoleSpec.Credential.isQueryBounded_trackConsAdv,
+`MoleSpec.Credential.isQueryBounded_trackForgeAdv,
+`MoleSpec.Credential.isQueryBounded_trackBinAdv,
+`MoleSpec.Credential.s4_credit_conservation_any,
+`MoleSpec.Credential.h2_unforgeability_any,
+`MoleSpec.Credential.s4_binary_any,
+`MoleSpec.Credential.s4_binary_blocked_only,
+`MoleSpec.Credential.isQueryBounded_selectiveFailureInvalidAdv,
+`MoleSpec.Credential.selective_failure_links_invalid,
+`MoleSpec.Credential.isQueryBounded_noKeyCheckAdv,
+`MoleSpec.Credential.noKeyCheck_links,
+`MoleSpec.Credential.storedCredOracle_map_modOracle,
+`MoleSpec.Credential.isQueryBounded_storedCredSigReduction,
+`MoleSpec.Credential.voleAct_stored_cred_issued,
+`MoleSpec.Credential.selective_failure_links_invalid_voleAct,
+`MoleSpec.Credential.Witness.priv_selective_failure_invalid_eq_one,
+`MoleSpec.Credential.Witness.twoKey_sig_correct,
+`MoleSpec.Credential.Witness.twoKey_nizk_complete,
+`MoleSpec.Credential.Witness.twoKey_pCredAdv_eq_zero,
+`MoleSpec.Credential.Witness.twoKey_noKeyCheck_pCredAdv_eq_one
 ```
 -/

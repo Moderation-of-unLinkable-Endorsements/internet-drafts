@@ -460,6 +460,12 @@ theorem pr_authEufForged_eq_eufAdv {β : Type} (cfg : Config K N M) (A : Adversa
     Pr[cfg.jointExp (fun _ st => st.auth.eufForged) A] = cfg.auth.eufAdv (cfg.authAdv A) := by
   rw [AuthScheme.eufAdv, AuthScheme.eufExp, cfg.eval_auth_eq (fun a => a.eufForged) A]
 
+/-- The probability of an authenticator tag collision in `jointGame` equals `cfg.auth.collAdv` of
+`cfg.authAdv A`. -/
+theorem pr_authCollided_eq_collAdv {β : Type} (cfg : Config K N M) (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => st.auth.collided) A] = cfg.auth.collAdv (cfg.authAdv A) := by
+  rw [AuthScheme.collAdv, AuthScheme.collExp, cfg.eval_auth_eq (fun a => a.collided) A]
+
 end AuthReduction
 
 end Config

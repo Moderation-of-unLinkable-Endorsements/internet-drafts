@@ -550,6 +550,94 @@ theorem honestSpend_revoke_zero {cfg : Config K N M}
       · supp_cases hh with ⟨rfl, rfl⟩; supp_cases hz
   · supp_cases hz
 
+/-- Every query of `revOracle` preserves `Moderation.ChallengeLogged` (without requiring
+`ActScheme.Correct`). -/
+theorem challengeLogged_revOracle (cfg : Config K N M) (pnf : PublicNullifier cfg.act)
+    (q : RevQuery K N M) (st : RevState K N M)
+    (h : Moderation.ChallengeLogged cfg.deploy st.mod st.auth) :
+    ∀ z ∈ (ProbComp.eval (cfg.revOracle pnf q st)).support,
+      Moderation.ChallengeLogged cfg.deploy z.2.mod z.2.auth := by
+  intro z hz
+  cases q with
+  | endorse _ | honestIssue _ | reveal _ _ =>
+    simp only [Config.revOracle] at hz
+    supp_cases hz with ⟨⟨_, _⟩, -, rfl⟩; exact h
+  | challenge _ _ _ | deliver _ _ | authorize _ _ _ | finalize _ _ | corruptRP _ | forge _ _ =>
+    simp only [Config.revOracle] at hz
+    supp_cases hz with ⟨⟨⟨_, _⟩, _⟩, hs, rfl⟩
+    exact h.step (Config.mem_support_runMod_iff.mp hs)
+  | honestSpend o p ctx _ _ =>
+    simp only [Config.revOracle] at hz
+    split_ifs at hz
+    · simp only [Auth.verifyOracle] at hz
+      supp_cases hz with ⟨⟨ok, a₁⟩, ha₁, hz⟩
+      rcases ha₁ with ⟨_, -, ha₁⟩; cases ha₁
+      have h₁ : Moderation.ChallengeLogged cfg.deploy st.mod
+          (st.auth.verified ⟨cfg.deploy.keyOf o, .spend p, ctx⟩ ok) :=
+        h.of_challenges_eq rfl fun _ hx => by simpa using hx
+      cases ok with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte] at hz; supp_cases hz; exact h₁
+      | true =>
+        simp only [↓reduceIte] at hz
+        supp_cases hz with ⟨⟨ores, _⟩, -, hz⟩
+        rcases ores with _ | ⟨_, _ | _⟩
+        · supp_cases hz; exact h₁
+        · supp_cases hz; exact h₁
+        · simp only [Auth.issueOracle] at hz
+          supp_cases hz with ⟨⟨_, _⟩, ha₂, hz⟩
+          rcases ha₂ with ⟨_, -, ha₂⟩; cases ha₂
+          subst hz
+          exact h₁.of_challenges_eq rfl fun _ hx => List.mem_append_left _ hx
+    · supp_cases hz; exact h
+  | submitSpend o p ctx _ =>
+    simp only [Config.revOracle] at hz
+    split_ifs at hz
+    · simp only [Auth.verifyOracle] at hz
+      supp_cases hz with ⟨⟨ok, a₁⟩, ha₁, hz⟩
+      rcases ha₁ with ⟨_, -, ha₁⟩; cases ha₁
+      have h₁ : Moderation.ChallengeLogged cfg.deploy st.mod
+          (st.auth.verified ⟨cfg.deploy.keyOf o, .spend p, ctx⟩ ok) :=
+        h.of_challenges_eq rfl fun _ hx => by simpa using hx
+      cases ok with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte] at hz; supp_cases hz; exact h₁
+      | true =>
+        simp only [↓reduceIte] at hz
+        supp_cases hz with ⟨⟨acc, _⟩, -, hz⟩
+        cases acc with
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte] at hz; supp_cases hz; exact h₁
+        | true =>
+          simp only [↓reduceIte, Auth.issueOracle] at hz
+          supp_cases hz with ⟨⟨_, _⟩, ha₂, hz⟩
+          rcases ha₂ with ⟨_, -, ha₂⟩; cases ha₂
+          subst hz
+          exact h₁.of_challenges_eq rfl fun _ hx => List.mem_append_left _ hx
+    · supp_cases hz; exact h
+  | corruptModerator m =>
+    simp only [Config.revOracle, runState_corruptRPList, pure_bind, ProbComp.eval_pure,
+      PMF.mem_support_pure_iff] at hz
+    subst hz
+    exact foldl_corrupt_challengeLogged (cfg.rpsOf m) h
+
+/-- `Moderation.ChallengeLogged` holds on every reachable final state of `revGame` (kept separate
+from `RevInv` so `RevInv`'s fields remain unchanged). -/
+theorem challengeLogged_of_mem_support_rev {β : Type} (cfg : Config K N M)
+    (pnf : PublicNullifier cfg.act) (finish : β → RevState K N M → Bool)
+    (A : RevAdversary K N M β) :
+    ∀ z ∈ ((cfg.revGame pnf finish).law A).support,
+      Moderation.ChallengeLogged cfg.deploy z.2.mod z.2.auth := by
+  refine OracleGame.forall_mem_support_law (cfg.revGame pnf finish)
+    (fun st => Moderation.ChallengeLogged cfg.deploy st.mod st.auth) ?_
+    (fun q s hs => challengeLogged_revOracle cfg pnf q s hs) A
+  intro ps hps
+  simp only [Config.revGame, Config.revInit] at hps
+  supp_cases hps with ⟨pp, -, hps⟩
+  simp only [Config.revInitAt] at hps
+  supp_cases hps with ⟨_, -, ⟨_, _⟩, -, ⟨_, _⟩, -, rfl⟩
+  exact Moderation.ChallengeLogged.init _ _
+
 end RevInvariant
 
 end MoleSpec.Composed

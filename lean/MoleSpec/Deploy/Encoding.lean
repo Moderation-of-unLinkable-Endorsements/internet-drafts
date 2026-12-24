@@ -494,6 +494,71 @@ theorem taggedEnc_injective : Function.Injective taggedEnc := by
   refine encBody_injective_of_role (fun _ _ => lp_inj) (roleOctet_injective hrole) ?_
   cases x <;> cases y <;> exact h
 
+private theorem append_zero_cons_inj {l₁ l₂ s₁ s₂ : OctetString}
+    (h₁ : (0 : Octet) ∉ l₁) (h₂ : (0 : Octet) ∉ l₂)
+    (h : l₁ ++ 0 :: s₁ = l₂ ++ 0 :: s₂) : l₁ = l₂ ∧ s₁ = s₂ := by
+  induction l₁ generalizing l₂ with
+  | nil =>
+    cases l₂ with
+    | nil => exact ⟨rfl, (List.cons.inj h).2⟩
+    | cons b bs =>
+      have hb : (0 : Octet) = b := (List.cons.inj h).1
+      exact absurd (hb ▸ List.mem_cons_self) h₂
+  | cons a as ih =>
+    cases l₂ with
+    | nil =>
+      have ha : a = (0 : Octet) := (List.cons.inj h).1
+      exact absurd (ha ▸ List.mem_cons_self) h₁
+    | cons b bs =>
+      obtain ⟨rfl, htail⟩ := List.cons.inj h
+      obtain ⟨rfl, hs⟩ := ih (fun hm => h₁ (List.mem_cons_of_mem _ hm))
+        (fun hm => h₂ (List.mem_cons_of_mem _ hm)) htail
+      exact ⟨rfl, hs⟩
+
+/-- Prefix a message body with a zero-terminated per-role label `label x.role || 0x00 || body x`,
+matching the domain-separation pattern of `DeriveRedemptionContext` and `DeriveChallengeDigest`. -/
+def labeledEnc (label : AuthRole → OctetString) (body : WireMsg → OctetString)
+    (x : WireMsg) : OctetString :=
+  label x.role ++ 0 :: body x
+
+/-- **Zero-terminated domain-separated encodings are injective.** Whenever `label` is injective and
+contains no zero octet, and `body` is injective within each role, `labeledEnc label body` is
+injective across all roles. -/
+theorem labeledEnc_injective {label : AuthRole → OctetString} {body : WireMsg → OctetString}
+    (hlabel : Function.Injective label) (hzero : ∀ r, (0 : Octet) ∉ label r)
+    (hbody : ∀ {x y : WireMsg}, x.role = y.role → body x = body y → x = y) :
+    Function.Injective (labeledEnc label body) := by
+  intro x y h
+  obtain ⟨hl, hb⟩ := append_zero_cons_inj (hzero x.role) (hzero y.role) h
+  exact hbody (hlabel hl) hb
+
+/-- ASCII domain-separation labels for the three authenticated Moderator Protocol values, matching
+the `"MOLE-...-v1" || 0x00` convention of `DeriveRedemptionContext`. -/
+def asciiRoleLabel : AuthRole → OctetString
+  | .spendContext => asciiOctets "MOLE-Spend-Context-v1"
+  | .receipt => asciiOctets "MOLE-Receipt-v1"
+  | .refundContext => asciiOctets "MOLE-Refund-Context-v1"
+
+/-- None of the ASCII role labels contains a zero octet. -/
+theorem zero_not_mem_asciiRoleLabel (r : AuthRole) : (0 : Octet) ∉ asciiRoleLabel r := by
+  cases r <;> decide
+
+/-- Distinct roles have distinct ASCII labels. -/
+theorem asciiRoleLabel_injective : Function.Injective asciiRoleLabel := by
+  intro a b h
+  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
+/-- The ASCII-labelled domain-separated encoding: `asciiRoleLabel x.role || 0x00 || draftEnc x`,
+keeping the draft's two-octet length prefixes and unprefixed trailing nonce. -/
+def asciiTaggedEnc : WireMsg → OctetString :=
+  labeledEnc asciiRoleLabel draftEnc
+
+/-- **The ASCII-labelled encoding is injective** across and within all three roles (for every
+`Field` nonce, not only 32-octet nonces). -/
+theorem asciiTaggedEnc_injective : Function.Injective asciiTaggedEnc :=
+  labeledEnc_injective asciiRoleLabel_injective zero_not_mem_asciiRoleLabel
+    draftEnc_injective_of_role
+
 /-! ### Role confusion, for any authenticator -/
 
 variable {I K P T : Type} [DecidableEq I] [DecidableEq T]
@@ -518,6 +583,21 @@ theorem roleSepAdv_comap_draftEnc_realistic {S : AuthScheme I K P OctetString T}
     (S.comap draftEnc).roleSepAdv WireMsg.role
       (Auth.transplant i realisticCollidingSpend realisticCollidingRefund) = 1 :=
   AuthScheme.roleSepAdv_comap_eq_one hS draftEnc_realistic_collision.2.1
+    draftEnc_realistic_collision.2.2.2.2.2 i
+
+/-- Cross-key-aware `crossRoleAdv` form of `roleSepAdv_comap_draftEnc` (minimal witness). -/
+theorem crossRoleAdv_comap_draftEnc {S : AuthScheme I K P OctetString T} (hS : S.Complete)
+    (i : I) :
+    (S.comap draftEnc).crossRoleAdv WireMsg.role
+      (Auth.transplant i collidingSpend collidingRefund) = 1 :=
+  AuthScheme.crossRoleAdv_comap_eq_one hS draftEnc_collision.2.1 draftEnc_collision.2.2 i
+
+/-- Cross-key-aware `crossRoleAdv` form of `roleSepAdv_comap_draftEnc_realistic`. -/
+theorem crossRoleAdv_comap_draftEnc_realistic {S : AuthScheme I K P OctetString T} (hS : S.Complete)
+    (i : I) :
+    (S.comap draftEnc).crossRoleAdv WireMsg.role
+      (Auth.transplant i realisticCollidingSpend realisticCollidingRefund) = 1 :=
+  AuthScheme.crossRoleAdv_comap_eq_one hS draftEnc_realistic_collision.2.1
     draftEnc_realistic_collision.2.2.2.2.2 i
 
 end MoleSpec.Deploy

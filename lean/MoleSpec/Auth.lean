@@ -17,7 +17,9 @@ authenticates them.
   `Auth.exp`, `Auth.law`), invariant and support lemmas, strong (`ufAdv`) and existential
   (`eufAdv`) unforgeability, and the split of `AuthScheme.ufAdv` into non-cross-role-replay
   unforgeability (`ufRoleAdv`, still granting `issue`/`verify` access to all roles under the same
-  key), role separation (`roleSepAdv`), and binding (`bindAdv`).
+  key), role separation (`roleSepAdv`), and binding (`bindAdv`), plus tag-collision advantage
+  (`collAdv`) and the three-way cross-key-aware (`ufAdv_le_split`) and same-key
+  (`ufAdv_le_split_sameKey`) forgery splits.
 
 ## Headline results
 
@@ -34,6 +36,21 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.AuthScheme.ufRoleAdv_le_ufAdv,
 `MoleSpec.AuthScheme.roleSepAdv_le_ufAdv,
 `MoleSpec.AuthScheme.bindAdv_le_ufAdv,
-`MoleSpec.AuthScheme.eufAdv_le_ufAdv
+`MoleSpec.AuthScheme.eufAdv_le_ufAdv,
+`MoleSpec.Auth.State.eq_of_collided_eq_false,
+`MoleSpec.Auth.State.collided_issued_eq_false,
+`MoleSpec.Auth.Forgery.split_cases,
+`MoleSpec.Auth.Forgery.split_cases_sameKey,
+`MoleSpec.Auth.Forgery.exists_ne_of_rebindsAny,
+`MoleSpec.AuthScheme.collAdv_nonneg,
+`MoleSpec.AuthScheme.ufAdv_le_split,
+`MoleSpec.AuthScheme.ufAdv_le_split_sameKey,
+`MoleSpec.AuthScheme.freshAdv_le_ufAdv,
+`MoleSpec.AuthScheme.freshKeyAdv_le_ufAdv,
+`MoleSpec.AuthScheme.crossRoleAdv_le_ufAdv,
+`MoleSpec.AuthScheme.rebindAdv_le_ufAdv,
+`MoleSpec.AuthScheme.freshAdv_le_freshKeyAdv,
+`MoleSpec.AuthScheme.roleSepAdv_le_crossRoleAdv,
+`MoleSpec.AuthScheme.bindAdv_le_rebindAdv
 ```
 -/

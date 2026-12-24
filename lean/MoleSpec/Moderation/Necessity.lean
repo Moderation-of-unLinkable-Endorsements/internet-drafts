@@ -1213,6 +1213,322 @@ theorem malleable_sig_game_eq_one {sig : Deploy.Sig SK VK W T}
 
 end MalleableSig
 
+/-! ### Exact-origin cross-RP attack (no determinism or nonce collision needed) -/
+
+/-- The 3-query adversary that requests a challenge from `r₂`, presents it to the Moderator as if
+for `r₁` (which shares `r₂`'s key), and delivers the resulting receipt back to `r₂`. Unlike
+`crossRPAdversary`, it never asks `r₁` for a challenge, so it needs neither
+`AuthScheme.Deterministic` nor colliding nonces even when `FIX_SPEND_NONCE` is on. -/
+def crossRPOriginAdversary (r₁ r₂ : R) (spend maxTopUp : U16) (nf : Nf) :
+    Adversary K P M R Nf T Unit := fun _ => do
+  let c ← ProbOracleComp.query (spec := Spec K M R Nf T) (.challenge r₂ spend maxTopUp)
+  let rt ← ProbOracleComp.query (spec := Spec K M R Nf T) (.present r₁ c.1 c.2 nf false)
+  match rt with
+  | none => pure ()
+  | some rt => do
+    let _ ← ProbOracleComp.query (spec := Spec K M R Nf T) (.deliver r₂ ⟨⟨c.1, c.2, nf⟩, rt⟩)
+    pure ()
+
+omit [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T] in
+/-- `crossRPOriginAdversary` makes at most 3 protocol requests. -/
+theorem isQueryBounded_crossRPOriginAdversary (r₁ r₂ : R) (spend maxTopUp : U16) (nf : Nf)
+    (pub : P) :
+    (crossRPOriginAdversary (K := K) (P := P) (M := M) (T := T)
+      r₁ r₂ spend maxTopUp nf pub).IsQueryBounded 3 := by
+  refine (ProbOracleComp.IsQueryBounded.query _).bind (m := 2) fun _ =>
+    (ProbOracleComp.IsQueryBounded.query _).bind (m := 1) fun rt => ?_
+  cases rt with
+  | none => exact .pure () 1
+  | some _ => exact (ProbOracleComp.IsQueryBounded.query _).bind (m := 0) fun _ => .pure () 0
+
+private theorem crossRPOrigin_support (hauth : auth.Complete) (ho : D.fixes.origin = false)
+    {r₁ r₂ : R} (hkey : D.keyOf r₁ = D.keyOf r₂) (spend maxTopUp : U16) (nf : Nf)
+    {z : (Unit × State M R Nf T) × AState I K M R Nf T}
+    (hz : z ∈ (Auth.law auth
+      (D.reduction (crossRPOriginAdversary r₁ r₂ spend maxTopUp nf))).support) :
+    ∃ t rt : T,
+      let p := D.nextParams (State.init : State M R Nf T) r₂ spend maxTopUp
+      let x : Receipt M R Nf T := ⟨⟨p, t, nf⟩, rt⟩
+      z.1.2.challenges = [⟨r₂, p, t⟩] ∧
+      z.1.2.presented = [⟨r₁, x⟩] ∧
+      z.1.2.sessions = [⟨r₂, x⟩] ∧
+      z.2.corrupted = [] := by
+  obtain ⟨pk, hpk, hrun⟩ := mem_support_law hz
+  unfold crossRPOriginAdversary at hrun
+  obtain ⟨c, s₁, a₁, h₁, hrun⟩ := mem_support_runWith_query_bind hrun
+  obtain ⟨t, ht, rfl, rfl, rfl⟩ := step_challenge h₁
+  set p := D.nextParams (State.init : State M R Nf T) r₂ spend maxTopUp
+  obtain ⟨rt, s₂, a₂, h₂, hrun⟩ := mem_support_runWith_query_bind hrun
+  obtain ⟨rt, hrt, rfl, rfl, rfl⟩ := step_present_of_accepts h₂
+    ⟨by simp [p, Deployment.nextParams, hkey], fun h => by simp [ho] at h,
+      by simp [State.Used, State.addChallenge, State.init]⟩
+    (by simp [hkey, p])
+    (fun _ hok => by
+      rw [hkey] at hok
+      exact verdict_eq_true hauth hpk rfl ht (by simp) (by simp [p]) hok)
+  dsimp only at hrun
+  set x : Receipt M R Nf T := ⟨⟨p, t, nf⟩, rt⟩
+  obtain ⟨_, s₃, a₃, h₃, hrun⟩ := mem_support_runWith_query_bind hrun
+  obtain ⟨-, rfl, rfl⟩ := step_deliver_of_accepts h₃
+    ⟨fun h => by simp [ho] at h, fun _ =>
+      ⟨by simp [State.Issued, Deployment.present, State.addChallenge, State.init, x, p],
+       by simp [State.Answered, Deployment.present, State.addChallenge, State.init]⟩⟩
+    (by simp [← hkey, x, p])
+    (fun _ hok => by
+      dsimp only [x] at hok
+      rw [← hkey] at hok
+      exact verdict_eq_true hauth hpk (by simp) hrt (by simp) (by simp [p]) hok)
+  obtain ⟨hzs, hza⟩ := eq_of_mem_support_runWith_pure hrun
+  dsimp only at hzs hza
+  refine ⟨t, rt, ?_, ?_, ?_, ?_⟩ <;>
+    simp [hzs, hza, State.addSession, Deployment.present, State.addChallenge, State.init, x, p]
+
+/-- **Origin binding is necessary for exact-origin S7, without determinism or nonce collision.**
+Whenever `FIX_ORIGIN` is off and two distinct Relying Parties share a key, `crossRPOriginAdversary`
+causes `r₂` to accept a receipt issued for a presentation claiming origin `r₁` with probability
+one, for every complete authenticator (including randomized or counter-based ones such as
+`Deploy.lookup`) and any setting of `spendNonce`, `zeroDefault`, and `oneUpdate`. -/
+theorem crossRP_exact_game_eq_one (hauth : auth.Complete) (ho : D.fixes.origin = false)
+    {r₁ r₂ : R} (hne : r₁ ≠ r₂) (hkey : D.keyOf r₁ = D.keyOf r₂)
+    (spend maxTopUp : U16) (nf : Nf) :
+    Pr[S7_exact_game D auth (crossRPOriginAdversary r₁ r₂ spend maxTopUp nf)] = 1 := by
+  unfold S7_exact_game
+  refine pr_exp_eq_one fun z hz => ?_
+  obtain ⟨t, rt, -, hpr, hsess, hcor⟩ :=
+    crossRPOrigin_support hauth ho hkey spend maxTopUp nf hz
+  rw [decide_eq_true_eq]
+  refine ⟨⟨r₂, ⟨⟨D.nextParams (State.init : State M R Nf T) r₂ spend maxTopUp, t, nf⟩, rt⟩⟩,
+    by simp [hsess], by simp [hcor], ?_⟩
+  simp [hpr, hne]
+
+/-- **Origin binding is necessary for exact-origin spend-context authenticity, without determinism
+or nonce collision.** The same 3-query `crossRPOriginAdversary` causes the Moderator to accept a
+presentation for `r₁` backed only by a challenge from `r₂` with probability one, for every complete
+authenticator and any setting of `spendNonce`, `zeroDefault`, and `oneUpdate`. -/
+theorem crossRP_spend_context_exact_game_eq_one (hauth : auth.Complete)
+    (ho : D.fixes.origin = false) {r₁ r₂ : R} (hne : r₁ ≠ r₂) (hkey : D.keyOf r₁ = D.keyOf r₂)
+    (spend maxTopUp : U16) (nf : Nf) :
+    Pr[spend_context_exact_game D auth (crossRPOriginAdversary r₁ r₂ spend maxTopUp nf)] = 1 := by
+  unfold spend_context_exact_game
+  refine pr_exp_eq_one fun z hz => ?_
+  obtain ⟨t, rt, hch, hpr, -, hcor⟩ :=
+    crossRPOrigin_support hauth ho hkey spend maxTopUp nf hz
+  rw [decide_eq_true_eq]
+  refine ⟨⟨r₁, ⟨⟨D.nextParams (State.init : State M R Nf T) r₂ spend maxTopUp, t, nf⟩, rt⟩⟩,
+    by simp [hpr], by simp [hcor], ?_⟩
+  simp [hch, hne.symm]
+
+/-! ### Without `FIX_ZERO_DEFAULT`: bypassing an explicit zero-refund revocation -/
+
+/-- The 5-query adversary that completes an honest challenge, presentation, and delivery at `r`,
+has `r` explicitly revoke the receipt (`authorize r x 0`), and then ignores the zero-refund context
+and calls Client-initiated `finalize x none` to collect the default refund `spend`. -/
+def finalizeAfterRevokeAdversary (r : R) (spend maxTopUp : U16) (nf : Nf) :
+    Adversary K P M R Nf T Unit := fun _ => do
+  let c ← ProbOracleComp.query (spec := Spec K M R Nf T) (.challenge r spend maxTopUp)
+  let rt ← ProbOracleComp.query (spec := Spec K M R Nf T) (.present r c.1 c.2 nf false)
+  match rt with
+  | none => pure ()
+  | some rt => do
+    let x : Receipt M R Nf T := ⟨⟨c.1, c.2, nf⟩, rt⟩
+    let _ ← ProbOracleComp.query (spec := Spec K M R Nf T) (.deliver r x)
+    let _ ← ProbOracleComp.query (spec := Spec K M R Nf T) (.authorize r x 0)
+    let _ ← ProbOracleComp.query (spec := Spec K M R Nf T) (.finalize x none)
+    pure ()
+
+omit [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T] in
+/-- `finalizeAfterRevokeAdversary` makes at most 5 protocol requests. -/
+theorem isQueryBounded_finalizeAfterRevokeAdversary (r : R) (spend maxTopUp : U16) (nf : Nf)
+    (pub : P) :
+    (finalizeAfterRevokeAdversary (K := K) (P := P) (M := M) (T := T)
+      r spend maxTopUp nf pub).IsQueryBounded 5 := by
+  refine (ProbOracleComp.IsQueryBounded.query _).bind (m := 4) fun _ =>
+    (ProbOracleComp.IsQueryBounded.query _).bind (m := 3) fun rt => ?_
+  cases rt with
+  | none => exact .pure () 3
+  | some _ =>
+    exact (ProbOracleComp.IsQueryBounded.query _).bind (m := 2) fun _ =>
+      (ProbOracleComp.IsQueryBounded.query _).bind (m := 1) fun _ =>
+        (ProbOracleComp.IsQueryBounded.query _).bind (m := 0) fun _ => .pure () 0
+
+private theorem finalizeAfterRevoke_support (hauth : auth.Complete)
+    (hz : D.fixes.zeroDefault = false) (r : R) (spend maxTopUp : U16) (nf : Nf)
+    {z : (Unit × State M R Nf T) × AState I K M R Nf T}
+    (hmem : z ∈ (Auth.law auth
+      (D.reduction (finalizeAfterRevokeAdversary r spend maxTopUp nf))).support) :
+    ∃ t rt gt : T,
+      let p := D.nextParams (State.init : State M R Nf T) r spend maxTopUp
+      let x : Receipt M R Nf T := ⟨⟨p, t, nf⟩, rt⟩
+      let pr : Presentation M R Nf T := ⟨r, x⟩
+      z.1.2.presented = [pr] ∧
+      z.1.2.grants = [⟨r, x, 0, gt⟩] ∧
+      z.1.2.updates = [⟨pr, spend, false⟩] ∧
+      z.2.corrupted = [] := by
+  obtain ⟨pk, hpk, hrun⟩ := mem_support_law hmem
+  unfold finalizeAfterRevokeAdversary at hrun
+  obtain ⟨c, s₁, a₁, h₁, hrun⟩ := mem_support_runWith_query_bind hrun
+  obtain ⟨t, ht, rfl, rfl, rfl⟩ := step_challenge h₁
+  set p := D.nextParams (State.init : State M R Nf T) r spend maxTopUp
+  obtain ⟨rt, s₂, a₂, h₂, hrun⟩ := mem_support_runWith_query_bind hrun
+  obtain ⟨rt, hrt, rfl, rfl, rfl⟩ := step_present_of_accepts h₂
+    ⟨rfl, fun ho => by simp [p, Deployment.nextParams, ho],
+      by simp [State.Used, State.addChallenge, State.init]⟩
+    (by simp [p]) (fun _ => verdict_eq_true hauth hpk rfl ht (by simp) (by simp [p]))
+  dsimp only at hrun
+  set x : Receipt M R Nf T := ⟨⟨p, t, nf⟩, rt⟩
+  set pr : Presentation M R Nf T := ⟨r, x⟩
+  obtain ⟨_, s₃, a₃, h₃, hrun⟩ := mem_support_runWith_query_bind hrun
+  obtain ⟨-, rfl, rfl⟩ := step_deliver_of_accepts h₃
+    ⟨fun ho => by simp [x, p, Deployment.nextParams, ho], fun _ =>
+      ⟨by simp [State.Issued, Deployment.present, State.addChallenge, State.init, x, p],
+       by simp [State.Answered, Deployment.present, State.addChallenge, State.init]⟩⟩
+    (by simp [x, p]) (fun _ => verdict_eq_true hauth hpk (by simp) hrt (by simp) (by simp [p]))
+  obtain ⟨_, s₄, a₄, h₄, hrun⟩ := mem_support_runWith_query_bind hrun
+  obtain ⟨gt, -, -, rfl, rfl⟩ := step_authorize_of_ok h₄
+    (by simp [State.AuthorizeOk, State.grantCount, State.sessionCount, State.addSession,
+      Deployment.present, State.addChallenge, State.init, x, p])
+  obtain ⟨_, s₅, a₅, h₅, hrun⟩ := mem_support_runWith_query_bind hrun
+  obtain ⟨hupd, rfl⟩ := step_finalize_client (pr := pr) h₅
+    (by simp [State.presentationOf, State.addGrant, State.addSession, Deployment.present,
+      State.addChallenge, State.init, pr, x, p])
+  have hs₅ : s₅ = _ := congrArg Prod.snd hupd
+  obtain ⟨hzs, hza⟩ := eq_of_mem_support_runWith_pure hrun
+  dsimp only at hzs hza
+  refine ⟨t, rt, gt, ?_, ?_, ?_, ?_⟩ <;>
+    simp [hzs, hs₅, hza, Deployment.applyUpdate, State.addUpdate, State.addGrant, State.addSession,
+      Deployment.present, State.addChallenge, State.init, Deployment.defaultRefund, hz,
+      Deployment.nextParams, pr, x, p]
+
+/-- **Bypassing an explicit revocation (additive `State.credited`).** Without `FIX_ZERO_DEFAULT`,
+even after `r` opens a session and issues a `0` revocation grant, and even when `spendNonce`,
+`origin`, and `oneUpdate` are all on, `finalizeAfterRevokeAdversary` wins `strict_revocation_game`
+with probability one for any `spend > 0` and every complete authenticator. -/
+theorem finalize_after_revoke_strict_eq_one (hauth : auth.Complete)
+    (hz : D.fixes.zeroDefault = false) (r : R) {spend maxTopUp : U16} (hs : 0 < spend.val)
+    (nf : Nf) :
+    Pr[strict_revocation_game D auth (finalizeAfterRevokeAdversary r spend maxTopUp nf)] = 1 := by
+  unfold strict_revocation_game
+  refine pr_exp_eq_one fun z hmem => ?_
+  obtain ⟨t, rt, gt, hpr, hgr, hupd, hcor⟩ :=
+    finalizeAfterRevoke_support hauth hz r spend maxTopUp nf hmem
+  rw [decide_eq_true_eq]
+  set x : Receipt M R Nf T :=
+    ⟨⟨D.nextParams (State.init : State M R Nf T) r spend maxTopUp, t, nf⟩, rt⟩
+  exact ⟨⟨r, x⟩, by simp [hpr, x], by simp [hcor], ⟨r, x, 0, gt⟩, by simp [hgr, x], rfl, rfl,
+    by simp [State.credited, hupd, x, hs]⟩
+
+/-- **Bypassing an explicit revocation (single-nullifier `State.maxCredited`).** Without
+`FIX_ZERO_DEFAULT`, `finalizeAfterRevokeAdversary` also wins `max_revocation_game` with probability
+one, even under `spendNonce`, `origin`, and `oneUpdate`. -/
+theorem finalize_after_revoke_max_eq_one (hauth : auth.Complete)
+    (hz : D.fixes.zeroDefault = false) (r : R) {spend maxTopUp : U16} (hs : 0 < spend.val)
+    (nf : Nf) :
+    Pr[max_revocation_game D auth (finalizeAfterRevokeAdversary r spend maxTopUp nf)] = 1 := by
+  unfold max_revocation_game
+  refine pr_exp_eq_one fun z hmem => ?_
+  obtain ⟨t, rt, gt, hpr, hgr, hupd, hcor⟩ :=
+    finalizeAfterRevoke_support hauth hz r spend maxTopUp nf hmem
+  rw [decide_eq_true_eq]
+  set x : Receipt M R Nf T :=
+    ⟨⟨D.nextParams (State.init : State M R Nf T) r spend maxTopUp, t, nf⟩, rt⟩
+  exact ⟨⟨r, x⟩, by simp [hpr, x], by simp [hcor], ⟨r, x, 0, gt⟩, by simp [hgr, x], rfl, rfl,
+    by simp [State.maxCredited, hupd, x, hs]⟩
+
+/-- **Bypassing an explicit revocation (`S10_game`).** Without `FIX_ZERO_DEFAULT`,
+`finalizeAfterRevokeAdversary` wins `S10_game` with probability one despite `r`'s explicit `0`
+grant. -/
+theorem finalize_after_revoke_S10_eq_one (hauth : auth.Complete)
+    (hz : D.fixes.zeroDefault = false) (r : R) {spend maxTopUp : U16} (hs : 0 < spend.val)
+    (nf : Nf) :
+    Pr[S10_game D auth (finalizeAfterRevokeAdversary r spend maxTopUp nf)] = 1 := by
+  unfold S10_game
+  refine pr_exp_eq_one fun z hmem => ?_
+  obtain ⟨t, rt, gt, hpr, hgr, hupd, hcor⟩ :=
+    finalizeAfterRevoke_support hauth hz r spend maxTopUp nf hmem
+  rw [decide_eq_true_eq]
+  set x : Receipt M R Nf T :=
+    ⟨⟨D.nextParams (State.init : State M R Nf T) r spend maxTopUp, t, nf⟩, rt⟩
+  refine ⟨⟨r, x⟩, by simp [hpr, x], by simp [hcor], by simp [State.credited, hupd, x, hs], ?_⟩
+  have hs' : (0 : U16) < spend := hs
+  simp [State.credited, hgr, hupd, x, hs']
+
+/-- **The current-draft baseline (`Fixes.draft`) still permits revocation bypass** when a Moderator
+uses a positive default refund (`spend > 0`) on Client-initiated finalization. -/
+theorem finalize_after_revoke_draft_eq_one (hauth : auth.Complete) (hd : D.fixes = Fixes.draft)
+    (r : R) {spend maxTopUp : U16} (hs : 0 < spend.val) (nf : Nf) :
+    Pr[strict_revocation_game D auth (finalizeAfterRevokeAdversary r spend maxTopUp nf)] = 1 :=
+  finalize_after_revoke_strict_eq_one hauth (by simp [hd, Fixes.draft]) r hs nf
+
+/-! ### Executability: an honest receipt is accepted under every `Fixes` -/
+
+/-- The 3-query honest-execution driver: request a challenge from `r`, present it for `r` (without
+an immediate update), and deliver the receipt to `r`. -/
+def honestAcceptAdversary (r : R) (spend maxTopUp : U16) (nf : Nf) :
+    Adversary K P M R Nf T Unit := fun _ => do
+  let c ← ProbOracleComp.query (spec := Spec K M R Nf T) (.challenge r spend maxTopUp)
+  let rt ← ProbOracleComp.query (spec := Spec K M R Nf T) (.present r c.1 c.2 nf false)
+  match rt with
+  | none => pure ()
+  | some rt => do
+    let _ ← ProbOracleComp.query (spec := Spec K M R Nf T) (.deliver r ⟨⟨c.1, c.2, nf⟩, rt⟩)
+    pure ()
+
+omit [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T] in
+/-- `honestAcceptAdversary` makes at most 3 protocol requests. -/
+theorem isQueryBounded_honestAcceptAdversary (r : R) (spend maxTopUp : U16) (nf : Nf) (pub : P) :
+    (honestAcceptAdversary (K := K) (P := P) (M := M) (T := T)
+      r spend maxTopUp nf pub).IsQueryBounded 3 := by
+  refine (ProbOracleComp.IsQueryBounded.query _).bind (m := 2) fun _ =>
+    (ProbOracleComp.IsQueryBounded.query _).bind (m := 1) fun rt => ?_
+  cases rt with
+  | none => exact .pure () 1
+  | some _ => exact (ProbOracleComp.IsQueryBounded.query _).bind (m := 0) fun _ => .pure () 0
+
+/-- Executability experiment: succeeds when `r` opens a session on a receipt carrying `nf` backed
+by a presentation for `r`, with no corrupted keys and no accepted forgery. -/
+def exec_receipt_accepted_game (D : Deployment I M R) (auth : AuthScheme I K P (Msg M R Nf T) T)
+    (r : R) (spend maxTopUp : U16) (nf : Nf) : Experiment :=
+  exp D auth (fun s a => decide (a.corrupted = [] ∧ a.forged = false ∧
+    ∃ q ∈ s.sessions, q.rp = r ∧ q.receipt.spent.nf = nf ∧
+      ∃ pr ∈ s.presented, pr.origin = r ∧ pr.receipt = q.receipt))
+    (honestAcceptAdversary r spend maxTopUp nf)
+
+/-- **Executability (non-vacuity) of receipt acceptance.** Under *every* choice of `Fixes`
+(including `Fixes.all`, `Fixes.draft`, and `Fixes.none`) and every complete authenticator, an
+honest challenge, presentation, and delivery opens a session with probability one, without
+corrupting any key or triggering any forgery. -/
+theorem exec_receipt_accepted_eq_one (hauth : auth.Complete) (r : R) (spend maxTopUp : U16)
+    (nf : Nf) :
+    Pr[exec_receipt_accepted_game D auth r spend maxTopUp nf] = 1 := by
+  unfold exec_receipt_accepted_game
+  refine pr_exp_eq_one fun z hmem => ?_
+  obtain ⟨pk, hpk, hrun⟩ := mem_support_law hmem
+  unfold honestAcceptAdversary at hrun
+  obtain ⟨c, s₁, a₁, h₁, hrun⟩ := mem_support_runWith_query_bind hrun
+  obtain ⟨t, ht, rfl, rfl, rfl⟩ := step_challenge h₁
+  set p := D.nextParams (State.init : State M R Nf T) r spend maxTopUp
+  obtain ⟨rt, s₂, a₂, h₂, hrun⟩ := mem_support_runWith_query_bind hrun
+  obtain ⟨rt, hrt, rfl, rfl, rfl⟩ := step_present_of_accepts h₂
+    ⟨rfl, fun ho => by simp [p, Deployment.nextParams, ho],
+      by simp [State.Used, State.addChallenge, State.init]⟩
+    (by simp [p]) (fun _ => verdict_eq_true hauth hpk rfl ht (by simp) (by simp [p]))
+  dsimp only at hrun
+  set x : Receipt M R Nf T := ⟨⟨p, t, nf⟩, rt⟩
+  obtain ⟨_, s₃, a₃, h₃, hrun⟩ := mem_support_runWith_query_bind hrun
+  obtain ⟨-, rfl, rfl⟩ := step_deliver_of_accepts h₃
+    ⟨fun ho => by simp [x, p, Deployment.nextParams, ho], fun _ =>
+      ⟨by simp [State.Issued, Deployment.present, State.addChallenge, State.init, x, p],
+       by simp [State.Answered, Deployment.present, State.addChallenge, State.init]⟩⟩
+    (by simp [x, p]) (fun _ => verdict_eq_true hauth hpk (by simp) hrt (by simp) (by simp [p]))
+  obtain ⟨hzs, hza⟩ := eq_of_mem_support_runWith_pure hrun
+  dsimp only at hzs hza ⊢
+  rw [hzs, hza, decide_eq_true_eq]
+  refine ⟨by simp, by simp, ⟨r, x⟩,
+    by simp [State.addSession, Deployment.present, State.addChallenge, State.init, x, p],
+    rfl, rfl, ⟨r, x⟩,
+    by simp [State.addSession, Deployment.present, State.addChallenge, State.init, x, p],
+    rfl, rfl⟩
+
 /-! ### Concrete consistency witnesses -/
 
 namespace Witness
@@ -1482,6 +1798,50 @@ theorem malleable_sig_eq_one :
     Pr[malleable_sig_game (single Fixes.all) (trivialSig (Msg Unit Unit Unit (Unit × Bool)))
       (pure fun _ => ((), ())) id () 1 1 ()] = 1 :=
   malleable_sig_game_eq_one (trivialSig_complete _) id () 1 1 ()
+
+/-- Concrete witness for `crossRP_exact_game_eq_one` over counter-based `sharedLookup`
+(`ufAdv = 0`, non-deterministic across log lengths) with `spendNonce = true` and only `origin`
+off. -/
+theorem crossRP_exact_eq_one :
+    Pr[S7_exact_game (shared { Fixes.all with origin := false }) sharedLookup
+      (crossRPOriginAdversary false true 1 0 ())] = 1 :=
+  crossRP_exact_game_eq_one Deploy.lookup_complete rfl Bool.false_ne_true rfl 1 0 ()
+
+/-- Concrete witness for `crossRP_spend_context_exact_game_eq_one` over `sharedLookup` with
+`spendNonce = true` and only `origin` off. -/
+theorem crossRP_spend_context_exact_eq_one :
+    Pr[spend_context_exact_game (shared { Fixes.all with origin := false }) sharedLookup
+      (crossRPOriginAdversary false true 1 0 ())] = 1 :=
+  crossRP_spend_context_exact_game_eq_one Deploy.lookup_complete rfl Bool.false_ne_true rfl 1 0 ()
+
+/-- Concrete witness for `finalize_after_revoke_strict_eq_one` (only `zeroDefault` off, `spend = 1`,
+`maxTopUp = 0`, `ufAdv = 0`). -/
+theorem finalize_after_revoke_eq_one :
+    Pr[strict_revocation_game (single { Fixes.all with zeroDefault := false }) singleLookup
+      (finalizeAfterRevokeAdversary () 1 0 ())] = 1 :=
+  finalize_after_revoke_strict_eq_one Deploy.lookup_complete rfl () (by decide) ()
+
+/-- Concrete witness for `finalize_after_revoke_draft_eq_one` under `Fixes.draft` (`spend = 1`,
+`maxTopUp = 0`, `ufAdv = 0`). -/
+theorem finalize_after_revoke_draft_eq_one :
+    Pr[strict_revocation_game (single Fixes.draft) singleLookup
+      (finalizeAfterRevokeAdversary () 1 0 ())] = 1 :=
+  Moderation.finalize_after_revoke_draft_eq_one Deploy.lookup_complete rfl () (by decide) ()
+
+/-- Concrete executability witness under `Fixes.all` and `singleLookup`. -/
+theorem exec_receipt_accepted_all_eq_one :
+    Pr[exec_receipt_accepted_game (single Fixes.all) singleLookup () 1 0 ()] = 1 :=
+  exec_receipt_accepted_eq_one Deploy.lookup_complete () 1 0 ()
+
+/-- Concrete executability witness under `Fixes.draft` and `singleLookup`. -/
+theorem exec_receipt_accepted_draft_eq_one :
+    Pr[exec_receipt_accepted_game (single Fixes.draft) singleLookup () 1 0 ()] = 1 :=
+  exec_receipt_accepted_eq_one Deploy.lookup_complete () 1 0 ()
+
+/-- Concrete executability witness under `Fixes.none` and `singleLookup`. -/
+theorem exec_receipt_accepted_none_eq_one :
+    Pr[exec_receipt_accepted_game (single Fixes.none) singleLookup () 1 0 ()] = 1 :=
+  exec_receipt_accepted_eq_one Deploy.lookup_complete () 1 0 ()
 
 end Witness
 

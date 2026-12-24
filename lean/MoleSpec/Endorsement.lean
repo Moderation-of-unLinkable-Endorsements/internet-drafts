@@ -4,6 +4,7 @@ public import MoleSpec.Endorsement.Discharge
 public import MoleSpec.Endorsement.Target
 public import MoleSpec.Endorsement.Privacy
 public import MoleSpec.Endorsement.KeySecrecy
+public import MoleSpec.Endorsement.Adaptive
 public import MoleSpec.Endorsement.Necessity
 
 /-!
@@ -57,6 +58,13 @@ machine steps.
   0`) with `presentationLimit = 1` and equal show indices `(0, 0)` to give `planAdv = 3 / 4`
   under `fixed` and `ihatSimAdv = 0`, `planAdv = 0` under `separated`, and instantiates the
   remaining necessity theorems.
+* `MoleSpec.Endorsement.Adaptive`: single-target joint `S3` (`S3_joint`, `S3_joint_ideal`,
+  `S3_joint_of_digest_injective`), interactive multi-Moderator/multi-client/multi-show `S1`/`S2`
+  (factor-1 reduction `adaptive_S1S2_le` to `ihatOneMoreAdv`, plus `adaptive_S1S2_discharge`),
+  interactive `S3` (`adaptive_S3_le`, against the named undischarged `adaptiveMalleateAdv`), and
+  adaptive interactive unlinkability (`adaptive_unlinkability`, per-client `finalize`,
+  `n₀ < L ∧ n₁ < L`) and `H1` (`adaptive_H1`, against the named undischarged `adaptiveSimAdv` /
+  `adaptiveSimKeyAdv`, plus `adaptive_H1_ideal_uniform_le`).
 
 ## Scope boundaries
 
@@ -163,6 +171,26 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Endorsement.Witness.ctxFreeTag_transfer,
 `MoleSpec.Endorsement.Witness.ctxFreeTag_S1_eq_one,
 `MoleSpec.Endorsement.Witness.ctxFreeTag_S2_eq_one,
-`MoleSpec.Endorsement.Witness.tag_and_salt
+`MoleSpec.Endorsement.Witness.tag_and_salt,
+-- MoleSpec.Endorsement: joint S3 and adaptive interactive games
+`MoleSpec.Endorsement.S3_joint,
+`MoleSpec.Endorsement.S3_joint_ideal,
+`MoleSpec.Endorsement.S3_joint_of_digest_injective,
+`MoleSpec.Endorsement.isQueryBounded_adaptiveOmufRed,
+`MoleSpec.Endorsement.length_le_adaptiveOmufRed,
+`MoleSpec.Endorsement.adaptiveInv_of_mem_support,
+`MoleSpec.Endorsement.adaptive_S1S2_le,
+`MoleSpec.Endorsement.adaptive_S1_le,
+`MoleSpec.Endorsement.adaptive_S1S2_discharge,
+`MoleSpec.Endorsement.adaptive_S3_le,
+`MoleSpec.Endorsement.adaptive_S3_ideal,
+`MoleSpec.Endorsement.adaptive_S3_of_digest_injective,
+`MoleSpec.Endorsement.isQueryBounded_adaptivePrivRed,
+`MoleSpec.Endorsement.eval_adaptiveIdeal_indep,
+`MoleSpec.Endorsement.adaptive_unlinkability,
+`MoleSpec.Endorsement.isQueryBounded_adaptiveH1Dist,
+`MoleSpec.Endorsement.adaptive_H1_ideal_eq_zero,
+`MoleSpec.Endorsement.adaptive_H1,
+`MoleSpec.Endorsement.adaptive_H1_ideal_uniform_le
 ```
 -/

@@ -1047,6 +1047,137 @@ theorem jinv_of_mem_support {β : Type} (cfg : Config K N M)
   OracleGame.forall_mem_support_law (cfg.jointGame finish) (JInv cfg) (jinv_init cfg)
     (fun q s hs z hz => (jinv_oracle cfg q s hs z hz).1) A
 
+/-- Folding Relying Party corruptions preserves `Moderation.ChallengeLogged`. -/
+theorem foldl_corrupt_challengeLogged {K' : Carriers} {M' : ℕ}
+    {D : Moderation.Deployment K'.KeyIdx (Fin M') K'.RP} (rs : List K'.RP)
+    {s : ModMem K' M'} {a : AuthState K' M'} (h : Moderation.ChallengeLogged D s a) :
+    Moderation.ChallengeLogged D (rs.foldl Moderation.State.addCorrupted s)
+      (rs.foldl (fun a' r => a'.corrupt (D.keyOf r)) a) := by
+  induction rs generalizing s a with
+  | nil => exact h
+  | cons _ _ ih => exact ih (h.of_challenges_eq rfl fun _ hx => hx)
+
+omit [DecidableEq K.endorse.Nullifier] [DecidableEq K.KeyIdx] in
+private theorem challengeLogged_applyCredUpdate {cfg : Config K N M} {st : JointState K N M}
+    (h : Moderation.ChallengeLogged cfg.deploy st.mod st.auth)
+    (e : PresEntry K M) (amt : U16) (byRP : Bool) :
+    ∀ z ∈ (ProbComp.eval (cfg.applyCredUpdate e amt byRP st)).support,
+      Moderation.ChallengeLogged cfg.deploy z.2.mod z.2.auth := by
+  intro z hz
+  simp only [Config.applyCredUpdate] at hz
+  cases hfc : findCachedIn st.updCache e.presentation amt with
+  | some _ => simp only [hfc] at hz; supp_cases hz; exact h
+  | none =>
+    simp only [hfc] at hz
+    split_ifs at hz
+    · supp_cases hz; exact h
+    · supp_cases hz with ⟨ou, -, hz⟩
+      cases ou <;> supp_cases hz <;> exact h
+
+/-- Every query of `jointOracle` preserves `Moderation.ChallengeLogged`. -/
+theorem challengeLogged_jointOracle (cfg : Config K N M) (q : Query K N M)
+    (st : JointState K N M) (h : Moderation.ChallengeLogged cfg.deploy st.mod st.auth) :
+    ∀ z ∈ (ProbComp.eval (cfg.jointOracle q st)).support,
+      Moderation.ChallengeLogged cfg.deploy z.2.mod z.2.auth := by
+  intro z hz
+  cases q with
+  | endorse _ =>
+    simp only [Config.jointOracle] at hz
+    supp_cases hz with ⟨⟨_, _⟩, -, rfl⟩; exact h
+  | redeemIssue m req tok =>
+    simp only [Config.jointOracle] at hz
+    cases hv : cfg.ihat.scheme.verifyRedeem
+        (cfg.bind.params (cfg.policy m st.anchorPKs) (m, req)) tok with
+    | none => rw [hv] at hz; supp_cases hz; exact h
+    | some _ =>
+      rw [hv] at hz
+      dsimp only at hz
+      split_ifs at hz
+      · supp_cases hz; exact h
+      · supp_cases hz with ⟨⟨oresp, _⟩, -, hz⟩
+        cases oresp <;> supp_cases hz <;> exact h
+  | challenge _ _ _ | deliver _ _ | authorize _ _ _ | corruptRP _ | forge _ _ =>
+    simp only [Config.jointOracle] at hz
+    supp_cases hz with ⟨⟨⟨_, _⟩, _⟩, hs, rfl⟩
+    exact h.step (Config.mem_support_runMod_iff.mp hs)
+  | spend o p ctx pres imm =>
+    simp only [Config.jointOracle] at hz
+    by_cases hpre : cfg.SpendPreOk o p
+    · simp only [hpre, ↓reduceIte, Auth.verifyOracle] at hz
+      supp_cases hz with ⟨⟨ok, a₁⟩, ha₁, hz⟩
+      rcases ha₁ with ⟨_, -, ha₁⟩; cases ha₁
+      have h₁ : Moderation.ChallengeLogged cfg.deploy st.mod
+          (st.auth.verified ⟨cfg.deploy.keyOf o, .spend p, ctx⟩ ok) :=
+        h.of_challenges_eq rfl fun _ hx => by simpa using hx
+      cases ok with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte] at hz; supp_cases hz; exact h₁
+      | true =>
+        simp only [↓reduceIte] at hz
+        supp_cases hz with ⟨⟨ores, _⟩, -, hz⟩
+        rcases ores with _ | ⟨nf, _⟩
+        · supp_cases hz; exact h₁
+        · simp only [Auth.issueOracle] at hz
+          supp_cases hz with ⟨⟨rt, a₂⟩, ha₂, hz⟩
+          rcases ha₂ with ⟨_, -, ha₂⟩; cases ha₂
+          have h₂ : Moderation.ChallengeLogged cfg.deploy
+              (cfg.deploy.present st.mod ⟨o, ⟨⟨p, ctx, nf⟩, rt⟩⟩ false)
+              ((st.auth.verified ⟨cfg.deploy.keyOf o, .spend p, ctx⟩ true).issued
+                ⟨cfg.deploy.keyOf o, .receipt ⟨p, ctx, nf⟩, rt⟩) :=
+            h₁.of_challenges_eq rfl fun _ hx => List.mem_append_left _ hx
+          cases imm with
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte] at hz; supp_cases hz; exact h₂
+          | true =>
+            simp only [↓reduceIte] at hz
+            supp_cases hz with ⟨⟨ou, st₂⟩, hu, rfl⟩
+            exact challengeLogged_applyCredUpdate h₂ _ _ _ (ou, st₂) hu
+    · simp only [hpre, ↓reduceIte] at hz; supp_cases hz; exact h
+  | finalize x ref =>
+    simp only [Config.jointOracle] at hz
+    cases hf : findPresIn st.presTable x with
+    | none => rw [hf] at hz; supp_cases hz; exact h
+    | some e =>
+      rw [hf] at hz
+      rcases ref with _ | ⟨amt, t⟩
+      · exact challengeLogged_applyCredUpdate h e _ false z hz
+      · dsimp only at hz
+        split_ifs at hz
+        · simp only [Auth.verifyOracle] at hz
+          supp_cases hz with ⟨⟨ok, a₁⟩, ha₁, hz⟩
+          rcases ha₁ with ⟨_, -, ha₁⟩; cases ha₁
+          have h₁ : Moderation.ChallengeLogged cfg.deploy st.mod
+              (st.auth.verified ⟨cfg.deploy.keyOf e.presentation.origin, .refund amt x, t⟩ ok) :=
+            h.of_challenges_eq rfl fun _ hx => by simpa using hx
+          cases ok with
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte] at hz; supp_cases hz; exact h₁
+          | true =>
+            simp only [↓reduceIte] at hz
+            exact challengeLogged_applyCredUpdate (st := { st with auth := _ }) h₁ e amt true z hz
+        · supp_cases hz; exact h
+  | corruptModerator m =>
+    simp only [Config.jointOracle, runState_corruptRPList, pure_bind, ProbComp.eval_pure,
+      PMF.mem_support_pure_iff] at hz
+    subst hz
+    exact foldl_corrupt_challengeLogged (cfg.rpsOf m) h
+
+/-- `Moderation.ChallengeLogged` holds on every reachable final state of `jointGame` (kept separate
+from `JInv` so `JInv`'s fields remain unchanged). -/
+theorem challengeLogged_of_mem_support_joint {β : Type} (cfg : Config K N M)
+    (finish : β → JointState K N M → Bool) (A : Adversary K N M β) :
+    ∀ z ∈ ((cfg.jointGame finish).law A).support,
+      Moderation.ChallengeLogged cfg.deploy z.2.mod z.2.auth := by
+  refine OracleGame.forall_mem_support_law (cfg.jointGame finish)
+    (fun st => Moderation.ChallengeLogged cfg.deploy st.mod st.auth) ?_
+    (fun q s hs => challengeLogged_jointOracle cfg q s hs) A
+  intro ps hps
+  simp only [Config.jointGame, Config.jointInit] at hps
+  supp_cases hps with ⟨pp, -, hps⟩
+  simp only [Config.jointInitAt] at hps
+  supp_cases hps with ⟨_, -, ⟨_, _⟩, -, ⟨_, _⟩, -, rfl⟩
+  exact Moderation.ChallengeLogged.init _ _
+
 end Preservation
 
 /-! ### Cross-layer consequences of `JInv` -/

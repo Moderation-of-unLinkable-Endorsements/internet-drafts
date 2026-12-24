@@ -615,4 +615,296 @@ theorem ufAdv_nonneg (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : 0
 
 end AuthScheme
 
+/-! ### Tag collisions and the three-way forgery split -/
+
+namespace Auth
+
+section Collisions
+
+variable {I K V T : Type} [DecidableEq I] [DecidableEq V] [DecidableEq T]
+
+/-- Whether two recorded `issue` queries on distinct `(key, value)` pairs produced the same tag.
+This inspects every record in `a.log`, including records issued under corrupted key indices. -/
+def State.collided (a : State I K V T) : Bool :=
+  a.log.any fun x => a.log.any fun y =>
+    decide (x.tag = y.tag ∧ (x.key ≠ y.key ∨ x.value ≠ y.value))
+
+/-- No tag collision has occurred in the initial state. -/
+@[simp] theorem State.collided_init (keys : I → K) :
+    (State.init keys : State I K V T).collided = false := rfl
+
+/-- Recording a corruption leaves `collided` unchanged. -/
+@[simp] theorem State.collided_corrupt (a : State I K V T) (i : I) :
+    (a.corrupt i).collided = a.collided := rfl
+
+/-- Recording a verification verdict leaves `collided` unchanged. -/
+@[simp] theorem State.collided_verified (a : State I K V T) (x : Issued I V T) (ok : Bool) :
+    (a.verified x ok).collided = a.collided := by
+  simp [State.collided]
+
+/-- `collided` is `true` iff two issued records share a tag with distinct keys or values. -/
+theorem State.collided_eq_true_iff {a : State I K V T} :
+    a.collided = true ↔
+      ∃ x ∈ a.log, ∃ y ∈ a.log, x.tag = y.tag ∧ (x.key ≠ y.key ∨ x.value ≠ y.value) := by
+  simp [State.collided]
+
+/-- `collided` is `false` iff equal tags in `a.log` come from equal `(key, value)` pairs. -/
+theorem State.collided_eq_false_iff {a : State I K V T} :
+    a.collided = false ↔
+      ∀ x ∈ a.log, ∀ y ∈ a.log, x.tag = y.tag → x.key = y.key ∧ x.value = y.value := by
+  rw [← Bool.not_eq_true, State.collided_eq_true_iff]
+  push Not
+  rfl
+
+/-- When no collision has occurred, two issued records with the same tag share key and value. -/
+theorem State.eq_of_collided_eq_false {a : State I K V T} (h : a.collided = false)
+    {x y : Issued I V T} (hx : x ∈ a.log) (hy : y ∈ a.log) (ht : x.tag = y.tag) :
+    x.key = y.key ∧ x.value = y.value :=
+  State.collided_eq_false_iff.mp h x hx y hy ht
+
+/-- Issuing a record whose tag does not appear in `a.log` preserves collision-freedom. -/
+theorem State.collided_issued_eq_false {a : State I K V T} {x : Issued I V T}
+    (h : a.collided = false) (hfresh : ∀ y ∈ a.log, y.tag ≠ x.tag) :
+    (a.issued x).collided = false := by
+  rw [State.collided_eq_false_iff] at h ⊢
+  intro u hu v hv ht
+  simp only [State.log_issued, List.mem_append, List.mem_singleton] at hu hv
+  rcases hu with hu | rfl <;> rcases hv with hv | rfl
+  · exact h u hu v hv ht
+  · exact absurd ht (hfresh u hu)
+  · exact absurd ht.symm (hfresh v hv)
+  · exact ⟨rfl, rfl⟩
+
+/-- Collision-freedom after issuing a record implies collision-freedom before it. -/
+theorem State.collided_of_collided_issued_eq_false {a : State I K V T} {x : Issued I V T}
+    (h : (a.issued x).collided = false) : a.collided = false := by
+  rw [State.collided_eq_false_iff] at h ⊢
+  intro u hu v hv ht
+  exact h u (by simp [hu]) v (by simp [hv]) ht
+
+end Collisions
+
+section Split
+
+variable {I V T : Type} [DecidableEq T]
+
+/-- A forgery is globally fresh when its tag was never previously issued under any key index or
+value. -/
+def Forgery.isFresh (f : Forgery I V T) : Bool :=
+  !f.before.any fun y => decide (y.tag = f.record.tag)
+
+/-- A forgery is fresh for its key when its tag was never previously issued under `f.record.key`
+(even if it was issued under a different key index). -/
+def Forgery.isFreshForKey [DecidableEq I] (f : Forgery I V T) : Bool :=
+  !f.before.any fun y => decide (y.key = f.record.key) && decide (y.tag = f.record.tag)
+
+/-- Whether the tag of a forgery was previously issued, under *any* key index, for a value
+standing in relation `rel` to the forged value. -/
+def Forgery.reusesAny (f : Forgery I V T) (rel : V → V → Bool) : Bool :=
+  f.before.any fun y => decide (y.tag = f.record.tag) && rel y.value f.record.value
+
+/-- A forgery crosses roles (possibly across key indices) when its tag was previously issued, under
+some key index, for a value of a different role. -/
+def Forgery.crossesRolesAny {ρ : Type} [DecidableEq ρ] (role : V → ρ) (f : Forgery I V T) : Bool :=
+  f.reusesAny fun v w => decide (role v ≠ role w)
+
+/-- A forgery rebinds a tag (possibly across key indices) when its tag was previously issued, under
+some key index, for a value of the same role. Because a recorded forgery satisfies
+`f.record ∉ f.before`, the earlier record differs in its key index or in its value. -/
+def Forgery.rebindsAny {ρ : Type} [DecidableEq ρ] (role : V → ρ) (f : Forgery I V T) : Bool :=
+  f.reusesAny fun v w => decide (role v = role w)
+
+/-- Every forgery either uses a never-issued tag, reuses a tag from a different role (under some
+key index), or reuses a tag from the same role (under another value or another key index). -/
+theorem Forgery.split_cases {ρ : Type} [DecidableEq ρ] (role : V → ρ) (f : Forgery I V T) :
+    f.isFresh = true ∨ f.crossesRolesAny role = true ∨ f.rebindsAny role = true := by
+  by_cases h : ∃ y ∈ f.before, y.tag = f.record.tag
+  · obtain ⟨y, hy, ht⟩ := h
+    by_cases hr : role y.value = role f.record.value
+    · exact Or.inr (Or.inr (List.any_eq_true.mpr ⟨y, hy, by simp [ht, hr]⟩))
+    · exact Or.inr (Or.inl (List.any_eq_true.mpr ⟨y, hy, by simp [ht, hr]⟩))
+  · exact Or.inl (by simpa [Forgery.isFresh] using h)
+
+/-- Same-key three-way classification of a forgery: never issued under `f.record.key`, reused from
+another role under the same key, or reused from the same role under the same key. -/
+theorem Forgery.split_cases_sameKey [DecidableEq I] (role : V → AuthRole) (f : Forgery I V T) :
+    f.isFreshForKey = true ∨ f.crossesRoles role = true ∨ f.rebinds role = true := by
+  by_cases h : ∃ y ∈ f.before, y.key = f.record.key ∧ y.tag = f.record.tag
+  · obtain ⟨y, hy, hk, ht⟩ := h
+    by_cases hr : role y.value = role f.record.value
+    · exact Or.inr (Or.inr (List.any_eq_true.mpr ⟨y, hy, by simp [hk, ht, hr]⟩))
+    · exact Or.inr (Or.inl (List.any_eq_true.mpr ⟨y, hy, by simp [hk, ht, hr]⟩))
+  · exact Or.inl (by simpa [Forgery.isFreshForKey] using h)
+
+/-- A `rebindsAny` forgery whose record is absent from `f.before` witnesses a prior record with the
+same tag and role that differs in either key index or value. -/
+theorem Forgery.exists_ne_of_rebindsAny {ρ : Type} [DecidableEq ρ] {role : V → ρ}
+    {f : Forgery I V T} (hfresh : f.record ∉ f.before) (h : f.rebindsAny role = true) :
+    ∃ y ∈ f.before, y.tag = f.record.tag ∧ role y.value = role f.record.value ∧
+      (y.key ≠ f.record.key ∨ y.value ≠ f.record.value) := by
+  obtain ⟨y, hy, hyt⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hyt
+  refine ⟨y, hy, hyt.1, hyt.2, ?_⟩
+  by_contra hboth
+  push Not at hboth
+  have hyeq : y = f.record := by
+    cases y; cases hf : f.record
+    simp only [hf] at hboth hyt
+    simp [hboth.1, hboth.2, hyt.1]
+  exact hfresh (hyeq ▸ hy)
+
+end Split
+
+end Auth
+
+namespace AuthScheme
+
+open Auth
+
+variable {I K P V T β : Type} [DecidableEq I] [DecidableEq V] [DecidableEq T]
+
+/-- The tag-collision experiment: the adversary wins when two `issue` queries on distinct
+`(key, value)` pairs return the same tag (including queries under corrupted key indices). -/
+def collExp (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : Experiment :=
+  exp S (fun _ a => a.collided) A
+
+/-- **Tag-collision advantage.** The probability that two `issue` queries on distinct
+`(key, value)` pairs return the same tag (including queries under corrupted key indices). -/
+noncomputable def collAdv (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : ℝ :=
+  Pr[S.collExp A]
+
+/-- Tag-collision advantage is non-negative. -/
+theorem collAdv_nonneg (S : AuthScheme I K P V T) (A : Adversary I K P V T β) :
+    0 ≤ S.collAdv A :=
+  ENNReal.toReal_nonneg
+
+/-- **Fresh-tag unforgeability.** The probability that the challenger accepts a forgery whose tag
+was never previously issued under any key index or value. -/
+noncomputable def freshAdv (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : ℝ :=
+  Pr[exp S (fun _ a => a.forgeries.any Forgery.isFresh) A]
+
+/-- **Same-key fresh-tag unforgeability.** The probability that the challenger accepts a forgery
+whose tag was never previously issued under the same key index. -/
+noncomputable def freshKeyAdv (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : ℝ :=
+  Pr[exp S (fun _ a => a.forgeries.any Forgery.isFreshForKey) A]
+
+/-- **Cross-role reuse (across all key indices).** The probability that the challenger accepts a
+forgery whose tag was previously issued, under some (possibly different) key index, for a value of
+a different role. Polymorphic in the role type `ρ`. -/
+noncomputable def crossRoleAdv {ρ : Type} [DecidableEq ρ] (S : AuthScheme I K P V T)
+    (role : V → ρ) (A : Adversary I K P V T β) : ℝ :=
+  Pr[exp S (fun _ a => a.forgeries.any (Forgery.crossesRolesAny role)) A]
+
+/-- **Content-and-index binding (across all key indices).** The probability that the challenger
+accepts a forgery whose tag was previously issued, under some key index, for a value of the same
+role (hence differing in value or in key index). Polymorphic in the role type `ρ`. -/
+noncomputable def rebindAdv {ρ : Type} [DecidableEq ρ] (S : AuthScheme I K P V T)
+    (role : V → ρ) (A : Adversary I K P V T β) : ℝ :=
+  Pr[exp S (fun _ a => a.forgeries.any (Forgery.rebindsAny role)) A]
+
+/-- **Three-way split of strong unforgeability (cross-key aware).** Every forgery either produces
+a never-issued tag (`freshAdv`), transplants a tag from another role (`crossRoleAdv`), or rebinds
+a tag within the same role to another value or key index (`rebindAdv`). Note that `crossRoleAdv`
+and `rebindAdv` inspect all earlier issuances of the tag (not merely the most recent), so they are
+independent of log order and bound `roleSepAdv` and `bindAdv` unconditionally. -/
+theorem ufAdv_le_split {ρ : Type} [DecidableEq ρ] (S : AuthScheme I K P V T) (role : V → ρ)
+    (A : Adversary I K P V T β) :
+    S.ufAdv A ≤ S.freshAdv A + S.crossRoleAdv role A + S.rebindAdv role A := by
+  have h₁ : S.ufAdv A ≤
+      Pr[exp S (fun _ a => a.forgeries.any Forgery.isFresh ||
+        a.forgeries.any (Forgery.crossesRolesAny role)) A] + S.rebindAdv role A := by
+    refine pr_exp_le_add fun z _ hz => ?_
+    obtain ⟨f, fs, hfs⟩ := List.exists_cons_of_ne_nil
+      (l := z.2.forgeries) (by simpa [State.forged] using hz)
+    rcases Forgery.split_cases role f with hf | hf | hf
+    · exact Or.inl (by simp [hfs, hf])
+    · exact Or.inl (by simp [hfs, hf])
+    · exact Or.inr (by simp [hfs, hf])
+  have h₂ : Pr[exp S (fun _ a => a.forgeries.any Forgery.isFresh ||
+        a.forgeries.any (Forgery.crossesRolesAny role)) A] ≤
+      S.freshAdv A + S.crossRoleAdv role A :=
+    pr_exp_le_add fun _ _ hz => by simpa using hz
+  exact h₁.trans (add_le_add h₂ le_rfl)
+
+/-- **Same-key three-way split of strong unforgeability.** Refines
+`ufAdv_le_ufRoleAdv_add_roleSepAdv` by splitting `ufRoleAdv` into tags never issued under the
+forged key (`freshKeyAdv`) and same-key same-role rebindings (`bindAdv`). -/
+theorem ufAdv_le_split_sameKey (S : AuthScheme I K P V T) (role : V → AuthRole)
+    (A : Adversary I K P V T β) :
+    S.ufAdv A ≤ S.freshKeyAdv A + S.roleSepAdv role A + S.bindAdv role A := by
+  have h₁ : S.ufAdv A ≤
+      Pr[exp S (fun _ a => a.forgeries.any Forgery.isFreshForKey ||
+        a.forgeries.any (Forgery.crossesRoles role)) A] + S.bindAdv role A := by
+    refine pr_exp_le_add fun z _ hz => ?_
+    obtain ⟨f, fs, hfs⟩ := List.exists_cons_of_ne_nil
+      (l := z.2.forgeries) (by simpa [State.forged] using hz)
+    rcases Forgery.split_cases_sameKey role f with hf | hf | hf
+    · exact Or.inl (by simp [hfs, hf])
+    · exact Or.inl (by simp [hfs, hf])
+    · exact Or.inr (by simp [hfs, hf])
+  have h₂ : Pr[exp S (fun _ a => a.forgeries.any Forgery.isFreshForKey ||
+        a.forgeries.any (Forgery.crossesRoles role)) A] ≤
+      S.freshKeyAdv A + S.roleSepAdv role A :=
+    pr_exp_le_add fun _ _ hz => by simpa using hz
+  exact h₁.trans (add_le_add h₂ le_rfl)
+
+/-- A fresh-tag forgery is a strong forgery. -/
+theorem freshAdv_le_ufAdv (S : AuthScheme I K P V T) (A : Adversary I K P V T β) :
+    S.freshAdv A ≤ S.ufAdv A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, -⟩ := List.any_eq_true.mp hz
+  simp [State.forged, List.ne_nil_of_mem hf]
+
+/-- A same-key fresh-tag forgery is a strong forgery. -/
+theorem freshKeyAdv_le_ufAdv (S : AuthScheme I K P V T) (A : Adversary I K P V T β) :
+    S.freshKeyAdv A ≤ S.ufAdv A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, -⟩ := List.any_eq_true.mp hz
+  simp [State.forged, List.ne_nil_of_mem hf]
+
+/-- A cross-role forgery (across any key index) is a strong forgery. -/
+theorem crossRoleAdv_le_ufAdv {ρ : Type} [DecidableEq ρ] (S : AuthScheme I K P V T)
+    (role : V → ρ) (A : Adversary I K P V T β) : S.crossRoleAdv role A ≤ S.ufAdv A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, -⟩ := List.any_eq_true.mp hz
+  simp [State.forged, List.ne_nil_of_mem hf]
+
+/-- A rebinding forgery (across any key index) is a strong forgery. -/
+theorem rebindAdv_le_ufAdv {ρ : Type} [DecidableEq ρ] (S : AuthScheme I K P V T)
+    (role : V → ρ) (A : Adversary I K P V T β) : S.rebindAdv role A ≤ S.ufAdv A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, -⟩ := List.any_eq_true.mp hz
+  simp [State.forged, List.ne_nil_of_mem hf]
+
+/-- A globally fresh tag is in particular fresh for the forged key index. -/
+theorem freshAdv_le_freshKeyAdv (S : AuthScheme I K P V T) (A : Adversary I K P V T β) :
+    S.freshAdv A ≤ S.freshKeyAdv A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, hfr⟩ := List.any_eq_true.mp hz
+  refine List.any_eq_true.mpr ⟨f, hf, ?_⟩
+  simp only [Forgery.isFresh, Bool.not_eq_true', List.any_eq_false, decide_eq_true_eq] at hfr
+  simp only [Forgery.isFreshForKey, Bool.not_eq_true', List.any_eq_false, Bool.and_eq_true,
+    decide_eq_true_eq, not_and]
+  exact fun y hy _ => hfr y hy
+
+/-- Same-key role-separation advantage is bounded by cross-key `crossRoleAdv`. -/
+theorem roleSepAdv_le_crossRoleAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
+    (A : Adversary I K P V T β) : S.roleSepAdv role A ≤ S.crossRoleAdv role A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, hcr⟩ := List.any_eq_true.mp hz
+  obtain ⟨y, hy, hyt⟩ := List.any_eq_true.mp hcr
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hyt
+  exact List.any_eq_true.mpr ⟨f, hf, List.any_eq_true.mpr ⟨y, hy, by simp [hyt.1.2, hyt.2]⟩⟩
+
+/-- Same-key binding advantage is bounded by cross-key `rebindAdv`. -/
+theorem bindAdv_le_rebindAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
+    (A : Adversary I K P V T β) : S.bindAdv role A ≤ S.rebindAdv role A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, hrb⟩ := List.any_eq_true.mp hz
+  obtain ⟨y, hy, hyt⟩ := List.any_eq_true.mp hrb
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hyt
+  exact List.any_eq_true.mpr ⟨f, hf, List.any_eq_true.mpr ⟨y, hy, by simp [hyt.1.2, hyt.2]⟩⟩
+
+end AuthScheme
+
 end MoleSpec

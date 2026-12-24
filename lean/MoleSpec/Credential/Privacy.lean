@@ -1043,4 +1043,348 @@ theorem selective_failure_links (P : ActPrivScheme w T)
     pCredAdv P .individual (k + 2) (selectiveFailureAdv P.toActScheme ctx chal c k) = 1 :=
   selective_failure_links_spend P hP ctx chal c 0 (Nat.zero_le _) k
 
+/-! ### Selective failure via a malformed update response, and missing issuer-key check -/
+
+/-- **Selective failure with an explicit malformed update response.** Like
+`selectiveFailureSpendAdv`, except instead of withholding the second update as `none`, the
+malicious Moderator delivers `some badUpd` sampled from `bad pp pk sk pres₁` (which fails
+`finalizeUpdate`). -/
+def selectiveFailureInvalidAdv (S : ActScheme w T) (ctx : T.Ctx) (chal : T.Chal) (c : Balance w)
+    (s : ℕ) (bad : T.PP → T.PK → T.SK → T.Pres → ProbComp T.Upd) (k : ℕ) :
+    PrivAdversary w T (k + 2) := fun pp => do
+  let (pk, sk) ← ProbOracleComp.sample (S.keyGen pp)
+  let some req₀ ← ProbOracleComp.query (PrivQuery.issue 0 pk ctx c) | pure false
+  let some resp₀ ← ProbOracleComp.sample (S.issue pp sk ctx c req₀) | pure false
+  let _ ← ProbOracleComp.query (PrivQuery.issueDone (w := w) 0 resp₀)
+  let some req₁ ← ProbOracleComp.query (PrivQuery.issue 1 pk ctx c) | pure false
+  let some resp₁ ← ProbOracleComp.sample (S.issue pp sk ctx c req₁) | pure false
+  let _ ← ProbOracleComp.query (PrivQuery.issueDone (w := w) 1 resp₁)
+  let some (pres₀, pres₁) ← ProbOracleComp.query (PrivQuery.presentPair (w := w) 0 1 chal s)
+    | pure false
+  let upd ← ProbOracleComp.sample (S.update pp sk ctx pres₀ s)
+  let badUpd ← ProbOracleComp.sample (bad pp pk sk pres₁)
+  let _ ← ProbOracleComp.query (PrivQuery.updatePair (w := w) (k := k + 2) upd (some badUpd))
+  let again ← ProbOracleComp.query (PrivQuery.present (w := w) (0 : Fin (k + 2)) chal s)
+  pure again.isSome
+
+omit [DecidableEq T.PK] [DecidableEq T.Ctx] in
+/-- `selectiveFailureInvalidAdv` makes at most seven queries. -/
+theorem isQueryBounded_selectiveFailureInvalidAdv (S : ActScheme w T) (ctx : T.Ctx) (chal : T.Chal)
+    (c : Balance w) (s : ℕ) (bad : T.PP → T.PK → T.SK → T.Pres → ProbComp T.Upd) (k : ℕ)
+    (pp : T.PP) :
+    (selectiveFailureInvalidAdv S ctx chal c s bad k pp).IsQueryBounded 7 := by
+  unfold selectiveFailureInvalidAdv
+  refine ProbOracleComp.isCostBounded_sample_bind fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 6) fun r => ?_
+  rcases r with _ | _
+  · exact .pure false 6
+  refine ProbOracleComp.isCostBounded_sample_bind fun r => ?_
+  rcases r with _ | _
+  · exact .pure false 6
+  refine ProbOracleComp.isCostBounded_query_bind (n := 5) fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 4) fun r => ?_
+  rcases r with _ | _
+  · exact .pure false 4
+  refine ProbOracleComp.isCostBounded_sample_bind fun r => ?_
+  rcases r with _ | _
+  · exact .pure false 4
+  refine ProbOracleComp.isCostBounded_query_bind (n := 3) fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 2) fun r => ?_
+  rcases r with _ | ⟨_, _⟩
+  · exact .pure false 2
+  refine ProbOracleComp.isCostBounded_sample_bind fun _ => ?_
+  refine ProbOracleComp.isCostBounded_sample_bind fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 1) fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 0) fun _ => ?_
+  exact .pure _ 0
+
+private theorem selectiveFailureInvalidAdv_output {S : ActScheme w T}
+    {Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop} (hS : S.Correct Valid) (ctx : T.Ctx)
+    (chal : T.Chal) (c : Balance w) (amt : ℕ) (hamt : amt ≤ c.val)
+    (bad : T.PP → T.PK → T.SK → T.Pres → ProbComp T.Upd)
+    (hbad : ∀ pp ∈ (ProbComp.eval S.setup).support, ∀ pk sk,
+      (pk, sk) ∈ (ProbComp.eval (S.keyGen pp)).support →
+      ∀ cred, Valid pp pk sk ctx cred → ∀ ps pres,
+      some (ps, pres) ∈ (ProbComp.eval (S.present pp pk ctx chal cred amt)).support →
+      ∀ u ∈ (ProbComp.eval (bad pp pk sk pres)).support,
+      S.finalizeUpdate pp pk ctx ps u = none)
+    (k : ℕ) {pp : T.PP} (hpp : pp ∈ (ProbComp.eval S.setup).support) (b : Bool) :
+    ∀ z ∈ (ProbComp.eval (((selectiveFailureInvalidAdv S ctx chal c amt bad k pp).runState
+        ((privRealGame S .individual (k + 2) pp).comap (lrHandler b)).oracle).run
+          ⟨fun _ => .idle, none⟩)).support, z.1 = !b := by
+  have h01 : (0 : Fin (k + 2)) ≠ 1 := Fin.zero_ne_one
+  have h10 : (1 : Fin (k + 2)) ≠ 0 := h01.symm
+  unfold selectiveFailureInvalidAdv
+  refine forall_mem_support_runState_bind fun ks s h => ?_
+  obtain ⟨hks, rfl⟩ := mem_support_runState_sample h
+  obtain ⟨pk, sk⟩ := ks
+  refine forall_mem_support_runState_bind fun r s h => ?_
+  simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+  obtain ⟨ist₀, req₀, hreq₀, rfl, rfl⟩ := privRealOracle_issue_of_idle S _ pp rfl h
+  dsimp only
+  refine forall_mem_support_runState_bind fun o s h => ?_
+  obtain ⟨ho, rfl⟩ := mem_support_runState_sample h
+  obtain ⟨resp₀, cred₀, rfl, hfin₀, hv₀, hbal₀⟩ := hS.issue hpp hks hreq₀ ho
+  dsimp only
+  refine forall_mem_support_runState_bind fun r s h => ?_
+  simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+  have hs := privRealOracle_issueDone_of_issuing S _ pp (by simp) hfin₀ hbal₀ h
+  subst hs
+  refine forall_mem_support_runState_bind fun r s h => ?_
+  simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+  obtain ⟨ist₁, req₁, hreq₁, rfl, rfl⟩ := privRealOracle_issue_of_idle S _ pp (by simp [h10]) h
+  dsimp only
+  refine forall_mem_support_runState_bind fun o s h => ?_
+  obtain ⟨ho, rfl⟩ := mem_support_runState_sample h
+  obtain ⟨resp₁, cred₁, rfl, hfin₁, hv₁, hbal₁⟩ := hS.issue hpp hks hreq₁ ho
+  dsimp only
+  refine forall_mem_support_runState_bind fun r s h => ?_
+  simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+  have hs := privRealOracle_issueDone_of_issuing S _ pp (by simp) hfin₁ hbal₁ h
+  subst hs
+  refine forall_mem_support_runState_bind fun r s h => ?_
+  simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+  cases b with
+  | false =>
+    simp only [Bool.false_eq_true, ite_false, ProbOracleComp.runState_query] at h
+    obtain ⟨ps₀, pres₀, ps₁, pres₁, hpres₀, -, rfl, rfl⟩ :=
+      privRealOracle_presentPair_of_live hS (by decide) rfl (by simp [h01]) (by simp) h01 hv₀ hv₁
+        (hbal₀ ▸ hamt) (hbal₁ ▸ hamt) h
+    dsimp only
+    refine forall_mem_support_runState_bind fun o s h => ?_
+    obtain ⟨ho, rfl⟩ := mem_support_runState_sample h
+    have hupd : (S.balance cred₀).update amt amt = some c := by
+      rw [hbal₀, Balance.update_eq_some_iff]
+      exact ⟨hamt, by rw [Nat.sub_add_cancel hamt]; exact c.isLt, (Nat.sub_add_cancel hamt).symm⟩
+    obtain ⟨u, cred', rfl, -, hfin', hv', hbal'⟩ := hS.update hv₀ hpres₀ hupd ho
+    refine forall_mem_support_runState_bind fun bu s h => ?_
+    obtain ⟨-, rfl⟩ := mem_support_runState_sample h
+    refine forall_mem_support_runState_bind fun r s h => ?_
+    simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+    have hs := privRealOracle_updatePair_of_paired S pp (a := 0) (b := 1) (pk := pk) (ctx := ctx)
+      (ps := ps₀) (pk' := pk) (ctx' := ctx) (ps' := ps₁) rfl (by simp [h01]) (by simp) h
+    subst hs
+    refine forall_mem_support_runState_bind fun r s h => ?_
+    simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+    have hr := privRealOracle_present_of_live hS (cred := cred')
+      (by simp [h01, realFinalize, hfin']) hv' (hbal' ▸ hamt) h
+    intro z hz
+    rw [mem_support_runState_pure hz, hr]
+    rfl
+  | true =>
+    simp only [ite_true, ProbOracleComp.runState_query] at h
+    obtain ⟨ps₁, pres₁, ps₀, pres₀, -, hpres₀, rfl, rfl⟩ :=
+      privRealOracle_presentPair_of_live hS (by decide) rfl (by simp) (by simp [h01]) h10 hv₁ hv₀
+        (hbal₁ ▸ hamt) (hbal₀ ▸ hamt) h
+    dsimp only
+    refine forall_mem_support_runState_bind fun o s h => ?_
+    obtain ⟨-, rfl⟩ := mem_support_runState_sample h
+    refine forall_mem_support_runState_bind fun bu s h => ?_
+    obtain ⟨hbu, rfl⟩ := mem_support_runState_sample h
+    have hfail := hbad pp hpp pk sk hks cred₀ hv₀ ps₀ pres₀ hpres₀ bu hbu
+    refine forall_mem_support_runState_bind fun r s h => ?_
+    simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+    have hs := privRealOracle_updatePair_of_paired S pp (a := 1) (b := 0) (pk := pk) (ctx := ctx)
+      (ps := ps₁) (pk' := pk) (ctx' := ctx) (ps' := ps₀) rfl (by simp) (by simp) h
+    subst hs
+    refine forall_mem_support_runState_bind fun r s h => ?_
+    simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+    have hr := privRealOracle_present_of_idle S _ pp (by simp [realFinalize, hfail]) h
+    intro z hz
+    rw [mem_support_runState_pure hz, hr]
+    rfl
+
+/-- **Selective failure via a malformed update links with certainty.** Under `PairRule.individual`,
+for any spend `s ≤ c.val` and any sampler `bad` whose outputs fail `finalizeUpdate`, returning
+`some badUpd` to the second presentation (rather than withholding it as `none`) distinguishes the
+hidden bit with advantage one. -/
+theorem selective_failure_links_invalid (P : ActPrivScheme w T)
+    {Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop} (hP : P.toActScheme.Correct Valid)
+    (ctx : T.Ctx) (chal : T.Chal) (c : Balance w) (s : ℕ) (hs : s ≤ c.val)
+    (bad : T.PP → T.PK → T.SK → T.Pres → ProbComp T.Upd)
+    (hbad : ∀ pp ∈ (ProbComp.eval P.setup).support, ∀ pk sk,
+      (pk, sk) ∈ (ProbComp.eval (P.keyGen pp)).support →
+      ∀ cred, Valid pp pk sk ctx cred → ∀ ps pres,
+      some (ps, pres) ∈ (ProbComp.eval (P.present pp pk ctx chal cred s)).support →
+      ∀ u ∈ (ProbComp.eval (bad pp pk sk pres)).support,
+      P.finalizeUpdate pp pk ctx ps u = none) (k : ℕ) :
+    pCredAdv P .individual (k + 2)
+      (selectiveFailureInvalidAdv P.toActScheme ctx chal c s bad k) = 1 := by
+  have hout (b : Bool) : ∀ o ∈ (ProbComp.eval (pCredExperiment P .individual (k + 2) b
+      (selectiveFailureInvalidAdv P.toActScheme ctx chal c s bad k))).support, o = !b := by
+    intro o ho
+    unfold pCredExperiment OracleGame.run at ho
+    supp_cases ho with ⟨pp, hpp, ps, hps, z, hz, rfl⟩
+    simp only [OracleGame.init_comap, privRealGame, ProbComp.eval_pure,
+      PMF.mem_support_pure_iff] at hps
+    subst hps
+    exact selectiveFailureInvalidAdv_output hP ctx chal c s hs bad hbad k hpp b z hz
+  rw [← NNReal.coe_inj, NNReal.coe_one, pCredAdv, MoleSpec.coe_advantage,
+    pr_eq_one_of_forall_mem_support (hout false), pr_eq_zero_of_forall_mem_support (hout true),
+    sub_zero, abs_one]
+
+/-- **Missing issuer-key-check (tagged-issuance) attack on `P_CRED`.** A 5-query adversary that
+issues Client `0` an honest response under `(pk, sk)` and Client `1` a tagged/alternate-key
+response `altResp pp pk sk req₁` (both under the same claimed `pk` and `ctx`), calls `presentPair`
+once, and applies `test` to the first returned presentation. When a Client omits the `pk`
+signature check at issuance and presentation, this succeeds under **every** `PairRule` (including
+`.retire` and `.joint`), without any update query. -/
+def noKeyCheckAdv (S : ActScheme w T) (ctx : T.Ctx) (chal : T.Chal) (c : Balance w) (s : ℕ)
+    (altResp : T.PP → T.PK → T.SK → T.IssueReq → ProbComp T.IssueResp)
+    (test : T.PP → T.PK → T.SK → T.Pres → Bool) (k : ℕ) :
+    PrivAdversary w T (k + 2) := fun pp => do
+  let (pk, sk) ← ProbOracleComp.sample (S.keyGen pp)
+  let some req₀ ← ProbOracleComp.query (PrivQuery.issue 0 pk ctx c) | pure false
+  let some resp₀ ← ProbOracleComp.sample (S.issue pp sk ctx c req₀) | pure false
+  let _ ← ProbOracleComp.query (PrivQuery.issueDone (w := w) 0 resp₀)
+  let some req₁ ← ProbOracleComp.query (PrivQuery.issue 1 pk ctx c) | pure false
+  let resp₁ ← ProbOracleComp.sample (altResp pp pk sk req₁)
+  let _ ← ProbOracleComp.query (PrivQuery.issueDone (w := w) 1 resp₁)
+  let some (pres₀, _) ← ProbOracleComp.query (PrivQuery.presentPair (w := w) 0 1 chal s)
+    | pure false
+  pure (test pp pk sk pres₀)
+
+omit [DecidableEq T.PK] [DecidableEq T.Ctx] in
+/-- `noKeyCheckAdv` makes at most five queries. -/
+theorem isQueryBounded_noKeyCheckAdv (S : ActScheme w T) (ctx : T.Ctx) (chal : T.Chal)
+    (c : Balance w) (s : ℕ) (altResp : T.PP → T.PK → T.SK → T.IssueReq → ProbComp T.IssueResp)
+    (test : T.PP → T.PK → T.SK → T.Pres → Bool) (k : ℕ) (pp : T.PP) :
+    (noKeyCheckAdv S ctx chal c s altResp test k pp).IsQueryBounded 5 := by
+  unfold noKeyCheckAdv
+  refine ProbOracleComp.isCostBounded_sample_bind fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 4) fun r => ?_
+  rcases r with _ | _
+  · exact .pure false 4
+  refine ProbOracleComp.isCostBounded_sample_bind fun r => ?_
+  rcases r with _ | _
+  · exact .pure false 4
+  refine ProbOracleComp.isCostBounded_query_bind (n := 3) fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 2) fun r => ?_
+  rcases r with _ | _
+  · exact .pure false 2
+  refine ProbOracleComp.isCostBounded_sample_bind fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 1) fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 0) fun r => ?_
+  rcases r with _ | ⟨_, _⟩ <;> exact .pure _ 0
+
+private theorem privRealOracle_presentPair_reply {S : ActScheme w T} {rule : PairRule}
+    {pp : T.PP} {st st' : RealState w T k} {i j : Fin k} {pk : T.PK} {ctx : T.Ctx}
+    {cred cred' : T.Cred} {chal : T.Chal} {s : ℕ} {r : Option (T.Pres × T.Pres)}
+    (hp : st.pair = none) (hi : st.clients i = .live pk ctx cred)
+    (hj : st.clients j = .live pk ctx cred') (hij : i ≠ j)
+    (hs : s ≤ (S.balance cred).val) (hs' : s ≤ (S.balance cred').val)
+    (ho₁ : ∀ op ∈ (ProbComp.eval (S.present pp pk ctx chal cred s)).support,
+      ∃ ps pres, op = some (ps, pres))
+    (ho₂ : ∀ op ∈ (ProbComp.eval (S.present pp pk ctx chal cred' s)).support,
+      ∃ ps pres, op = some (ps, pres))
+    (h : (r, st') ∈
+      (ProbComp.eval ((privRealOracle S rule pp (.presentPair i j chal s)).run st)).support) :
+    ∃ ps pres ps' pres',
+      some (ps, pres) ∈ (ProbComp.eval (S.present pp pk ctx chal cred s)).support ∧
+      some (ps', pres') ∈ (ProbComp.eval (S.present pp pk ctx chal cred' s)).support ∧
+      r = some (pres, pres') := by
+  simp only [privRealOracle, StateT.run, hp, hi, hj] at h
+  rw [ite_eq_left ⟨hij, trivial, trivial, hs, hs'⟩] at h
+  supp_cases h with ⟨o, ho, o', ho', h⟩
+  obtain ⟨ps, pres, rfl⟩ := ho₁ o ho
+  obtain ⟨ps', pres', rfl⟩ := ho₂ o' ho'
+  split_ifs at h <;> supp_cases h with ⟨rfl, -⟩ <;> exact ⟨ps, pres, ps', pres', ho, ho', rfl⟩
+
+/-- **Accepting an alternate-key (tagged) issuance response breaks `P_CRED` under every
+`PairRule`.** Whenever honest issuance produces presentations passing `test` while `altResp` is
+accepted by `finalizeIssue` and produces presentations failing `test`, `noKeyCheckAdv` achieves
+`pCredAdv = 1` for every `rule : PairRule` (including `.retire` and `.joint`). -/
+theorem noKeyCheck_links (P : ActPrivScheme w T) (rule : PairRule) (ctx : T.Ctx) (chal : T.Chal)
+    (c : Balance w) (s : ℕ) (hs : s ≤ c.val)
+    (altResp : T.PP → T.PK → T.SK → T.IssueReq → ProbComp T.IssueResp)
+    (test : T.PP → T.PK → T.SK → T.Pres → Bool)
+    (h₀ : ∀ pp ∈ (ProbComp.eval P.setup).support, ∀ pk sk,
+      (pk, sk) ∈ (ProbComp.eval (P.keyGen pp)).support →
+      ∀ ist req, (ist, req) ∈ (ProbComp.eval (P.issueReq pp pk ctx c)).support →
+      ∀ o ∈ (ProbComp.eval (P.issue pp sk ctx c req)).support,
+      ∃ resp cred, o = some resp ∧ P.finalizeIssue pp pk ctx c ist resp = some cred ∧
+        P.balance cred = c ∧
+        ∀ op ∈ (ProbComp.eval (P.present pp pk ctx chal cred s)).support,
+          ∃ ps pres, op = some (ps, pres) ∧ test pp pk sk pres = true)
+    (h₁ : ∀ pp ∈ (ProbComp.eval P.setup).support, ∀ pk sk,
+      (pk, sk) ∈ (ProbComp.eval (P.keyGen pp)).support →
+      ∀ ist req, (ist, req) ∈ (ProbComp.eval (P.issueReq pp pk ctx c)).support →
+      ∀ resp ∈ (ProbComp.eval (altResp pp pk sk req)).support,
+      ∃ cred, P.finalizeIssue pp pk ctx c ist resp = some cred ∧ P.balance cred = c ∧
+        ∀ op ∈ (ProbComp.eval (P.present pp pk ctx chal cred s)).support,
+          ∃ ps pres, op = some (ps, pres) ∧ test pp pk sk pres = false)
+    (k : ℕ) :
+    pCredAdv P rule (k + 2)
+      (noKeyCheckAdv P.toActScheme ctx chal c s altResp test k) = 1 := by
+  have h01 : (0 : Fin (k + 2)) ≠ 1 := Fin.zero_ne_one
+  have h10 : (1 : Fin (k + 2)) ≠ 0 := h01.symm
+  have hout (b : Bool) : ∀ o ∈ (ProbComp.eval (pCredExperiment P rule (k + 2) b
+      (noKeyCheckAdv P.toActScheme ctx chal c s altResp test k))).support, o = !b := by
+    intro o ho
+    unfold pCredExperiment OracleGame.run at ho
+    supp_cases ho with ⟨pp, hpp, ps, hps, z, hz, rfl⟩
+    simp only [OracleGame.init_comap, privRealGame, ProbComp.eval_pure,
+      PMF.mem_support_pure_iff] at hps
+    subst hps
+    revert z hz
+    unfold noKeyCheckAdv
+    refine forall_mem_support_runState_bind fun ks st h => ?_
+    obtain ⟨hks, rfl⟩ := mem_support_runState_sample h
+    obtain ⟨pk, sk⟩ := ks
+    refine forall_mem_support_runState_bind fun r st h => ?_
+    simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+    obtain ⟨ist₀, req₀, hreq₀, rfl, rfl⟩ :=
+      privRealOracle_issue_of_idle P.toActScheme rule pp rfl h
+    dsimp only
+    refine forall_mem_support_runState_bind fun o st h => ?_
+    obtain ⟨ho₀, rfl⟩ := mem_support_runState_sample h
+    obtain ⟨resp₀, cred₀, rfl, hfin₀, hbal₀, hpr₀⟩ := h₀ pp hpp pk sk hks ist₀ req₀ hreq₀ o ho₀
+    dsimp only
+    refine forall_mem_support_runState_bind fun r st h => ?_
+    simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+    have hst := privRealOracle_issueDone_of_issuing P.toActScheme rule pp (by simp) hfin₀ hbal₀ h
+    subst hst
+    refine forall_mem_support_runState_bind fun r st h => ?_
+    simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+    obtain ⟨ist₁, req₁, hreq₁, rfl, rfl⟩ :=
+      privRealOracle_issue_of_idle P.toActScheme rule pp (by simp [h10]) h
+    dsimp only
+    refine forall_mem_support_runState_bind fun resp₁ st h => ?_
+    obtain ⟨ho₁, rfl⟩ := mem_support_runState_sample h
+    obtain ⟨cred₁, hfin₁, hbal₁, hpr₁⟩ := h₁ pp hpp pk sk hks ist₁ req₁ hreq₁ resp₁ ho₁
+    refine forall_mem_support_runState_bind fun r st h => ?_
+    simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+    have hst := privRealOracle_issueDone_of_issuing P.toActScheme rule pp (by simp) hfin₁ hbal₁ h
+    subst hst
+    refine forall_mem_support_runState_bind fun r st h => ?_
+    simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
+    cases b with
+    | false =>
+      simp only [Bool.false_eq_true, ite_false, ProbOracleComp.runState_query] at h
+      obtain ⟨ps₀, pres₀, _, _, hp₀, -, rfl⟩ :=
+        privRealOracle_presentPair_reply rfl (by simp [h01]) (by simp) h01
+          (hbal₀ ▸ hs) (hbal₁ ▸ hs)
+          (fun op hop => let ⟨a, b, he, _⟩ := hpr₀ op hop; ⟨a, b, he⟩)
+          (fun op hop => let ⟨a, b, he, _⟩ := hpr₁ op hop; ⟨a, b, he⟩) h
+      obtain ⟨_, _, heq, ht⟩ := hpr₀ _ hp₀
+      obtain ⟨-, rfl⟩ := Prod.mk.inj (Option.some.inj heq)
+      intro z hz
+      rw [mem_support_runState_pure hz]
+      exact ht
+    | true =>
+      simp only [ite_true, ProbOracleComp.runState_query] at h
+      obtain ⟨ps₁, pres₁, _, _, hp₁, -, rfl⟩ :=
+        privRealOracle_presentPair_reply rfl (by simp) (by simp [h01]) h10
+          (hbal₁ ▸ hs) (hbal₀ ▸ hs)
+          (fun op hop => let ⟨a, b, he, _⟩ := hpr₁ op hop; ⟨a, b, he⟩)
+          (fun op hop => let ⟨a, b, he, _⟩ := hpr₀ op hop; ⟨a, b, he⟩) h
+      obtain ⟨_, _, heq, ht⟩ := hpr₁ _ hp₁
+      obtain ⟨-, rfl⟩ := Prod.mk.inj (Option.some.inj heq)
+      intro z hz
+      rw [mem_support_runState_pure hz]
+      exact ht
+  rw [← NNReal.coe_inj, NNReal.coe_one, pCredAdv, MoleSpec.coe_advantage,
+    pr_eq_one_of_forall_mem_support (hout false), pr_eq_zero_of_forall_mem_support (hout true),
+    sub_zero, abs_one]
+
 end MoleSpec.Credential

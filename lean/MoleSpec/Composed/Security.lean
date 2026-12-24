@@ -1405,4 +1405,439 @@ theorem e2e_S6_cover (cfg : Config K N M)
 
 end Revocation
 
+/-! ### Simultaneous bounds, global/`(ctx, nf)` `S8`, exact-origin, 3-way splits, and `revGame`
+moderation companions -/
+
+section ExtendedJoint
+
+variable {K : Carriers} {N M : ℕ} {β : Type} [DecidableEq K.endorse.PK]
+  [DecidableEq K.endorse.Nullifier] [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf]
+  [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
+
+/-- Presentation-level `S4` violation at Moderator `m` in `jointGame`: `m` is uncorrupted, yet the
+sum of `spend` across `m`'s accepted Moderation presentations exceeds `initBal m` times the number
+of accepted `redeemIssue` redemptions at `m` plus the sum of `m`'s recorded Moderation updates. -/
+def PresentedSpendViolation (cfg : Config K N M) (m : Fin M) (st : JointState K N M) : Prop :=
+  m ∉ st.cred.corrupted ∧
+    (cfg.initBal m).val * (st.redemptionsAt m).length +
+      ((st.updatesAt m).map fun u => u.amount.val).sum <
+      ((st.presentedAt m).map fun pr => pr.receipt.spent.params.spend.val).sum
+
+/-- Decidability of `PresentedSpendViolation`. -/
+instance (cfg : Config K N M) (m : Fin M) (st : JointState K N M) :
+    Decidable (PresentedSpendViolation cfg m st) :=
+  inferInstanceAs (Decidable (_ ∧ _ < _))
+
+omit [DecidableEq K.cred.Ctx] [DecidableEq K.KeyIdx] in
+private theorem presentedSpendViolation_imp_actBad {cfg : Config K N M} {m : Fin M}
+    {st : JointState K N M} (hinv : JInv cfg st) (hbad : PresentedSpendViolation cfg m st) :
+    cfg.actBad m st = true := by
+  obtain ⟨hm, hlt⟩ := hbad
+  have hnc : ¬(st.cred.inst m).ledger.Conserved (cfg.credCtx m) := by
+    unfold Credential.Ledger.Conserved
+    rw [hinv.spend.spent_eq m, hinv.redeem.granted_eq m, ← hinv.redeem.issuances_eq m,
+      hinv.spend.refunded_eq m]
+    exact not_le.mpr hlt
+  simp [Config.actBad, hm, hnc]
+
+private theorem pr_joint_le_collAdv (cfg : Config K N M) (A : Adversary K N M β)
+    {P : JointState K N M → Prop} [∀ st, Decidable (P st)]
+    (h : ∀ st, JInv cfg st → Moderation.ChallengeLogged cfg.deploy st.mod st.auth →
+      st.auth.collided = false → ¬P st) :
+    Pr[cfg.jointExp (fun _ st => decide (P st)) A] ≤ cfg.auth.collAdv (cfg.authAdv A) := by
+  rw [← cfg.pr_authCollided_eq_collAdv A]
+  refine pr_game_le_one (cfg.jointGame fun _ _ => false) _ (fun _ st => st.auth.collided) A
+    fun z hz hbad => ?_
+  by_contra hc
+  exact h z.2 (jinv_of_mem_support cfg _ A z hz)
+    (challengeLogged_of_mem_support_joint cfg _ A z hz) (by simpa using hc)
+    (of_decide_eq_true hbad)
+
+/-- **Simultaneous composed `S1`** across all `M` Moderators. -/
+theorem e2e_S1_any [DecidableEq K.endorse.Context] (cfg : Config K N M) (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (∃ m : Fin M, cfg.PolicyHonest m st.anchorPKs ∧
+        st.anchorGrants cfg m = 0 ∧ 0 < (st.redemptionsAt m).length)) A] ≤
+      ∑ m : Fin M, (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) := by
+  let G := cfg.jointGame (β := β) fun _ _ => false
+  refine (pr_le_sum_of_eval_le (Finset.univ : Finset (Fin M))
+    (OracleGame.eval_run_true_le_sum Finset.univ G _
+      (fun m _ st => decide (cfg.PolicyHonest m st.anchorPKs ∧
+        st.anchorGrants cfg m = 0 ∧ 0 < (st.redemptionsAt m).length)) A fun _ _ hb => by
+        obtain ⟨m, hm⟩ := of_decide_eq_true hb
+        exact ⟨m, Finset.mem_univ _, decide_eq_true hm⟩)).trans ?_
+  exact Finset.sum_le_sum fun m _ => e2e_S1 cfg m A
+
+/-- **Simultaneous composed `S2`** across all `M` Moderators. -/
+theorem e2e_S2_any [DecidableEq K.endorse.Context] (cfg : Config K N M) (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (∃ m : Fin M, cfg.PolicyHonest m st.anchorPKs ∧
+        st.showLimit cfg m * st.anchorGrants cfg m < (st.redemptionsAt m).length)) A] ≤
+      ∑ m : Fin M, (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) := by
+  let G := cfg.jointGame (β := β) fun _ _ => false
+  refine (pr_le_sum_of_eval_le (Finset.univ : Finset (Fin M))
+    (OracleGame.eval_run_true_le_sum Finset.univ G _
+      (fun m _ st => decide (cfg.PolicyHonest m st.anchorPKs ∧
+        st.showLimit cfg m * st.anchorGrants cfg m < (st.redemptionsAt m).length)) A
+      fun _ _ hb => by
+        obtain ⟨m, hm⟩ := of_decide_eq_true hb
+        exact ⟨m, Finset.mem_univ _, decide_eq_true hm⟩)).trans ?_
+  exact Finset.sum_le_sum fun m _ => e2e_S2 cfg m A
+
+/-- **Simultaneous composed `S4`** across all `M` Moderators (under `FIX_ONE_UPDATE`). -/
+theorem e2e_S4_any (cfg : Config K N M) (hone : cfg.deploy.fixes.oneUpdate = true)
+    (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (∃ m : Fin M, cfg.actBad m st = true)) A] ≤
+      ∑ m : Fin M, Credential.actConservationAdv cfg.act (cfg.actAdv m A) := by
+  let G := cfg.jointGame (β := β) fun _ _ => false
+  refine (pr_le_sum_of_eval_le (Finset.univ : Finset (Fin M))
+    (OracleGame.eval_run_true_le_sum Finset.univ G _
+      (fun m _ st => cfg.actBad m st) A fun _ _ hb => by
+        obtain ⟨m, hm⟩ := of_decide_eq_true hb
+        exact ⟨m, Finset.mem_univ _, hm⟩)).trans ?_
+  exact Finset.sum_le_sum fun m _ => e2e_S4 cfg hone m A
+
+/-- **Composed `S4` stated directly on accepted Moderation presentations** (`st.presentedAt m`),
+initial redemptions (`st.redemptionsAt m`), and recorded updates (`st.updatesAt m`). -/
+theorem e2e_S4_presented (cfg : Config K N M) (hone : cfg.deploy.fixes.oneUpdate = true)
+    (m : Fin M) (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (PresentedSpendViolation cfg m st)) A] ≤
+      Credential.actConservationAdv cfg.act (cfg.actAdv m A) :=
+  (pr_game_le_one (cfg.jointGame fun _ _ => false) _ (fun _ st => cfg.actBad m st) A
+    fun z hz hb => presentedSpendViolation_imp_actBad (jinv_of_mem_support cfg _ A z hz)
+      (of_decide_eq_true hb)).trans (e2e_S4 cfg hone m A)
+
+/-- **Simultaneous presentation-level composed `S4`** across all `M` Moderators. -/
+theorem e2e_S4_presented_any (cfg : Config K N M) (hone : cfg.deploy.fixes.oneUpdate = true)
+    (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (∃ m : Fin M, PresentedSpendViolation cfg m st)) A] ≤
+      ∑ m : Fin M, Credential.actConservationAdv cfg.act (cfg.actAdv m A) := by
+  let G := cfg.jointGame (β := β) fun _ _ => false
+  refine (pr_le_sum_of_eval_le (Finset.univ : Finset (Fin M))
+    (OracleGame.eval_run_true_le_sum Finset.univ G _
+      (fun m _ st => decide (PresentedSpendViolation cfg m st)) A fun _ _ hb => by
+        obtain ⟨m, hm⟩ := of_decide_eq_true hb
+        exact ⟨m, Finset.mem_univ _, decide_eq_true hm⟩)).trans ?_
+  exact Finset.sum_le_sum fun m _ => e2e_S4_presented cfg hone m A
+
+/-- **Composed `S4` with zero initial balance (blocked-only initial issuance).** When
+`cfg.initBal m = 0`, initial `redeemIssue` calls contribute zero credits, so total presented spend
+at an uncorrupted Moderator `m` exceeds recorded update refunds with probability at most
+`actConservationAdv` alone (no `ihatOneMoreAdv` term and no `PolicyHonest` assumption). -/
+theorem e2e_S4_zero_init (cfg : Config K N M) (hone : cfg.deploy.fixes.oneUpdate = true)
+    (m : Fin M) (hzero : cfg.initBal m = 0) (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (m ∉ st.cred.corrupted ∧
+        ((st.updatesAt m).map fun u => u.amount.val).sum <
+          ((st.presentedAt m).map fun pr => pr.receipt.spent.params.spend.val).sum)) A] ≤
+      Credential.actConservationAdv cfg.act (cfg.actAdv m A) := by
+  refine (pr_game_le_one (cfg.jointGame fun _ _ => false) _
+    (fun _ st => decide (PresentedSpendViolation cfg m st)) A fun _ _ hb => ?_).trans
+    (e2e_S4_presented cfg hone m A)
+  obtain ⟨hm, hlt⟩ := of_decide_eq_true hb
+  exact decide_eq_true ⟨hm, by simpa [hzero] using hlt⟩
+
+/-- **End-to-end global `S8` (full `Spent` payload).** Under `FIX_SPEND_NONCE` and `FIX_ORIGIN`, no
+two sessions anywhere in `jointGame` share a `Spent` receipt payload. -/
+theorem e2e_S8_global (cfg : Config K N M) (hn : cfg.deploy.fixes.spendNonce = true)
+    (ho : cfg.deploy.fixes.origin = true) (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (Moderation.GlobalReceiptReuse st.mod)) A] = 0 :=
+  pr_joint_eq_zero cfg A fun _ h => h.mod.not_globalReceiptReuse hn ho
+
+/-- **End-to-end per-Relying-Party `(ctx, nf)`-keyed `S8`.** Under `FIX_SPEND_NONCE`, no Relying
+Party opens two sessions with the same `(spend_context, nullifier)` pair, except with probability at
+most `cfg.auth.collAdv (cfg.authAdv A)`. -/
+theorem e2e_S8_ctx (cfg : Config K N M) (hn : cfg.deploy.fixes.spendNonce = true)
+    (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (Moderation.CtxNfReuse st.mod)) A] ≤
+      cfg.auth.collAdv (cfg.authAdv A) :=
+  pr_joint_le_collAdv cfg A fun _ h hcl hc => h.mod.not_ctxNfReuse hcl hc hn
+
+/-- **End-to-end global `(ctx, nf)`-keyed `S8`.** Under `FIX_SPEND_NONCE` and `cfg.OriginBound`, no
+two sessions anywhere in `jointGame` share `(spend_context, nullifier)`, except with probability at
+most `cfg.auth.collAdv (cfg.authAdv A)`. -/
+theorem e2e_S8_global_ctx (cfg : Config K N M) (hn : cfg.deploy.fixes.spendNonce = true)
+    (horig : cfg.OriginBound) (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (Moderation.GlobalCtxNfReuse st.mod)) A] ≤
+      cfg.auth.collAdv (cfg.authAdv A) :=
+  pr_joint_le_collAdv cfg A fun _ h hcl hc => h.mod.not_globalCtxNfReuse hcl hc hn horig
+
+/-- **End-to-end exact-origin spend-context authenticity.** -/
+theorem e2e_spend_context_exact (cfg : Config K N M) (horig : cfg.OriginBound)
+    (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st =>
+        decide (Moderation.UnbackedPresentationExact cfg.deploy st.mod st.auth)) A] ≤
+      cfg.auth.ufAdv (cfg.authAdv A) :=
+  pr_joint_le_ufAdv cfg A fun _ h hf => h.mod.not_unbackedPresentationExact hf horig
+
+/-- **End-to-end exact-origin `S10`.** -/
+theorem e2e_S10_exact (cfg : Config K N M) (hz : cfg.deploy.fixes.zeroDefault = true)
+    (horig : cfg.OriginBound)
+    (hupd : cfg.deploy.fixes.oneUpdate = true ∨ cfg.deploy.fixes.spendNonce = true)
+    (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st =>
+        decide (Moderation.ExcessRefundExact cfg.deploy st.mod st.auth)) A] ≤
+      cfg.auth.ufAdv (cfg.authAdv A) :=
+  pr_joint_le_ufAdv cfg A fun _ h hf => h.mod.not_excessRefundExact hf hz horig hupd
+
+/-- **End-to-end exact-origin `S10b`.** -/
+theorem e2e_S10b_exact (cfg : Config K N M) (horig : cfg.OriginBound) (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st =>
+        decide (Moderation.UngrantedRefundExact cfg.deploy st.mod st.auth)) A] ≤
+      cfg.auth.ufAdv (cfg.authAdv A) :=
+  pr_joint_le_ufAdv cfg A fun _ h hf => h.mod.not_ungrantedRefundExact hf horig
+
+/-- Three-way authenticator-forgery split of `e2e_rate_limit_u16` (`freshAdv + crossRoleAdv +
+rebindAdv`). -/
+theorem e2e_rate_limit_u16_split [DecidableEq K.endorse.Context] (cfg : Config K N M)
+    (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
+    (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
+    (m : Fin M) (A : Adversary K N M β) :
+    Pr[rateLimitGame cfg m A] ≤
+      (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) +
+        Credential.actConservationAdv cfg.act (cfg.actAdv m A) +
+        (cfg.auth.freshAdv (cfg.authAdv A) +
+          cfg.auth.crossRoleAdv Moderation.Msg.role (cfg.authAdv A) +
+          cfg.auth.rebindAdv Moderation.Msg.role (cfg.authAdv A)) :=
+  (e2e_rate_limit_u16 cfg hz hone hn horig m A).trans
+    (add_le_add le_rfl (cfg.auth.ufAdv_le_split Moderation.Msg.role (cfg.authAdv A)))
+
+/-- Three-way authenticator-forgery split of `e2e_S7`. -/
+theorem e2e_S7_split (cfg : Config K N M) (A : Adversary K N M β) :
+    Pr[S7_game cfg A] ≤
+      cfg.auth.freshAdv (cfg.authAdv A) +
+        cfg.auth.crossRoleAdv Moderation.Msg.role (cfg.authAdv A) +
+        cfg.auth.rebindAdv Moderation.Msg.role (cfg.authAdv A) :=
+  (e2e_S7 cfg A).trans (cfg.auth.ufAdv_le_split Moderation.Msg.role (cfg.authAdv A))
+
+/-- Three-way authenticator-forgery split of `e2e_S7_origin`. -/
+theorem e2e_S7_origin_split (cfg : Config K N M) (horig : cfg.OriginBound)
+    (A : Adversary K N M β) :
+    Pr[S7_origin_game cfg A] ≤
+      cfg.auth.freshAdv (cfg.authAdv A) +
+        cfg.auth.crossRoleAdv Moderation.Msg.role (cfg.authAdv A) +
+        cfg.auth.rebindAdv Moderation.Msg.role (cfg.authAdv A) :=
+  (e2e_S7_origin cfg horig A).trans (cfg.auth.ufAdv_le_split Moderation.Msg.role (cfg.authAdv A))
+
+/-- Three-way authenticator-forgery split of `e2e_S9`. -/
+theorem e2e_S9_split (cfg : Config K N M) (horig : cfg.OriginBound) (A : Adversary K N M β) :
+    Pr[S9_game cfg A] ≤
+      cfg.auth.freshAdv (cfg.authAdv A) +
+        cfg.auth.crossRoleAdv Moderation.Msg.role (cfg.authAdv A) +
+        cfg.auth.rebindAdv Moderation.Msg.role (cfg.authAdv A) :=
+  (e2e_S9 cfg horig A).trans (cfg.auth.ufAdv_le_split Moderation.Msg.role (cfg.authAdv A))
+
+/-- Three-way authenticator-forgery split of `e2e_S10`. -/
+theorem e2e_S10_split (cfg : Config K N M) (hz : cfg.deploy.fixes.zeroDefault = true)
+    (hone : cfg.deploy.fixes.oneUpdate = true) (A : Adversary K N M β) :
+    Pr[S10_game cfg A] ≤
+      cfg.auth.freshAdv (cfg.authAdv A) +
+        cfg.auth.crossRoleAdv Moderation.Msg.role (cfg.authAdv A) +
+        cfg.auth.rebindAdv Moderation.Msg.role (cfg.authAdv A) :=
+  (e2e_S10 cfg hz hone A).trans (cfg.auth.ufAdv_le_split Moderation.Msg.role (cfg.authAdv A))
+
+/-- Three-way authenticator-forgery split of `e2e_S10_nonce`. -/
+theorem e2e_S10_nonce_split (cfg : Config K N M) (hz : cfg.deploy.fixes.zeroDefault = true)
+    (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
+    (A : Adversary K N M β) :
+    Pr[S10_game cfg A] ≤
+      cfg.auth.freshAdv (cfg.authAdv A) +
+        cfg.auth.crossRoleAdv Moderation.Msg.role (cfg.authAdv A) +
+        cfg.auth.rebindAdv Moderation.Msg.role (cfg.authAdv A) :=
+  (e2e_S10_nonce cfg hz hn horig A).trans
+    (cfg.auth.ufAdv_le_split Moderation.Msg.role (cfg.authAdv A))
+
+/-- Three-way authenticator-forgery split of `e2e_S10b`. -/
+theorem e2e_S10b_split (cfg : Config K N M) (A : Adversary K N M β) :
+    Pr[S10b_game cfg A] ≤
+      cfg.auth.freshAdv (cfg.authAdv A) +
+        cfg.auth.crossRoleAdv Moderation.Msg.role (cfg.authAdv A) +
+        cfg.auth.rebindAdv Moderation.Msg.role (cfg.authAdv A) :=
+  (e2e_S10b cfg A).trans (cfg.auth.ufAdv_le_split Moderation.Msg.role (cfg.authAdv A))
+
+end ExtendedJoint
+
+section ExtendedRevocation
+
+variable {K : Carriers} {N M : ℕ} {β : Type} [DecidableEq K.endorse.PK] [DecidableEq K.cred.Ctx]
+  [DecidableEq K.cred.Nf] [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
+
+/-- **Simultaneous Moderator-level `S6` in `revGame`** across all `M` Moderators (does not require
+`ActScheme.Correct` or any `Moderation.Fixes`). -/
+theorem e2e_S6_mod_any (cfg : Config K N M) (pnf : PublicNullifier cfg.act)
+    (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st => decide (∃ m : Fin M, revActBad true m st = true)) A] ≤
+      ∑ m : Fin M, Credential.actHonestZeroForgeAdv cfg.act (cfg.revActAdv pnf m A) := by
+  let G := cfg.revGame (β := β) pnf fun _ _ => false
+  refine (pr_le_sum_of_eval_le (Finset.univ : Finset (Fin M))
+    (OracleGame.eval_run_true_le_sum Finset.univ G _
+      (fun m _ st => revActBad true m st) A fun _ _ hb => by
+        obtain ⟨m, hm⟩ := of_decide_eq_true hb
+        exact ⟨m, Finset.mem_univ _, hm⟩)).trans ?_
+  exact Finset.sum_le_sum fun m _ => e2e_S6_mod cfg pnf m A
+
+/-- **Simultaneous end-to-end `S6` coverage in `revGame`** across all `M` Moderators (the
+authenticator term is paid only once; shares `e2e_S6_cover`'s `revGame` scope). -/
+theorem e2e_S6_cover_any (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st => decide (∃ m : Fin M, UncoveredRpSpend cfg m st)) A] ≤
+      (∑ m : Fin M, Credential.actHonestForgeAdv cfg.act (cfg.revActAdv pnf m A)) +
+        cfg.auth.ufAdv (cfg.revAuthAdv pnf A) := by
+  let G := cfg.revGame (β := β) pnf fun _ _ => false
+  have h1 := pr_game_le_two G
+    (fun _ st => decide (∃ m : Fin M, UncoveredRpSpend cfg m st))
+    (fun _ st => decide (∃ m : Fin M, revActBad false m st = true))
+    (fun _ st => st.auth.forged) A fun z hz hbad => by
+      have hinv := revInv_of_mem_support hact pnf _ A z hz
+      obtain ⟨m, hm, q, hq, hqm, hk, hnc⟩ := of_decide_eq_true hbad
+      by_cases hf : z.2.auth.forged = true
+      · exact Or.inr hf
+      have hf' : z.2.auth.forged = false := by simpa using hf
+      obtain ⟨pr, hpr, hkey, hrec⟩ := hinv.mod.session_auth hf' q hq hk
+      have hpm : pr.receipt.spent.params.moderator = m := by
+        rw [← hinv.mod.presented_moderator pr hpr, hkey, hqm]
+      have hkind := hinv.presented_origin_kind pr hpr
+      dsimp only at hkind
+      rw [hpm, hrec] at hkind
+      rcases hkind with hcov | hacc
+      · exact absurd hcov hnc
+      · refine Or.inl (decide_eq_true ⟨m, ?_⟩)
+        simp only [revActBad, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq]
+        exact ⟨hm, ⟨_, hacc, hnc⟩⟩
+  have h2 := pr_le_sum_of_eval_le (Finset.univ : Finset (Fin M))
+    (OracleGame.eval_run_true_le_sum Finset.univ G
+      (fun _ st => decide (∃ m : Fin M, revActBad false m st = true))
+      (fun m _ st => revActBad false m st) A fun _ _ hb => by
+        obtain ⟨m, hm⟩ := of_decide_eq_true hb
+        exact ⟨m, Finset.mem_univ _, hm⟩)
+  have h3 := Finset.sum_le_sum (s := (Finset.univ : Finset (Fin M))) fun m _ =>
+    cfg.pr_revActBad_le_forge pnf m A
+  refine h1.trans ?_
+  rw [show Pr[(G.withFinish fun _ st => st.auth.forged).run A] =
+      cfg.auth.ufAdv (cfg.revAuthAdv pnf A) from cfg.pr_revAuthForged_eq_ufAdv pnf A]
+  exact add_le_add (h2.trans h3) le_rfl
+
+private theorem pr_rev_le_ufAdv (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (A : RevAdversary K N M β)
+    {P : RevState K N M → Prop} [∀ st, Decidable (P st)]
+    (h : ∀ st, RevInv cfg Valid st → st.auth.forged = false → ¬P st) :
+    Pr[cfg.revExp pnf (fun _ st => decide (P st)) A] ≤
+      cfg.auth.ufAdv (cfg.revAuthAdv pnf A) := by
+  rw [← cfg.pr_revAuthForged_eq_ufAdv pnf A]
+  refine pr_game_le_one (cfg.revGame pnf fun _ _ => false) _ (fun _ st => st.auth.forged) A
+    fun z hz hbad => ?_
+  by_contra hf
+  exact h z.2 (revInv_of_mem_support hact pnf _ A z hz) (by simpa using hf)
+    (of_decide_eq_true hbad)
+
+private theorem pr_rev_eq_zero (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (A : RevAdversary K N M β)
+    {P : RevState K N M → Prop} [∀ st, Decidable (P st)]
+    (h : ∀ st, RevInv cfg Valid st → ¬P st) :
+    Pr[cfg.revExp pnf (fun _ st => decide (P st)) A] = 0 :=
+  pr_game_eq_zero _ A fun z hz =>
+    decide_eq_false (h z.2 (revInv_of_mem_support hact pnf _ A z hz))
+
+/-- **`revGame` companion of `S5`:** no Moderator accepts a duplicate nullifier in `st.mod` during
+`revGame` (separate from `jointGame`; `RevQuery.finalize` does not invoke `act.update`). -/
+theorem e2e_rev_S5 (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st => decide (Moderation.NullifierReuse st.mod)) A] = 0 :=
+  pr_rev_eq_zero cfg hact pnf A fun _ h => h.mod.not_nullifierReuse
+
+/-- **`revGame` companion of `S7`** (tag-exact, up to shared key; `RevQuery.finalize` does not
+invoke `act.update`). -/
+theorem e2e_rev_S7 (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st =>
+        decide (Moderation.UnbackedSession cfg.deploy st.mod st.auth)) A] ≤
+      cfg.auth.ufAdv (cfg.revAuthAdv pnf A) :=
+  pr_rev_le_ufAdv cfg hact pnf A fun _ h hf => h.mod.not_unbackedSession hf
+
+/-- **`revGame` companion of exact-origin `S7`** (`RevQuery.finalize` does not invoke
+`act.update`). -/
+theorem e2e_rev_S7_origin (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (horig : cfg.OriginBound)
+    (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st =>
+        decide (Moderation.UnbackedSessionExact cfg.deploy st.mod st.auth)) A] ≤
+      cfg.auth.ufAdv (cfg.revAuthAdv pnf A) :=
+  pr_rev_le_ufAdv cfg hact pnf A fun _ h hf => h.mod.not_unbackedSessionExact hf horig
+
+/-- **`revGame` companion of `S8`** (per-Relying-Party full `Spent` payload). -/
+theorem e2e_rev_S8 (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act)
+    (hn : cfg.deploy.fixes.spendNonce = true) (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st => decide (Moderation.ReceiptReuse st.mod)) A] = 0 :=
+  pr_rev_eq_zero cfg hact pnf A fun _ h => h.mod.not_receiptReuse hn
+
+/-- **`revGame` companion of global `(ctx, nf)`-keyed `S8`**, bounded by `collAdv`. -/
+theorem e2e_rev_S8_global_ctx (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act)
+    (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
+    (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st => decide (Moderation.GlobalCtxNfReuse st.mod)) A] ≤
+      cfg.auth.collAdv (cfg.revAuthAdv pnf A) := by
+  rw [← cfg.pr_revAuthCollided_eq_collAdv pnf A]
+  refine pr_game_le_one (cfg.revGame pnf fun _ _ => false) _ (fun _ st => st.auth.collided) A
+    fun z hz hbad => ?_
+  by_contra hc
+  exact (revInv_of_mem_support hact pnf _ A z hz).mod.not_globalCtxNfReuse
+    (challengeLogged_of_mem_support_rev cfg pnf _ A z hz) (by simpa using hc) hn horig
+    (of_decide_eq_true hbad)
+
+/-- **`revGame` companion of `S9`** (cross-Relying-Party receipt uniqueness). -/
+theorem e2e_rev_S9 (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (horig : cfg.OriginBound)
+    (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st =>
+        decide (Moderation.SharedReceipt cfg.deploy st.mod st.auth)) A] ≤
+      cfg.auth.ufAdv (cfg.revAuthAdv pnf A) :=
+  pr_rev_le_ufAdv cfg hact pnf A fun _ h hf =>
+    horig.elim (fun ho => h.mod.not_sharedReceipt_of_origin ho)
+      (fun hinj => h.mod.not_sharedReceipt_of_injective hf hinj)
+
+/-- **`revGame` companion of `S10`** (with `FIX_ONE_UPDATE`). Note: governs `st.mod.updates`
+recorded by `RevQuery.finalize`, which does **not** invoke `act.update` (`RevQuery.honestSpend`
+settles its Credential replacement atomically with an adversary-supplied `refund`). -/
+theorem e2e_rev_S10 (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act)
+    (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
+    (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st =>
+        decide (Moderation.ExcessRefund cfg.deploy st.mod st.auth)) A] ≤
+      cfg.auth.ufAdv (cfg.revAuthAdv pnf A) :=
+  pr_rev_le_ufAdv cfg hact pnf A fun _ h hf => h.mod.not_excessRefund hf hz (Or.inl hone)
+
+/-- **`revGame` companion of `S10` without `FIX_ONE_UPDATE`** (governs `st.mod.updates`;
+`RevQuery.finalize` does not invoke `act.update`). -/
+theorem e2e_rev_S10_nonce (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act)
+    (hz : cfg.deploy.fixes.zeroDefault = true) (hn : cfg.deploy.fixes.spendNonce = true)
+    (horig : cfg.OriginBound) (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st =>
+        decide (Moderation.ExcessRefund cfg.deploy st.mod st.auth)) A] ≤
+      cfg.auth.ufAdv (cfg.revAuthAdv pnf A) :=
+  pr_rev_le_ufAdv cfg hact pnf A fun _ h hf => h.mod.not_excessRefund hf hz (Or.inr ⟨hn, horig⟩)
+
+/-- **`revGame` companion of `S10b`** (governs `st.mod.updates`; `RevQuery.finalize` does not
+invoke `act.update`). -/
+theorem e2e_rev_S10b (cfg : Config K N M)
+    {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
+    (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st =>
+        decide (Moderation.UngrantedRefund cfg.deploy st.mod st.auth)) A] ≤
+      cfg.auth.ufAdv (cfg.revAuthAdv pnf A) :=
+  pr_rev_le_ufAdv cfg hact pnf A fun _ h hf => h.mod.not_ungrantedRefund hf
+
+end ExtendedRevocation
+
 end MoleSpec.Composed

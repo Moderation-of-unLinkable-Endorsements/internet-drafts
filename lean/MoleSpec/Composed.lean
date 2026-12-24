@@ -48,7 +48,12 @@ bounds, and polymorphic primitive-level discharge for `VOLE-IHAT` and `VOLE-ACT`
   `e2e_S7_payload`, `e2e_S7_cred`, `e2e_S7_origin`, `e2e_S9`, `e2e_S9_eq_zero`), single-use and
   replay (`e2e_S5`, `e2e_S8`, `e2e_S8_nullifier`), and revocation enforcement (`e2e_S10`,
   `e2e_S10_nonce`, `e2e_S10_revoke`, `e2e_S10_revoke_all_zero`, `e2e_S10b` in `jointGame`;
-  `e2e_S6_mod`, `e2e_S6`, `e2e_S6_any`, `e2e_S6_cover` in `revGame`).
+  `e2e_S6_mod`, `e2e_S6`, `e2e_S6_any`, `e2e_S6_cover` in `revGame`), plus simultaneous
+  all-Moderator bounds (`e2e_S1_any`, `e2e_S2_any`, `e2e_S4_any`, `e2e_S4_presented`,
+  `e2e_S4_presented_any`, `e2e_S4_zero_init`, `e2e_S6_mod_any`, `e2e_S6_cover_any`), global and
+  `(ctx, nf)`-keyed `S8` (`e2e_S8_global`, `e2e_S8_ctx`, `e2e_S8_global_ctx`), exact-origin and
+  three-way forgery-split variants (`e2e_spend_context_exact`, `e2e_S10_exact`, `e2e_S10b_exact`,
+  `e2e_*_split`), and `revGame` moderation companions (`e2e_rev_S5` through `e2e_rev_S10b`).
 * `MoleSpec.Composed.Discharge`: `voleAct_publicNullifier`, `voleCarriers`,
   `length_le_redeemExtract_ihatAdv`, primitive signing-query upper bounds, and polymorphic
   `VOLE-IHAT`/`VOLE-ACT` discharge corollaries (`e2e_rate_limit_u16_vole`, `e2e_S6_voleAct`),
@@ -161,6 +166,41 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Composed.e2e_S6,
 `MoleSpec.Composed.e2e_S6_any,
 `MoleSpec.Composed.e2e_S6_cover,
+`MoleSpec.Composed.challengeLogged_of_mem_support_joint,
+`MoleSpec.Composed.challengeLogged_of_mem_support_rev,
+`MoleSpec.Composed.Config.pr_authCollided_eq_collAdv,
+`MoleSpec.Composed.Config.pr_revActBad_eq_multiHonest,
+`MoleSpec.Composed.Config.pr_revAuthCollided_eq_collAdv,
+`MoleSpec.Composed.e2e_S1_any,
+`MoleSpec.Composed.e2e_S2_any,
+`MoleSpec.Composed.e2e_S4_any,
+`MoleSpec.Composed.e2e_S4_presented,
+`MoleSpec.Composed.e2e_S4_presented_any,
+`MoleSpec.Composed.e2e_S4_zero_init,
+`MoleSpec.Composed.e2e_S8_global,
+`MoleSpec.Composed.e2e_S8_ctx,
+`MoleSpec.Composed.e2e_S8_global_ctx,
+`MoleSpec.Composed.e2e_spend_context_exact,
+`MoleSpec.Composed.e2e_S10_exact,
+`MoleSpec.Composed.e2e_S10b_exact,
+`MoleSpec.Composed.e2e_rate_limit_u16_split,
+`MoleSpec.Composed.e2e_S7_split,
+`MoleSpec.Composed.e2e_S7_origin_split,
+`MoleSpec.Composed.e2e_S9_split,
+`MoleSpec.Composed.e2e_S10_split,
+`MoleSpec.Composed.e2e_S10_nonce_split,
+`MoleSpec.Composed.e2e_S10b_split,
+`MoleSpec.Composed.e2e_S6_mod_any,
+`MoleSpec.Composed.e2e_S6_cover_any,
+`MoleSpec.Composed.e2e_rev_S5,
+`MoleSpec.Composed.e2e_rev_S7,
+`MoleSpec.Composed.e2e_rev_S7_origin,
+`MoleSpec.Composed.e2e_rev_S8,
+`MoleSpec.Composed.e2e_rev_S8_global_ctx,
+`MoleSpec.Composed.e2e_rev_S9,
+`MoleSpec.Composed.e2e_rev_S10,
+`MoleSpec.Composed.e2e_rev_S10_nonce,
+`MoleSpec.Composed.e2e_rev_S10b,
 -- MoleSpec.Composed: VOLE-IHAT and VOLE-ACT primitive discharge
 `MoleSpec.Composed.length_le_redeemExtract_ihatAdv,
 `MoleSpec.Composed.isQueryBounded_ihatSingleKeyForger_ihatAdv,

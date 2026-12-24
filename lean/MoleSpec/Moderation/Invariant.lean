@@ -494,4 +494,122 @@ theorem corrupted_eq_map_of_mem_support [DecidableEq I] {A : Adversary K P M R N
   | forge =>
     rcases step_forge hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, _, -, -, rfl, rfl⟩ <;> exact h
 
+/-- Every granted refund belongs to a session that the granting Relying Party opened on the same
+receipt. -/
+theorem Inv.session_of_mem_grants (h : Inv D s a) {g : Grant M R Nf T} (hg : g ∈ s.grants) :
+    (⟨g.rp, g.receipt⟩ : Session M R Nf T) ∈ s.sessions := by
+  have hpos : 0 < s.grantCount g.rp g.receipt :=
+    List.countP_pos_iff.mpr ⟨g, hg, by simp⟩
+  exact List.count_pos_iff.mp (hpos.trans_le (h.grant_count _ _))
+
+/-- Every request preserves exact corruption tracking (`a.corrupted = s.corrupted.map D.keyOf`). -/
+theorem corrupted_eq_map_step [DecidableEq I] (h : a.corrupted = s.corrupted.map D.keyOf)
+    {q : Query M R Nf T} {resp : q.Resp K} (hstep : Step D auth q s a resp s' a') :
+    a'.corrupted = s'.corrupted.map D.keyOf := by
+  cases q with
+  | challenge => obtain ⟨_, -, -, rfl, rfl⟩ := step_challenge hstep; exact h
+  | present =>
+    rcases step_present hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, -, _, -, -, rfl, rfl⟩
+    · exact h
+    · simpa [Deployment.present] using h
+  | deliver =>
+    rcases step_deliver hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, -, -, rfl, rfl⟩
+    · exact h
+    · simpa [State.addSession] using h
+  | authorize =>
+    rcases step_authorize hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, _, -, -, rfl, rfl⟩ <;> exact h
+  | finalize =>
+    have hs := hstep.corrupted_eq (fun _ => by simp)
+    rcases step_finalize hstep with ⟨-, -, rfl, -⟩ | ⟨_, -, -, -, rfl⟩ |
+      ⟨_, _, _, -, -, -, -, -, rfl⟩ <;> simp [hs, h]
+  | corrupt r =>
+    obtain ⟨-, rfl, rfl⟩ := step_corrupt hstep
+    simp [State.addCorrupted, h]
+  | forge =>
+    rcases step_forge hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, _, -, -, rfl, rfl⟩ <;> exact h
+
+/-! ### Challenge-log tracking -/
+
+/-- Every spend challenge recorded by a Relying Party (corrupted or not) was logged by the
+authenticator's challenger under that Relying Party's key index. Kept separate from `Inv` so that
+the fields of `Inv` stay unchanged; used for tag-collision bounds (`S8_ctx_game_le`,
+`S8_global_ctx_game_le`) and the opaque-receipt bridge (`WireCodec.opaque_ufAdv_le`). -/
+def ChallengeLogged (D : Deployment I M R) (s : State M R Nf T) (a : AState I K M R Nf T) :
+    Prop :=
+  ∀ c ∈ s.challenges,
+    (⟨D.keyOf c.rp, .spend c.params, c.ctx⟩ : Issued I (Msg M R Nf T) T) ∈ a.log
+
+namespace ChallengeLogged
+
+omit [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T] in
+/-- `ChallengeLogged` holds initially of empty memory and fresh keys. -/
+theorem init (D : Deployment I M R) (keys : I → K) :
+    ChallengeLogged D (State.init : State M R Nf T) (Auth.State.init keys) := by
+  intro c hc
+  simp [State.init] at hc
+
+omit [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T] in
+/-- `ChallengeLogged` is preserved when `challenges` is unchanged and the authenticator's log only
+grows. -/
+theorem of_challenges_eq (h : ChallengeLogged D s a) (hs : s'.challenges = s.challenges)
+    (hlog : ∀ x ∈ a.log, x ∈ a'.log) : ChallengeLogged D s' a' := by
+  intro c hc
+  rw [hs] at hc
+  exact hlog _ (h c hc)
+
+omit [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T] in
+/-- Recording a newly issued challenge and its authenticator log entry preserves
+`ChallengeLogged`. -/
+theorem addChallenge (h : ChallengeLogged D s a) (r : R) (p : SpendParams M R) (t : T) :
+    ChallengeLogged D (s.addChallenge ⟨r, p, t⟩) (a.issued ⟨D.keyOf r, .spend p, t⟩) := by
+  intro c hc
+  rcases List.mem_append.mp hc with hc | hc
+  · exact List.mem_append_left _ (h c hc)
+  · obtain rfl := List.mem_singleton.mp hc
+    exact List.mem_append_right _ (List.mem_singleton_self _)
+
+/-- Every protocol request preserves `ChallengeLogged`. -/
+theorem step [DecidableEq I] (h : ChallengeLogged D s a) {q : Query M R Nf T} {resp : q.Resp K}
+    (hstep : Step D auth q s a resp s' a') : ChallengeLogged D s' a' := by
+  cases q with
+  | challenge r _ _ =>
+    obtain ⟨t, -, -, rfl, rfl⟩ := step_challenge hstep
+    exact h.addChallenge r _ t
+  | present =>
+    rcases step_present hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, -, _, -, -, rfl, rfl⟩
+    · exact h
+    · exact h.of_challenges_eq rfl fun x hx =>
+        List.mem_append_left _ (by simpa using hx)
+  | deliver =>
+    rcases step_deliver hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, -, -, rfl, rfl⟩
+    · exact h
+    · exact h.of_challenges_eq rfl fun x hx => by simpa using hx
+  | authorize =>
+    rcases step_authorize hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, _, -, -, rfl, rfl⟩
+    · exact h
+    · exact h.of_challenges_eq rfl fun x hx => List.mem_append_left _ hx
+  | finalize =>
+    have hs := hstep.challenges_eq (fun _ _ _ => by simp)
+    rcases step_finalize hstep with ⟨-, -, rfl, -⟩ | ⟨_, -, -, -, rfl⟩ |
+      ⟨_, _, _, -, -, -, -, -, rfl⟩
+    · exact h.of_challenges_eq hs fun _ hx => hx
+    · exact h.of_challenges_eq hs fun _ hx => hx
+    · exact h.of_challenges_eq hs fun _ hx => by simpa using hx
+  | corrupt =>
+    obtain ⟨-, rfl, rfl⟩ := step_corrupt hstep
+    exact h.of_challenges_eq rfl fun _ hx => hx
+  | forge =>
+    rcases step_forge hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, _, -, -, rfl, rfl⟩
+    · exact h
+    · exact h.of_challenges_eq rfl fun x hx => List.mem_append_left _ hx
+
+end ChallengeLogged
+
+/-- `ChallengeLogged` holds of every reachable final state of every protocol experiment. -/
+theorem challengeLogged_of_mem_support [DecidableEq I] {A : Adversary K P M R Nf T β}
+    {z : (β × State M R Nf T) × AState I K M R Nf T}
+    (hz : z ∈ (Auth.law auth (D.reduction A)).support) : ChallengeLogged D z.1.2 z.2 :=
+  law_invariant (ChallengeLogged D) (ChallengeLogged.init D)
+    (fun _ _ _ h _ _ _ hstep => h.step hstep) A z hz
+
 end MoleSpec.Moderation

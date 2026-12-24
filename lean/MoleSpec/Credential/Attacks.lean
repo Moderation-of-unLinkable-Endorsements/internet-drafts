@@ -697,6 +697,55 @@ theorem selective_failure_links_voleAct [DecidableEq V.SPK] {w : ℕ} (b : Bindi
       (selectiveFailureAdv (voleAct w b P).toActScheme ctx chal c k) = 1 :=
   selective_failure_links (voleAct w b P) (voleAct_correct w b hsig hzk) ctx chal c k
 
+omit [DecidableEq V.Nf] [Inhabited V.Opn] in
+/-- **Selective failure via a malformed update on VOLE-ACT.** Specializes
+`selective_failure_links_invalid` to `voleAct w b P` for any spend `s ≤ c.val` and any malformed
+update sampler `bad` whose outputs fail `finalizeUpdate`. -/
+theorem selective_failure_links_invalid_voleAct [DecidableEq V.SPK] {w : ℕ} (b : Binding)
+    {P : VoleActPrims w V} (hsig : P.sig.Correct) (hzk : P.nizk.Complete (spendRel w b P))
+    (ctx : V.Ctx) (chal : V.Chal) (c : Balance w) (s : ℕ) (hs : s ≤ c.val)
+    (bad : (V.CK × V.CRS) → V.SPK → (V.SPK × V.SSK) → VPres V → ProbComp (ℕ × V.Salt × V.Sg))
+    (hbad : ∀ pp ∈ (ProbComp.eval (voleAct w b P).setup).support, ∀ pk sk,
+      (pk, sk) ∈ (ProbComp.eval ((voleAct w b P).keyGen pp)).support →
+      ∀ cred, VoleActValid w b P pp pk sk ctx cred → ∀ ps pres,
+      some (ps, pres) ∈ (ProbComp.eval ((voleAct w b P).present pp pk ctx chal cred s)).support →
+      ∀ u ∈ (ProbComp.eval (bad pp pk sk pres)).support,
+      (voleAct w b P).finalizeUpdate pp pk ctx ps u = none) (k : ℕ) :
+    pCredAdv (voleAct w b P) .individual (k + 2)
+      (selectiveFailureInvalidAdv (voleAct w b P).toActScheme ctx chal c s bad k) = 1 :=
+  selective_failure_links_invalid (voleAct w b P) (voleAct_correct w b hsig hzk)
+    ctx chal c s hs bad hbad k
+
+/-- **Ablation of `credOk` dropping the issuer-key signature check** (`P.sig.verify pk ...`). -/
+def credOkNoKey (w : ℕ) (cred : VCred V) (s : ℕ) : Prop :=
+  cred.t < 2 ^ w ∧ cred.x < 2 ^ w ∧ s < 2 ^ w ∧
+    (cred.isInit = true → cred.t = 0) ∧ s ≤ cred.t + cred.x ∧ cred.t + cred.x - s < 2 ^ w
+
+instance (w : ℕ) (cred : VCred V) (s : ℕ) : Decidable (credOkNoKey w cred s) := by
+  unfold credOkNoKey
+  infer_instance
+
+/-- **Ablation of `voleAct` omitting the Client's `P.sig.verify pk` check** in both `finalizeIssue`
+and `present` (and in `validIssue`). Used to show that verifying the Moderator's issuance signature
+against the claimed `pk` is necessary for `P_CRED` even under `PairRule.retire` and
+`PairRule.joint` (`Witness.twoKey_noKeyCheck_pCredAdv_eq_one` vs.
+`Witness.twoKey_pCredAdv_eq_zero`). -/
+noncomputable def voleActNoKeyCheck (w : ℕ) (b : Binding) (P : VoleActPrims w V) :
+    ActPrivScheme w (voleActTypes V) :=
+  { voleAct w b P with
+    finalizeIssue := fun _ _ _ c ist resp =>
+      some ⟨ist.nf, 0, ist.opn, ist.com, resp.1, true, c.val, resp.2⟩
+    present := fun pp pk ctx chal cred s =>
+      if h : credOpens w b P pp.1 ctx cred ∧ credOkNoKey w cred s then
+        ProbComp.uniform V.Nf >>= fun nf' => P.com.openGen >>= fun o' =>
+          let c' := P.com.com pp.1 (comMsg b nf' ctx ⟨cred.t + cred.x - s, h.2.2.2.2.2.2⟩) o'
+          P.nizk.prove pp.2 (spendStmt pp.1 pk ctx chal cred s c') (spendWit cred s nf' o') >>=
+            fun π =>
+              pure (some (⟨nf', cred.t + cred.x - s, o', c', (cred.nf, s, c', π)⟩,
+                (cred.nf, s, c', π)))
+      else pure none
+    validIssue := fun _ _ _ _ _ _ => true }
+
 end Ablations
 
 /-! ### Lifting a single-Moderator attack to `n + 1` Moderators -/
@@ -1353,6 +1402,184 @@ theorem priv_selective_failure_eq_one (c : U16) (k : ℕ) :
       simp only [privPrims, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hσ
       exact hσ)
     (fun _ _ _ _ _ _ _ => rfl) false () c k
+
+/-- Concrete 16-bit witness for `selective_failure_links_invalid_voleAct` on `privPrims 16`:
+delivering an explicit malformed update `(s, (), false)` (rejected signature `σ = false`) instead of
+`none` links with `P_CRED` advantage `1` under `PairRule.individual` for every `s ≤ c.val`. -/
+theorem priv_selective_failure_invalid_eq_one (c : U16) (s : ℕ) (hs : s ≤ c.val) (k : ℕ) :
+    pCredAdv (voleAct 16 .full (privPrims 16)) .individual (k + 2)
+      (selectiveFailureInvalidAdv (voleAct 16 .full (privPrims 16)).toActScheme
+        false () c s (fun _ _ _ _ => pure (s, (), false)) k) = 1 :=
+  selective_failure_links_invalid_voleAct (V := privTypes) (w := 16) (P := privPrims 16) .full
+    (fun _ _ _ _ hσ => by
+      simp only [privPrims, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hσ
+      exact hσ)
+    (fun _ _ _ _ _ _ _ => rfl) false () c s hs (fun _ _ _ _ => pure (s, (), false))
+    (fun _ _ _ _ _ _ _ _ _ _ u hu => by
+      simp only [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hu
+      subst hu
+      simp [voleAct, privPrims]) k
+
+/-- Carrier types for the two-key `P_CRED` issuer-key-check separation witness: `SPK`, `SSK`, `Sg`,
+and `Pi` are `Bool`, so a malicious Moderator can tag a Client with a signature `false` under an
+alternate key instead of the published key `true`. -/
+abbrev twoKeyPrivTypes : VoleActTypes where
+  CK := Unit
+  Com := Unit
+  Opn := Unit
+  SPK := Bool
+  SSK := Bool
+  Sg := Bool
+  CRS := Unit
+  Trap := Unit
+  Pi := Bool
+  Ctx := Bool
+  Chal := Unit
+  Nf := Bool
+  Salt := Unit
+
+/-- Concrete primitives over `twoKeyPrivTypes`: constant (perfectly hiding) commitment, a two-key
+signature (`keyGen` outputs `(true, true)`, `sign sk _ = sk`, `verify pk _ σ = decide (σ = pk)`),
+and a proof system whose `prove` echoes `wt.sig`, `verify` checks `π = st.pk`, and `simProve`
+outputs `st.pk`. On every *true* statement of `spendRel`, `wt.sig = st.pk`, so `zkAdv = 0` and
+`hideAdv = 0`; on an unverified alternate-key witness (`wt.sig = false ≠ true = st.pk`), `prove`
+leaks the alternate key and fails `verify` under `pk = true`. -/
+def twoKeyPrivPrims (w : ℕ) : VoleActPrims w twoKeyPrivTypes where
+  com := { keyGen := pure (), com := fun _ _ _ => (), openGen := pure () }
+  sig :=
+    { keyGen := pure (true, true)
+      sign := fun sk _ => pure sk
+      verify := fun pk _ σ => decide (σ = pk) }
+  nizk :=
+    { setup := pure ()
+      prove := fun _ _ wt => pure wt.sig
+      verify := fun _ st π => decide (π = st.pk)
+      simSetup := pure ((), ())
+      simProve := fun _ _ st => pure st.pk }
+
+/-- `twoKeyPrivPrims w` has a correct signature scheme. -/
+theorem twoKey_sig_correct (w : ℕ) : (twoKeyPrivPrims w).sig.Correct := by
+  rintro ⟨pk, sk⟩ hks _ σ hσ
+  simp only [twoKeyPrivPrims, ProbComp.eval_pure, PMF.mem_support_pure_iff, Prod.mk.injEq] at hks hσ
+  simp [twoKeyPrivPrims, hks.1, hks.2, hσ]
+
+/-- `twoKeyPrivPrims w` has a complete proof system on `spendRel w b (twoKeyPrivPrims w)`. -/
+theorem twoKey_nizk_complete (w : ℕ) (b : Binding) :
+    (twoKeyPrivPrims w).nizk.Complete (spendRel w b (twoKeyPrivPrims w)) := by
+  intro _ _ st wt hrel π hπ
+  have hsig : wt.sig = st.pk := of_decide_eq_true hrel.2.2.2.2.1
+  simp only [twoKeyPrivPrims, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hπ
+  simp [twoKeyPrivPrims, hπ, hsig]
+
+/-- `twoKeyPrivPrims w` has zero multi-proof zero-knowledge advantage on `spendRel`. -/
+theorem twoKey_zkAdv_eq_zero (w : ℕ) (b : Binding)
+    (B : Unit → ProbOracleComp
+      (fun _ : TrueStatement (spendRel w b (twoKeyPrivPrims w)) => Bool) Bool) :
+    zkAdv (twoKeyPrivPrims w).nizk (spendRel w b (twoKeyPrivPrims w)) B = 0 := by
+  unfold zkAdv
+  refine OracleGame.advantage_eq_zero_of_represent
+    (zkRealGame (twoKeyPrivPrims w).nizk (spendRel w b (twoKeyPrivPrims w)))
+    (zkSimGame (twoKeyPrivPrims w).nizk (spendRel w b (twoKeyPrivPrims w)))
+    (fun _ => ((), ())) ?_ ?_ (fun _ _ => rfl) B
+  · simp [zkRealGame, zkSimGame, twoKeyPrivPrims, PMF.pure_map]
+  · intro q _
+    have hsig : q.val.2.sig = q.val.1.pk := of_decide_eq_true q.property.2.2.2.2.1
+    simp [OracleGame.oracleLaw, zkRealGame, zkSimGame, twoKeyPrivPrims, PMF.pure_map, hsig]
+
+/-- `twoKeyPrivPrims w` has zero multi-challenge commitment-hiding advantage. -/
+theorem twoKey_hideAdv_eq_zero (w : ℕ)
+    (B : Unit → ProbOracleComp
+      (fun _ : ComMsg w twoKeyPrivTypes × ComMsg w twoKeyPrivTypes => Unit) Bool) :
+    hideAdv (twoKeyPrivPrims w).com B = 0 := by
+  unfold hideAdv
+  refine OracleGame.advantage_eq_zero_of_represent (hideGame (twoKeyPrivPrims w).com false)
+    (hideGame (twoKeyPrivPrims w).com true) id ?_ ?_ (fun _ _ => rfl) B
+  · simp [hideGame, twoKeyPrivPrims, PMF.pure_map]
+  · intro _ _
+    simp [OracleGame.oracleLaw, hideGame, twoKeyPrivPrims, PMF.pure_map]
+
+/-- **Positive side of the issuer-key-check separation:** with `voleAct`'s signature check in place,
+`twoKeyPrivPrims 16` achieves `P_CRED` advantage `0` for every `rule ≠ .individual` and every
+adversary. -/
+theorem twoKey_pCredAdv_eq_zero (rule : PairRule) (hrule : rule ≠ .individual) (k : ℕ)
+    (A : PrivAdversary 16 (voleActTypes twoKeyPrivTypes) k) :
+    pCredAdv (voleAct 16 .full (twoKeyPrivPrims 16)) rule k A = 0 := by
+  refine le_antisymm ?_ zero_le
+  have h := pCredAdv_voleAct_u16_le (twoKeyPrivPrims 16) rule hrule k A
+  rw [twoKey_zkAdv_eq_zero, twoKey_hideAdv_eq_zero, twoKey_zkAdv_eq_zero, twoKey_hideAdv_eq_zero,
+    add_zero, add_zero] at h
+  exact h
+
+private theorem twoKey_noKeyCheck_aux (w : ℕ) (rule : PairRule) (c : Balance w) (s : ℕ)
+    (hs : s ≤ c.val) (k : ℕ) :
+    pCredAdv (voleActNoKeyCheck w .full (twoKeyPrivPrims w)) rule (k + 2)
+      (noKeyCheckAdv (voleActNoKeyCheck w .full (twoKeyPrivPrims w)).toActScheme
+        false () c s (fun _ _ _ _ => pure ((), false))
+        (fun pp _ sk pres =>
+          ((voleAct w .full (twoKeyPrivPrims w)).verify pp sk false () pres).isSome) k) = 1 := by
+  have hslt : s < 2 ^ w := lt_of_le_of_lt hs c.isLt
+  have hbal : 0 + c.val < 2 ^ w := by simpa only [Nat.zero_add] using c.isLt
+  have hclt : 0 + c.val - s < 2 ^ w := by have := c.isLt; omega
+  have hpres : ∀ (pp : Unit × Unit) (ist : VIssueState twoKeyPrivTypes) (salt : Unit) (tag : Bool)
+      (op : Option (VPresState twoKeyPrivTypes × VPres twoKeyPrivTypes)),
+      op ∈ (ProbComp.eval ((voleActNoKeyCheck w .full (twoKeyPrivPrims w)).present pp true false ()
+        ⟨ist.nf, 0, ist.opn, ist.com, salt, true, c.val, tag⟩ s)).support →
+      ∃ ps pres, op = some (ps, pres) ∧
+        ((voleAct w .full (twoKeyPrivPrims w)).verify pp (true, true) false () pres).isSome =
+          tag := by
+    intro pp ist salt tag op hop
+    have hok : credOpens w .full (twoKeyPrivPrims w) pp.1 false
+          ⟨ist.nf, 0, ist.opn, ist.com, salt, true, c.val, tag⟩ ∧
+        credOkNoKey w ⟨ist.nf, 0, ist.opn, ist.com, salt, true, c.val, tag⟩ s :=
+      ⟨⟨Nat.two_pow_pos w, rfl⟩, Nat.two_pow_pos w, c.isLt, hslt, fun _ => rfl,
+        by dsimp only; omega, hclt⟩
+    simp only [voleActNoKeyCheck, dite_eq_left hok] at hop
+    simp only [twoKeyPrivPrims, spendWit, pure_bind, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hop
+    obtain ⟨nf', -, rfl⟩ := hop
+    refine ⟨_, _, rfl, ?_⟩
+    cases tag with
+    | true => simp [voleAct, twoKeyPrivPrims, hslt]
+    | false => simp [voleAct, twoKeyPrivPrims]
+  refine noKeyCheck_links (voleActNoKeyCheck w .full (twoKeyPrivPrims w)) rule false () c s hs
+    (fun _ _ _ _ => pure ((), false))
+    (fun pp _ sk pres =>
+      ((voleAct w .full (twoKeyPrivPrims w)).verify pp sk false () pres).isSome) ?_ ?_ k
+  · intro pp _ pk sk hks ist req _ o ho
+    simp only [voleActNoKeyCheck, voleAct, twoKeyPrivPrims, pure_bind,
+      ProbComp.eval_pure, PMF.mem_support_pure_iff, Prod.mk.injEq] at hks
+    obtain ⟨rfl, rfl⟩ := hks
+    simp only [voleActNoKeyCheck, voleAct, twoKeyPrivPrims, pure_bind, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at ho
+    obtain ⟨salt, -, rfl⟩ := ho
+    refine ⟨(salt, true), ⟨ist.nf, 0, ist.opn, ist.com, salt, true, c.val, true⟩, rfl, rfl, ?_,
+      hpres pp ist salt true⟩
+    simp only [voleActNoKeyCheck, voleAct, dite_eq_left hbal]
+    exact Fin.ext (Nat.zero_add c.val)
+  · intro pp _ pk sk hks ist req _ resp hresp
+    simp only [voleActNoKeyCheck, voleAct, twoKeyPrivPrims, pure_bind,
+      ProbComp.eval_pure, PMF.mem_support_pure_iff, Prod.mk.injEq] at hks
+    obtain ⟨rfl, rfl⟩ := hks
+    simp only [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hresp
+    subst hresp
+    refine ⟨⟨ist.nf, 0, ist.opn, ist.com, (), true, c.val, false⟩, rfl, ?_,
+      hpres pp ist () false⟩
+    simp only [voleActNoKeyCheck, voleAct, dite_eq_left hbal]
+    exact Fin.ext (Nat.zero_add c.val)
+
+/-- **Negative side of the issuer-key-check separation (`P_CRED` without key check):** on the very
+same `twoKeyPrivPrims 16`, dropping `P.sig.verify pk` (`voleActNoKeyCheck`) lets the 5-query
+`noKeyCheckAdv` (signing Client `1`'s response under the alternate key `false` and testing with
+`voleAct.verify` under `pk = true`) win with `P_CRED` advantage `1` for **every** `PairRule`,
+including `.retire` and `.joint`. -/
+theorem twoKey_noKeyCheck_pCredAdv_eq_one (rule : PairRule) (c : U16) (s : ℕ) (hs : s ≤ c.val)
+    (k : ℕ) :
+    pCredAdv (voleActNoKeyCheck 16 .full (twoKeyPrivPrims 16)) rule (k + 2)
+      (noKeyCheckAdv (voleActNoKeyCheck 16 .full (twoKeyPrivPrims 16)).toActScheme
+        false () c s (fun _ _ _ _ => pure ((), false))
+        (fun pp _ sk pres =>
+          ((voleAct 16 .full (twoKeyPrivPrims 16)).verify pp sk false () pres).isSome) k) = 1 :=
+  twoKey_noKeyCheck_aux 16 rule c s hs k
 
 end Witness
 

@@ -664,4 +664,344 @@ theorem isQueryBounded_s6_sigReduction (w : ℕ) (P : VoleActPrims w V)
 
 end Security
 
+/-! ### Stored-Credential authenticity (`H2` at `finalizeIssue`) -/
+
+section StoredCred
+
+variable {V : VoleActTypes} [Inhabited V.Ctx] [DecidableEq V.Com] [DecidableEq V.Ctx]
+  [DecidableEq V.Nf] [DecidableEq V.Salt] [Fintype V.Nf] [Inhabited V.Nf] [Fintype V.Salt]
+  [Nonempty V.Salt]
+
+/-- Output of a stored-Credential authenticity adversary: a candidate `(ctx, c, ist, resp)` passed
+to `voleAct.finalizeIssue`. -/
+abbrev StoredCredOut (w : ℕ) (V : VoleActTypes) : Type :=
+  V.Ctx × Balance w × VIssueState V × (V.Salt × V.Sg)
+
+/-- Adversary interacting with a VOLE-ACT Moderator's `ModQuery` oracle (`issue`, `spend`, `refund`)
+and attempting to cause `finalizeIssue` to accept a Credential tag never issued by `issue`. -/
+abbrev StoredCredAdversary (w : ℕ) (V : VoleActTypes) : Type :=
+  (V.CK × V.CRS) → V.SPK →
+    ProbOracleComp (ModQuery.Reply (w := w) (T := voleActTypes V)) (StoredCredOut w V)
+
+/-- State of `storedCredGame`: the public parameters, Moderator signing key pair, `Ledger`, all
+signed 5-tuple tags (newest first), and the `(com, salt, ctx, c)` tuples signed specifically during
+initial `issue` queries. -/
+structure StoredCredState (w : ℕ) (V : VoleActTypes) where
+  /-- Public parameters `(ck, crs)`. -/
+  pp : V.CK × V.CRS
+  /-- Moderator signature key pair `(pk, ssk)`. -/
+  keys : V.SPK × V.SSK
+  /-- Moderator ledger (matching `modOracle`). -/
+  ledger : Ledger (voleActTypes V)
+  /-- Every `TagMsg` signed by `issue` or `refund`, newest first. -/
+  signed : List (TagMsg w V)
+  /-- Every `(com, salt, ctx, c)` signed by an initial `issue` query, newest first. -/
+  issued : List (V.Com × V.Salt × V.Ctx × Balance w)
+
+/-- The `storedCredGame` oracle: behaves identically to `modOracle (voleAct w .full P).toActScheme`
+(see `storedCredOracle_map_modOracle`) while logging signed tags and initial issuances. -/
+noncomputable def storedCredOracle (w : ℕ) (P : VoleActPrims w V) :
+    (q : ModQuery w (voleActTypes V)) → StateT (StoredCredState w V) ProbComp q.Reply
+  | .issue ctx c req => fun st => do
+    let salt ← ProbComp.uniform V.Salt
+    let τ := tagMsg .full req salt true ctx c
+    let σ ← P.sig.sign st.keys.2 τ
+    pure (some (salt, σ),
+      { st with
+        ledger := st.ledger.grant ctx c.val
+        signed := τ :: st.signed
+        issued := (req, salt, ctx, c) :: st.issued })
+  | .spend ctx chal s pres => fun st =>
+    match (voleAct w .full P).verify st.pp st.keys ctx chal pres with
+    | none => pure (none, st)
+    | some (nf, s') =>
+      if s' = s ∧ (ctx, nf) ∉ st.ledger.seen then
+        pure (some (nf, st.ledger.pending.length),
+          { st with ledger := st.ledger.accept ctx nf s pres })
+      else pure (none, st)
+  | .refund h r => fun st =>
+    match st.ledger.pending[h]? with
+    | some (some (ctx, pres)) =>
+      if hr : r < 2 ^ w then do
+        let salt ← ProbComp.uniform V.Salt
+        let τ := tagMsg .full pres.2.2.1 salt false ctx ⟨r, hr⟩
+        let σ ← P.sig.sign st.keys.2 τ
+        pure (some (r, salt, σ),
+          { st with
+            ledger := st.ledger.refund h ctx r
+            signed := τ :: st.signed })
+      else pure (none, st)
+    | _ => pure (none, st)
+
+omit [DecidableEq V.Salt] in
+/-- Projecting out the tag logs from `storedCredOracle` gives `modOracle` of `voleAct w .full P`
+with the exact same distribution. -/
+theorem storedCredOracle_map_modOracle (w : ℕ) (P : VoleActPrims w V)
+    (q : ModQuery w (voleActTypes V)) (st : StoredCredState w V) :
+    (ProbComp.eval (storedCredOracle w P q st)).map
+        (Prod.map id fun s => (⟨s.keys, s.ledger⟩ : ModState (voleActTypes V))) =
+      ProbComp.eval (modOracle (voleAct w .full P).toActScheme st.pp q ⟨st.keys, st.ledger⟩) := by
+  cases q with
+  | issue ctx c req =>
+    simp only [storedCredOracle, modOracle, voleAct, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.map_bind, PMF.pure_map, PMF.bind_bind, PMF.pure_bind]
+    rfl
+  | spend ctx chal s pres =>
+    simp only [storedCredOracle, modOracle]
+    cases (voleAct w .full P).verify st.pp st.keys ctx chal pres with
+    | none => simp [PMF.pure_map]
+    | some ns =>
+      rcases ns with ⟨nf, s'⟩
+      dsimp only
+      split_ifs <;> simp [PMF.pure_map]
+  | refund h r =>
+    simp only [storedCredOracle, modOracle, voleAct]
+    rcases st.ledger.pending[h]? with _ | _ | ⟨ctx, pres⟩
+    · simp [PMF.pure_map]
+    · simp [PMF.pure_map]
+    · dsimp only
+      split_ifs
+      · simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.pure_map,
+          PMF.bind_bind, PMF.pure_bind]
+        rfl
+      · simp [PMF.pure_map]
+
+/-- **Stored-Credential authenticity game (`H2` at `finalizeIssue`).** The adversary wins if
+`voleAct.finalizeIssue` accepts its output `(ctx, c, ist, resp)` even though the Moderator never
+signed `(ist.com, resp.1, ctx, c)` in an initial `issue` query (even after arbitrary `issue`,
+`spend`, and `refund` queries in the same or other contexts). -/
+noncomputable def storedCredGame (w : ℕ) (P : VoleActPrims w V) :
+    OracleGame (ModQuery.Reply (w := w) (T := voleActTypes V)) (StoredCredState w V)
+      ((V.CK × V.CRS) × V.SPK) (StoredCredOut w V) where
+  init := do
+    let pp ← (voleAct w .full P).setup
+    let keys ← P.sig.keyGen
+    pure ((pp, keys.1), ⟨pp, keys, Ledger.empty, [], []⟩)
+  oracle := storedCredOracle w P
+  finish out st :=
+    ((voleAct w .full P).finalizeIssue st.pp st.keys.1 out.1 out.2.1 out.2.2.1 out.2.2.2).isSome &&
+      decide ((out.2.2.1.com, out.2.2.2.1, out.1, out.2.1) ∉ st.issued)
+
+/-- Reduction from `storedCredGame` to `sigGame P.sig` (uses `pk` directly for `voleAct`'s public
+`verify`, and queries the signing oracle once per `issue` or in-range `refund`). -/
+noncomputable def storedCredRed (w : ℕ) (P : VoleActPrims w V) :
+    Reduction (ModQuery.Reply (w := w) (T := voleActTypes V)) (fun _ : TagMsg w V => V.Sg)
+      ((V.CK × V.CRS) × V.SPK × Ledger (voleActTypes V))
+      ((V.CK × V.CRS) × V.SPK) V.SPK (StoredCredOut w V) (TagMsg w V × V.Sg) where
+  init pk := do
+    let pp ← (voleAct w .full P).setup
+    pure ((pp, pk), (pp, pk, Ledger.empty))
+  handler
+    | .issue ctx c req => fun (pp, pk, l) => do
+      let salt ← ProbOracleComp.sample (ProbComp.uniform V.Salt)
+      let σ ← ProbOracleComp.query (spec := fun _ : TagMsg w V => V.Sg)
+        (tagMsg .full req salt true ctx c)
+      pure (some (salt, σ), (pp, pk, l.grant ctx c.val))
+    | .spend ctx chal s pres => fun (pp, pk, l) =>
+      if pres.2.1 < 2 ^ w ∧
+          P.nizk.verify pp.2 ⟨pp.1, pk, ctx, chal, pres.1, pres.2.1, pres.2.2.1⟩
+            pres.2.2.2 = true then
+        if pres.2.1 = s ∧ (ctx, pres.1) ∉ l.seen then
+          pure (some (pres.1, l.pending.length), (pp, pk, l.accept ctx pres.1 s pres))
+        else pure (none, (pp, pk, l))
+      else pure (none, (pp, pk, l))
+    | .refund h r => fun (pp, pk, l) =>
+      match l.pending[h]? with
+      | some (some (ctx, pres)) =>
+        if hr : r < 2 ^ w then do
+          let salt ← ProbOracleComp.sample (ProbComp.uniform V.Salt)
+          let σ ← ProbOracleComp.query (spec := fun _ : TagMsg w V => V.Sg)
+            (tagMsg .full pres.2.2.1 salt false ctx ⟨r, hr⟩)
+          pure (some (r, salt, σ), (pp, pk, l.refund h ctx r))
+        else pure (none, (pp, pk, l))
+      | _ => pure (none, (pp, pk, l))
+  out o _ := (tagMsg .full o.2.2.1.com o.2.2.2.1 true o.1 o.2.1, o.2.2.2.2)
+
+/-- Explicit EUF-CMA forger produced from a `StoredCredAdversary`. -/
+noncomputable def storedCredSigReduction (w : ℕ) (P : VoleActPrims w V)
+    (A : StoredCredAdversary w V) : Signature.Forger V.SPK (TagMsg w V) V.Sg :=
+  (storedCredRed w P).adv fun pub => A pub.1 pub.2
+
+omit [DecidableEq V.Salt] in
+/-- `storedCredSigReduction` makes at most as many signing queries as `A` makes `ModQuery`
+queries. -/
+theorem isQueryBounded_storedCredSigReduction (w : ℕ) (P : VoleActPrims w V)
+    {A : StoredCredAdversary w V} {q : ℕ} (hA : ∀ pp pk, (A pp pk).IsQueryBounded q)
+    (pk : V.SPK) : (storedCredSigReduction w P A pk).IsQueryBounded q := by
+  have h := (storedCredRed w P).isQueryBounded_adv (k := 1) (fun qr ⟨pp, pk', l⟩ => ?_)
+    (fun pub => hA pub.1 pub.2) pk
+  · rwa [Nat.one_mul] at h
+  · cases qr with
+    | issue _ _ _ =>
+      exact ProbOracleComp.isCostBounded_sample_bind fun _ =>
+        (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0
+    | spend _ _ _ _ =>
+      dsimp only [storedCredRed]
+      split_ifs <;> exact .pure _ 1
+    | refund idx r =>
+      dsimp only [storedCredRed]
+      rcases l.pending[idx]? with _ | _ | ⟨_, _⟩
+      · exact .pure _ 1
+      · exact .pure _ 1
+      · dsimp only
+        split_ifs
+        · exact ProbOracleComp.isCostBounded_sample_bind fun _ =>
+            (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0
+        · exact .pure _ 1
+
+/-- **Stored-Credential authenticity (`H2`) for VOLE-ACT.** An adversary querying a VOLE-ACT
+Moderator's `issue`, `spend`, and `refund` oracles cannot make `voleAct.finalizeIssue` accept a
+Credential whose `(com, salt, ctx, c)` was never signed by an initial `issue` query, except with
+probability at most `sigUfAdv P.sig (storedCredSigReduction w P A)`. (In particular, `refund`
+signatures carry `is_init = false` and cannot be passed off as initial issuances.) -/
+theorem voleAct_stored_cred_issued (w : ℕ) (P : VoleActPrims w V) (A : StoredCredAdversary w V) :
+    Pr[(storedCredGame w P).run fun pub => A pub.1 pub.2] ≤
+      sigUfAdv P.sig (storedCredSigReduction w P A) := by
+  let A' : (V.CK × V.CRS) × V.SPK →
+      ProbOracleComp (ModQuery.Reply (w := w) (T := voleActTypes V)) (StoredCredOut w V) :=
+    fun pub => A pub.1 pub.2
+  let rep : StoredCredState w V →
+      ((V.CK × V.CRS) × V.SPK × Ledger (voleActTypes V)) × ((V.SPK × V.SSK) × List (TagMsg w V)) :=
+    fun st => ((st.pp, st.keys.1, st.ledger), (st.keys, st.signed))
+  have hlaw : ((storedCredGame w P).law A').map (Prod.map id rep) =
+      ((storedCredRed w P).game (sigGame P.sig)).law A' := by
+    refine OracleGame.law_map_of_represent _ _ rep ?_ ?_ A'
+    · simp only [storedCredGame, Reduction.game, storedCredRed, sigGame, ProbComp.eval_bind,
+        ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, PMF.bind_bind, PMF.pure_bind]
+      exact PMF.bind_comm _ _ _
+    · intro q st
+      have hsign : ∀ {α ρ : Type} (msg : V.Salt → TagMsg w V) (f : V.Salt → V.Sg → α) (r : ρ)
+          (s : (V.SPK × V.SSK) × List (TagMsg w V)),
+          ProbComp.eval ((fun y : (α × ρ) × _ => (y.1.1, y.1.2, y.2)) <$>
+            ((ProbOracleComp.sample (ProbComp.uniform V.Salt) >>= fun salt =>
+                ProbOracleComp.query (spec := fun _ : TagMsg w V => V.Sg) (msg salt) >>= fun σ =>
+                  pure (f salt σ, r)).runState (sigGame P.sig).oracle).run s) =
+          (ProbComp.eval (ProbComp.uniform V.Salt)).bind fun salt =>
+            (ProbComp.eval (P.sig.sign s.1.2 (msg salt))).bind fun σ =>
+              PMF.pure (f salt σ, r, (s.1, msg salt :: s.2)) := by
+        intro α ρ msg f r s
+        simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample,
+          ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
+          StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind, map_bind, map_pure,
+          ProbComp.eval_bind, ProbComp.eval_pure]
+        simp only [StateT.run, sigGame, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind,
+          PMF.pure_bind]
+      cases q with
+      | issue ctx c req =>
+        refine Eq.trans ?_ (hsign (fun salt => tagMsg .full req salt true ctx c)
+          (fun salt σ => some (salt, σ)) (st.pp, st.keys.1, st.ledger.grant ctx c.val)
+          (st.keys, st.signed)).symm
+        simp only [OracleGame.oracleLaw, storedCredGame, storedCredOracle, ProbComp.eval_bind,
+          ProbComp.eval_pure, PMF.map_bind, PMF.pure_map]
+        rfl
+      | spend ctx chal s pres =>
+        change PMF.map (Prod.map id rep)
+            (ProbComp.eval (storedCredOracle w P (.spend ctx chal s pres) st)) =
+          ProbComp.eval ((fun y => (y.1.1, y.1.2, y.2)) <$>
+            (((storedCredRed w P).handler (.spend ctx chal s pres)
+              (st.pp, st.keys.1, st.ledger)).runState (sigGame P.sig).oracle).run
+              (st.keys, st.signed))
+        simp only [storedCredOracle, storedCredRed, voleAct]
+        by_cases hv : pres.2.1 < 2 ^ w ∧
+            P.nizk.verify st.pp.2 ⟨st.pp.1, st.keys.1, ctx, chal, pres.1, pres.2.1, pres.2.2.1⟩
+              pres.2.2.2 = true
+        · simp only [ite_eq_left hv]
+          by_cases hs : pres.2.1 = s ∧ (ctx, pres.1) ∉ st.ledger.seen
+          · simp only [ite_eq_left hs, ProbOracleComp.runState_pure, StateT.run_pure, map_pure,
+              ProbComp.eval_pure, PMF.pure_map]
+            rfl
+          · simp only [ite_eq_right hs, ProbOracleComp.runState_pure, StateT.run_pure, map_pure,
+              ProbComp.eval_pure, PMF.pure_map]
+            rfl
+        · simp only [hv, ↓reduceIte, ProbOracleComp.runState_pure, StateT.run_pure, map_pure,
+            ProbComp.eval_pure, PMF.pure_map]
+          rfl
+      | refund h r =>
+        change PMF.map (Prod.map id rep)
+            (ProbComp.eval (storedCredOracle w P (.refund h r) st)) =
+          ProbComp.eval ((fun y => (y.1.1, y.1.2, y.2)) <$>
+            (((storedCredRed w P).handler (.refund h r)
+              (st.pp, st.keys.1, st.ledger)).runState (sigGame P.sig).oracle).run
+              (st.keys, st.signed))
+        simp only [storedCredOracle, storedCredRed]
+        rcases st.ledger.pending[h]? with _ | _ | ⟨ctx, pres⟩
+        · simp only [ProbOracleComp.runState_pure, StateT.run_pure, map_pure, ProbComp.eval_pure,
+            PMF.pure_map]; rfl
+        · simp only [ProbOracleComp.runState_pure, StateT.run_pure, map_pure, ProbComp.eval_pure,
+            PMF.pure_map]; rfl
+        · dsimp only
+          split_ifs with hr
+          · refine Eq.trans ?_ (hsign (fun salt => tagMsg .full pres.2.2.1 salt false ctx ⟨r, hr⟩)
+              (fun salt σ => some (r, salt, σ)) (st.pp, st.keys.1, st.ledger.refund h ctx r)
+              (st.keys, st.signed)).symm
+            simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.pure_map]
+            rfl
+          · simp only [ProbOracleComp.runState_pure, StateT.run_pure, map_pure, ProbComp.eval_pure,
+              PMF.pure_map]; rfl
+  have hinv : ∀ z ∈ ((storedCredGame w P).law A').support,
+      ∀ τ ∈ z.2.signed, τ.2.2.1 = true → (τ.1, τ.2.1, τ.2.2.2.1, τ.2.2.2.2) ∈ z.2.issued := by
+    refine OracleGame.forall_mem_support_law (storedCredGame w P)
+      (fun st => ∀ τ ∈ st.signed, τ.2.2.1 = true →
+        (τ.1, τ.2.1, τ.2.2.2.1, τ.2.2.2.2) ∈ st.issued) ?_ ?_ A'
+    · intro ps hps
+      simp only [storedCredGame] at hps
+      supp_cases hps with ⟨_, -, _, -, rfl⟩
+      simp
+    · intro q st hst z hz
+      cases q with
+      | issue ctx c req =>
+        simp only [OracleGame.oracleLaw, storedCredGame, storedCredOracle] at hz
+        supp_cases hz with ⟨salt, -, σ, -, rfl⟩
+        intro τ hτ hi
+        rcases List.mem_cons.mp hτ with rfl | hτ
+        · simp [tagMsg, Binding.full]
+        · exact List.mem_cons_of_mem _ (hst τ hτ hi)
+      | spend ctx chal s pres =>
+        simp only [OracleGame.oracleLaw, storedCredGame, storedCredOracle] at hz
+        cases hv : (voleAct w .full P).verify st.pp st.keys ctx chal pres with
+        | none => rw [hv] at hz; supp_cases hz; exact hst
+        | some ns =>
+          rcases ns with ⟨nf, s'⟩
+          rw [hv] at hz
+          dsimp only at hz
+          split_ifs at hz <;> supp_cases hz <;> exact hst
+      | refund h r =>
+        simp only [OracleGame.oracleLaw, storedCredGame, storedCredOracle] at hz
+        cases hp : st.ledger.pending[h]? with
+        | none => rw [hp] at hz; supp_cases hz; exact hst
+        | some o =>
+          cases o with
+          | none => rw [hp] at hz; supp_cases hz; exact hst
+          | some cp =>
+            rcases cp with ⟨ctx, pres⟩
+            rw [hp] at hz
+            dsimp only at hz
+            split_ifs at hz
+            · supp_cases hz with ⟨salt, -, σ, -, rfl⟩
+              intro τ hτ hi
+              rcases List.mem_cons.mp hτ with rfl | hτ
+              · simp [tagMsg, Binding.full] at hi
+              · exact hst τ hτ hi
+            · supp_cases hz; exact hst
+  refine pr_le_of_eval_le ?_
+  change ProbComp.eval ((storedCredGame w P).run A') true ≤
+    ProbComp.eval ((sigGame P.sig).run ((storedCredRed w P).adv A')) true
+  rw [← Reduction.run_game, OracleGame.eval_run_true, OracleGame.eval_run_true, ← hlaw,
+    PMF.toOuterMeasure_map_apply]
+  refine PMF.toOuterMeasure_mono _ fun z hz => ?_
+  obtain ⟨⟨ctx, c, ist, salt, σ⟩, st⟩ := z
+  have hw := hz.1
+  simp only [Set.mem_ofPred_eq, storedCredGame, voleAct, Bool.and_eq_true,
+    decide_eq_true_eq] at hw
+  obtain ⟨hfin, hnot⟩ := hw
+  have hver : P.sig.verify st.keys.1 (tagMsg .full ist.com salt true ctx c) σ = true := by
+    by_contra hne
+    simp [hne] at hfin
+  simp only [Set.mem_preimage, Set.mem_ofPred_eq, Prod.map_apply, id_eq, Reduction.game,
+    storedCredRed, sigGame, rep, Bool.and_eq_true, decide_eq_true_eq]
+  refine ⟨hver, fun hmem => hnot ?_⟩
+  simpa [tagMsg, Binding.full] using hinv _ hz.2 _ hmem (by simp [tagMsg, Binding.full])
+
+end StoredCred
+
 end MoleSpec.Credential

@@ -437,6 +437,14 @@ private theorem pr_revActBad_le {β : Type} (cfg : Config K N M) (pnf : PublicNu
       simpa only [Credential.multiGame, hout z hz] using hf
   rwa [OracleGame.withFinish_finish] at himp
 
+/-- **Exact probability equality for the multi-Moderator revocation reduction** (the `Pr[...]`
+counterpart of `eval_revActBad_eq_multiHonest`, parallel to `pr_actBad_eq_multiCons`). -/
+theorem pr_revActBad_eq_multiHonest {β : Type} (cfg : Config K N M)
+    (pnf : PublicNullifier cfg.act) (zero : Bool) (m : Fin M) (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st => revActBad zero m st) A] =
+      Pr[Credential.multiHonestExperiment cfg.act M zero (cfg.revActMultiAdv pnf m A)] := by
+  rw [cfg.eval_revActBad_eq_multiHonest pnf zero m A]
+
 /-- Single-Moderator revocation transfer to `actHonestZeroForgeAdv` (no factor-`M` loss). -/
 theorem pr_revActBad_le_zeroForge {β : Type} (cfg : Config K N M) (pnf : PublicNullifier cfg.act)
     (m : Fin M) (A : RevAdversary K N M β) :
@@ -702,6 +710,14 @@ theorem pr_revAuthForged_eq_ufAdv {β : Type} (cfg : Config K N M) (pnf : Public
     Pr[cfg.revExp pnf (fun _ st => st.auth.forged) A] =
       cfg.auth.ufAdv (cfg.revAuthAdv pnf A) := by
   rw [AuthScheme.ufAdv, AuthScheme.ufExp, cfg.eval_revAuth_eq pnf (fun a => a.forged) A]
+
+/-- The probability of an authenticator tag collision in `revGame` equals `cfg.auth.collAdv` of
+`cfg.revAuthAdv pnf A`. -/
+theorem pr_revAuthCollided_eq_collAdv {β : Type} (cfg : Config K N M)
+    (pnf : PublicNullifier cfg.act) (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st => st.auth.collided) A] =
+      cfg.auth.collAdv (cfg.revAuthAdv pnf A) := by
+  rw [AuthScheme.collAdv, AuthScheme.collExp, cfg.eval_revAuth_eq pnf (fun a => a.collided) A]
 
 end RevReductions
 

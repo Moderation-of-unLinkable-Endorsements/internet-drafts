@@ -106,6 +106,15 @@ structure Fixes where
 /-- Every rule in force. -/
 def Fixes.all : Fixes := ⟨true, true, true, true⟩
 
+/-- The rules currently mandated by the Moderator Protocol (`{#spend-context}`, "Presentation",
+"Client Initiated"): `FIX_SPEND_NONCE` and `FIX_ORIGIN` are on, while `FIX_ZERO_DEFAULT` and
+`FIX_ONE_UPDATE` are not yet mandated. -/
+def Fixes.draft : Fixes := ⟨true, true, false, false⟩
+
+/-- No rule in force (the baseline prior to binding `spend_context` to a fresh nonce and Relying
+Party origin). -/
+def Fixes.none : Fixes := ⟨false, false, false, false⟩
+
 /-- Who shares keys with whom, and which rules are in force. `I` is the type of key indices, `M`
 of Moderators and `R` of Relying Parties. -/
 structure Deployment (I M R : Type) where

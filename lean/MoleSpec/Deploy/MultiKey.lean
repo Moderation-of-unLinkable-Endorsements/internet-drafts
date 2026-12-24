@@ -1284,6 +1284,60 @@ theorem sigAsym_ufAdv_le_sufCma (sig : Sig SK VK OctetString T) (keyGen : ProbCo
       (by simp only [iidPerIssuerKeyGen, ProbComp.eval_map, PMF.map_comp, Function.comp_def]; rfl)]
   exact sig.sufAdv_le_sufCma keyGen (2 * N) _
 
+/-- **`macAsciiTagged` with `N` i.i.d. keys reduces to single-key `vqForgeExperiment`
+(loss `N`).** -/
+theorem macAsciiTagged_ufAdv_le_vqForge (mac : Mac K OctetString T) (keyGen : ProbComp K) (N : ℕ)
+    (A : Adversary (Fin N) K Unit WireMsg T β) :
+    (macAsciiTagged mac (OracleComp.replicateFin N keyGen)).ufAdv A ≤
+      (N : ℝ) * Pr[vqForgeExperiment (((), ·) <$> keyGen) (Signer.ofSign mac.tag)
+        (fun () => mac.verify) (mac.toVqForger keyGen N (A.comap asciiTaggedEnc))] := by
+  rw [macAsciiTagged_ufAdv]
+  exact mac.sufAdv_le_vqForge keyGen N (A.comap asciiTaggedEnc)
+
+/-- **`sigAsciiTagged` with `N` i.i.d. key pairs reduces to single-key `sufCmaExperiment`
+(loss `N`).** -/
+theorem sigAsciiTagged_ufAdv_le_sufCma (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (SK × VK)) (N : ℕ)
+    (A : Adversary (Fin N) (SK × VK) (Fin N → VK) WireMsg T β) :
+    (sigAsciiTagged sig (OracleComp.replicateFin N keyGen)).ufAdv A ≤
+      (N : ℝ) * Pr[(sig.toScheme keyGen).sufCmaExperiment
+        (sig.toSufForger keyGen N (A.comap asciiTaggedEnc))] := by
+  rw [sigAsciiTagged_ufAdv]
+  exact sig.sufAdv_le_sufCma keyGen N (A.comap asciiTaggedEnc)
+
+/-- Single-key `sufCmaExperiment` reduction for `sigPerRole` over `Fin N`. -/
+def sigPerRoleSufForger (sig : Sig SK VK OctetString T) (keyGen : ProbComp (SK × VK)) (N : ℕ)
+    (A : Adversary (Fin N) (AuthRole → SK × VK) (Fin N → AuthRole → VK) WireMsg T β) :
+    Signature.Forger VK OctetString T :=
+  sig.toSufForger keyGen (3 * N)
+    (Sig.reindexAdversary (roleIndexEquiv N)
+      (Sig.uncurryRoleAdversary (A.comap fun x => (x.role, draftEnc x))))
+
+/-- `sigPerRoleSufForger` makes at most `3 * q` signing queries when `A` makes at most `q`
+queries. -/
+theorem isQueryBounded_sigPerRoleSufForger (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (SK × VK)) (N : ℕ)
+    {A : Adversary (Fin N) (AuthRole → SK × VK) (Fin N → AuthRole → VK) WireMsg T β}
+    {q : ℕ} (hA : ∀ pub, (A pub).IsQueryBounded q) (vk : VK) :
+    (sigPerRoleSufForger sig keyGen N A vk).IsQueryBounded (3 * q) :=
+  sig.isQueryBounded_toSufForger keyGen (3 * N)
+    (Sig.isQueryBounded_reindexAdversary (roleIndexEquiv N)
+      (Sig.isQueryBounded_uncurryRoleAdversary
+        (Adversary.isQueryBounded_comap _ hA))) vk
+
+/-- **`sigPerRole` with `3 * N` i.i.d. key pairs reduces to single-key `sufCmaExperiment`
+(loss `3 * N`).** -/
+theorem sigPerRole_ufAdv_le_sufCma (sig : Sig SK VK OctetString T) (keyGen : ProbComp (SK × VK))
+    (N : ℕ)
+    (A : Adversary (Fin N) (AuthRole → SK × VK) (Fin N → AuthRole → VK) WireMsg T β) :
+    (sigPerRole sig (iidPerRoleKeyGen N keyGen)).ufAdv A ≤
+      ((3 * N : ℕ) : ℝ) * Pr[(sig.toScheme keyGen).sufCmaExperiment
+        (sigPerRoleSufForger sig keyGen N A)] := by
+  rw [sigPerRole_ufAdv_eq_sufAdv,
+    Sig.sufAdv_reindex sig (roleIndexEquiv N) (kg₂ := OracleComp.replicateFin (3 * N) keyGen)
+      (by simp only [iidPerRoleKeyGen, ProbComp.eval_map, PMF.map_comp, Function.comp_def]; rfl)]
+  exact sig.sufAdv_le_sufCma keyGen (3 * N) _
+
 end Deployments
 
 end MoleSpec.Deploy

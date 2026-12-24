@@ -15,24 +15,31 @@ encodings as octet strings and single-key reductions.
   exact preservation of `ufAdv`, `eufAdv`, determinism, and query budgets under injective
   encodings (`ufAdv_comap`, `eufAdv_comap`, `Adversary.isQueryBounded_comap`), and probability-one
   role-separation and binding failures under collisions (`roleSepAdv_comap_eq_one`,
-  `bindAdv_comap_eq_one`, `isQueryBounded_transplant`).
+  `bindAdv_comap_eq_one`, `isQueryBounded_transplant`), as well as `collAdv_comap`,
+  `freshAdv_comap`, non-injective `pr_forgedUnder_comap` / `pr_collided_map_comap`, and
+  role-polymorphic `crossRoleAdv_comap_eq_one` / `rebindAdv_comap_eq_one`.
 * `MoleSpec.Deploy.Encoding`: the Moderator Protocol's untagged octet-string encoding with
   two-octet (`draftEnc`) and four-octet (`draftEnc4`) length prefixes, minimal and realistic
   `U32` collisions (`draftEnc_collision`, `draftEnc_realistic_collision`), the empty-context and
   four-octet-length `U16` collisions (`draftEnc_empty_ctx_collision`, `draftEnc4_u16_collision`),
   within-role and `U16` non-empty-context injectivity (`draftEnc_injective_of_role`,
   `draftEnc_injective_of_u16`), and the domain-separated encoding `taggedEnc`
-  (`taggedEnc_injective`).
+  (`taggedEnc_injective`), plus generic NUL-terminated `labeledEnc` and ASCII-labeled
+  `asciiTaggedEnc` (`asciiTaggedEnc_injective`).
 * `MoleSpec.Deploy.Instances`: MAC (including deterministic MACs such as HMAC via `Mac.ofDet` with
   `ofDet_eufAdv_eq_sufAdv`, tagged, draft, and per-role-keyed deployments), digital signature
   (shared-key-per-index `sigTagged`, distinct-RP/Moderator-key `sigAsym`, EUF-CMA-preserving
   padding `Sig.pad_eufAdv`, and malleability `sig_malleable_ufAdv`, `sigTagged_malleable_ufAdv`),
   and out-of-band lookup (per-role table `lookup_ufAdv = 0`, and shared `draftEnc` table
-  `lookupBytes_roleSepAdv = 1` with `lookupBytes_ufRoleAdv = 0` and `lookupBytes_bindAdv = 0`).
+  `lookupBytes_roleSepAdv = 1` with `lookupBytes_ufRoleAdv = 0` and `lookupBytes_bindAdv = 0`),
+  together with `macAsciiTagged`, `sigAsciiTagged`, `sigPerRole`, general signature mauling
+  (`maulWith`, `sig_maul_ufAdv`), `lookup_collAdv`, and parameterized randomized `lookupGen` /
+  `lookupGenBytes`.
 * `MoleSpec.Deploy.MultiKey`: `Fin N` i.i.d. slot-guessing reductions (with adaptive corruption)
   to the Turing-machine-free single-key `cslib-frontier` experiments `vqForgeExperiment` (loss `N`
   for `macTagged`, `3 * N` for `macPerRole`, `N * Q_v` to `forgeExperiment`) and
-  `Signature.Scheme.sufCmaExperiment` (loss `N` for `sigTagged`, `2 * N` for `sigAsym`).
+  `Signature.Scheme.sufCmaExperiment` (loss `N` for `sigTagged`, `2 * N` for `sigAsym`, `N` for
+  `sigAsciiTagged`, and `3 * N` for `sigPerRole`; plus `N` for `macAsciiTagged`).
 
 ## Headline results
 
@@ -104,6 +111,50 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Deploy.macPerRole_ufAdv_le_vqForge,
 `MoleSpec.Deploy.sigTagged_ufAdv_le_sufCma,
 `MoleSpec.Deploy.isQueryBounded_sigAsymSufForger,
-`MoleSpec.Deploy.sigAsym_ufAdv_le_sufCma
+`MoleSpec.Deploy.sigAsym_ufAdv_le_sufCma,
+-- MoleSpec.Deploy: collisions, ASCII labels, per-role signatures, general mauling, lookupGen
+`MoleSpec.AuthScheme.collAdv_comap,
+`MoleSpec.AuthScheme.freshAdv_comap,
+`MoleSpec.AuthScheme.pr_forgedUnder_comap,
+`MoleSpec.AuthScheme.pr_collided_map_comap,
+`MoleSpec.AuthScheme.crossRoleAdv_comap_eq_one,
+`MoleSpec.AuthScheme.rebindAdv_comap_eq_one,
+`MoleSpec.Deploy.labeledEnc_injective,
+`MoleSpec.Deploy.asciiRoleLabel_injective,
+`MoleSpec.Deploy.asciiTaggedEnc_injective,
+`MoleSpec.Deploy.crossRoleAdv_comap_draftEnc,
+`MoleSpec.Deploy.crossRoleAdv_comap_draftEnc_realistic,
+`MoleSpec.Deploy.macTagged_collAdv,
+`MoleSpec.Deploy.macAsciiTagged_ufAdv,
+`MoleSpec.Deploy.macAsciiTagged_collAdv,
+`MoleSpec.Deploy.macDraft_crossRoleAdv,
+`MoleSpec.Deploy.macDraft_crossRoleAdv_realistic,
+`MoleSpec.Deploy.sigTagged_collAdv,
+`MoleSpec.Deploy.sigAsciiTagged_ufAdv,
+`MoleSpec.Deploy.sigAsciiTagged_eufAdv,
+`MoleSpec.Deploy.isQueryBounded_maulWith,
+`MoleSpec.Deploy.sig_maul_ufAdv,
+`MoleSpec.Deploy.sig_maul_freshAdv,
+`MoleSpec.Deploy.sigTagged_maul_ufAdv,
+`MoleSpec.Deploy.sigAsciiTagged_maul_ufAdv,
+`MoleSpec.Deploy.Sig.isQueryBounded_uncurryRoleAdversary,
+`MoleSpec.Deploy.Sig.perRoleAuth_ufAdv,
+`MoleSpec.Deploy.sigPerRole_complete,
+`MoleSpec.Deploy.sigPerRole_ufAdv,
+`MoleSpec.Deploy.sigPerRole_ufAdv_eq_sufAdv,
+`MoleSpec.Deploy.lookup_collAdv,
+`MoleSpec.Deploy.lookupBytes_roleSepAdv_realistic,
+`MoleSpec.Deploy.lookupBytes_crossRoleAdv,
+`MoleSpec.Deploy.lookupGen_complete,
+`MoleSpec.Deploy.lookupGen_ufAdv,
+`MoleSpec.Deploy.lookupGen_collAdv,
+`MoleSpec.Deploy.lookupGenBytes_roleSepAdv,
+`MoleSpec.Deploy.lookupGenBytes_roleSepAdv_realistic,
+`MoleSpec.Deploy.lookupGenBytes_crossRoleAdv,
+`MoleSpec.Deploy.lookupGenBytes_crossRoleAdv_realistic,
+`MoleSpec.Deploy.macAsciiTagged_ufAdv_le_vqForge,
+`MoleSpec.Deploy.sigAsciiTagged_ufAdv_le_sufCma,
+`MoleSpec.Deploy.isQueryBounded_sigPerRoleSufForger,
+`MoleSpec.Deploy.sigPerRole_ufAdv_le_sufCma
 ```
 -/

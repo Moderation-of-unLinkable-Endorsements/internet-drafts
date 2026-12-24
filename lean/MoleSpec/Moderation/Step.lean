@@ -333,6 +333,16 @@ theorem pr_exp_le_eufAdv {D : Deployment I M R} {auth : AuthScheme I K P (Msg M 
     Pr[exp D auth bad A] ≤ auth.eufAdv (D.reduction A) :=
   Auth.pr_exp_mono h
 
+/-- An outcome that, on every reachable final state, implies that two `issue` queries on distinct
+`(key, value)` pairs returned the same tag is at most as likely as a tag collision by the
+reduction. -/
+theorem pr_exp_le_collAdv {D : Deployment I M R} {auth : AuthScheme I K P (Msg M R Nf T) T}
+    {bad : State M R Nf T → AState I K M R Nf T → Bool} {A : Adversary K P M R Nf T β}
+    (h : ∀ z ∈ (Auth.law auth (D.reduction A)).support,
+      bad z.1.2 z.2 = true → z.2.collided = true) :
+    Pr[exp D auth bad A] ≤ auth.collAdv (D.reduction A) :=
+  Auth.pr_exp_mono h
+
 /-- An outcome that no reachable final state produces has probability zero. -/
 theorem pr_exp_eq_zero {D : Deployment I M R} {auth : AuthScheme I K P (Msg M R Nf T) T}
     {bad : State M R Nf T → AState I K M R Nf T → Bool} {A : Adversary K P M R Nf T β}

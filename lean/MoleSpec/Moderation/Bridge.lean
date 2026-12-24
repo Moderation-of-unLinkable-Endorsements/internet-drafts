@@ -28,7 +28,10 @@ omits plaintext `params`; the Relying Party recovers `params` from its stored ch
 and `tag` into `WireMsg.refund`'s `receipt` field) so that `toWire` is unconditionally injective.
 Deployments that omit plaintext `params` from `spend_context` rely on the Relying Party's
 challenge-table lookup (`State.Issued`) and `HMAC` binding of `ctx` to `params`, rather than on
-`WireCodec.toWire` alone.
+`WireCodec.toWire` alone. `WireCodec.toOpaqueWire` models that exact omission directly (receipts
+cover only `(ctx, nf)`, refunds cover `(amount, ctx, nf, tag)`) and `WireCodec.opaque_ufAdv_le`
+proves that under `FIX_SPEND_NONCE` its strong unforgeability reduces to
+`base.ufAdv + base.collAdv`.
 
 ## Main definitions
 
@@ -659,7 +662,597 @@ theorem S10_sigAsym_le_sufCma {N : ℕ} (D : Deployment (Fin N) M R)
 
 end SingleKey
 
+/-! ### Additional `Deploy` instantiations (`asciiTagged`, `sigPerRole`, `lookupGen`) -/
+
+section ExtraInstantiations
+
+variable {I K SK VK M R Nf T β : Type} (c : WireCodec M R Nf T)
+
+/-- `Deploy.macAsciiTagged` (ASCII-labeled `draftEnc`) pulled back to `Msg` via `c.toWire`. -/
+def macAsciiTaggedAuth (mac : Mac K OctetString T) (keyGen : ProbComp (I → K)) :
+    AuthScheme I K Unit (Msg M R Nf T) T :=
+  (macAsciiTagged mac keyGen).comap c.toWire
+
+/-- `Deploy.sigAsciiTagged` (ASCII-labeled `draftEnc`) pulled back to `Msg` via `c.toWire`. -/
+def sigAsciiTaggedAuth (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK)) :
+    AuthScheme I (SK × VK) (I → VK) (Msg M R Nf T) T :=
+  (sigAsciiTagged sig keyGen).comap c.toWire
+
+/-- `Deploy.sigPerRole` (one key pair per `AuthRole` over untagged `draftEnc`) pulled back to `Msg`
+via `c.toWire`. -/
+def sigPerRoleAuth (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → AuthRole → SK × VK)) :
+    AuthScheme I (AuthRole → SK × VK) (I → AuthRole → VK) (Msg M R Nf T) T :=
+  (sigPerRole sig keyGen).comap c.toWire
+
+/-- `Deploy.lookupGen` (arbitrary, possibly randomized handle generator over `WireMsg`) pulled back
+to `Msg` via `c.toWire`. -/
+def lookupGenAuth [DecidableEq I] [DecidableEq T] (gen : List T → ProbComp T) :
+    AuthScheme I Unit Unit (Msg M R Nf T) T :=
+  (lookupGen I WireMsg gen).comap c.toWire
+
+variable [DecidableEq I] [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T]
+
+/-- Strong unforgeability of `macAsciiTaggedAuth` equals `Mac.sufAdv` on ASCII-labeled queries. -/
+theorem macAsciiTaggedAuth_ufAdv (mac : Mac K OctetString T) (keyGen : ProbComp (I → K))
+    (B : Auth.Adversary I K Unit (Msg M R Nf T) T β) :
+    (c.macAsciiTaggedAuth mac keyGen).ufAdv B =
+      mac.sufAdv keyGen ((B.comap c.toWire).comap asciiTaggedEnc) := by
+  rw [macAsciiTaggedAuth, AuthScheme.ufAdv_comap _ c.toWire_injective, macAsciiTagged_ufAdv]
+
+/-- Strong unforgeability of `sigAsciiTaggedAuth` equals `Sig.sufAdv` on ASCII-labeled queries. -/
+theorem sigAsciiTaggedAuth_ufAdv (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK))
+    (B : Auth.Adversary I (SK × VK) (I → VK) (Msg M R Nf T) T β) :
+    (c.sigAsciiTaggedAuth sig keyGen).ufAdv B =
+      sig.sufAdv keyGen ((B.comap c.toWire).comap asciiTaggedEnc) := by
+  rw [sigAsciiTaggedAuth, AuthScheme.ufAdv_comap _ c.toWire_injective, sigAsciiTagged_ufAdv]
+
+/-- Strong unforgeability of `sigPerRoleAuth` equals `Sig.sufAdv` over `I × AuthRole`. -/
+theorem sigPerRoleAuth_ufAdv (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthRole → SK × VK))
+    (B : Auth.Adversary I (AuthRole → SK × VK) (I → AuthRole → VK) (Msg M R Nf T) T β) :
+    (c.sigPerRoleAuth sig keyGen).ufAdv B =
+      sig.sufAdv (Function.uncurry <$> keyGen)
+        (Sig.uncurryRoleAdversary
+          ((B.comap c.toWire).comap fun x => (x.role, draftEnc x))) := by
+  rw [sigPerRoleAuth, AuthScheme.ufAdv_comap _ c.toWire_injective, sigPerRole_ufAdv_eq_sufAdv]
+
+/-- Tag-exact `S7` over `sigPerRoleAuth`. -/
+theorem S7_sigPerRole_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthRole → SK × VK))
+    (A : Adversary (AuthRole → SK × VK) (I → AuthRole → VK) M R Nf T β) :
+    Pr[S7_game D (c.sigPerRoleAuth sig keyGen) A] ≤
+      sig.sufAdv (Function.uncurry <$> keyGen)
+        (Sig.uncurryRoleAdversary
+          (((D.reduction A).comap c.toWire).comap fun x => (x.role, draftEnc x))) :=
+  (S7_game_le D _ A).trans_eq (c.sigPerRoleAuth_ufAdv sig keyGen _)
+
+/-- `S9` over `sigPerRoleAuth`. -/
+theorem S9_sigPerRole_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthRole → SK × VK))
+    (A : Adversary (AuthRole → SK × VK) (I → AuthRole → VK) M R Nf T β)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S9_game D (c.sigPerRoleAuth sig keyGen) A] ≤
+      sig.sufAdv (Function.uncurry <$> keyGen)
+        (Sig.uncurryRoleAdversary
+          (((D.reduction A).comap c.toWire).comap fun x => (x.role, draftEnc x))) :=
+  (S9_game_le D _ A hfix).trans_eq (c.sigPerRoleAuth_ufAdv sig keyGen _)
+
+/-- `S10` over `sigPerRoleAuth` (under `FIX_ZERO_DEFAULT` and `FIX_ONE_UPDATE`). -/
+theorem S10_sigPerRole_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthRole → SK × VK))
+    (A : Adversary (AuthRole → SK × VK) (I → AuthRole → VK) M R Nf T β)
+    (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D (c.sigPerRoleAuth sig keyGen) A] ≤
+      sig.sufAdv (Function.uncurry <$> keyGen)
+        (Sig.uncurryRoleAdversary
+          (((D.reduction A).comap c.toWire).comap fun x => (x.role, draftEnc x))) :=
+  (S10_game_le D _ A hz ho).trans_eq (c.sigPerRoleAuth_ufAdv sig keyGen _)
+
+/-- `S10b` over `sigPerRoleAuth`. -/
+theorem S10b_sigPerRole_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthRole → SK × VK))
+    (A : Adversary (AuthRole → SK × VK) (I → AuthRole → VK) M R Nf T β) :
+    Pr[S10b_game D (c.sigPerRoleAuth sig keyGen) A] ≤
+      sig.sufAdv (Function.uncurry <$> keyGen)
+        (Sig.uncurryRoleAdversary
+          (((D.reduction A).comap c.toWire).comap fun x => (x.role, draftEnc x))) :=
+  (S10b_game_le D _ A).trans_eq (c.sigPerRoleAuth_ufAdv sig keyGen _)
+
+/-- `lookupGenAuth` has zero strong unforgeability advantage for every handle generator `gen`. -/
+theorem lookupGenAuth_ufAdv (gen : List T → ProbComp T)
+    (B : Auth.Adversary I Unit Unit (Msg M R Nf T) T β) :
+    (c.lookupGenAuth (I := I) gen).ufAdv B = 0 := by
+  rw [lookupGenAuth, AuthScheme.ufAdv_comap _ c.toWire_injective, lookupGen_ufAdv]
+
+/-- `lookupGenAuth` has zero tag-collision advantage whenever `gen` avoids previously issued
+handles. -/
+theorem lookupGenAuth_collAdv (gen : List T → ProbComp T)
+    (hgen : ∀ used, ∀ u ∈ (ProbComp.eval (gen used)).support, u ∉ used)
+    (B : Auth.Adversary I Unit Unit (Msg M R Nf T) T β) :
+    (c.lookupGenAuth (I := I) gen).collAdv B = 0 := by
+  rw [lookupGenAuth, AuthScheme.collAdv_comap _ c.toWire_injective, lookupGen_collAdv gen hgen]
+
+/-- Tag-exact `S7` holds with probability zero over `lookupGenAuth`. -/
+theorem S7_lookupGen_eq_zero (D : Deployment I M R) (gen : List T → ProbComp T)
+    (A : Adversary Unit Unit M R Nf T β) :
+    Pr[S7_game D (c.lookupGenAuth gen) A] = 0 :=
+  le_antisymm ((S7_game_le D _ A).trans_eq (c.lookupGenAuth_ufAdv gen _)) ENNReal.toReal_nonneg
+
+/-- `S10` holds with probability zero over `lookupGenAuth` under `FIX_ZERO_DEFAULT` and
+`FIX_ONE_UPDATE`. -/
+theorem S10_lookupGen_eq_zero (D : Deployment I M R) (gen : List T → ProbComp T)
+    (A : Adversary Unit Unit M R Nf T β)
+    (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D (c.lookupGenAuth gen) A] = 0 :=
+  le_antisymm ((S10_game_le D _ A hz ho).trans_eq (c.lookupGenAuth_ufAdv gen _))
+    ENNReal.toReal_nonneg
+
+/-- Global `(ctx, nf)`-keyed `S8` holds with probability zero over `lookupGenAuth` whenever `gen`
+avoids previously issued handles. -/
+theorem S8_global_ctx_lookupGen_eq_zero (D : Deployment I M R) (gen : List T → ProbComp T)
+    (hgen : ∀ used, ∀ u ∈ (ProbComp.eval (gen used)).support, u ∉ used)
+    (A : Adversary Unit Unit M R Nf T β) (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S8_global_ctx_game D (c.lookupGenAuth gen) A] = 0 :=
+  le_antisymm ((S8_global_ctx_game_le D _ A hn hfix).trans_eq (c.lookupGenAuth_collAdv gen hgen _))
+    ENNReal.toReal_nonneg
+
+end ExtraInstantiations
+
+section ExtraSingleKey
+
+variable {K SK VK M R Nf T β : Type} [DecidableEq M] [DecidableEq R] [DecidableEq Nf]
+  [DecidableEq T] [Inhabited T] (c : WireCodec M R Nf T)
+
+/-- `macAsciiTaggedAuth` with `N` i.i.d. keys reduces to single-key `vqForgeExperiment`
+(loss `N`). -/
+theorem ufAdv_macAsciiTaggedAuth_le_vqForge (mac : Mac K OctetString T) (keyGen : ProbComp K)
+    (N : ℕ) (B : Auth.Adversary (Fin N) K Unit (Msg M R Nf T) T β) :
+    (c.macAsciiTaggedAuth mac (OracleComp.replicateFin N keyGen)).ufAdv B ≤
+      (N : ℝ) * Pr[vqForgeExperiment (((), ·) <$> keyGen) (Signer.ofSign mac.tag)
+        (fun () => mac.verify)
+        (mac.toVqForger keyGen N ((B.comap c.toWire).comap asciiTaggedEnc))] := by
+  rw [macAsciiTaggedAuth, AuthScheme.ufAdv_comap _ c.toWire_injective]
+  exact macAsciiTagged_ufAdv_le_vqForge mac keyGen N (B.comap c.toWire)
+
+/-- `sigAsciiTaggedAuth` with `N` i.i.d. key pairs reduces to single-key `sufCmaExperiment`
+(loss `N`). -/
+theorem ufAdv_sigAsciiTaggedAuth_le_sufCma (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (SK × VK)) (N : ℕ)
+    (B : Auth.Adversary (Fin N) (SK × VK) (Fin N → VK) (Msg M R Nf T) T β) :
+    (c.sigAsciiTaggedAuth sig (OracleComp.replicateFin N keyGen)).ufAdv B ≤
+      (N : ℝ) * Pr[(sig.toScheme keyGen).sufCmaExperiment
+        (sig.toSufForger keyGen N ((B.comap c.toWire).comap asciiTaggedEnc))] := by
+  rw [sigAsciiTaggedAuth, AuthScheme.ufAdv_comap _ c.toWire_injective]
+  exact sigAsciiTagged_ufAdv_le_sufCma sig keyGen N (B.comap c.toWire)
+
+/-- `sigPerRoleAuth` with `3 * N` i.i.d. key pairs reduces to single-key `sufCmaExperiment`
+(loss `3 * N`). -/
+theorem ufAdv_sigPerRoleAuth_le_sufCma (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (SK × VK)) (N : ℕ)
+    (B : Auth.Adversary (Fin N) (AuthRole → SK × VK) (Fin N → AuthRole → VK)
+      (Msg M R Nf T) T β) :
+    (c.sigPerRoleAuth sig (iidPerRoleKeyGen N keyGen)).ufAdv B ≤
+      ((3 * N : ℕ) : ℝ) * Pr[(sig.toScheme keyGen).sufCmaExperiment
+        (sigPerRoleSufForger sig keyGen N (B.comap c.toWire))] := by
+  rw [sigPerRoleAuth, AuthScheme.ufAdv_comap _ c.toWire_injective]
+  exact sigPerRole_ufAdv_le_sufCma sig keyGen N (B.comap c.toWire)
+
+/-- Query bound (`3 * (2 * n)`) for the single-key `sigPerRoleAuth` reduction of a protocol
+adversary. -/
+theorem isQueryBounded_sigPerRoleSufForger (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (SK × VK)) {N : ℕ} (D : Deployment (Fin N) M R)
+    {A : Adversary (AuthRole → SK × VK) (Fin N → AuthRole → VK) M R Nf T β} {n : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded n) (vk : VK) :
+    (sigPerRoleSufForger sig keyGen N ((D.reduction A).comap c.toWire)
+      vk).IsQueryBounded (3 * (2 * n)) :=
+  Deploy.isQueryBounded_sigPerRoleSufForger sig keyGen N (c.isQueryBounded_wireReduction D hA) vk
+
+end ExtraSingleKey
+
+/-! ### Opaque-receipt bridge (omitting plaintext `SpendParams` from receipts and refunds) -/
+
+section Opaque
+
+variable {M R Nf T : Type} (c : WireCodec M R Nf T)
+
+/-- Pack a `Receipt` without its plaintext `SpendParams`, keeping only `(ctx, nf, tag)` (at most
+`36006` octets). -/
+def encOpaqueReceipt (x : Receipt M R Nf T) : Field :=
+  ⟨lp (c.encTag x.spent.ctx) ++ (lp (c.encNf x.spent.nf) ++ lp (c.encTag x.tag)), by
+    have hctx := c.encTag_len x.spent.ctx
+    have hnf := c.encNf_len x.spent.nf
+    have ht := c.encTag_len x.tag
+    simp only [List.length_append, length_lp]
+    omega⟩
+
+/-- `encOpaqueReceipt` uniquely determines `ctx`, `nf`, and `tag` (everything except `params`). -/
+theorem encOpaqueReceipt_inj {x x' : Receipt M R Nf T}
+    (h : c.encOpaqueReceipt x = c.encOpaqueReceipt x') :
+    x.spent.ctx = x'.spent.ctx ∧ x.spent.nf = x'.spent.nf ∧ x.tag = x'.tag := by
+  have hv := congrArg Subtype.val h
+  dsimp only [encOpaqueReceipt] at hv
+  obtain ⟨hctx, h₁⟩ := lp_append_inj hv
+  obtain ⟨hnf, h₂⟩ := lp_append_inj h₁
+  exact ⟨c.encTag_injective hctx, c.encNf_injective hnf, c.encTag_injective (lp_inj h₂)⟩
+
+/-- **Opaque-receipt wire encoding** matching `{#receipts}` and `{#refund-context}`: `.spend`
+encodes the full `SpendParams`, whereas `.receipt` authenticates only `(ctx, nf)` and `.refund`
+authenticates only `(amount, ctx, nf, tag)`, omitting plaintext `SpendParams` (and even the
+plaintext `nonce`). Unlike `toWire`, `toOpaqueWire` is *not* injective when `SpendParams` has two
+elements; `opaque_ufAdv_le` recovers full `Msg` unforgeability under `FIX_SPEND_NONCE` up to an
+extra `base.collAdv` term. -/
+def toOpaqueWire : Msg M R Nf T → WireMsg
+  | .spend p => .spend (u16ToU32 p.spend) (u16ToU32 p.maxTopUp)
+      (c.encMod p.moderator) (c.encOptOrigin p.origin) (encodeOptNonce p.nonce)
+  | .receipt x => .receipt (c.encTag x.ctx) (c.encNf x.nf)
+  | .refund amount x => .refund (u16ToU32 amount) (c.encOpaqueReceipt x)
+
+/-- `toOpaqueWire` preserves the authenticator role of every message. -/
+@[simp] theorem toOpaqueWire_role (v : Msg M R Nf T) : (c.toOpaqueWire v).role = v.role := by
+  cases v <;> rfl
+
+/-- `toOpaqueWire` is injective on `.spend` messages. -/
+theorem toOpaqueWire_spend_inj {p p' : SpendParams M R}
+    (h : c.toOpaqueWire (.spend p) = c.toOpaqueWire (.spend p')) : p = p' :=
+  Msg.spend.inj (c.toWire_injective h)
+
+/-- Composing `D.reduction A` with `c.toOpaqueWire` preserves the `2 * n` query bound. -/
+theorem isQueryBounded_opaqueReduction {I K P β : Type}
+    [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T]
+    (D : Deployment I M R) {A : Adversary K P M R Nf T β} {n : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded n) (pub : P) :
+    ((D.reduction A).comap c.toOpaqueWire pub).IsQueryBounded (2 * n) :=
+  Auth.Adversary.isQueryBounded_comap c.toOpaqueWire (D.isQueryBounded_reduction hA) pub
+
+private theorem collided_map_verified {I K V W T : Type}
+    [DecidableEq I] [DecidableEq V] [DecidableEq W] [DecidableEq T]
+    (enc : V → W) (a : Auth.State I K V T) (x : Issued I V T) (ok : Bool) :
+    ((a.verified x ok).map enc).collided = (a.map enc).collided := by
+  simp [Auth.State.collided, Auth.State.map]
+
+private theorem collided_map_of_issued {I K V W T : Type}
+    [DecidableEq I] [DecidableEq W] [DecidableEq T]
+    {enc : V → W} {a : Auth.State I K V T} {x : Issued I V T}
+    (h : ((a.issued x).map enc).collided = false) : (a.map enc).collided = false := by
+  rw [Auth.State.map_issued] at h
+  exact Auth.State.collided_of_collided_issued_eq_false h
+
+private theorem forged_verified_eq_false_of_mem {I K V T : Type}
+    [DecidableEq I] [DecidableEq V] [DecidableEq T]
+    {a : Auth.State I K V T} {x : Issued I V T} (hf : a.forged = false)
+    (hm : x.key ∉ a.corrupted → x ∈ a.log) : (a.verified x true).forged = false := by
+  rw [Auth.State.verified_of_not_fresh (fun hfr => hfr.2 (hm hfr.1)) true]
+  exact hf
+
+private theorem params_eq_of_logged_challenges {I K : Type} [DecidableEq I] [DecidableEq T]
+    {D : Deployment I M R} {s : State M R Nf T} {a : AState I K M R Nf T}
+    (hcl : ChallengeLogged D s a) (hcol : (a.map c.toOpaqueWire).collided = false)
+    {ch₁ ch₂ : Challenge M R T} (h₁ : ch₁ ∈ s.challenges) (h₂ : ch₂ ∈ s.challenges)
+    (hctx : ch₁.ctx = ch₂.ctx) : ch₁.params = ch₂.params := by
+  have hm₁ : (⟨D.keyOf ch₁.rp, .spend ch₁.params, ch₁.ctx⟩ :
+      Issued I (Msg M R Nf T) T).map c.toOpaqueWire ∈ (a.map c.toOpaqueWire).log :=
+    List.mem_map_of_mem (hcl ch₁ h₁)
+  have hm₂ : (⟨D.keyOf ch₂.rp, .spend ch₂.params, ch₂.ctx⟩ :
+      Issued I (Msg M R Nf T) T).map c.toOpaqueWire ∈ (a.map c.toOpaqueWire).log :=
+    List.mem_map_of_mem (hcl ch₂ h₂)
+  have hval :=
+    (Auth.State.eq_of_collided_eq_false hcol hm₁ hm₂ (by simpa [Issued.map] using hctx)).2
+  exact c.toOpaqueWire_spend_inj hval
+
+variable {I K P β : Type} [DecidableEq I] [DecidableEq M] [DecidableEq R] [DecidableEq Nf]
+  [DecidableEq T]
+
+/-- **Opaque-receipt unforgeability reduction.** Under `FIX_SPEND_NONCE`, running `Moderation` over
+`base.comap c.toOpaqueWire` (where receipts and refunds omit plaintext `SpendParams`) yields a
+strong forgery on the full `Msg` only if `base` suffers either a strong forgery or a tag collision
+on the encoded issuance log: every accepted receipt or refund carries a `ctx` traced on both sides
+to a logged `.spend` challenge, so collision freedom of `base` forces the omitted `SpendParams` to
+match. -/
+theorem opaque_ufAdv_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
+    (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true) :
+    (base.comap c.toOpaqueWire).ufAdv (D.reduction A) ≤
+      base.ufAdv ((D.reduction A).comap c.toOpaqueWire) +
+        base.collAdv ((D.reduction A).comap c.toOpaqueWire) := by
+  have hinv_all : ∀ z ∈ (Auth.law (base.comap c.toOpaqueWire) (D.reduction A)).support,
+      Inv D z.1.2 z.2 ∧ ChallengeLogged D z.1.2 z.2 ∧
+        (z.2.forgedUnder c.toOpaqueWire = false →
+          (z.2.map c.toOpaqueWire).collided = false → z.2.forged = false) := by
+    refine law_invariant (fun s a => Inv D s a ∧ ChallengeLogged D s a ∧
+        (a.forgedUnder c.toOpaqueWire = false →
+          (a.map c.toOpaqueWire).collided = false → a.forged = false))
+      (fun keys => ⟨Inv.init D keys, ChallengeLogged.init D keys, fun _ _ => rfl⟩)
+      (fun q s a ⟨hinv, hcl, hok⟩ resp s' a' hstep => ?_) A
+    refine ⟨hinv.step hstep, hcl.step hstep, ?_⟩
+    cases q with
+    | challenge =>
+      obtain ⟨_, -, -, rfl, rfl⟩ := step_challenge hstep
+      intro hfu hcol
+      exact hok hfu (collided_map_of_issued hcol)
+    | present o p ctx nf imm =>
+      rcases step_present hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, -, rt, -, -, rfl, rfl⟩
+      · exact hok
+      · intro hfu' hcol'
+        rw [Auth.State.forgedUnder_issued] at hfu'
+        have hcol : (a.map c.toOpaqueWire).collided = false := by
+          have h₁ := collided_map_of_issued hcol'
+          rwa [collided_map_verified] at h₁
+        obtain ⟨hfu, hmem⟩ := Auth.State.of_forgedUnder_verified_eq_false hfu'
+        have hf := hok hfu hcol
+        rw [Auth.State.forged_issued]
+        refine forged_verified_eq_false_of_mem hf fun hk => ?_
+        obtain ⟨⟨yk, yv, yt⟩, hy, hyk, hyv, hyt⟩ := hmem hk
+        dsimp only at hyk hyv hyt
+        cases yv with
+        | spend p' =>
+          have hp : p' = p := c.toOpaqueWire_spend_inj hyv
+          subst hyk; subst hp; subst hyt; exact hy
+        | receipt _ => cases hyv
+        | refund _ _ => cases hyv
+    | deliver r x =>
+      rcases step_deliver hstep with ⟨-, rfl, rfl, -⟩ | ⟨hc, -, -, rfl, rfl⟩
+      · exact hok
+      · intro hfu' hcol'
+        rw [collided_map_verified] at hcol'
+        obtain ⟨hfu, hmem⟩ := Auth.State.of_forgedUnder_verified_eq_false hfu'
+        have hf := hok hfu hcol'
+        refine forged_verified_eq_false_of_mem hf fun hk => ?_
+        obtain ⟨⟨yk, yv, yt⟩, hy, hyk, hyv, hyt⟩ := hmem hk
+        dsimp only at hyk hyv hyt
+        cases yv with
+        | spend _ => cases hyv
+        | receipt sp' =>
+          simp only [toOpaqueWire, WireMsg.receipt.injEq] at hyv
+          have hctx : sp'.ctx = x.spent.ctx := c.encTag_injective hyv.1
+          have hnf : sp'.nf = x.spent.nf := c.encNf_injective hyv.2
+          obtain ⟨pr, hpr, hprk, hprr⟩ :=
+            hinv.log_receipt ⟨yk, .receipt sp', yt⟩ hy (by simpa [hyk] using hk) sp' rfl
+          dsimp only at hprk hprr
+          obtain ⟨ch', hch', -, hch'p, hch'ctx⟩ :=
+            hinv.presented_auth hf pr hpr (by rw [hprk, hyk]; exact hk)
+          obtain ⟨ch, hch, -, hchp, hchctx⟩ := (hc.2 hn).1
+          have hpeq : ch'.params = ch.params :=
+            c.params_eq_of_logged_challenges hcl hcol' hch' hch
+              (by rw [hch'ctx, hprr, hchctx, hctx])
+          have hspp : sp'.params = x.spent.params := by
+            rw [hprr] at hch'p
+            exact hch'p.symm.trans (hpeq.trans hchp)
+          have hsp : sp' = x.spent := by
+            cases sp'; cases hx : x.spent
+            simp only [hx] at hspp hctx hnf
+            simp [hspp, hctx, hnf]
+          subst hyk; subst hsp; subst hyt; exact hy
+        | refund _ _ => cases hyv
+    | authorize =>
+      rcases step_authorize hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, _, -, -, rfl, rfl⟩
+      · exact hok
+      · intro hfu hcol
+        exact hok hfu (collided_map_of_issued hcol)
+    | finalize x refund =>
+      rcases step_finalize hstep with ⟨-, rfl, rfl, -⟩ | ⟨_, -, -, -, rfl⟩ |
+        ⟨pr, amt, t, hpr, -, -, -, -, rfl⟩
+      · exact hok
+      · exact hok
+      · intro hfu' hcol'
+        rw [collided_map_verified] at hcol'
+        obtain ⟨hfu, hmem⟩ := Auth.State.of_forgedUnder_verified_eq_false hfu'
+        have hf := hok hfu hcol'
+        obtain ⟨hprmem, hprrec⟩ := State.of_presentationOf_eq_some hpr
+        refine forged_verified_eq_false_of_mem hf fun hk => ?_
+        obtain ⟨⟨yk, yv, yt⟩, hy, hyk, hyv, hyt⟩ := hmem hk
+        dsimp only at hyk hyv hyt
+        cases yv with
+        | spend _ => cases hyv
+        | receipt _ => cases hyv
+        | refund amt' x' =>
+          simp only [toOpaqueWire, WireMsg.refund.injEq] at hyv
+          have hamt : amt' = amt := u16ToU32_injective hyv.1
+          obtain ⟨hctx, hnf, htag⟩ := c.encOpaqueReceipt_inj hyv.2
+          obtain ⟨g, hg, -, hgr, -, -⟩ :=
+            hinv.log_refund ⟨yk, .refund amt' x', yt⟩ hy (by simpa [hyk] using hk) amt' x' rfl
+          obtain ⟨ch', hch', -, hch'p, hch'ctx⟩ :=
+            hinv.session_issued hn _ (hinv.session_of_mem_grants hg)
+          dsimp only at hch'p hch'ctx
+          obtain ⟨ch, hch, -, hchp, hchctx⟩ := hinv.presented_auth hf pr hprmem hk
+          have hpeq : ch'.params = ch.params :=
+            c.params_eq_of_logged_challenges hcl hcol' hch' hch
+              (by rw [hch'ctx, hgr, hchctx, hprrec, hctx])
+          have hxp : x'.spent.params = x.spent.params := by
+            rw [hgr] at hch'p
+            rw [hprrec] at hchp
+            exact hch'p.symm.trans (hpeq.trans hchp)
+          have hxeq : x' = x := by
+            rcases x' with ⟨⟨p₁, c₁, n₁⟩, t₁⟩
+            rcases x with ⟨⟨p₂, c₂, n₂⟩, t₂⟩
+            dsimp only at hxp hctx hnf htag
+            simp [hxp, hctx, hnf, htag]
+          subst hyk; subst hamt; subst hxeq; subst hyt; exact hy
+    | corrupt =>
+      obtain ⟨-, rfl, rfl⟩ := step_corrupt hstep
+      exact hok
+    | forge =>
+      rcases step_forge hstep with ⟨-, rfl, rfl, -⟩ | ⟨-, _, -, -, rfl, rfl⟩
+      · exact hok
+      · intro hfu hcol
+        exact hok hfu (collided_map_of_issued hcol)
+  have hsplit : (base.comap c.toOpaqueWire).ufAdv (D.reduction A) ≤
+      Pr[Auth.exp (base.comap c.toOpaqueWire) (fun _ a => a.forgedUnder c.toOpaqueWire)
+          (D.reduction A)] +
+        Pr[Auth.exp (base.comap c.toOpaqueWire) (fun _ a => (a.map c.toOpaqueWire).collided)
+          (D.reduction A)] := by
+    refine Auth.pr_exp_le_add fun z hz hf => ?_
+    by_cases hfu : z.2.forgedUnder c.toOpaqueWire = true
+    · exact Or.inl hfu
+    · by_cases hcol : (z.2.map c.toOpaqueWire).collided = true
+      · exact Or.inr hcol
+      · have hno := (hinv_all z hz).2.2 (by simpa using hfu) (by simpa using hcol)
+        exact absurd (hno.symm.trans hf) Bool.false_ne_true
+  rwa [AuthScheme.pr_forgedUnder_comap, AuthScheme.pr_collided_map_comap] at hsplit
+
+/-- Tag-exact `S7` over an opaque-receipt deployment (`FIX_SPEND_NONCE` required). -/
+theorem S7_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
+    (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true) :
+    Pr[S7_game D (base.comap c.toOpaqueWire) A] ≤
+      base.ufAdv ((D.reduction A).comap c.toOpaqueWire) +
+        base.collAdv ((D.reduction A).comap c.toOpaqueWire) :=
+  (S7_game_le D _ A).trans (c.opaque_ufAdv_le D base A hn)
+
+/-- Exact-origin `S7` over an opaque-receipt deployment (`FIX_SPEND_NONCE` and origin binding). -/
+theorem S7_exact_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
+    (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S7_exact_game D (base.comap c.toOpaqueWire) A] ≤
+      base.ufAdv ((D.reduction A).comap c.toOpaqueWire) +
+        base.collAdv ((D.reduction A).comap c.toOpaqueWire) :=
+  (S7_exact_game_le D _ A hfix).trans (c.opaque_ufAdv_le D base A hn)
+
+/-- `S9` over an opaque-receipt deployment (`FIX_SPEND_NONCE` and origin binding). -/
+theorem S9_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
+    (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S9_game D (base.comap c.toOpaqueWire) A] ≤
+      base.ufAdv ((D.reduction A).comap c.toOpaqueWire) +
+        base.collAdv ((D.reduction A).comap c.toOpaqueWire) :=
+  (S9_game_le D _ A hfix).trans (c.opaque_ufAdv_le D base A hn)
+
+/-- `S10` over an opaque-receipt deployment (with `FIX_SPEND_NONCE`, `FIX_ZERO_DEFAULT`, and
+`FIX_ONE_UPDATE`). -/
+theorem S10_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
+    (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true)
+    (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D (base.comap c.toOpaqueWire) A] ≤
+      base.ufAdv ((D.reduction A).comap c.toOpaqueWire) +
+        base.collAdv ((D.reduction A).comap c.toOpaqueWire) :=
+  (S10_game_le D _ A hz ho).trans (c.opaque_ufAdv_le D base A hn)
+
+/-- `S10` without `FIX_ONE_UPDATE` over an opaque-receipt deployment (`FIX_ZERO_DEFAULT`,
+`FIX_SPEND_NONCE`, and origin binding). -/
+theorem S10_nonce_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
+    (A : Adversary K P M R Nf T β) (hz : D.fixes.zeroDefault = true)
+    (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S10_game D (base.comap c.toOpaqueWire) A] ≤
+      base.ufAdv ((D.reduction A).comap c.toOpaqueWire) +
+        base.collAdv ((D.reduction A).comap c.toOpaqueWire) :=
+  (S10_game_nonce_le D _ A hz hn hfix).trans (c.opaque_ufAdv_le D base A hn)
+
+/-- `S10b` over an opaque-receipt deployment (`FIX_SPEND_NONCE` required). -/
+theorem S10b_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
+    (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true) :
+    Pr[S10b_game D (base.comap c.toOpaqueWire) A] ≤
+      base.ufAdv ((D.reduction A).comap c.toOpaqueWire) +
+        base.collAdv ((D.reduction A).comap c.toOpaqueWire) :=
+  (S10b_game_le D _ A).trans (c.opaque_ufAdv_le D base A hn)
+
+/-- Strict revocation over an opaque-receipt deployment (`FIX_ZERO_DEFAULT`, `FIX_SPEND_NONCE`, and
+origin binding). -/
+theorem strict_revocation_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
+    (A : Adversary K P M R Nf T β) (hz : D.fixes.zeroDefault = true)
+    (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[strict_revocation_game D (base.comap c.toOpaqueWire) A] ≤
+      base.ufAdv ((D.reduction A).comap c.toOpaqueWire) +
+        base.collAdv ((D.reduction A).comap c.toOpaqueWire) :=
+  (strict_revocation_game_le D _ A hz hn hfix).trans (c.opaque_ufAdv_le D base A hn)
+
+/-- Opaque-receipt `S10` specialized to `Deploy.macAsciiTagged`. -/
+theorem S10_opaque_macAsciiTagged_le (D : Deployment I M R) (mac : Mac K OctetString T)
+    (keyGen : ProbComp (I → K)) (A : Adversary K Unit M R Nf T β)
+    (hn : D.fixes.spendNonce = true) (hz : D.fixes.zeroDefault = true)
+    (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D ((macAsciiTagged mac keyGen).comap c.toOpaqueWire) A] ≤
+      mac.sufAdv keyGen (((D.reduction A).comap c.toOpaqueWire).comap asciiTaggedEnc) +
+        (mac.auth keyGen).collAdv
+          (((D.reduction A).comap c.toOpaqueWire).comap asciiTaggedEnc) := by
+  simpa only [macAsciiTagged_ufAdv, macAsciiTagged_collAdv] using
+    c.S10_opaque_le D (macAsciiTagged mac keyGen) A hn hz ho
+
+end Opaque
+
 end WireCodec
+
+/-! ### Generic deployed bounds for any injective encoding `enc : Msg → W` -/
+
+section Deployed
+
+variable {I K P M R Nf T W β : Type} [DecidableEq I] [DecidableEq M] [DecidableEq R]
+  [DecidableEq Nf] [DecidableEq T] [DecidableEq W]
+  (D : Deployment I M R) (base : AuthScheme I K P W T) {enc : Msg M R Nf T → W}
+  (henc : Function.Injective enc) (A : Adversary K P M R Nf T β)
+
+include henc
+
+/-- Spend-context authenticity (up to shared key) over `base.comap enc` for any injective `enc`. -/
+theorem spend_context_deployed :
+    Pr[spend_context_game D (base.comap enc) A] ≤ base.ufAdv ((D.reduction A).comap enc) :=
+  (spend_context_game_le D _ A).trans_eq (base.ufAdv_comap henc _)
+
+/-- Tag-exact `S7` over `base.comap enc` for any injective `enc`. -/
+theorem S7_deployed :
+    Pr[S7_game D (base.comap enc) A] ≤ base.ufAdv ((D.reduction A).comap enc) :=
+  (S7_game_le D _ A).trans_eq (base.ufAdv_comap henc _)
+
+/-- Exact-origin `S7` over `base.comap enc` for any injective `enc`. -/
+theorem S7_exact_deployed (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S7_exact_game D (base.comap enc) A] ≤ base.ufAdv ((D.reduction A).comap enc) :=
+  (S7_exact_game_le D _ A hfix).trans_eq (base.ufAdv_comap henc _)
+
+/-- Payload-level `S7` over `base.comap enc` for any injective `enc` (requires only `eufAdv`). -/
+theorem S7_payload_deployed :
+    Pr[S7_payload_game D (base.comap enc) A] ≤ base.eufAdv ((D.reduction A).comap enc) :=
+  (S7_payload_game_le D _ A).trans_eq (base.eufAdv_comap henc _)
+
+omit [DecidableEq W] henc in
+/-- Per-Relying-Party `S8` (full `Spent` payload) over `base.comap enc` (no injectivity needed). -/
+theorem S8_deployed (enc : Msg M R Nf T → W) (hn : D.fixes.spendNonce = true) :
+    Pr[S8_game D (base.comap enc) A] = 0 :=
+  S8_game_eq_zero D _ A hn
+
+/-- Per-Relying-Party `(ctx, nf)`-keyed `S8` over `base.comap enc` for any injective `enc`. -/
+theorem S8_ctx_deployed (hn : D.fixes.spendNonce = true) :
+    Pr[S8_ctx_game D (base.comap enc) A] ≤ base.collAdv ((D.reduction A).comap enc) :=
+  (S8_ctx_game_le D _ A hn).trans_eq (base.collAdv_comap henc _)
+
+/-- Global `(ctx, nf)`-keyed `S8` over `base.comap enc` for any injective `enc`. -/
+theorem S8_global_ctx_deployed (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S8_global_ctx_game D (base.comap enc) A] ≤ base.collAdv ((D.reduction A).comap enc) :=
+  (S8_global_ctx_game_le D _ A hn hfix).trans_eq (base.collAdv_comap henc _)
+
+/-- Nullifier-level `S8` over `base.comap enc` for any injective `enc`. -/
+theorem S8_nullifier_deployed (hn : D.fixes.spendNonce = true) :
+    Pr[S8_nullifier_game D (base.comap enc) A] ≤ base.eufAdv ((D.reduction A).comap enc) :=
+  (S8_nullifier_game_le D _ A hn).trans_eq (base.eufAdv_comap henc _)
+
+/-- `S9` over `base.comap enc` for any injective `enc`. -/
+theorem S9_deployed (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S9_game D (base.comap enc) A] ≤ base.ufAdv ((D.reduction A).comap enc) :=
+  (S9_game_le D _ A hfix).trans_eq (base.ufAdv_comap henc _)
+
+/-- `S10` (with `FIX_ONE_UPDATE`) over `base.comap enc` for any injective `enc`. -/
+theorem S10_deployed (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D (base.comap enc) A] ≤ base.ufAdv ((D.reduction A).comap enc) :=
+  (S10_game_le D _ A hz ho).trans_eq (base.ufAdv_comap henc _)
+
+/-- `S10` (without `FIX_ONE_UPDATE`) over `base.comap enc` for any injective `enc`. -/
+theorem S10_nonce_deployed (hz : D.fixes.zeroDefault = true) (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S10_game D (base.comap enc) A] ≤ base.ufAdv ((D.reduction A).comap enc) :=
+  (S10_game_nonce_le D _ A hz hn hfix).trans_eq (base.ufAdv_comap henc _)
+
+/-- Strict revocation over `base.comap enc` for any injective `enc`. -/
+theorem strict_revocation_deployed (hz : D.fixes.zeroDefault = true)
+    (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[strict_revocation_game D (base.comap enc) A] ≤ base.ufAdv ((D.reduction A).comap enc) :=
+  (strict_revocation_game_le D _ A hz hn hfix).trans_eq (base.ufAdv_comap henc _)
+
+/-- `S10b` over `base.comap enc` for any injective `enc`. -/
+theorem S10b_deployed :
+    Pr[S10b_game D (base.comap enc) A] ≤ base.ufAdv ((D.reduction A).comap enc) :=
+  (S10b_game_le D _ A).trans_eq (base.ufAdv_comap henc _)
+
+end Deployed
 
 /-! ### Concrete realistic `WireCodec` witness -/
 

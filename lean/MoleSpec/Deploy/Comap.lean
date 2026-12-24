@@ -100,6 +100,115 @@ theorem State.eufForged_map [DecidableEq I] [DecidableEq V] [DecidableEq W] {enc
     not_and, Forgery.map, Issued.map_key, Issued.map_value, forall_exists_index, and_imp,
     forall_apply_eq_imp_iff₂, henc.eq_iff]
 
+/-- Encoding a state with an injective encoding preserves whether a tag collision has occurred. -/
+theorem State.collided_map [DecidableEq I] [DecidableEq V] [DecidableEq W] [DecidableEq T]
+    {enc : V → W} (henc : Function.Injective enc) (a : State I K V T) :
+    (a.map enc).collided = a.collided := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [State.collided_eq_true_iff, State.map, List.mem_map, exists_exists_and_eq_and,
+    Issued.map_key, Issued.map_value, Issued.map_tag, ne_eq, henc.eq_iff]
+
+/-- Encoding a state preserves whether a globally fresh-tag forgery has been accepted. -/
+@[simp] theorem State.any_isFresh_map [DecidableEq T] (enc : V → W) (a : State I K V T) :
+    (a.map enc).forgeries.any Forgery.isFresh = a.forgeries.any Forgery.isFresh := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [State.map, List.any_eq_true, List.mem_map, exists_exists_and_eq_and, Forgery.isFresh,
+    Bool.not_eq_true', List.any_eq_false, decide_eq_true_eq, Forgery.map, Issued.map_tag,
+    forall_exists_index, and_imp, forall_apply_eq_imp_iff₂]
+
+/-- Whether a recorded forgery of `a` remains a forgery after applying a (not necessarily
+injective) encoding `enc` to every issued record. -/
+def State.forgedUnder [DecidableEq I] [DecidableEq W] [DecidableEq T] (enc : V → W)
+    (a : State I K V T) : Bool :=
+  a.forgeries.any fun f => decide (f.record.map enc ∉ f.before.map (Issued.map enc))
+
+/-- No encoded forgery is present in the initial state. -/
+@[simp] theorem State.forgedUnder_init [DecidableEq I] [DecidableEq W] [DecidableEq T]
+    (enc : V → W) (keys : I → K) :
+    (State.init keys : State I K V T).forgedUnder enc = false := rfl
+
+/-- Recording an issued value leaves `forgedUnder` unchanged. -/
+@[simp] theorem State.forgedUnder_issued [DecidableEq I] [DecidableEq W] [DecidableEq T]
+    (enc : V → W) (a : State I K V T) (x : Issued I V T) :
+    (a.issued x).forgedUnder enc = a.forgedUnder enc := rfl
+
+/-- Recording a corruption leaves `forgedUnder` unchanged. -/
+@[simp] theorem State.forgedUnder_corrupt [DecidableEq I] [DecidableEq W] [DecidableEq T]
+    (enc : V → W) (a : State I K V T) (i : I) :
+    (a.corrupt i).forgedUnder enc = a.forgedUnder enc := rfl
+
+/-- If `forgedUnder enc` is `false` after recording an accepted verification of `x`, then it was
+`false` before, and if `x.key` is uncorrupted then some earlier record in `a.log` shares `x`'s key,
+tag, and `enc`-encoded value. -/
+theorem State.of_forgedUnder_verified_eq_false [DecidableEq I] [DecidableEq V] [DecidableEq W]
+    [DecidableEq T] {enc : V → W} {a : State I K V T} {x : Issued I V T}
+    (h : (a.verified x true).forgedUnder enc = false) :
+    a.forgedUnder enc = false ∧
+      (x.key ∉ a.corrupted →
+        ∃ y ∈ a.log, y.key = x.key ∧ enc y.value = enc x.value ∧ y.tag = x.tag) := by
+  unfold State.verified at h
+  by_cases hfr : a.Fresh x
+  · simp only [true_and, hfr, ↓reduceIte, State.forgedUnder, List.any_append, List.any_cons,
+      List.any_nil, Bool.or_false, Bool.or_eq_false_iff, decide_eq_false_iff_not, not_not] at h
+    refine ⟨h.1, fun _ => ?_⟩
+    obtain ⟨y, hy, hyeq⟩ := List.mem_map.mp h.2
+    simp only [Issued.map, Issued.mk.injEq] at hyeq
+    exact ⟨y, hy, hyeq.1, hyeq.2.1, hyeq.2.2⟩
+  · simp only [true_and, hfr, ↓reduceIte] at h
+    refine ⟨h, fun hk => ?_⟩
+    have hx : x ∈ a.log := by
+      by_contra hnot
+      exact hfr ⟨hk, hnot⟩
+    exact ⟨x, hx, rfl, rfl, rfl⟩
+
+/-- If `forgedUnder enc` is `false` after any verification, it was `false` before. -/
+theorem State.forgedUnder_of_verified_eq_false [DecidableEq I] [DecidableEq V] [DecidableEq W]
+    [DecidableEq T] {enc : V → W} {a : State I K V T} {x : Issued I V T} {ok : Bool}
+    (h : (a.verified x ok).forgedUnder enc = false) : a.forgedUnder enc = false := by
+  cases ok with
+  | false => simpa using h
+  | true => exact (State.of_forgedUnder_verified_eq_false h).1
+
+/-- Project a challenger state along a possibly non-injective encoding `enc`, keeping only those
+forgeries that remain fresh after encoding. -/
+private def State.project [DecidableEq I] [DecidableEq W] [DecidableEq T] (enc : V → W)
+    (a : State I K V T) : State I K W T where
+  keys := a.keys
+  log := a.log.map (Issued.map enc)
+  corrupted := a.corrupted
+  forgeries :=
+    (a.forgeries.filter fun f =>
+      decide (f.record.map enc ∉ f.before.map (Issued.map enc))).map (Forgery.map enc)
+
+private theorem State.project_verified [DecidableEq I] [DecidableEq V] [DecidableEq W]
+    [DecidableEq T] (enc : V → W) (a : State I K V T) (x : Issued I V T) (ok : Bool) :
+    (a.verified x ok).project enc = (a.project enc).verified (x.map enc) ok := by
+  cases ok with
+  | false => simp
+  | true =>
+    by_cases hk : x.key ∈ a.corrupted
+    · have h1 : ¬a.Fresh x := fun h => h.1 hk
+      have h2 : ¬(a.project enc).Fresh (x.map enc) := fun h => h.1 hk
+      simp [State.verified, h1, h2]
+    · by_cases hm : x.map enc ∈ a.log.map (Issued.map enc)
+      · have h2 : ¬(a.project enc).Fresh (x.map enc) := fun h => h.2 hm
+        by_cases hx : x ∈ a.log
+        · have h1 : ¬a.Fresh x := fun h => h.2 hx
+          simp [State.verified, h1, h2]
+        · have h1 : a.Fresh x := ⟨hk, hx⟩
+          have hd : decide (x.map enc ∉ a.log.map (Issued.map enc)) = false :=
+            decide_eq_false fun h => h hm
+          simp only [State.verified, true_and, h1, h2, ↓reduceIte]
+          simp only [State.project, List.filter_append, List.filter_cons, List.filter_nil, hd,
+            Bool.false_eq_true, ↓reduceIte, List.append_nil]
+      · have hx : x ∉ a.log := fun h => hm (List.mem_map_of_mem h)
+        have h1 : a.Fresh x := ⟨hk, hx⟩
+        have h2 : (a.project enc).Fresh (x.map enc) := ⟨hk, hm⟩
+        have hd : decide (x.map enc ∉ a.log.map (Issued.map enc)) = true := decide_eq_true hm
+        simp only [State.verified, true_and, h1, h2, ↓reduceIte]
+        simp only [State.project, List.filter_append, List.filter_cons, List.filter_nil, hd,
+          ↓reduceIte, List.map_append, List.map_cons, List.map_nil, Forgery.map]
+
 /-- Encoding commutes with recording an issued value. -/
 @[simp] theorem State.map_issued (enc : V → W) (a : State I K V T) (x : Issued I V T) :
     (a.issued x).map enc = (a.map enc).issued (x.map enc) := by
@@ -234,6 +343,71 @@ theorem eufAdv_comap (S : AuthScheme I K P W T) {enc : V → W} (henc : Function
   rw [eval_exp_comap S henc _ (fun _ a => a.eufForged)
     (fun _ a => (State.eufForged_map henc a).symm) A]
 
+/-- **An injective encoding preserves tag-collision advantage exactly.** -/
+theorem collAdv_comap (S : AuthScheme I K P W T) {enc : V → W} (henc : Function.Injective enc)
+    (A : Adversary I K P V T β) : (S.comap enc).collAdv A = S.collAdv (A.comap enc) := by
+  unfold collAdv collExp
+  rw [eval_exp_comap S henc _ (fun _ a => a.collided)
+    (fun _ a => (State.collided_map henc a).symm) A]
+
+/-- **An injective encoding preserves fresh-tag unforgeability exactly.** -/
+theorem freshAdv_comap (S : AuthScheme I K P W T) {enc : V → W} (henc : Function.Injective enc)
+    (A : Adversary I K P V T β) : (S.comap enc).freshAdv A = S.freshAdv (A.comap enc) := by
+  unfold freshAdv
+  rw [eval_exp_comap S henc _ (fun _ a => a.forgeries.any Forgery.isFresh)
+    (fun _ a => (State.any_isFresh_map enc a).symm) A]
+
+private theorem eval_exp_comap_project (S : AuthScheme I K P W T) (enc : V → W)
+    (win : β → State I K V T → Bool) (win' : β → State I K W T → Bool)
+    (hwin : ∀ out a, win out a = win' out (a.project enc)) (A : Adversary I K P V T β) :
+    ProbComp.eval (exp (S.comap enc) win A) = ProbComp.eval (exp S win' (A.comap enc)) := by
+  unfold exp
+  have hop : ProbComp.eval ((game (S.comap enc) win).run A) =
+      ProbComp.eval (((game S win').comap (encodeQuery (K := K) enc)).run A) := by
+    refine OracleGame.eval_run_eq_of_represent _ _ (State.project enc) ?_ ?_ hwin A
+    · simp only [game, OracleGame.init_comap, ProbComp.eval_map, PMF.map_comp]
+      rfl
+    · intro q a
+      cases q with
+      | issue i v =>
+        simp only [OracleGame.oracleLaw, OracleGame.comap, game, oracle, encodeQuery,
+          ProbOracleComp.runState_query, issueOracle, comap, ProbComp.eval_bind,
+          ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, Prod.map_apply, id_eq]
+        congr 1; funext t
+        simp [State.project, State.issued, Issued.map]
+      | verify i v t =>
+        simp only [OracleGame.oracleLaw, OracleGame.comap, game, oracle, encodeQuery,
+          ProbOracleComp.runState_query, verifyOracle, comap, ProbComp.eval_bind,
+          ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, Prod.map_apply, id_eq,
+          State.project_verified]
+        rfl
+      | corrupt i =>
+        simp only [OracleGame.oracleLaw, OracleGame.comap, game, oracle, encodeQuery,
+          ProbOracleComp.runState_query, corruptOracle, ProbComp.eval_pure, PMF.pure_map,
+          Prod.map_apply, id_eq]
+        rfl
+  rw [hop, OracleGame.eval_run_comap]
+  rfl
+
+/-- For **any** (possibly non-injective) encoding `enc`, the probability that `S.comap enc` accepts
+a forgery that remains fresh under `enc` equals `S.ufAdv (A.comap enc)`. -/
+theorem pr_forgedUnder_comap (S : AuthScheme I K P W T) (enc : V → W)
+    (A : Adversary I K P V T β) :
+    Pr[exp (S.comap enc) (fun _ a => a.forgedUnder enc) A] = S.ufAdv (A.comap enc) := by
+  unfold ufAdv ufExp
+  rw [eval_exp_comap_project S enc _ (fun _ a => a.forged) (fun _ a => by
+    apply Bool.eq_iff_iff.mpr
+    simp [State.forgedUnder, State.forged, State.project, List.filter_eq_nil_iff]) A]
+
+/-- For **any** (possibly non-injective) encoding `enc`, the probability of a tag collision in the
+encoded issuance log of `S.comap enc` equals `S.collAdv (A.comap enc)`. -/
+theorem pr_collided_map_comap (S : AuthScheme I K P W T) (enc : V → W)
+    (A : Adversary I K P V T β) :
+    Pr[exp (S.comap enc) (fun _ a => (a.map enc).collided) A] = S.collAdv (A.comap enc) := by
+  unfold collAdv collExp
+  rw [eval_exp_comap_project S enc (fun _ a => (a.map enc).collided) (fun _ a => a.collided)
+    (fun _ _ => rfl) A]
+
 omit [DecidableEq W] in
 /-- **An encoding that confuses roles breaks role separation.** Let `enc x = enc y` for values
 `x` and `y` of different roles. Against `S.comap enc`, for any complete `S`, the adversary that
@@ -271,6 +445,43 @@ theorem bindAdv_comap_eq_one {S : AuthScheme I K P W T} (hS : S.Complete) {enc :
     simp [State.Fresh, hxy.symm]
   rw [hz, hok, State.forgeries_verified_of_fresh hfresh]
   simp [Forgery.rebinds, Forgery.reuses, hrole]
+
+omit [DecidableEq W] in
+/-- **An encoding that confuses roles breaks `crossRoleAdv` (polymorphic in the role type).** For
+any complete `S` and `enc x = enc y` with `role x ≠ role y`, `transplant i x y` wins with
+probability one. -/
+theorem crossRoleAdv_comap_eq_one {ρ : Type} [DecidableEq ρ] {S : AuthScheme I K P W T}
+    (hS : S.Complete) {enc : V → W} {role : V → ρ} {x y : V} (hrole : role x ≠ role y)
+    (henc : enc x = enc y) (i : I) :
+    (S.comap enc).crossRoleAdv role (transplant i x y) = 1 := by
+  refine pr_exp_eq_one fun z hz => ?_
+  obtain ⟨pk, hpk, t, ok, ht, hok, hz⟩ := transplant_support hz
+  have hxy : x ≠ y := fun h => hrole (h ▸ rfl)
+  have hok : ok = true := by
+    refine hS.verify_of_issue pk hpk _ i (enc x) t ht [⟨i, enc x, t⟩] (by simp) ok ?_
+    simpa [comap, Issued.map, henc] using hok
+  have hfresh : ((State.init pk.2 : State I K V T).issued ⟨i, x, t⟩).Fresh ⟨i, y, t⟩ := by
+    simp [State.Fresh, hxy.symm]
+  rw [hz, hok, State.forgeries_verified_of_fresh hfresh]
+  simp [Forgery.crossesRolesAny, Forgery.reusesAny, hrole]
+
+omit [DecidableEq W] in
+/-- **An encoding that confuses two values of one role breaks `rebindAdv` (polymorphic in the role
+type).** For any complete `S` and `enc x = enc y` with `x ≠ y` and `role x = role y`,
+`transplant i x y` wins with probability one. -/
+theorem rebindAdv_comap_eq_one {ρ : Type} [DecidableEq ρ] {S : AuthScheme I K P W T}
+    (hS : S.Complete) {enc : V → W} {role : V → ρ} {x y : V} (hxy : x ≠ y)
+    (hrole : role x = role y) (henc : enc x = enc y) (i : I) :
+    (S.comap enc).rebindAdv role (transplant i x y) = 1 := by
+  refine pr_exp_eq_one fun z hz => ?_
+  obtain ⟨pk, hpk, t, ok, ht, hok, hz⟩ := transplant_support hz
+  have hok : ok = true := by
+    refine hS.verify_of_issue pk hpk _ i (enc x) t ht [⟨i, enc x, t⟩] (by simp) ok ?_
+    simpa [comap, Issued.map, henc] using hok
+  have hfresh : ((State.init pk.2 : State I K V T).issued ⟨i, x, t⟩).Fresh ⟨i, y, t⟩ := by
+    simp [State.Fresh, hxy.symm]
+  rw [hz, hok, State.forgeries_verified_of_fresh hfresh]
+  simp [Forgery.rebindsAny, Forgery.reusesAny, hrole]
 
 end AuthScheme
 

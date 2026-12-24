@@ -324,4 +324,84 @@ theorem forall_mem_support_law_multiGame (n : ℕ) (G : OracleGame spec σ Pub O
       supp_cases hz
       exact hs i
 
+/-! ### Simultaneous (`∃ m`) winning condition -/
+
+/-- **Many copies with corruption, without naming the winning copy.** Like `multiGame`, but for a
+single-copy game `G` with `Unit` output and an adversary returning an arbitrary `β`: the adversary
+wins whenever *some* uncorrupted copy `m : Fin n` satisfies `G.finish () (st.inst m) = true` at the
+end of the run, even if the adversary cannot tell which copy won (for example in `honestGame`
+without calling `reveal`). -/
+def multiGameAny {β : Type} (n : ℕ) (G : OracleGame spec σ Pub Unit) (key : σ → K) :
+    OracleGame (MultiQuery.Reply (n := n) spec K) (MultiState n σ) (Fin n → Pub) β where
+  init := (multiGame n G key).init
+  oracle := (multiGame n G key).oracle
+  finish _ st := decide (∃ m : Fin n, m ∉ st.corrupted ∧ G.finish () (st.inst m) = true)
+
+/-- The single-copy adversary obtained by planting `G` at position `m` and discarding `A`'s output
+in favor of `(m, ())`. -/
+def multiReductionAny {β : Type} (n : ℕ) (G : OracleGame spec σ Pub Unit) (key : σ → K)
+    (m : Fin n)
+    (A : (Fin n → Pub) → ProbOracleComp (MultiQuery.Reply (n := n) spec K) β) :
+    Pub → ProbOracleComp spec Unit :=
+  (multiReduction n G key m).adv fun pubs => (fun _ => (m, ())) <$> A pubs
+
+/-- **Simultaneous security across all uncorrupted copies.** Winning `multiGameAny` at *any*
+uncorrupted copy (without naming it) has probability at most the sum over `m : Fin n` of winning
+`G` with `multiReductionAny n G key m A`. -/
+theorem eval_run_multiGameAny_le {β : Type} (n : ℕ) (G : OracleGame spec σ Pub Unit)
+    (key : σ → K)
+    (A : (Fin n → Pub) → ProbOracleComp (MultiQuery.Reply (n := n) spec K) β) :
+    ProbComp.eval ((multiGameAny n G key).run A) true ≤
+      ∑ m : Fin n, ProbComp.eval (G.run (multiReductionAny n G key m A)) true := by
+  have hsum := OracleGame.eval_run_true_le_sum Finset.univ (multiGameAny (β := β) n G key)
+    (multiGameAny (β := β) n G key).finish
+    (fun m _ st => decide (m ∉ st.corrupted ∧ G.finish () (st.inst m) = true))
+    A fun z _ hz => by
+      obtain ⟨m, hm⟩ := of_decide_eq_true hz
+      exact ⟨m, Finset.mem_univ _, decide_eq_true hm⟩
+  rw [OracleGame.withFinish_finish] at hsum
+  refine hsum.trans (Finset.sum_le_sum fun m _ => ?_)
+  let Am : (Fin n → Pub) → ProbOracleComp (MultiQuery.Reply (n := n) spec K) (Fin n × Unit) :=
+    fun pubs => (fun _ => (m, ())) <$> A pubs
+  have hrun :
+      ((multiGameAny (β := β) n G key).withFinish fun _ st =>
+        decide (m ∉ st.corrupted ∧ G.finish () (st.inst m) = true)).run A =
+      ((multiGame n G key).withFinish fun out st =>
+        decide (out.1 = m ∧ m ∉ st.corrupted ∧ G.finish out.2 (st.inst m) = true)).run Am := by
+    simp only [OracleGame.run, OracleGame.withFinish, multiGameAny, Am,
+      ProbOracleComp.runState_map, StateT.run_map]
+    simp only [← bind_pure_comp, bind_assoc, pure_bind]
+    simp
+  rw [hrun]
+  calc ProbComp.eval (((multiGame n G key).withFinish fun out st =>
+          decide (out.1 = m ∧ m ∉ st.corrupted ∧ G.finish out.2 (st.inst m) = true)).run Am) true
+      = ((plantGame n G key m false).law Am).toOuterMeasure (Prod.map id PlantState.forget ⁻¹'
+          {z | decide (z.1.1 = m ∧ m ∉ z.2.corrupted ∧ G.finish z.1.2 (z.2.inst m) = true) =
+            true}) := by
+        rw [OracleGame.eval_run_true, OracleGame.law_withFinish,
+          ← law_plantGame_false n G key m Am, PMF.toOuterMeasure_map_apply]
+        rfl
+    _ = ((plantGame n G key m true).law Am).toOuterMeasure (Prod.map id PlantState.forget ⁻¹'
+          {z | decide (z.1.1 = m ∧ m ∉ z.2.corrupted ∧ G.finish z.1.2 (z.2.inst m) = true) =
+            true}) :=
+        OracleGame.toOuterMeasure_law_eq_of_identicalUntilBad (plantGame n G key m false)
+          (plantGame n G key m true) _ rfl (identicalUntilBad_plantGame n G key m) Am _
+          fun z hz => (of_decide_eq_true hz).2.1
+    _ ≤ ((plantGame n G key m true).law Am).toOuterMeasure (Prod.map id (PlantState.split m) ⁻¹'
+          {z | ((multiReduction n G key m).game G).finish z.1 z.2 = true}) :=
+        PMF.toOuterMeasure_mono _ fun z hz => (of_decide_eq_true hz.1).2.2
+    _ = ProbComp.eval (G.run (multiReductionAny n G key m A)) true := by
+        change _ = ProbComp.eval (G.run ((multiReduction n G key m).adv Am)) true
+        rw [← Reduction.run_game, OracleGame.eval_run_true, ← law_plantGame_true n G key m Am,
+          PMF.toOuterMeasure_map_apply]
+
+/-- `multiReductionAny` makes at most as many queries as `A`. -/
+theorem isQueryBounded_multiReductionAny {β : Type} (n : ℕ) (G : OracleGame spec σ Pub Unit)
+    (key : σ → K) (m : Fin n) {q : ℕ}
+    {A : (Fin n → Pub) → ProbOracleComp (MultiQuery.Reply (n := n) spec K) β}
+    (hA : ∀ pubs, (A pubs).IsQueryBounded q) (pub : Pub) :
+    (multiReductionAny n G key m A pub).IsQueryBounded q :=
+  isQueryBounded_multiReduction n G key m
+    (fun pubs => (OracleComp.isCostBounded_map_iff _ _ _).mpr (hA pubs)) pub
+
 end MoleSpec.Credential

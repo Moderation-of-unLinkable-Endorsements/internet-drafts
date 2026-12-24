@@ -334,6 +334,32 @@ theorem macTagged_ufAdv (mac : Mac K OctetString T) (keyGen : ProbComp (I → K)
     (macTagged mac keyGen).ufAdv A = mac.sufAdv keyGen (A.comap taggedEnc) :=
   AuthScheme.ufAdv_comap _ taggedEnc_injective A
 
+/-- Tag-collision advantage of `macTagged` equals that of `mac.auth` on `taggedEnc`-encoded
+queries. -/
+theorem macTagged_collAdv (mac : Mac K OctetString T) (keyGen : ProbComp (I → K))
+    (A : Adversary I K Unit WireMsg T β) :
+    (macTagged mac keyGen).collAdv A = (mac.auth keyGen).collAdv (A.comap taggedEnc) :=
+  AuthScheme.collAdv_comap _ taggedEnc_injective A
+
+/-- The MAC deployment with the ASCII-labelled encoding `asciiTaggedEnc`
+(`"MOLE-...-v1" || 0x00 || draftEnc`). -/
+def macAsciiTagged (mac : Mac K OctetString T) (keyGen : ProbComp (I → K)) :
+    AuthScheme I K Unit WireMsg T :=
+  (mac.auth keyGen).comap asciiTaggedEnc
+
+/-- **The ASCII-labelled MAC deployment is exactly as unforgeable as the MAC.** -/
+theorem macAsciiTagged_ufAdv (mac : Mac K OctetString T) (keyGen : ProbComp (I → K))
+    (A : Adversary I K Unit WireMsg T β) :
+    (macAsciiTagged mac keyGen).ufAdv A = mac.sufAdv keyGen (A.comap asciiTaggedEnc) :=
+  AuthScheme.ufAdv_comap _ asciiTaggedEnc_injective A
+
+/-- Tag-collision advantage of `macAsciiTagged` equals that of `mac.auth` on
+`asciiTaggedEnc`-encoded queries. -/
+theorem macAsciiTagged_collAdv (mac : Mac K OctetString T) (keyGen : ProbComp (I → K))
+    (A : Adversary I K Unit WireMsg T β) :
+    (macAsciiTagged mac keyGen).collAdv A = (mac.auth keyGen).collAdv (A.comap asciiTaggedEnc) :=
+  AuthScheme.collAdv_comap _ asciiTaggedEnc_injective A
+
 /-- The MAC deployment the draft describes: one key for the three roles, and the tag of a value
 is the MAC of `draftEnc` of the value. -/
 def macDraft (mac : Mac K OctetString T) (keyGen : ProbComp (I → K)) :
@@ -349,6 +375,20 @@ theorem macDraft_roleSepAdv {mac : Mac K OctetString T} (hmac : mac.Complete)
     (macDraft mac keyGen).roleSepAdv WireMsg.role
       (transplant i collidingSpend collidingRefund) = 1 :=
   roleSepAdv_comap_draftEnc (hmac.auth keyGen) i
+
+/-- Cross-key-aware `crossRoleAdv` form of `macDraft_roleSepAdv` (minimal witness). -/
+theorem macDraft_crossRoleAdv {mac : Mac K OctetString T} (hmac : mac.Complete)
+    (keyGen : ProbComp (I → K)) (i : I) :
+    (macDraft mac keyGen).crossRoleAdv WireMsg.role
+      (transplant i collidingSpend collidingRefund) = 1 :=
+  crossRoleAdv_comap_draftEnc (hmac.auth keyGen) i
+
+/-- Cross-key-aware `crossRoleAdv` form of `macDraft_roleSepAdv_realistic`. -/
+theorem macDraft_crossRoleAdv_realistic {mac : Mac K OctetString T} (hmac : mac.Complete)
+    (keyGen : ProbComp (I → K)) (i : I) :
+    (macDraft mac keyGen).crossRoleAdv WireMsg.role
+      (transplant i realisticCollidingSpend realisticCollidingRefund) = 1 :=
+  crossRoleAdv_comap_draftEnc_realistic (hmac.auth keyGen) i
 
 /-- **The MAC deployment of the draft confuses roles on realistic `U32` inputs.** For every
 complete MAC, transplanting the tag of `realisticCollidingSpend` (`spend = 2`,
@@ -642,6 +682,32 @@ theorem sig_euf_eufAdv (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I →
     (sigTagged sig keyGen).eufAdv A = sig.eufAdv keyGen (A.comap taggedEnc) :=
   AuthScheme.eufAdv_comap _ taggedEnc_injective A
 
+/-- Tag-collision advantage of `sigTagged` equals that of `sig.auth` on `taggedEnc`-encoded
+queries. -/
+theorem sigTagged_collAdv (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK))
+    (A : Adversary I (SK × VK) (I → VK) WireMsg T β) :
+    (sigTagged sig keyGen).collAdv A = (sig.auth keyGen).collAdv (A.comap taggedEnc) :=
+  AuthScheme.collAdv_comap _ taggedEnc_injective A
+
+/-- The shared-key-per-index signature deployment using the ASCII-labelled encoding
+`asciiTaggedEnc` (`"MOLE-...-v1" || 0x00 || draftEnc`). -/
+def sigAsciiTagged (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK)) :
+    AuthScheme I (SK × VK) (I → VK) WireMsg T :=
+  (sig.auth keyGen).comap asciiTaggedEnc
+
+/-- **The ASCII-labelled signature deployment is as strongly unforgeable as `sig`.** -/
+theorem sigAsciiTagged_ufAdv (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK))
+    (A : Adversary I (SK × VK) (I → VK) WireMsg T β) :
+    (sigAsciiTagged sig keyGen).ufAdv A = sig.sufAdv keyGen (A.comap asciiTaggedEnc) :=
+  AuthScheme.ufAdv_comap _ asciiTaggedEnc_injective A
+
+/-- Existential unforgeability of `sigAsciiTagged` equals that of `sig` on `asciiTaggedEnc`-encoded
+queries. -/
+theorem sigAsciiTagged_eufAdv (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK))
+    (A : Adversary I (SK × VK) (I → VK) WireMsg T β) :
+    (sigAsciiTagged sig keyGen).eufAdv A = sig.eufAdv keyGen (A.comap asciiTaggedEnc) :=
+  AuthScheme.eufAdv_comap _ asciiTaggedEnc_injective A
+
 variable [DecidableEq W]
 
 /-- The adversary that asks for a signature on the value `w` under the index `i`, flips the
@@ -705,6 +771,106 @@ theorem sigTagged_malleable_ufAdv {sig : Sig SK VK OctetString T}
     simp [Adversary.comap, maul, encodeQuery]
   rw [hmaul]
   exact sig_malleable_ufAdv hsig i (taggedEnc w)
+
+/-- The adversary that asks for a tag on `w` under index `i`, transforms it with an arbitrary
+mauling map `f : T → T`, and submits `(w, f t)` for verification. -/
+def maulWith {P : Type} (f : T → T) (i : I) (w : W) : Adversary I K P W T Unit := fun _ => do
+  let t ← ProbOracleComp.query (spec := Spec I K W T) (.issue i w)
+  let _ ← ProbOracleComp.query (spec := Spec I K W T) (.verify i w (f t))
+  pure ()
+
+omit [DecidableEq I] [DecidableEq T] [DecidableEq W] in
+/-- `maulWith` makes at most two queries (one `issue` and one `verify`). -/
+theorem isQueryBounded_maulWith {P : Type} (f : T → T) (i : I) (w : W) (pub : P) :
+    (maulWith (K := K) (P := P) f i w pub).IsQueryBounded 2 :=
+  (ProbOracleComp.IsQueryBounded.query _).bind (m := 1) fun _ =>
+    (ProbOracleComp.IsQueryBounded.query _).bind (m := 0) fun _ => .pure () 0
+
+private theorem sig_maul_support {sig : Sig SK VK W T} {keyGen : ProbComp (I → SK × VK)}
+    {f : T → T} {i : I} {w : W}
+    (hm : ∀ keys ∈ (ProbComp.eval keyGen).support,
+      ∀ t ∈ (ProbComp.eval (sig.sign (keys i).1 w)).support,
+        sig.verify (keys i).2 w (f t) = true ∧ f t ≠ t)
+    {z : Unit × State I (SK × VK) W T}
+    (hz : z ∈ (law (sig.auth keyGen) (maulWith f i w)).support) :
+    ∃ keys t, f t ≠ t ∧
+      z.2.forgeries = [⟨⟨i, w, f t⟩, [⟨i, w, t⟩]⟩] ∧ z.2.keys = keys := by
+  obtain ⟨pk, hpk, hrun⟩ := mem_support_law.mp hz
+  simp only [maulWith, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+    ProbOracleComp.runWith_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hrun
+  obtain ⟨⟨t, a₁⟩, h₁, ⟨ok, a₂⟩, h₂, rfl⟩ := hrun
+  obtain ⟨ht, ha₁⟩ := mem_support_step_issue.mp h₁
+  obtain ⟨hok, ha₂⟩ := mem_support_step_verify.mp h₂
+  dsimp only [Issues, Verdict] at ht ha₁ hok ha₂ ⊢
+  subst ha₁ ha₂
+  obtain ⟨keys, hkeys, rfl⟩ : ∃ keys ∈ (ProbComp.eval keyGen).support,
+      ((fun i => (keys i).2, keys) : (I → VK) × (I → SK × VK)) = pk := by
+    simpa [Sig.auth] using hpk
+  obtain ⟨hv, hne⟩ := hm keys hkeys t (by simpa [Sig.auth] using ht)
+  have hok : ok = true := by
+    have hok' : ok = sig.verify (keys i).2 w (f t) := by simpa [Sig.auth] using hok
+    exact hok'.trans hv
+  have hfresh : ((State.init keys : State I (SK × VK) W T).issued ⟨i, w, t⟩).Fresh
+      ⟨i, w, f t⟩ := by
+    simp [State.Fresh, hne]
+  refine ⟨keys, t, hne, ?_, by simp⟩
+  rw [hok, State.forgeries_verified_of_fresh hfresh]
+  simp
+
+/-- **Arbitrary signature malleability breaks `AuthScheme.ufAdv`.** For any signature scheme `sig`
+and any mauling map `f : T → T` (such as ECDSA's `s ↦ n - s`) that turns every honest signature on
+`w` under index `i` into a distinct valid signature on `w`, `maulWith f i w` achieves `ufAdv = 1`.
+This generalizes `sig_malleable_ufAdv` beyond `Sig.pad`. -/
+theorem sig_maul_ufAdv (sig : Sig SK VK W T) (keyGen : ProbComp (I → SK × VK))
+    (f : T → T) (i : I) (w : W)
+    (hm : ∀ keys ∈ (ProbComp.eval keyGen).support,
+      ∀ t ∈ (ProbComp.eval (sig.sign (keys i).1 w)).support,
+        sig.verify (keys i).2 w (f t) = true ∧ f t ≠ t) :
+    (sig.auth keyGen).ufAdv (maulWith f i w) = 1 := by
+  refine pr_exp_eq_one fun z hz => ?_
+  obtain ⟨_, _, _, hfs, _⟩ := sig_maul_support hm hz
+  simp [State.forged, hfs]
+
+/-- A mauled signature is a globally fresh-tag forgery (`freshAdv = 1`), since `f t` was never
+issued. -/
+theorem sig_maul_freshAdv (sig : Sig SK VK W T) (keyGen : ProbComp (I → SK × VK))
+    (f : T → T) (i : I) (w : W)
+    (hm : ∀ keys ∈ (ProbComp.eval keyGen).support,
+      ∀ t ∈ (ProbComp.eval (sig.sign (keys i).1 w)).support,
+        sig.verify (keys i).2 w (f t) = true ∧ f t ≠ t) :
+    (sig.auth keyGen).freshAdv (maulWith f i w) = 1 := by
+  refine pr_exp_eq_one fun z hz => ?_
+  obtain ⟨_, _, hne, hfs, _⟩ := sig_maul_support hm hz
+  simp [hfs, Forgery.isFresh, hne.symm]
+
+/-- Domain-separated `sigTagged` remains vulnerable to any signature mauling map `f : T → T` in
+`ufAdv` (tag-exact unforgeability). -/
+theorem sigTagged_maul_ufAdv (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK))
+    (f : T → T) (i : I) (w : WireMsg)
+    (hm : ∀ keys ∈ (ProbComp.eval keyGen).support,
+      ∀ t ∈ (ProbComp.eval (sig.sign (keys i).1 (taggedEnc w))).support,
+        sig.verify (keys i).2 (taggedEnc w) (f t) = true ∧ f t ≠ t) :
+    (sigTagged sig keyGen).ufAdv (maulWith f i w) = 1 := by
+  rw [sig_suf_ufAdv]
+  have hmaul : (maulWith (K := SK × VK) (P := I → VK) f i w).comap taggedEnc =
+      maulWith f i (taggedEnc w) := by
+    funext _; simp [Adversary.comap, maulWith, encodeQuery]
+  rw [hmaul]
+  exact sig_maul_ufAdv sig keyGen f i (taggedEnc w) hm
+
+/-- ASCII-labelled `sigAsciiTagged` likewise has `ufAdv = 1` under any signature mauling map. -/
+theorem sigAsciiTagged_maul_ufAdv (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK))
+    (f : T → T) (i : I) (w : WireMsg)
+    (hm : ∀ keys ∈ (ProbComp.eval keyGen).support,
+      ∀ t ∈ (ProbComp.eval (sig.sign (keys i).1 (asciiTaggedEnc w))).support,
+        sig.verify (keys i).2 (asciiTaggedEnc w) (f t) = true ∧ f t ≠ t) :
+    (sigAsciiTagged sig keyGen).ufAdv (maulWith f i w) = 1 := by
+  rw [sigAsciiTagged_ufAdv]
+  have hmaul : (maulWith (K := SK × VK) (P := I → VK) f i w).comap asciiTaggedEnc =
+      maulWith f i (asciiTaggedEnc w) := by
+    funext _; simp [Adversary.comap, maulWith, encodeQuery]
+  rw [hmaul]
+  exact sig_maul_ufAdv sig keyGen f i (asciiTaggedEnc w) hm
 
 end SigDeployments
 
@@ -935,6 +1101,148 @@ theorem sigAsym_ufAdv_eq_sufAdv (sig : Sig SK VK OctetString T)
 
 end SigAsym
 
+/-! ### Per-role signature deployment -/
+
+namespace Sig
+
+/-- The authenticator of a signature scheme with three distinct key pairs at each index `i : I`,
+one for each `AuthRole`. Because `Auth.Query.corrupt i` reveals the entire key at index `i`,
+corrupting `i` reveals all three role key pairs for `i` (conservative for bounds on uncorrupted
+indices; use `sig.auth` indexed by `I × AuthRole` directly to corrupt a single role's key). -/
+def perRoleAuth (sig : Sig SK VK W T) (keyGen : ProbComp (I → AuthRole → SK × VK)) :
+    AuthScheme I (AuthRole → SK × VK) (I → AuthRole → VK) (AuthRole × W) T where
+  keyGen := (fun keys => (fun i r => (keys i r).2, keys)) <$> keyGen
+  issue k _ _ x := sig.sign (k x.1).1 x.2
+  verify k _ _ x t := pure (sig.verify (k x.1).2 x.2 t)
+
+/-- `perRoleAuth` is complete when `sig` is complete on the uncurried key generator. -/
+theorem Complete.perRoleAuth {sig : Sig SK VK W T}
+    {keyGen : ProbComp (I → AuthRole → SK × VK)}
+    (h : sig.Complete (Function.uncurry <$> keyGen)) : (sig.perRoleAuth keyGen).Complete where
+  verify_of_issue pk hpk _ i x t ht _ _ ok hok := by
+    have hok : ok = sig.verify (pk.2 i x.1).2 x.2 t := by simpa [Sig.perRoleAuth] using hok
+    obtain ⟨keys, hkeys, rfl⟩ : ∃ keys ∈ (ProbComp.eval keyGen).support,
+        ((fun i r => (keys i r).2, keys) :
+          (I → AuthRole → VK) × (I → AuthRole → SK × VK)) = pk := by
+      simpa [Sig.perRoleAuth] using hpk
+    rw [hok]
+    refine h (Function.uncurry keys) ?_ (i, x.1) x.2 t ht
+    simp only [ProbComp.eval_map, PMF.mem_support_map_iff]
+    exact ⟨keys, hkeys, rfl⟩
+
+/-- Turn an adversary against `sig.perRoleAuth` into an adversary against `sig.auth` indexed by
+`I × AuthRole`, reusing `Mac.uncurryQuery`. Each `issue` or `verify` query becomes one query; each
+`corrupt` query becomes three. -/
+def uncurryRoleAdversary
+    (A : Adversary I (AuthRole → SK × VK) (I → AuthRole → VK) (AuthRole × W) T β) :
+    Adversary (I × AuthRole) (SK × VK) (I × AuthRole → VK) W T β :=
+  fun vks => ProbOracleComp.simulate (Mac.uncurryQuery (K := SK × VK)) (A (Function.curry vks))
+
+/-- `uncurryRoleAdversary` makes at most three times as many queries as `A`. -/
+theorem isQueryBounded_uncurryRoleAdversary
+    {A : Adversary I (AuthRole → SK × VK) (I → AuthRole → VK) (AuthRole × W) T β}
+    {n : ℕ} (hA : ∀ pub, (A pub).IsQueryBounded n) (vks : I × AuthRole → VK) :
+    (uncurryRoleAdversary A vks).IsQueryBounded (3 * n) := by
+  refine ProbOracleComp.isCostBounded_simulate (cost := fun _ => 3) (fun q => ?_) ?_
+  · rcases q with ⟨i, ⟨r, w⟩⟩ | ⟨i, ⟨r, w⟩, t⟩ | i
+    · exact (ProbOracleComp.IsQueryBounded.query _).mono (by omega)
+    · exact (ProbOracleComp.IsQueryBounded.query _).mono (by omega)
+    · refine ((ProbOracleComp.IsQueryBounded.query _).bind fun _ =>
+        (ProbOracleComp.IsQueryBounded.query _).bind fun _ =>
+          (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0).mono (by omega)
+  · exact (Mac.isCostBounded_mul (hA (Function.curry vks)) 3).of_le fun q => by cases q <;> simp
+
+/-- **Per-role signatures reduce to multi-key signatures over `I × AuthRole`.** Strong
+unforgeability of `sig.perRoleAuth` equals strong unforgeability of `sig` indexed by
+`I × AuthRole`, with at most a factor-of-three query overhead. -/
+theorem perRoleAuth_ufAdv [DecidableEq I] [DecidableEq W] [DecidableEq T]
+    (sig : Sig SK VK W T) (keyGen : ProbComp (I → AuthRole → SK × VK))
+    (A : Adversary I (AuthRole → SK × VK) (I → AuthRole → VK) (AuthRole × W) T β) :
+    (sig.perRoleAuth keyGen).ufAdv A =
+      sig.sufAdv (Function.uncurry <$> keyGen) (uncurryRoleAdversary A) := by
+  unfold sufAdv AuthScheme.ufAdv AuthScheme.ufExp exp
+  let G₁ : OracleGame (Spec (I × AuthRole) (SK × VK) W T)
+      (State (I × AuthRole) (SK × VK) W T) (I → AuthRole → VK) β :=
+    { init := (fun keys => (fun i r => (keys i r).2, State.init (Function.uncurry keys))) <$>
+        keyGen
+      oracle := oracle (sig.auth (Function.uncurry <$> keyGen))
+      finish := fun _ a => a.forged }
+  have hop : ProbComp.eval ((game (sig.perRoleAuth keyGen) fun _ a => a.forged).run A) =
+      ProbComp.eval ((G₁.comap (Mac.uncurryQuery (K := SK × VK))).run A) := by
+    refine OracleGame.eval_run_eq_of_represent _ _ Mac.uncurryState ?_ ?_ ?_ A
+    · simp only [game, G₁, OracleGame.init_comap, perRoleAuth, ProbComp.eval_map, PMF.map_comp]
+      rfl
+    · intro q a
+      rw [OracleGame.oracleLaw_comap]
+      rcases q with ⟨i, ⟨r, w⟩⟩ | ⟨i, ⟨r, w⟩, t⟩ | i
+      · simp only [OracleGame.oracleLaw, game, G₁, oracle, Mac.uncurryQuery,
+          ProbOracleComp.runWith_query, issueOracle, perRoleAuth, Sig.auth, ProbComp.eval_bind,
+          ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, Prod.map_apply, id_eq]
+        congr 1; funext t
+        simp [Mac.uncurryState, Mac.uncurryIssued, State.issued]
+      · simp only [OracleGame.oracleLaw, game, G₁, oracle, Mac.uncurryQuery,
+          ProbOracleComp.runWith_query, verifyOracle, perRoleAuth, Sig.auth, ProbComp.eval_bind,
+          ProbComp.eval_pure, PMF.pure_bind, PMF.pure_map, Prod.map_apply, id_eq,
+          Mac.uncurryState_verified]
+        rfl
+      · simp only [OracleGame.oracleLaw, game, G₁, oracle, Mac.uncurryQuery,
+          ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
+          corruptOracle, ProbComp.eval_pure, PMF.pure_bind, PMF.pure_map, Prod.map_apply, id_eq,
+          State.keys_corrupt]
+        simp only [Mac.uncurryState, Function.uncurry_apply_pair, State.corrupt,
+          List.flatMap_cons, List.cons_append, List.nil_append]
+        exact congrArg (fun f => PMF.pure (f, _)) (funext fun r => by cases r <;> rfl)
+    · intro _ a
+      simp [game, G₁, State.forged, Mac.uncurryState]
+  rw [hop, OracleGame.eval_run_comap]
+  simp only [OracleGame.run, G₁, game, Sig.auth, uncurryRoleAdversary, ProbComp.eval_bind,
+    ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+  rfl
+
+end Sig
+
+section SigPerRole
+
+variable [DecidableEq I] [DecidableEq T]
+
+/-- **The per-role signature deployment** over the draft's untagged encoding `draftEnc`: each
+index `i` holds one `(SK, VK)` key pair per `AuthRole`, so `draftEnc`'s within-role injectivity
+suffices without a role label (and the Moderator's receipt key is distinct from the Relying Party's
+spend and refund keys). As with `sigAsym`, `corrupt i` reveals all three key pairs for index `i`. -/
+def sigPerRole (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → AuthRole → SK × VK)) :
+    AuthScheme I (AuthRole → SK × VK) (I → AuthRole → VK) WireMsg T :=
+  (sig.perRoleAuth keyGen).comap fun x => (x.role, draftEnc x)
+
+omit [DecidableEq I] [DecidableEq T] in
+/-- `sigPerRole` is complete whenever `sig` is complete on the uncurried key generator. -/
+theorem sigPerRole_complete {sig : Sig SK VK OctetString T}
+    {keyGen : ProbComp (I → AuthRole → SK × VK)}
+    (h : sig.Complete (Function.uncurry <$> keyGen)) : (sigPerRole sig keyGen).Complete :=
+  h.perRoleAuth.comap _
+
+/-- Strong unforgeability of `sigPerRole` equals that of `sig.perRoleAuth` on `(role, draftEnc)`
+queries. -/
+theorem sigPerRole_ufAdv (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthRole → SK × VK))
+    (A : Adversary I (AuthRole → SK × VK) (I → AuthRole → VK) WireMsg T β) :
+    (sigPerRole sig keyGen).ufAdv A =
+      (sig.perRoleAuth keyGen).ufAdv (A.comap fun x => (x.role, draftEnc x)) :=
+  AuthScheme.ufAdv_comap _ role_draftEnc_injective A
+
+/-- **The per-role signature deployment reduces to multi-key strong unforgeability of `sig` over
+`I × AuthRole`.** Meaningful security requires `keyGen` to draw independent key pairs for each
+`(i, role)` pair, as in `MoleSpec.Deploy.sigPerRole_ufAdv_le_sufCma` (loss `3 * N` to single-key
+`Signature.Scheme.sufCmaExperiment`). -/
+theorem sigPerRole_ufAdv_eq_sufAdv (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthRole → SK × VK))
+    (A : Adversary I (AuthRole → SK × VK) (I → AuthRole → VK) WireMsg T β) :
+    (sigPerRole sig keyGen).ufAdv A =
+      sig.sufAdv (Function.uncurry <$> keyGen)
+        (Sig.uncurryRoleAdversary (A.comap fun x => (x.role, draftEnc x))) := by
+  rw [sigPerRole_ufAdv, Sig.perRoleAuth_ufAdv]
+
+end SigPerRole
+
 /-! ### Out-of-band lookup -/
 
 section Lookup
@@ -1101,6 +1409,134 @@ theorem lookupBytes_ufRoleAdv (A : Adversary I Unit Unit WireMsg ℕ β) :
 theorem lookupBytes_bindAdv (A : Adversary I Unit Unit WireMsg ℕ β) :
     (lookupBytes I).bindAdv WireMsg.role A = 0 :=
   lookup_comap_bindAdv draftEnc_injective_of_role A
+
+/-- The counter-based lookup deployment never issues the same handle twice, so `collAdv = 0`. -/
+theorem lookup_collAdv (A : Adversary I Unit Unit V ℕ β) : (lookup I V).collAdv A = 0 := by
+  refine pr_exp_eq_zero fun z hz => ?_
+  exact (law_invariant (fun a => (∀ x ∈ a.log, x.tag < a.log.length) ∧ a.collided = false)
+    (fun _ => ⟨fun _ hx => absurd hx List.not_mem_nil, rfl⟩)
+    (fun q a ⟨hlt, hc⟩ z' hz' => by
+      cases q with
+      | issue i v =>
+        obtain ⟨ht, hz'⟩ := mem_support_step_issue.mp hz'
+        have ht : z'.1 = a.log.length := by simpa [lookup, Issues] using ht
+        rw [hz', ht]
+        refine ⟨?_, State.collided_issued_eq_false hc fun y hy => Nat.ne_of_lt (hlt y hy)⟩
+        intro x hx
+        simp only [State.log_issued, List.length_append, List.length_singleton]
+        rcases List.mem_append.mp hx with hx | hx
+        · exact Nat.lt_succ_of_lt (hlt x hx)
+        · rw [List.mem_singleton.mp hx]; exact Nat.lt_succ_self _
+      | verify i v t =>
+        rw [(mem_support_step_verify.mp hz').2]
+        exact ⟨by simpa using hlt, by simpa using hc⟩
+      | corrupt i =>
+        rw [mem_support_step_corrupt.mp hz']
+        exact ⟨hlt, hc⟩) A z hz).2
+
+/-- Realistic-witness role confusion for `lookupBytes`. -/
+theorem lookupBytes_roleSepAdv_realistic (i : I) :
+    (lookupBytes I).roleSepAdv WireMsg.role
+      (transplant i realisticCollidingSpend realisticCollidingRefund) = 1 :=
+  roleSepAdv_comap_draftEnc_realistic lookup_complete i
+
+/-- Cross-key-aware `crossRoleAdv` form of `lookupBytes_roleSepAdv`. -/
+theorem lookupBytes_crossRoleAdv (i : I) :
+    (lookupBytes I).crossRoleAdv WireMsg.role
+      (transplant i collidingSpend collidingRefund) = 1 :=
+  crossRoleAdv_comap_draftEnc lookup_complete i
+
+section LookupGen
+
+variable [DecidableEq T]
+
+/-- **Generalized out-of-band lookup deployment** with an arbitrary handle type `T` (such as UUIDs)
+and a possibly randomized handle generator `gen : List T → ProbComp T` given the list of handles
+issued so far. Verification accepts `(i, v, t)` iff `⟨i, v, t⟩` is in the issuance log. -/
+def lookupGen (I V : Type) [DecidableEq I] [DecidableEq V] (gen : List T → ProbComp T) :
+    AuthScheme I Unit Unit V T where
+  keyGen := pure ((), fun _ => ())
+  issue _ log _ _ := gen (log.map Issued.tag)
+  verify _ log i v t := pure (decide (⟨i, v, t⟩ ∈ log))
+
+/-- `lookupGen` is complete for every handle generator `gen`. -/
+theorem lookupGen_complete (gen : List T → ProbComp T) : (lookupGen I V gen).Complete where
+  verify_of_issue _ _ _ i v t _ log' hlog' ok hok := by
+    have hok : ok = decide ((⟨i, v, t⟩ : Issued I V T) ∈ log') := by
+      simpa [lookupGen] using hok
+    rw [hok]
+    simpa using hlog'
+
+/-- **A per-role `lookupGen` table cannot be forged**, for any handle generator `gen` and any
+adversary (even with adaptive corruption). -/
+theorem lookupGen_ufAdv (gen : List T → ProbComp T) (A : Adversary I Unit Unit V T β) :
+    (lookupGen I V gen).ufAdv A = 0 := by
+  refine pr_exp_eq_zero fun z hz => ?_
+  refine State.forged_eq_false_iff.mpr
+    (law_invariant (fun a => a.forgeries = []) (fun _ => rfl) (fun q a ha z' hz' => ?_) A z hz)
+  cases q with
+  | issue _ _ => rw [(mem_support_step_issue.mp hz').2]; exact ha
+  | verify i v t =>
+    obtain ⟨hok, hz'⟩ := mem_support_step_verify.mp hz'
+    have hok : z'.1 = decide ((⟨i, v, t⟩ : Issued I V T) ∈ a.log) := by
+      simpa [lookupGen, Verdict] using hok
+    rw [hz']
+    by_cases hmem : (⟨i, v, t⟩ : Issued I V T) ∈ a.log
+    · rw [State.verified_of_not_fresh fun h => h.2 hmem]; exact ha
+    · rw [hok, decide_eq_false hmem, State.verified_false]; exact ha
+  | corrupt _ => rw [mem_support_step_corrupt.mp hz']; exact ha
+
+/-- **A `lookupGen` table whose generator avoids already-issued handles never collides.** -/
+theorem lookupGen_collAdv (gen : List T → ProbComp T)
+    (hgen : ∀ used, ∀ u ∈ (ProbComp.eval (gen used)).support, u ∉ used)
+    (A : Adversary I Unit Unit V T β) :
+    (lookupGen I V gen).collAdv A = 0 := by
+  refine pr_exp_eq_zero fun z hz => ?_
+  refine law_invariant (fun a => a.collided = false) (fun _ => rfl)
+    (fun q a ha z' hz' => ?_) A z hz
+  cases q with
+  | issue _ _ =>
+    obtain ⟨ht, hz'⟩ := mem_support_step_issue.mp hz'
+    have hfresh : z'.1 ∉ a.log.map Issued.tag := hgen _ z'.1 (by simpa [lookupGen, Issues] using ht)
+    rw [hz']
+    exact State.collided_issued_eq_false ha fun y hy hyt =>
+      hfresh (List.mem_map.mpr ⟨y, hy, hyt⟩)
+  | verify _ _ _ => rw [(mem_support_step_verify.mp hz').2]; simpa using ha
+  | corrupt _ => rw [mem_support_step_corrupt.mp hz']; exact ha
+
+/-- A single shared `lookupGen` table storing untagged `draftEnc` octet strings for all three
+roles. -/
+def lookupGenBytes (I : Type) [DecidableEq I] (gen : List T → ProbComp T) :
+    AuthScheme I Unit Unit WireMsg T :=
+  (lookupGen I OctetString gen).comap draftEnc
+
+/-- **A shared `lookupGenBytes` table confuses roles** (minimal witness), for any handle generator
+`gen`. -/
+theorem lookupGenBytes_roleSepAdv (gen : List T → ProbComp T) (i : I) :
+    (lookupGenBytes I gen).roleSepAdv WireMsg.role
+      (transplant i collidingSpend collidingRefund) = 1 :=
+  roleSepAdv_comap_draftEnc (lookupGen_complete gen) i
+
+/-- **A shared `lookupGenBytes` table confuses roles on realistic `U32` inputs**, for any handle
+generator `gen`. -/
+theorem lookupGenBytes_roleSepAdv_realistic (gen : List T → ProbComp T) (i : I) :
+    (lookupGenBytes I gen).roleSepAdv WireMsg.role
+      (transplant i realisticCollidingSpend realisticCollidingRefund) = 1 :=
+  roleSepAdv_comap_draftEnc_realistic (lookupGen_complete gen) i
+
+/-- Cross-key-aware `crossRoleAdv` form of `lookupGenBytes_roleSepAdv`. -/
+theorem lookupGenBytes_crossRoleAdv (gen : List T → ProbComp T) (i : I) :
+    (lookupGenBytes I gen).crossRoleAdv WireMsg.role
+      (transplant i collidingSpend collidingRefund) = 1 :=
+  crossRoleAdv_comap_draftEnc (lookupGen_complete gen) i
+
+/-- Cross-key-aware `crossRoleAdv` form of `lookupGenBytes_roleSepAdv_realistic`. -/
+theorem lookupGenBytes_crossRoleAdv_realistic (gen : List T → ProbComp T) (i : I) :
+    (lookupGenBytes I gen).crossRoleAdv WireMsg.role
+      (transplant i realisticCollidingSpend realisticCollidingRefund) = 1 :=
+  crossRoleAdv_comap_draftEnc_realistic (lookupGen_complete gen) i
+
+end LookupGen
 
 end Lookup
 

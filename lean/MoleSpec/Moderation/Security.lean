@@ -1326,4 +1326,311 @@ theorem mod_refund_conservation_noTopUp_game_eq_zero (ho : D.fixes.oneUpdate = t
 
 end Theorems
 
+/-! ### Global and `(ctx, nf)`-keyed S8, cross-RP strict revocation, and three-way splits -/
+
+section ExtendedViolations
+
+variable [DecidableEq I] (D : Deployment I M R) (s : State M R Nf T) (a : AState I K M R Nf T)
+
+/-- Two sessions anywhere in the deployment (even at distinct or corrupted Relying Parties) carry
+the same full `Spent` receipt payload. -/
+def GlobalReceiptReuse : Prop := ¬(s.sessions.map fun q => q.receipt.spent).Nodup
+
+instance : Decidable (GlobalReceiptReuse s) := inferInstanceAs (Decidable (¬_))
+
+/-- A single Relying Party opened two sessions carrying the same `(spend_context, nullifier)` pair
+`(q.rp, q.receipt.spent.ctx, q.receipt.spent.nf)`, ignoring plaintext `SpendParams`. -/
+def CtxNfReuse : Prop :=
+  ¬(s.sessions.map fun q => (q.rp, q.receipt.spent.ctx, q.receipt.spent.nf)).Nodup
+
+instance : Decidable (CtxNfReuse s) := inferInstanceAs (Decidable (¬_))
+
+/-- Two sessions anywhere in the deployment (even at distinct Relying Parties) carry the same
+`(spend_context, nullifier)` pair `(q.receipt.spent.ctx, q.receipt.spent.nf)`. -/
+def GlobalCtxNfReuse : Prop :=
+  ¬(s.sessions.map fun q => (q.receipt.spent.ctx, q.receipt.spent.nf)).Nodup
+
+instance : Decidable (GlobalCtxNfReuse s) := inferInstanceAs (Decidable (¬_))
+
+/-- Cross-Relying-Party strict revocation violation (additive `State.credited`): for some
+presentation `pr` under an uncorrupted key, *some* Relying Party `g.rp` granted a refund `g` for
+`pr.receipt` (with `g.rp`'s key uncorrupted unless `FIX_ORIGIN` is in force), yet `s.credited pr`
+exceeds `g.amount.val`. -/
+def StrictRevocationAnyRP : Prop :=
+  ∃ pr ∈ s.presented, D.keyOf pr.origin ∉ a.corrupted ∧
+    ∃ g ∈ s.grants, (D.fixes.origin = true ∨ D.keyOf g.rp ∉ a.corrupted) ∧
+      g.receipt = pr.receipt ∧ g.amount.val < s.credited pr
+
+instance : Decidable (StrictRevocationAnyRP D s a) :=
+  inferInstanceAs (Decidable (∃ pr ∈ s.presented, _))
+
+end ExtendedViolations
+
+namespace Inv
+
+variable {D : Deployment I M R} {s : State M R Nf T} {a : AState I K M R Nf T}
+
+/-- Under `FIX_SPEND_NONCE` and `FIX_ORIGIN`, no two sessions anywhere in the deployment share a
+`Spent` receipt payload: `FIX_ORIGIN` identifies the Relying Party and `FIX_SPEND_NONCE` forces
+distinct nonces per Relying Party. -/
+theorem not_globalReceiptReuse (h : Inv D s a) (hn : D.fixes.spendNonce = true)
+    (ho : D.fixes.origin = true) : ¬GlobalReceiptReuse s := by
+  intro hbad
+  apply hbad
+  refine ((h.session_nonce hn).of_map _).map_on fun q hq q' hq' hsp => ?_
+  have h₁ := h.session_origin ho q hq
+  have h₂ := h.session_origin ho q' hq'
+  rw [hsp] at h₁
+  have hrp : q.rp = q'.rp := Option.some.inj (h₁.symm.trans h₂)
+  exact List.inj_on_of_nodup_map (h.session_nonce hn) hq hq' (Prod.ext hrp (by rw [hsp]))
+
+/-- Under `FIX_SPEND_NONCE` and without an authenticator tag collision, no Relying Party opens two
+sessions with the same `(ctx, nf)` pair: both `ctx` values come from logged challenges, so equal
+tags force equal `SpendParams` and hence equal nonces. -/
+theorem not_ctxNfReuse [DecidableEq I] (h : Inv D s a) (hcl : ChallengeLogged D s a)
+    (hcol : a.collided = false) (hn : D.fixes.spendNonce = true) : ¬CtxNfReuse s := by
+  intro hbad
+  apply hbad
+  refine ((h.session_nonce hn).of_map _).map_on fun q hq q' hq' heq => ?_
+  obtain ⟨hrp, hctx, -⟩ := by
+    simpa only [Prod.mk.injEq] using heq
+  obtain ⟨c, hc, -, hcp, hcctx⟩ := h.session_issued hn q hq
+  obtain ⟨c', hc', -, hc'p, hc'ctx⟩ := h.session_issued hn q' hq'
+  have hval := (Auth.State.eq_of_collided_eq_false hcol (hcl c hc) (hcl c' hc')
+    (by dsimp only; rw [hcctx, hc'ctx, hctx])).2
+  have hp : q.receipt.spent.params = q'.receipt.spent.params :=
+    hcp.symm.trans ((Msg.spend.inj hval).trans hc'p)
+  exact List.inj_on_of_nodup_map (h.session_nonce hn) hq hq' (Prod.ext hrp (by rw [hp]))
+
+/-- Under `FIX_SPEND_NONCE`, origin binding (`FIX_ORIGIN` or injective `keyOf`), and without an
+authenticator tag collision, no two sessions anywhere in the deployment share `(ctx, nf)`. (Origin
+binding is needed because `Deployment.nextParams` uses a per-Relying-Party counter nonce modulo
+`2 ^ 256` rather than a single global counter.) -/
+theorem not_globalCtxNfReuse [DecidableEq I] (h : Inv D s a) (hcl : ChallengeLogged D s a)
+    (hcol : a.collided = false) (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) : ¬GlobalCtxNfReuse s := by
+  intro hbad
+  apply hbad
+  refine ((h.session_nonce hn).of_map _).map_on fun q hq q' hq' heq => ?_
+  have hctx : q.receipt.spent.ctx = q'.receipt.spent.ctx := (Prod.mk.inj heq).1
+  obtain ⟨c, hc, hcrp, hcp, hcctx⟩ := h.session_issued hn q hq
+  obtain ⟨c', hc', hc'rp, hc'p, hc'ctx⟩ := h.session_issued hn q' hq'
+  obtain ⟨hkey, hval⟩ := Auth.State.eq_of_collided_eq_false hcol (hcl c hc) (hcl c' hc')
+    (by dsimp only; rw [hcctx, hc'ctx, hctx])
+  have hp : q.receipt.spent.params = q'.receipt.spent.params :=
+    hcp.symm.trans ((Msg.spend.inj hval).trans hc'p)
+  have hrp : q.rp = q'.rp := by
+    rcases hfix with ho | hinj
+    · have h₁ := h.session_origin ho q hq
+      have h₂ := h.session_origin ho q' hq'
+      rw [hp] at h₁
+      exact Option.some.inj (h₁.symm.trans h₂)
+    · dsimp only at hkey
+      exact hcrp ▸ hc'rp ▸ hinj hkey
+  exact List.inj_on_of_nodup_map (h.session_nonce hn) hq hq' (Prod.ext hrp (by rw [hp]))
+
+/-- Under `FIX_ZERO_DEFAULT`, `FIX_SPEND_NONCE`, origin binding, and without a strong forgery,
+`StrictRevocationAnyRP` cannot occur: any qualifying grant `g` for `pr.receipt` must come from
+`pr.origin` itself. -/
+theorem not_strictRevocationAnyRP (h : Inv D s a) (hf : a.forged = false)
+    (hz : D.fixes.zeroDefault = true) (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    ¬StrictRevocationAnyRP D s a := by
+  rintro ⟨pr, hpr, hk, g, hg, hgk, hrec, hlt⟩
+  have hsess : (⟨g.rp, g.receipt⟩ : Session M R Nf T) ∈ s.sessions := h.session_of_mem_grants hg
+  have hrp : g.rp = pr.origin := by
+    rcases hfix with ho | hinj
+    · have h₁ := h.session_origin ho _ hsess
+      have h₂ := h.presented_origin ho pr hpr
+      dsimp only at h₁
+      rw [hrec] at h₁
+      exact Option.some.inj (h₁.symm.trans h₂)
+    · rcases hgk with ho | hgk
+      · have h₁ := h.session_origin ho _ hsess
+        have h₂ := h.presented_origin ho pr hpr
+        dsimp only at h₁
+        rw [hrec] at h₁
+        exact Option.some.inj (h₁.symm.trans h₂)
+      · obtain ⟨pr', hpr', hkey', hrec'⟩ := h.session_auth hf _ hsess hgk
+        dsimp only at hkey' hrec'
+        have hpreq : pr' = pr := List.inj_on_of_nodup_map h.presented_nodup hpr' hpr
+          (by rw [hrec', hrec])
+        subst hpreq
+        exact (hinj hkey').symm
+  exact not_lt.mpr (h.credited_le_all_grants hf hz hn hfix pr hk g hg hrp hrec) hlt
+
+end Inv
+
+section ExtendedTheorems
+
+variable [DecidableEq I] (D : Deployment I M R) (auth : AuthScheme I K P (Msg M R Nf T) T)
+  (A : Adversary K P M R Nf T β)
+
+/-- Global S8 experiment: the adversary wins when two sessions anywhere in the deployment carry the
+same `Spent` receipt payload. -/
+def S8_global_game : Experiment := exp D auth (fun s _ => decide (GlobalReceiptReuse s)) A
+
+/-- Per-Relying-Party `(ctx, nf)`-keyed S8 experiment: the adversary wins when one Relying Party
+opens two sessions with the same `(spend_context, nullifier)` pair. -/
+def S8_ctx_game : Experiment := exp D auth (fun s _ => decide (CtxNfReuse s)) A
+
+/-- Global `(ctx, nf)`-keyed S8 experiment: the adversary wins when two sessions anywhere in the
+deployment carry the same `(spend_context, nullifier)` pair. -/
+def S8_global_ctx_game : Experiment := exp D auth (fun s _ => decide (GlobalCtxNfReuse s)) A
+
+/-- Cross-Relying-Party strict revocation experiment: the adversary wins when `State.credited pr`
+exceeds a grant for `pr.receipt` issued by any Relying Party (uncorrupted unless `FIX_ORIGIN` is
+on). -/
+def strict_revocation_any_rp_game : Experiment :=
+  exp D auth (fun s a => decide (StrictRevocationAnyRP D s a)) A
+
+/-- An event excluded by `Inv` and `ChallengeLogged` whenever no tag collision occurred is at most
+as likely as a tag collision by the reduction. -/
+theorem pr_exp_le_collAdv_of_inv {bad : State M R Nf T → AState I K M R Nf T → Prop}
+    [∀ s a, Decidable (bad s a)]
+    (h : ∀ s a, Inv D s a → ChallengeLogged D s a → a.collided = false → ¬bad s a) :
+    Pr[exp D auth (fun s a => decide (bad s a)) A] ≤ auth.collAdv (D.reduction A) :=
+  pr_exp_le_collAdv fun z hz hbad => by
+    by_contra hc
+    exact h _ _ (inv_of_mem_support hz) (challengeLogged_of_mem_support hz)
+      (by simpa using hc) (of_decide_eq_true hbad)
+
+/-- **S8 (global, full `Spent` payload).** Under `FIX_SPEND_NONCE` and `FIX_ORIGIN`, no two sessions
+anywhere in the deployment share a `Spent` receipt payload, with probability zero. -/
+theorem S8_global_game_eq_zero (hn : D.fixes.spendNonce = true) (ho : D.fixes.origin = true) :
+    Pr[S8_global_game D auth A] = 0 :=
+  pr_exp_eq_zero_of_inv D auth A fun _ _ h => h.not_globalReceiptReuse hn ho
+
+/-- **S8 (per-Relying-Party, `(ctx, nf)`-keyed).** Under `FIX_SPEND_NONCE`, no Relying Party opens
+two sessions with the same `(spend_context, nullifier)` pair, except with the probability of an
+authenticator tag collision (`collAdv`). -/
+theorem S8_ctx_game_le (hn : D.fixes.spendNonce = true) :
+    Pr[S8_ctx_game D auth A] ≤ auth.collAdv (D.reduction A) :=
+  pr_exp_le_collAdv_of_inv D auth A fun _ _ h hcl hc => h.not_ctxNfReuse hcl hc hn
+
+/-- **S8 (global, `(ctx, nf)`-keyed).** Under `FIX_SPEND_NONCE` and origin binding (`FIX_ORIGIN` or
+injective `keyOf`), no two sessions anywhere in the deployment share `(spend_context, nullifier)`,
+except with the probability of an authenticator tag collision (`collAdv`). -/
+theorem S8_global_ctx_game_le (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S8_global_ctx_game D auth A] ≤ auth.collAdv (D.reduction A) :=
+  pr_exp_le_collAdv_of_inv D auth A fun _ _ h hcl hc => h.not_globalCtxNfReuse hcl hc hn hfix
+
+/-- **Cross-Relying-Party strict revocation.** Under `FIX_ZERO_DEFAULT`, `FIX_SPEND_NONCE`, and
+origin binding, `State.credited pr` never exceeds a grant for `pr.receipt` issued by *any* Relying
+Party (whose key is uncorrupted when `FIX_ORIGIN` is off), except with the probability of a strong
+forgery. -/
+theorem strict_revocation_any_rp_game_le (hz : D.fixes.zeroDefault = true)
+    (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[strict_revocation_any_rp_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
+  pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf => h.not_strictRevocationAnyRP hf hz hn hfix
+
+/-- Three-way forgery split of `spend_context_game_le` into fresh-tag forgery, cross-role reuse,
+and same-role rebinding. -/
+theorem spend_context_game_split :
+    Pr[spend_context_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (spend_context_game_le D auth A).trans (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `spend_context_exact_game_le`. -/
+theorem spend_context_exact_game_split
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[spend_context_exact_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (spend_context_exact_game_le D auth A hfix).trans (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `S7_game_le`. -/
+theorem S7_game_split :
+    Pr[S7_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (S7_game_le D auth A).trans (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `S7_exact_game_le`. -/
+theorem S7_exact_game_split (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S7_exact_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (S7_exact_game_le D auth A hfix).trans (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `S9_game_le`. -/
+theorem S9_game_split (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S9_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (S9_game_le D auth A hfix).trans (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `S10_game_le`. -/
+theorem S10_game_split (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (S10_game_le D auth A hz ho).trans (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `S10_game_nonce_le`. -/
+theorem S10_game_nonce_split (hz : D.fixes.zeroDefault = true)
+    (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S10_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (S10_game_nonce_le D auth A hz hn hfix).trans (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `S10_exact_game_le`. -/
+theorem S10_exact_game_split (hz : D.fixes.zeroDefault = true)
+    (horig : D.fixes.origin = true ∨ Function.Injective D.keyOf)
+    (hupd : D.fixes.oneUpdate = true ∨ D.fixes.spendNonce = true) :
+    Pr[S10_exact_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (S10_exact_game_le D auth A hz horig hupd).trans (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `strict_revocation_game_le`. -/
+theorem strict_revocation_game_split (hz : D.fixes.zeroDefault = true)
+    (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[strict_revocation_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (strict_revocation_game_le D auth A hz hn hfix).trans
+    (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `strict_revocation_any_rp_game_le`. -/
+theorem strict_revocation_any_rp_game_split (hz : D.fixes.zeroDefault = true)
+    (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[strict_revocation_any_rp_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (strict_revocation_any_rp_game_le D auth A hz hn hfix).trans
+    (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `max_revocation_game_le`. -/
+theorem max_revocation_game_split (hz : D.fixes.zeroDefault = true)
+    (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[max_revocation_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (max_revocation_game_le D auth A hz hn hfix).trans (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `S10b_game_le`. -/
+theorem S10b_game_split :
+    Pr[S10b_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (S10b_game_le D auth A).trans (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+/-- Three-way forgery split of `S10b_exact_game_le`. -/
+theorem S10b_exact_game_split (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S10b_exact_game D auth A] ≤
+      auth.freshAdv (D.reduction A) + auth.crossRoleAdv Msg.role (D.reduction A) +
+        auth.rebindAdv Msg.role (D.reduction A) :=
+  (S10b_exact_game_le D auth A hfix).trans (auth.ufAdv_le_split Msg.role (D.reduction A))
+
+end ExtendedTheorems
+
 end MoleSpec.Moderation

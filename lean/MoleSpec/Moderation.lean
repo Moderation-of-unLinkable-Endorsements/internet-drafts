@@ -5,6 +5,7 @@ public import MoleSpec.Moderation.Step
 public import MoleSpec.Moderation.Frame
 public import MoleSpec.Moderation.Invariant
 public import MoleSpec.Moderation.Security
+public import MoleSpec.Moderation.Trace
 public import MoleSpec.Moderation.Necessity
 public import MoleSpec.Moderation.Bridge
 
@@ -30,13 +31,20 @@ platform keys `keyOf`), adaptive Relying Party corruption, 16-bit amounts, 32-oc
 * `MoleSpec.Moderation.Security`: `S5`, spend-context authenticity, `S7` (tag-exact and
   payload-level), `S8` (payload and nullifier), `S9`, `S10` (shared-key and exact-origin), strict
   revocation (`State.credited` and `State.maxCredited`), `S10b`, `multiple_updates_game`, and
-  global and per-Moderator 16-bit refund cap and conservation bounds.
+  global and per-Moderator 16-bit refund cap and conservation bounds, plus global and
+  `(ctx, nf)`-keyed `S8` (`≤ collAdv`), cross-RP strict revocation, and three-way `*_split` bounds.
+* `MoleSpec.Moderation.Trace`: additive newest-first event-log wrapper (`AllPrec`, `TraceState`,
+  `tracedHandler`, exact projection `eval_tracedExp_auth_eq`) proving strict temporal precedence
+  and earlier-only per-key `KeyLeaked` escapes with zero extra authenticator queries.
 * `MoleSpec.Moderation.Necessity`: probability-one sharpness counterexamples (including
   `oneUpdate`-only corrupt-RP and honest multiple-update attacks, and `State.maxCredited`
   revocation upgrade), plus concrete `Witness` instantiations.
 * `MoleSpec.Moderation.Bridge`: injective `WireCodec.toWire : Msg → Deploy.WireMsg` bridge
   instantiating `Moderation` over `macTagged`, `macPerRole`, `sigTagged`, and `sigAsym` (including
-  single-key `cslib-frontier` bounds, `crossRP_macTagged_eq_one`, and `exampleCodec`).
+  single-key `cslib-frontier` bounds, `crossRP_macTagged_eq_one`, and `exampleCodec`), plus
+  `macAsciiTaggedAuth`, `sigAsciiTaggedAuth`, `sigPerRoleAuth`, `lookupGenAuth`, generic
+  `*_deployed` bounds for any injective `enc : Msg → W`, and the opaque-receipt bridge
+  `WireCodec.toOpaqueWire` / `WireCodec.opaque_ufAdv_le` (omitting plaintext `SpendParams`).
 
 ## Headline results
 
@@ -161,6 +169,95 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Moderation.WireCodec.isQueryBounded_sigTaggedSufForger,
 `MoleSpec.Moderation.WireCodec.isQueryBounded_sigAsymSufForger,
 `MoleSpec.Moderation.WireCodec.S10_macTagged_le_vqForge,
-`MoleSpec.Moderation.WireCodec.S10_sigAsym_le_sufCma
+`MoleSpec.Moderation.WireCodec.S10_sigAsym_le_sufCma,
+-- MoleSpec.Moderation: global/(ctx, nf) S8, cross-RP strict revocation, 3-way splits, traces
+`MoleSpec.Moderation.challengeLogged_of_mem_support,
+`MoleSpec.Moderation.S8_global_game_eq_zero,
+`MoleSpec.Moderation.S8_ctx_game_le,
+`MoleSpec.Moderation.S8_global_ctx_game_le,
+`MoleSpec.Moderation.strict_revocation_any_rp_game_le,
+`MoleSpec.Moderation.spend_context_game_split,
+`MoleSpec.Moderation.spend_context_exact_game_split,
+`MoleSpec.Moderation.S7_game_split,
+`MoleSpec.Moderation.S7_exact_game_split,
+`MoleSpec.Moderation.S9_game_split,
+`MoleSpec.Moderation.S10_game_split,
+`MoleSpec.Moderation.S10_game_nonce_split,
+`MoleSpec.Moderation.S10_exact_game_split,
+`MoleSpec.Moderation.strict_revocation_game_split,
+`MoleSpec.Moderation.strict_revocation_any_rp_game_split,
+`MoleSpec.Moderation.max_revocation_game_split,
+`MoleSpec.Moderation.S10b_game_split,
+`MoleSpec.Moderation.S10b_exact_game_split,
+`MoleSpec.Moderation.Deployment.isQueryBounded_tracedReduction,
+`MoleSpec.Moderation.eval_tracedExp_auth_eq,
+`MoleSpec.Moderation.traceInv_of_mem_support,
+`MoleSpec.Moderation.spend_context_trace_le,
+`MoleSpec.Moderation.spend_context_exact_trace_le,
+`MoleSpec.Moderation.S7_trace_le,
+`MoleSpec.Moderation.S7_exact_trace_le,
+`MoleSpec.Moderation.S7_payload_trace_le,
+`MoleSpec.Moderation.S9_trace_le,
+`MoleSpec.Moderation.S10b_trace_le,
+`MoleSpec.Moderation.S10b_exact_trace_le,
+`MoleSpec.Moderation.S10_trace_le,
+`MoleSpec.Moderation.strict_revocation_trace_le,
+-- MoleSpec.Moderation: additional necessity, executability, and bridge results
+`MoleSpec.Moderation.isQueryBounded_crossRPOriginAdversary,
+`MoleSpec.Moderation.crossRP_exact_game_eq_one,
+`MoleSpec.Moderation.crossRP_spend_context_exact_game_eq_one,
+`MoleSpec.Moderation.isQueryBounded_finalizeAfterRevokeAdversary,
+`MoleSpec.Moderation.finalize_after_revoke_strict_eq_one,
+`MoleSpec.Moderation.finalize_after_revoke_max_eq_one,
+`MoleSpec.Moderation.finalize_after_revoke_S10_eq_one,
+`MoleSpec.Moderation.finalize_after_revoke_draft_eq_one,
+`MoleSpec.Moderation.isQueryBounded_honestAcceptAdversary,
+`MoleSpec.Moderation.exec_receipt_accepted_eq_one,
+`MoleSpec.Moderation.Witness.crossRP_exact_eq_one,
+`MoleSpec.Moderation.Witness.crossRP_spend_context_exact_eq_one,
+`MoleSpec.Moderation.Witness.finalize_after_revoke_eq_one,
+`MoleSpec.Moderation.Witness.finalize_after_revoke_draft_eq_one,
+`MoleSpec.Moderation.Witness.exec_receipt_accepted_all_eq_one,
+`MoleSpec.Moderation.Witness.exec_receipt_accepted_draft_eq_one,
+`MoleSpec.Moderation.Witness.exec_receipt_accepted_none_eq_one,
+`MoleSpec.Moderation.spend_context_deployed,
+`MoleSpec.Moderation.S7_deployed,
+`MoleSpec.Moderation.S7_exact_deployed,
+`MoleSpec.Moderation.S7_payload_deployed,
+`MoleSpec.Moderation.S8_deployed,
+`MoleSpec.Moderation.S8_ctx_deployed,
+`MoleSpec.Moderation.S8_global_ctx_deployed,
+`MoleSpec.Moderation.S8_nullifier_deployed,
+`MoleSpec.Moderation.S9_deployed,
+`MoleSpec.Moderation.S10_deployed,
+`MoleSpec.Moderation.S10_nonce_deployed,
+`MoleSpec.Moderation.strict_revocation_deployed,
+`MoleSpec.Moderation.S10b_deployed,
+`MoleSpec.Moderation.WireCodec.macAsciiTaggedAuth_ufAdv,
+`MoleSpec.Moderation.WireCodec.sigAsciiTaggedAuth_ufAdv,
+`MoleSpec.Moderation.WireCodec.sigPerRoleAuth_ufAdv,
+`MoleSpec.Moderation.WireCodec.S7_sigPerRole_le,
+`MoleSpec.Moderation.WireCodec.S9_sigPerRole_le,
+`MoleSpec.Moderation.WireCodec.S10_sigPerRole_le,
+`MoleSpec.Moderation.WireCodec.S10b_sigPerRole_le,
+`MoleSpec.Moderation.WireCodec.lookupGenAuth_ufAdv,
+`MoleSpec.Moderation.WireCodec.lookupGenAuth_collAdv,
+`MoleSpec.Moderation.WireCodec.S7_lookupGen_eq_zero,
+`MoleSpec.Moderation.WireCodec.S10_lookupGen_eq_zero,
+`MoleSpec.Moderation.WireCodec.S8_global_ctx_lookupGen_eq_zero,
+`MoleSpec.Moderation.WireCodec.ufAdv_macAsciiTaggedAuth_le_vqForge,
+`MoleSpec.Moderation.WireCodec.ufAdv_sigAsciiTaggedAuth_le_sufCma,
+`MoleSpec.Moderation.WireCodec.ufAdv_sigPerRoleAuth_le_sufCma,
+`MoleSpec.Moderation.WireCodec.isQueryBounded_sigPerRoleSufForger,
+`MoleSpec.Moderation.WireCodec.isQueryBounded_opaqueReduction,
+`MoleSpec.Moderation.WireCodec.opaque_ufAdv_le,
+`MoleSpec.Moderation.WireCodec.S7_opaque_le,
+`MoleSpec.Moderation.WireCodec.S7_exact_opaque_le,
+`MoleSpec.Moderation.WireCodec.S9_opaque_le,
+`MoleSpec.Moderation.WireCodec.S10_opaque_le,
+`MoleSpec.Moderation.WireCodec.S10_nonce_opaque_le,
+`MoleSpec.Moderation.WireCodec.S10b_opaque_le,
+`MoleSpec.Moderation.WireCodec.strict_revocation_opaque_le,
+`MoleSpec.Moderation.WireCodec.S10_opaque_macAsciiTagged_le
 ```
 -/
