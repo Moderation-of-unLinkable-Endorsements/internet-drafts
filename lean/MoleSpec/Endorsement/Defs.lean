@@ -53,6 +53,9 @@ structure IhatScheme (C : IhatCarriers) [DecidableEq C.PK] where
   cfg : IhatConfig C
   /-- Issuance operates in proof-free tagged mode (`proofFreeIssue = true`). -/
   proofFree : cfg.proofFreeIssue = true
+  /-- Issuance proofs carry at most one value (typically `Unit`), so `req.proof` produced by
+  `S.scheme.issueReq` cannot leak `(nfKey, r)` to a malicious Anchor. -/
+  emptyProof : Subsingleton C.IssueProof
   /-- The Anchor accepts every issuance proof, so issuance requests need no proof of opening. -/
   acceptIssue : ∀ stmt pf, cfg.mint.issueProof.verify stmt pf = true
   /-- Carrier type for the per-signature salt sampled by the Anchor. -/
@@ -165,6 +168,33 @@ def deriveAt (S : IhatScheme C) (k : C.NfKey) (x : Domain C) : C.Nullifier :=
 /-- All six IHAT operations, with the public library's key generation and grant ledger. -/
 abbrev IhatScheme.scheme (S : IhatScheme C) := commitProveIHAT S.cfg
 
+/-- Any issuance context witnesses that `C.IssueProof` is nonempty, because `S.scheme.issueReq`
+evaluates to a probability distribution with nonempty support. Together with `emptyProof`,
+`C.IssueProof` has a unique value. -/
+theorem IhatScheme.issueProof_nonempty (S : IhatScheme C) (ctx : C.Context) :
+    Nonempty C.IssueProof :=
+  let ⟨x, _⟩ := (S.scheme.issueReq ctx).eval.support_nonempty
+  ⟨x.2.proof⟩
+
+/-- Because `C.IssueProof` is a subsingleton (`emptyProof`), `S.scheme.issueReq` has the same
+distribution as returning the fixed proof `pf₀` without running `issueProof.prove`. Thus
+`req.proof` carries zero information about `(nfKey, r)`. -/
+theorem IhatScheme.issueReq_eval (S : IhatScheme C) (ctx : C.Context) (pf₀ : C.IssueProof) :
+    (S.scheme.issueReq ctx).eval = (do
+      let k ← S.cfg.nfKeyGen
+      let r ← S.cfg.mint.com.openSample
+      let c := S.cfg.mint.com.eval ⟨k, ctx⟩ r
+      return (IhatPendingToken.mk k r c, IhatIssueRequest.mk c pf₀)).eval := by
+  simp only [scheme, commitProveIHAT, ProbComp.eval_bind, ProbComp.eval_pure]
+  refine congrArg _ (funext fun k => congrArg _ (funext fun r => ?_))
+  have h : (fun pf : C.IssueProof =>
+      PMF.pure (IhatPendingToken.mk k r (S.cfg.mint.com.eval ⟨k, ctx⟩ r),
+        IhatIssueRequest.mk (S.cfg.mint.com.eval ⟨k, ctx⟩ r) pf)) =
+      fun _ => PMF.pure (⟨k, r, S.cfg.mint.com.eval ⟨k, ctx⟩ r⟩,
+        ⟨S.cfg.mint.com.eval ⟨k, ctx⟩ r, pf₀⟩) :=
+    funext fun pf => by rw [S.emptyProof.elim pf pf₀]
+  rw [h, PMF.bind_const]
+
 /-- The response is distributed as a salted signature on the tagged commitment. No knowledge of
 an opening is requested; `req.proof` is accepted by `acceptIssue`. -/
 theorem IhatScheme.issueResp (S : IhatScheme C) (sk : C.SK) (req : (ihatTypes C).IssueRequest)
@@ -184,20 +214,57 @@ theorem IhatPrivScheme.eval_replicateFin_nfKeyGen [Fintype C.NfKey] [Nonempty C.
   rw [OracleComp.replicateFin_eq_pi, ProbComp.eval_pi_congr (fun _ => S.uniformKeys),
     ProbComp.eval_pi_uniform, ProbComp.eval_uniform]
 
-/-- At most one position in `anchors` verifies any given `(target, signature)` pair. When a
-policy's Anchor Set has this property, `S.scheme.redeemReq`'s `findLastMatchIdx?` scan selects the
-exact issuing Anchor recorded by the Client. -/
+/-- No Anchor strictly after position `i` in `anchors` also verifies `(t, s)`. Given that
+`anchors[i]` verifies `(t, s)`, this is the exact per-signature condition under which
+`commitProveIHAT.redeemReq`'s `findLastMatchIdx?` scan selects `i`. -/
+def IhatScheme.NoLaterVerifier (S : IhatScheme C) (anchors : List C.PK)
+    (i : Fin anchors.length) (t : C.Target) (s : C.Sig) : Prop :=
+  ∀ j : Fin anchors.length, i < j → S.cfg.mint.sig.verify anchors[j] t s = false
+
+/-- Computable check for whether some Anchor strictly after position `i` in `anchors` also
+verifies `(t, s)`. -/
+def IhatScheme.hasLaterVerifier (S : IhatScheme C) (anchors : List C.PK)
+    (i : Fin anchors.length) (t : C.Target) (s : C.Sig) : Bool :=
+  decide (∃ j : Fin anchors.length, i < j ∧ S.cfg.mint.sig.verify anchors[j] t s = true)
+
+/-- `hasLaterVerifier` returns `false` precisely when `NoLaterVerifier` holds. -/
+theorem IhatScheme.hasLaterVerifier_eq_false_iff (S : IhatScheme C) (anchors : List C.PK)
+    (i : Fin anchors.length) (t : C.Target) (s : C.Sig) :
+    S.hasLaterVerifier anchors i t s = false ↔ S.NoLaterVerifier anchors i t s := by
+  simp [hasLaterVerifier, NoLaterVerifier]
+
+/-- Universal (all-target, all-signature) uniqueness of the verifying Anchor in `anchors`, kept
+only for optional corollaries (such as singleton Anchor Sets or schemes whose signatures embed the
+public key). For VOLE-IHAT's `uov-Ip` parameters (`n = 119`, `m = 45`, `q = 2^8`; VOLE-IHAT
+`{#preliminaries}`), `UniqueVerifier` **fails** whenever `|anchors| ≥ 2`, even on honest keys:
+matching two keys is an underdetermined system of `2m = 90` quadratic equations in `n = 119`
+variables over `F_256` (and for homogeneous quadratic UOV maps, `s = 0` maps to `0` under both
+keys whenever target `0` is in range). None of the core security or privacy theorems assume
+`UniqueVerifier`; `bindingTrace` and `realView` follow the draft's stored-`pk` rule directly. -/
 def IhatScheme.UniqueVerifier (S : IhatScheme C) (anchors : List C.PK) : Prop :=
   ∀ (i j : Fin anchors.length) (t : C.Target) (s : C.Sig),
     S.cfg.mint.sig.verify anchors[i] t s = true →
     S.cfg.mint.sig.verify anchors[j] t s = true → i = j
 
-/-- Under `UniqueVerifier`, `S.scheme.redeemReq` uses the stored issuing Anchor index `i`.
-Without `UniqueVerifier`, `commitProveIHAT.redeemReq` scans `params.anchors` with
-`Cslib.ForMathlib.List.findLastMatchIdx?` and selects the *last* verifying key, which can differ
-from the issuing Anchor stored at finalization (Anchor Protocol `{#vole-ihat-finalization}`) — and
-thus yield a different `prove` distribution — when malicious Anchor keys accept the same
-signature. -/
+/-- Universal `UniqueVerifier` implies `NoLaterVerifier` for every verified `(t, s)`. -/
+theorem IhatScheme.UniqueVerifier.noLaterVerifier {S : IhatScheme C} {anchors : List C.PK}
+    (huniq : S.UniqueVerifier anchors) {i : Fin anchors.length} {t : C.Target} {s : C.Sig}
+    (hsig : S.cfg.mint.sig.verify anchors[i] t s = true) :
+    S.NoLaterVerifier anchors i t s := by
+  intro j hij
+  cases hv : S.cfg.mint.sig.verify anchors[j] t s with
+  | false => rfl
+  | true => exact absurd (huniq i j t s hsig hv) (ne_of_lt hij)
+
+/-- When no Anchor strictly after `i` in `params.anchors` verifies `(tgt, tok.sig)`,
+`S.scheme.redeemReq` selects the stored issuing Anchor index `i`. Otherwise
+`commitProveIHAT.redeemReq` (which scans with `Cslib.ForMathlib.List.findLastMatchIdx?`) picks
+the *last* verifying key `j > i`, which can differ from the issuing Anchor stored at finalization
+(Anchor Protocol `{#vole-ihat-finalization}`) — and thus change the `prove` distribution, though
+`j` remains a valid `IhatRedeemRel` witness. Such multi-key-valid signatures can occur not only
+for malicious keys, but also for honest keys in `uov-Ip` when `|anchors| ≥ 2` (where universal
+`UniqueVerifier` fails); `bindingTrace` and `realView` follow the draft's stored-`pk` rule
+directly. -/
 theorem IhatScheme.redeemReq_eq (S : IhatScheme C) (tok : IhatToken C.NfKey C.Opening C.Sig)
     (params : IHAT.RedeemParams (ihatTypes C)) (i : Fin params.anchors.length) (showIndex : ℕ)
     (hvalid : IHAT.validAnchorSet params.anchors = true)
@@ -205,7 +272,10 @@ theorem IhatScheme.redeemReq_eq (S : IhatScheme C) (tok : IhatToken C.NfKey C.Op
     (hsig : S.cfg.mint.sig.verify params.anchors[i]
       (S.cfg.mint.tag (S.cfg.mint.com.eval ⟨tok.nfKey, params.ctxIss⟩ tok.r) params.ctxIss)
       tok.sig = true)
-    (huniq : S.UniqueVerifier params.anchors) :
+    (hlast : ∀ j : Fin params.anchors.length, i < j →
+      S.cfg.mint.sig.verify params.anchors[j]
+        (S.cfg.mint.tag (S.cfg.mint.com.eval ⟨tok.nfKey, params.ctxIss⟩ tok.r) params.ctxIss)
+        tok.sig = false) :
     S.scheme.redeemReq tok params showIndex =
       (fun pf => some ⟨S.cfg.deriveNf tok.nfKey params.ctxRed showIndex, pf⟩) <$>
         S.cfg.redeemSys.prove
@@ -214,16 +284,9 @@ theorem IhatScheme.redeemReq_eq (S : IhatScheme C) (tok : IhatToken C.NfKey C.Op
   have hfind : Cslib.ForMathlib.List.findLastMatchIdx?
       (fun pk => S.cfg.mint.sig.verify pk
         (S.cfg.mint.tag (S.cfg.mint.com.eval ⟨tok.nfKey, params.ctxIss⟩ tok.r) params.ctxIss)
-        tok.sig) params.anchors = some i.val := by
-    refine Cslib.ForMathlib.List.findLastMatchIdx?_eq_some_iff.mpr ⟨i.isLt, hsig, ?_⟩
-    intro j hj hij
-    cases hv : S.cfg.mint.sig.verify params.anchors[j]
-        (S.cfg.mint.tag (S.cfg.mint.com.eval ⟨tok.nfKey, params.ctxIss⟩ tok.r) params.ctxIss)
-        tok.sig with
-    | false => rfl
-    | true =>
-      have heq : i.val = j := congrArg Fin.val (huniq i ⟨j, hj⟩ _ _ hsig hv)
-      omega
+        tok.sig) params.anchors = some i.val :=
+    Cslib.ForMathlib.List.findLastMatchIdx?_eq_some_iff.mpr
+      ⟨i.isLt, hsig, fun j hj hij => hlast ⟨j, hj⟩ hij⟩
   simp only [scheme, commitProveIHAT, hvalid, hcaps, hlt, decide_true, Bool.and_self,
     Bool.not_true, Bool.false_eq_true, ↓reduceIte, hfind, ← bind_pure_comp]
 

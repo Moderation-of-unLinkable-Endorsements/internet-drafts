@@ -19,7 +19,8 @@ when `|NfKey| > |Nullifier|`, such as a 256-bit key paired with a 192-bit nullif
 `H1_of_card_le` and `H1_discharge_of_card_le` weaken it to `1 / |NfKey|` when
 `|NfKey| ≤ |Nullifier|`. Because `H1_discharge` instantiates `Schedule.reserve` at
 `(P.epoch j, 65535)`, it requires `deriveNf` to be a PRF on the full `C.Context × Fin 65536`
-domain including index `65535` (even when `S.cfg.maxShowsCap < some 65536`), and places an
+domain including index `65535` (even when `maxShowsCap = some c` with `c ≤ 65535`, so `65535` is
+not `< c`), and places an
 issuance context in the `ctx_red` slot; callers with an unused coordinate inside `maxShowsCap`
 may apply `H1` directly with a custom `Layout`. As in `Schedule`, the game is a static batch with
 all-or-nothing issuance abort.
@@ -124,8 +125,9 @@ theorem H1_of_card_le [DecidableEq C.NfKey] (hidden : L.visible = Fin.succ)
 
 /-- **H1, primitive bound for any grant.** Uses `Schedule.reserve` to place the hidden check at
 `(P.epoch j, 65535)` without requiring an unused show or `|NfKey| ≤ |Nullifier|`. Because index
-`65535` lies above every valid show index (and above `S.cfg.maxShowsCap` whenever
-`maxShowsCap < some 65536`) and `P.epoch j` is an issuance context in the `ctx_red` slot, this
+`65535` lies above every valid show index (and outside `S.cfg.maxShowsCap` whenever
+`maxShowsCap = some c` with `c ≤ 65535`, so `65535` is not `< c`) and `P.epoch j` is an issuance
+context in the `ctx_red` slot, this
 requires `deriveNf` to be a PRF on the full `C.Context × Fin 65536` domain including `65535`. It
 also reuses `primitiveCost` over all `u` slots (a factor-`u` looseness compared with sampling the
 other `u - 1` keys locally). -/

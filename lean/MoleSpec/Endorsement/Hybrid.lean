@@ -3,6 +3,8 @@ module
 public import MoleSpec.Endorsement.Schedule
 public import MoleSpec.Endorsement.Hiding
 public import MoleSpec.Endorsement.RandomFunction
+import CslibFrontier.Crypto.Game.Linear
+import CslibFrontier.Probability.PMF.Bind
 
 /-!
 # Simulating an Endorsement batch
@@ -13,11 +15,16 @@ show indices. This makes the next two replacements possible *in this order*: hid
 keys, then replace their derived values. The terminal test can inspect extra PRF answers for a
 reduction; the adversary sees only `View`.
 
-`realView` samples each token key via `OracleComp.replicateFin u S.cfg.nfKeyGen` and uses
+`realView` samples each token key via `OracleComp.replicateFin u S.cfg.nfKeyGen`, follows the
+draft's stored-`pk` rule (`{#vole-ihat-finalization}`) directly, and uses
 `S.eval_replicateFin_nfKeyGen` in `commitment_hop` to transition to the uniform vector law of
-`game2`. `realView_eval_eq_scheme` connects `realView` to `S.scheme.{issueReq, finalizeIssue,
-redeemReq}` under `IhatScheme.UniqueVerifier` on every policy's Anchor Set (accounting for
-`commitProveIHAT.redeemReq`'s `findLastMatchIdx?` scan).
+`game2`. Against full-request `SchemeIssuers` receiving every `IhatIssueRequest` (reduced to
+`Issuers` via `IhatScheme.emptyProof` and `IhatScheme.issueReq_eval`), `realView_eval_eq_scheme`
+connects `realView` to `S.scheme.{issueReq, finalizeIssue, redeemReq}` whenever no later Anchor
+verifies any supported returned signature, and `realView_scheme_advantage_le` unconditionally
+bounds any observer's distinguishing advantage by `realViewLaterVerify`. Universal
+`IhatScheme.UniqueVerifier` fails for `|anchors| ≥ 2` in `uov-Ip` even on honest keys, so it is
+kept only as the optional corollary `realView_eval_eq_scheme_of_unique`.
 -/
 
 @[expose] public section
@@ -61,13 +68,22 @@ def viewProgram : ProbOracleComp (fun _ : ProofInput S.toIhatScheme => C.RedeemP
 def realView : ProbComp ((Fin u → C.NfKey) × View C v σ) :=
   (viewProgram S P A b).run fun q => S.cfg.redeemSys.prove q.val.1 q.val.2
 
+/-- Joint malicious-Anchor algorithm receiving the **full** `IhatIssueRequest` (including
+`req.proof`) produced by `S.scheme.issueReq` for every slot, returning retained state and either
+verified signatures for all `u` slots or `none` to abort the entire batch. -/
+abbrev SchemeIssuers {C : IhatCarriers} [DecidableEq C.PK] {M R : Type} {u v : ℕ}
+    {S : IhatScheme C} {H : Binding C M R} (P : Plan S H u v) (σ : Type) :=
+  (reqs : Fin u → IhatIssueRequest C.Com C.IssueProof) →
+    ProbComp (σ × Option (P.Responses fun j => (reqs j).c))
+
 /-- The real batch transcript expressed directly through `S.scheme.issueReq`,
-`S.scheme.finalizeIssue`, and `S.scheme.redeemReq`. Only each `req.c` is handed to `A`, since
-issuance is proof-free and `req.proof` is ignored. -/
-def schemeRealView : ProbComp ((Fin u → C.NfKey) × View C v σ) := do
+`S.scheme.finalizeIssue`, and `S.scheme.redeemReq`. The Anchors `B` receive the **full**
+`IhatIssueRequest` (including `req.proof`) for every slot. -/
+def schemeRealView (B : SchemeIssuers P.toPlan σ) (b : Bool) :
+    ProbComp ((Fin u → C.NfKey) × View C v σ) := do
   let issued ← OracleComp.pi fun j => S.scheme.issueReq (P.epoch j)
   let keys := fun j => (issued j).1.nfKey
-  let (st, resp?) ← A (fun j => (issued j).2.c)
+  let (st, resp?) ← B (fun j => (issued j).2)
   let some s := resp? | return (keys, st, none)
   let some toks := allSome fun j =>
       S.scheme.finalizeIssue (issued j).1 (P.pk j) (P.epoch j) (s.val j)
@@ -76,85 +92,89 @@ def schemeRealView : ProbComp ((Fin u → C.NfKey) × View C v σ) := do
     S.scheme.redeemReq (toks (P.slot b i)) (H.params (P.policy i) (P.intent i)) (P.index b i).val
   return (keys, st, allSome rreqs?)
 
-/-- Under `IhatScheme.UniqueVerifier` on every policy's Anchor Set, `realView` has the exact same
-distribution as running `S.scheme.{issueReq, finalizeIssue, redeemReq}` directly. Without
-`UniqueVerifier`, `S.scheme.redeemReq` selects the *last* verifying key via `findLastMatchIdx?`,
-whereas `realView` passes the stored issuing index `P.issuer b i` (Anchor Protocol
-`{#vole-ihat-finalization}`). -/
-theorem realView_eval_eq_scheme (huniq : ∀ i, S.UniqueVerifier (P.policy i).anchorSet) :
-    (realView S P A b).eval = (schemeRealView S P A b).eval := by
-  have hmap : (ProbComp.eval (OracleComp.pi fun j => S.scheme.issueReq (P.epoch j))).map
-      (fun issued j => ((issued j).1, (issued j).2.c)) =
+/-- Experiment testing whether, on an honest batch of `S.scheme.issueReq` outputs, `B` returns
+signatures such that for some presentation `i` an Anchor strictly after `P.issuer b i` in
+`(P.policy i).anchorSet` also verifies the issued `(tag, sig)`. Returns `false` on abort. -/
+def realViewLaterVerify (B : SchemeIssuers P.toPlan σ) (b : Bool) : Experiment := do
+  let issued ← OracleComp.pi fun j => S.scheme.issueReq (P.epoch j)
+  let (_, resp?) ← B (fun j => (issued j).2)
+  match resp? with
+  | none => return false
+  | some s =>
+    return decide (∃ i : Fin v,
+      S.hasLaterVerifier (P.policy i).anchorSet (P.issuer b i)
+        (S.cfg.mint.tag (issued (P.slot b i)).2.c (P.epoch (P.slot b i)))
+        (s.val (P.slot b i)) = true)
+
+private theorem eval_pi_issueReq (pf₀ : C.IssueProof) :
+    ProbComp.eval (OracleComp.pi fun j => S.scheme.issueReq (P.epoch j)) =
       (ProbComp.eval (OracleComp.replicateFin u S.cfg.nfKeyGen)).bind fun k =>
         (ProbComp.eval (OracleComp.replicateFin u S.cfg.mint.com.openSample)).map fun r j =>
-          (⟨k j, r j, P.blind k r j⟩, P.blind k r j) := by
-    rw [← ProbComp.eval_pi_map (fun j => S.scheme.issueReq (P.epoch j))
-      (fun _ x => (x.1, x.2.c))]
-    have hstep : ∀ j, ProbComp.eval ((fun x : IhatPendingToken C.NfKey C.Com C.Opening ×
-          IhatIssueRequest C.Com C.IssueProof => (x.1, x.2.c)) <$>
-          S.scheme.issueReq (P.epoch j)) =
-        ProbComp.eval (S.cfg.nfKeyGen >>= fun k =>
-          (fun r => (IhatPendingToken.mk k r (S.cfg.mint.com.eval ⟨k, P.epoch j⟩ r),
-            S.cfg.mint.com.eval ⟨k, P.epoch j⟩ r)) <$> S.cfg.mint.com.openSample) := by
-      intro j
-      simp only [IhatScheme.scheme, commitProveIHAT, ProbComp.eval_map, ProbComp.eval_bind,
-        ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, PMF.bind_const]
-      rfl
-    rw [ProbComp.eval_pi_congr hstep, ProbComp.eval_pi_bind, OracleComp.replicateFin_eq_pi,
-      OracleComp.replicateFin_eq_pi]
-    exact congrArg _ (funext fun k => ProbComp.eval_pi_map _ _)
-  let cont : (Fin u → IhatPendingToken C.NfKey C.Com C.Opening × C.Com) →
-      PMF ((Fin u → C.NfKey) × View C v σ) := fun pr =>
-    (do
-      let keys := fun j => (pr j).1.nfKey
-      let (st, resp?) ← A (fun j => (pr j).2)
-      let some s := resp? | return (keys, st, none)
-      let some toks := allSome fun j =>
-          S.scheme.finalizeIssue (pr j).1 (P.pk j) (P.epoch j) (s.val j)
-        | return (keys, st, none)
-      let rreqs? ← OracleComp.pi fun i =>
-        S.scheme.redeemReq (toks (P.slot b i)) (H.params (P.policy i) (P.intent i))
-          (P.index b i).val
-      return (keys, st, allSome rreqs?)).eval
-  have hrhs : (schemeRealView S P A b).eval =
-      ((ProbComp.eval (OracleComp.pi fun j => S.scheme.issueReq (P.epoch j))).map
-        fun issued j => ((issued j).1, (issued j).2.c)).bind cont := by
-    rw [PMF.bind_map, schemeRealView, ProbComp.eval_bind]
-    refine congrArg _ (funext fun issued => congrArg ProbComp.eval
-      (bind_congr fun ⟨st, resp?⟩ => ?_))
-    cases resp? with
-    | none => rfl
-    | some s =>
-      dsimp only
-      cases allSome fun j =>
-          S.scheme.finalizeIssue (issued j).1 (P.pk j) (P.epoch j) (s.val j) <;> rfl
-  rw [hrhs, hmap]
-  simp only [realView, viewProgram, Plan.viewProgram, cont, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, ProbComp.eval_bind, PMF.bind_bind, PMF.bind_map, Function.comp_def]
-  refine congrArg _ (funext fun k => congrArg _ (funext fun r => ?_))
-  refine congrArg _ (funext fun ⟨st, resp?⟩ => ?_)
-  cases resp? with
-  | none => simp [ProbOracleComp.run_pure]
-  | some s =>
-    have hfin : (fun j => S.scheme.finalizeIssue ⟨k j, r j, P.blind k r j⟩ (P.pk j) (P.epoch j)
-        (s.val j)) = fun j => some ⟨k j, r j, s.val j⟩ := by
-      funext j
-      simp [IhatScheme.scheme, commitProveIHAT, s.property j]
-    have hred : ∀ i, S.scheme.redeemReq ⟨k (P.slot b i), r (P.slot b i), s.val (P.slot b i)⟩
-        (H.params (P.policy i) (P.intent i)) (P.index b i).val =
+          (⟨k j, r j, P.blind k r j⟩, ⟨P.blind k r j, pf₀⟩) := by
+  rw [ProbComp.eval_pi_congr fun j => S.issueReq_eval (P.epoch j) pf₀, ProbComp.eval_pi_bind,
+    OracleComp.replicateFin_eq_pi, OracleComp.replicateFin_eq_pi]
+  refine congrArg _ (funext fun k => ?_)
+  simp only [bind_pure_comp]
+  exact ProbComp.eval_pi_map _ _
+
+private theorem realView_finalize_redeem (b : Bool) (k : Fin u → C.NfKey)
+    (r : Fin u → C.Opening) (s : P.Responses (P.blind k r))
+    (hlast : ∀ i : Fin v, S.NoLaterVerifier (P.policy i).anchorSet (P.issuer b i)
+      (S.cfg.mint.tag (P.blind k r (P.slot b i)) (P.epoch (P.slot b i)))
+      (s.val (P.slot b i))) :
+    (fun j => S.scheme.finalizeIssue ⟨k j, r j, P.blind k r j⟩ (P.pk j) (P.epoch j)
+        (s.val j)) = (fun j => some ⟨k j, r j, s.val j⟩) ∧
+      ∀ i, S.scheme.redeemReq ⟨k (P.slot b i), r (P.slot b i), s.val (P.slot b i)⟩
+          (H.params (P.policy i) (P.intent i)) (P.index b i).val =
         (fun pf => some ⟨P.nullifier b k i, pf⟩) <$>
           S.cfg.redeemSys.prove (P.proofInput b k r s i).val.1
             (P.proofInput b k r s i).val.2 := by
-      intro i
-      have hcaps : S.cfg.withinCaps (H.params (P.policy i) (P.intent i)) = true := by
-        simp [IhatConfig.withinCaps, Binding.params, P.showCap i, P.anchorCap i]
-      have hsig : S.cfg.mint.sig.verify (P.policy i).anchorSet[P.issuer b i]
-          (S.cfg.mint.tag (S.cfg.mint.com.eval ⟨k (P.slot b i), (P.policy i).issuanceContext⟩
-            (r (P.slot b i))) (P.policy i).issuanceContext) (s.val (P.slot b i)) = true := by
-        rw [P.member, P.sameEpoch]
-        exact s.property (P.slot b i)
-      exact S.redeemReq_eq _ (H.params (P.policy i) (P.intent i)) (P.issuer b i) (P.index b i).val
-        (P.valid i).validAnchorSet hcaps (P.inRange b i) hsig (huniq i)
+  refine ⟨funext fun j => by simp [IhatScheme.scheme, commitProveIHAT, s.property j], fun i => ?_⟩
+  have hcaps : S.cfg.withinCaps (H.params (P.policy i) (P.intent i)) = true := by
+    simp [IhatConfig.withinCaps, Binding.params, P.showCap i, P.anchorCap i]
+  have hsig : S.cfg.mint.sig.verify (P.policy i).anchorSet[P.issuer b i]
+      (S.cfg.mint.tag (S.cfg.mint.com.eval ⟨k (P.slot b i), (P.policy i).issuanceContext⟩
+        (r (P.slot b i))) (P.policy i).issuanceContext) (s.val (P.slot b i)) = true := by
+    rw [P.member, P.sameEpoch]
+    exact s.property (P.slot b i)
+  have hli : ∀ j : Fin (P.policy i).anchorSet.length, P.issuer b i < j →
+      S.cfg.mint.sig.verify (P.policy i).anchorSet[j]
+        (S.cfg.mint.tag (S.cfg.mint.com.eval ⟨k (P.slot b i), (P.policy i).issuanceContext⟩
+          (r (P.slot b i))) (P.policy i).issuanceContext) (s.val (P.slot b i)) = false := by
+    intro j hij
+    rw [P.sameEpoch]
+    exact hlast i j hij
+  exact S.redeemReq_eq _ (H.params (P.policy i) (P.intent i)) (P.issuer b i) (P.index b i).val
+    (P.valid i).validAnchorSet hcaps (P.inRange b i) hsig hli
+
+/-- Exact distributional bridge between `realView` (run with `fun cs => B fun j => ⟨cs j, pf₀⟩`)
+and `schemeRealView` (passing the full `IhatIssueRequest` vector to `B`), assuming no Anchor
+strictly after `P.issuer b i` verifies any signature in the support of `B` on honest requests.
+`S.issueReq_eval` eliminates every `req.proof` using `S.emptyProof` (when `0 < u`,
+`S.issueProof_nonempty (P.epoch 0)` guarantees `pf₀` exists). `realView` follows the draft's
+stored-`pk` rule (`{#vole-ihat-finalization}`) directly, whereas `S.scheme.redeemReq` uses
+`findLastMatchIdx?`; see `realView_scheme_advantage_le` for the unconditional bound when
+later-Anchor collisions remain in the support (as in `uov-Ip` for `|anchors| ≥ 2`, where universal
+`UniqueVerifier` fails even on honest keys). -/
+theorem realView_eval_eq_scheme (B : SchemeIssuers P.toPlan σ) (b : Bool) (pf₀ : C.IssueProof)
+    (hlast : ∀ k ∈ (ProbComp.eval (OracleComp.replicateFin u S.cfg.nfKeyGen)).support,
+      ∀ r ∈ (ProbComp.eval (OracleComp.replicateFin u S.cfg.mint.com.openSample)).support,
+      ∀ st s, (st, some s) ∈ (B fun j => ⟨P.blind k r j, pf₀⟩).eval.support →
+      ∀ i : Fin v, S.NoLaterVerifier (P.policy i).anchorSet (P.issuer b i)
+        (S.cfg.mint.tag (P.blind k r (P.slot b i)) (P.epoch (P.slot b i)))
+        (s.val (P.slot b i))) :
+    (realView S P (fun cs => B fun j => ⟨cs j, pf₀⟩) b).eval =
+      (schemeRealView S P B b).eval := by
+  simp only [realView, viewProgram, Plan.viewProgram, schemeRealView, ProbOracleComp.run_bind,
+    ProbOracleComp.run_sample, ProbComp.eval_bind, eval_pi_issueReq S P pf₀, PMF.bind_bind,
+    PMF.bind_map, Function.comp_def]
+  refine Probability.PMF.bind_congr_on_support _ _ _ fun k hk => ?_
+  refine Probability.PMF.bind_congr_on_support _ _ _ fun r hr => ?_
+  refine Probability.PMF.bind_congr_on_support _ _ _ fun ⟨st, resp?⟩ hz => ?_
+  cases resp? with
+  | none => simp [ProbOracleComp.run_pure]
+  | some s =>
+    obtain ⟨hfin, hred⟩ := realView_finalize_redeem S P b k r s (hlast k hk r hr st s hz)
     dsimp only
     rw [hfin]
     simp only [allSome, Option.isSome_some, implies_true, ↓reduceDIte, Option.get_some,
@@ -162,6 +182,64 @@ theorem realView_eval_eq_scheme (huniq : ∀ i, S.UniqueVerifier (P.policy i).an
       ProbOracleComp.run_pure, ProbComp.eval_bind, ProbComp.eval_pi_map, PMF.bind_map,
       Function.comp_def]
     rfl
+
+/-- Unconditional distinguishing bound between `realView` (following the draft's stored-`pk` rule,
+run with `fun cs => B fun j => ⟨cs j, pf₀⟩`) and the full-request `schemeRealView` (using
+`S.scheme.redeemReq`'s `findLastMatchIdx?`). For every observer `D` (covering both `unlinkGame`
+and `keyGame`), the advantage is at most the probability that some presentation's issued
+signature also verifies under an Anchor strictly after `P.issuer b i` (`realViewLaterVerify`).
+Unlike universal `UniqueVerifier` (which fails for `uov-Ip` at `|anchors| ≥ 2` even on honest
+keys), this bound is unconditional and non-vacuous; when `0 < u`, `pf₀` exists by
+`S.issueProof_nonempty (P.epoch 0)`. -/
+theorem realView_scheme_advantage_le (B : SchemeIssuers P.toPlan σ) (b : Bool)
+    (pf₀ : C.IssueProof) (D : (Fin u → C.NfKey) × View C v σ → Experiment) :
+    Experiment.advantage (realView S P (fun cs => B fun j => ⟨cs j, pf₀⟩) b >>= D)
+      (schemeRealView S P B b >>= D) ≤
+      Experiment.succProbability (realViewLaterVerify S P B b) := by
+  simp only [Experiment.advantage, Experiment.succProbability, realView, viewProgram,
+    Plan.viewProgram, schemeRealView, realViewLaterVerify, ProbOracleComp.run_bind,
+    ProbOracleComp.run_sample, ProbComp.eval_bind, eval_pi_issueReq S P pf₀, PMF.bind_bind,
+    PMF.bind_map, Function.comp_def]
+  refine Game.advantage_bind_le_succProbability_bind_on_support _ _ _ _ fun k _ => ?_
+  refine Game.advantage_bind_le_succProbability_bind_on_support _ _ _ _ fun r _ => ?_
+  refine Game.advantage_bind_le_succProbability_bind_on_support _ _ _ _ fun ⟨st, resp?⟩ _ => ?_
+  cases resp? with
+  | none =>
+    simp only [ProbOracleComp.run_pure, ProbComp.eval_pure, PMF.pure_bind, Game.advantage_self]
+    exact zero_le
+  | some s =>
+    dsimp only
+    by_cases hbad : ∃ i : Fin v,
+        S.hasLaterVerifier (P.policy i).anchorSet (P.issuer b i)
+          (S.cfg.mint.tag (P.blind k r (P.slot b i)) (P.epoch (P.slot b i)))
+          (s.val (P.slot b i)) = true
+    · simpa only [decide_eq_true hbad, ProbComp.eval_pure, Game.succProbability, PMF.pure_apply,
+        ↓reduceIte, ENNReal.toNNReal_one] using Game.advantage_le_one _ _
+    · have hnl : ∀ i : Fin v, S.NoLaterVerifier (P.policy i).anchorSet (P.issuer b i)
+          (S.cfg.mint.tag (P.blind k r (P.slot b i)) (P.epoch (P.slot b i)))
+          (s.val (P.slot b i)) := fun i =>
+        (S.hasLaterVerifier_eq_false_iff _ _ _ _).mp
+          (Bool.eq_false_iff.mpr fun ht => hbad ⟨i, ht⟩)
+      obtain ⟨hfin, hred⟩ := realView_finalize_redeem S P b k r s hnl
+      rw [hfin]
+      simp only [allSome, Option.isSome_some, implies_true, ↓reduceDIte, Option.get_some,
+        hred, ProbOracleComp.run_bind, ProbOracleComp.run_pi, ProbOracleComp.run_query,
+        ProbOracleComp.run_pure, ProbComp.eval_bind, ProbComp.eval_pi_map, PMF.bind_map,
+        Function.comp_def]
+      exact (Game.advantage_self _).le.trans zero_le
+
+/-- Optional corollary of `realView_eval_eq_scheme` under universal `IhatScheme.UniqueVerifier`
+(for example, singleton Anchor Sets or schemes whose signatures embed the public key). Note that
+`UniqueVerifier` fails for `|anchors| ≥ 2` in `uov-Ip` even on honest keys; prefer
+`realView_scheme_advantage_le` or `realView_eval_eq_scheme` in general. -/
+theorem realView_eval_eq_scheme_of_unique (B : SchemeIssuers P.toPlan σ) (b : Bool)
+    (pf₀ : C.IssueProof) (huniq : ∀ i, S.UniqueVerifier (P.policy i).anchorSet) :
+    (realView S P (fun cs => B fun j => ⟨cs j, pf₀⟩) b).eval =
+      (schemeRealView S P B b).eval := by
+  refine realView_eval_eq_scheme S P B b pf₀ fun k _ r _ _ s _ i => ?_
+  refine (huniq i).noLaterVerifier ?_
+  rw [P.member]
+  exact s.property (P.slot b i)
 
 /-- Honest clients make at most `v` proof calls, including the public abort case. -/
 theorem viewProgram_queries : (viewProgram S P A b).IsQueryBounded v := by

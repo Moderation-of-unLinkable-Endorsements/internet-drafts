@@ -34,10 +34,18 @@ machine steps.
   `1 / |NfKey|` corollaries `H1_of_card_le` and `H1_discharge_of_card_le` when
   `|NfKey| ≤ |Nullifier|`). `MoleSpec.Endorsement.simGap_le` gives the three primitive costs for
   either privacy test.
-* `MoleSpec.Endorsement.bindingTrace_eval_eq_scheme`,
-  `MoleSpec.Endorsement.realView_eval_eq_scheme`: exact distributional bridges to
-  `IhatScheme.scheme` under `IhatScheme.UniqueVerifier` (reconciling the stored issuing Anchor
-  index of `{#vole-ihat-finalization}` with `commitProveIHAT.redeemReq`'s `findLastMatchIdx?`).
+* `MoleSpec.Endorsement.IhatScheme.issueReq_eval`,
+  `MoleSpec.Endorsement.bindingTrace_eval_eq_scheme`,
+  `MoleSpec.Endorsement.bindingTrace_scheme_advantage_le`,
+  `MoleSpec.Endorsement.realView_eval_eq_scheme`,
+  `MoleSpec.Endorsement.realView_scheme_advantage_le`: bridges from `bindingTrace` and `realView`
+  (which follow the draft's stored-`pk` rule, `{#vole-ihat-finalization}`, directly) to
+  full-request `IhatScheme.scheme` executions, using `IhatScheme.emptyProof` to show `req.proof`
+  carries no information. Exact equality holds when no later Anchor verifies any supported issued
+  signature (`NoLaterVerifier`), and the unconditional `*_advantage_le` bounds charge the
+  probability of a later-Anchor match in `commitProveIHAT.redeemReq`'s `findLastMatchIdx?` scan.
+  Universal `IhatScheme.UniqueVerifier` fails for `|anchors| ≥ 2` in `uov-Ip` even on honest keys
+  and is kept only for optional `*_of_unique` corollaries.
 * `MoleSpec.Endorsement.fixedCtxRed_breaks_P_CROSS`, `MoleSpec.Endorsement.fixedCtxRed_planAdv_ge`,
   `MoleSpec.Endorsement.unboundChallengeDigest_breaks_S3`,
   `MoleSpec.Endorsement.ctxFreeTag_breaks_S1`, `MoleSpec.Endorsement.tag_and_salt_ablation`:
@@ -76,10 +84,13 @@ exists, is a theorem, and depends on the standard axioms only.
 
 ```
 -- MoleSpec.Endorsement: security, privacy and scheme bridges
+`MoleSpec.Endorsement.IhatScheme.issueReq_eval,
 `MoleSpec.Endorsement.IhatScheme.issueResp,
 `MoleSpec.Endorsement.IhatScheme.redeemReq_eq,
 `MoleSpec.Endorsement.bindingTrace_eval_eq_scheme,
+`MoleSpec.Endorsement.bindingTrace_scheme_advantage_le,
 `MoleSpec.Endorsement.realView_eval_eq_scheme,
+`MoleSpec.Endorsement.realView_scheme_advantage_le,
 `MoleSpec.Endorsement.S1,
 `MoleSpec.Endorsement.S2,
 `MoleSpec.Endorsement.ihatOneMoreAdv_le,

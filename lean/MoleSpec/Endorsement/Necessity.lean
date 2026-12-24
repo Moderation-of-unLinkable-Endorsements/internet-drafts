@@ -733,7 +733,9 @@ theorem ctxFreeAdversary_queries {M R : Type} {N : ℕ} (S : IhatScheme C) (H : 
 
 /-- Without the issuance context in the tag, `ctxFreeAdversary` wins `rateGame` with probability
 one for any counter predicate satisfied by `0` grants and `1` accepted presentation (such as `S1`
-and `S2`), given signature correctness and redemption-proof completeness. -/
+and `S2`), given signature correctness and redemption-proof completeness. Note that
+`hwf : ∀ pks, (policy pks).WellFormed` holds for singleton or deduplicated multi-Anchor policies,
+not for a naive `[pks 0, pks 1]` when `pks 0 = pks 1`. -/
 theorem ctxFreeTag_rateGame_eq_one {M R : Type} {N : ℕ} [DecidableEq C.Nullifier]
     [DecidableEq C.Context] (H : Binding C M R) (m : M) (req : R)
     (policy : (Fin N → C.PK) → EndorsementPolicy C.PK C.Context)
@@ -826,7 +828,8 @@ theorem ctxFreeTag_rateGame_eq_one {M R : Type} {N : ℕ} [DecidableEq C.Nullifi
     exact hbad _⟩
 
 /-- **A context-free tag breaks `S1` (zero-grant unforgeability).** One issuance query in a
-distinct epoch `x` yields an accepted presentation with zero grants in the target epoch. -/
+distinct epoch `x` yields an accepted presentation with zero grants in the target epoch (for a
+singleton or deduplicated `policy` satisfying `hwf` on all `pks`). -/
 theorem ctxFreeTag_breaks_S1 {M R : Type} {N : ℕ} [DecidableEq C.Nullifier]
     [DecidableEq C.Context] (H : Binding C M R) (m : M) (req : R)
     (policy : (Fin N → C.PK) → EndorsementPolicy C.PK C.Context)
@@ -845,7 +848,8 @@ theorem ctxFreeTag_breaks_S1 {M R : Type} {N : ℕ} [DecidableEq C.Nullifier]
     free sigCorrect redComplete hwf hhonest hshow hanchor hmem hx
 
 /-- **A context-free tag breaks `S2` (bounded multishow).** The same 1-query cross-epoch attack
-achieves `1 > presentation_limit * 0` with probability one. -/
+achieves `1 > presentation_limit * 0` with probability one (for a singleton or deduplicated
+`policy` satisfying `hwf` on all `pks`). -/
 theorem ctxFreeTag_breaks_S2 {M R : Type} {N : ℕ} [DecidableEq C.Nullifier]
     [DecidableEq C.Context] (H : Binding C M R) (m : M) (req : R)
     (policy : (Fin N → C.PK) → EndorsementPolicy C.PK C.Context)
@@ -963,6 +967,7 @@ noncomputable def mkConfig (useCtx : Bool) : IhatConfig carriers where
 noncomputable def mkScheme (useCtx : Bool) : IhatScheme carriers where
   cfg := mkConfig useCtx
   proofFree := rfl
+  emptyProof := inferInstanceAs (Subsingleton Unit)
   acceptIssue := fun _ _ => rfl
   Salt := Bool
   Body := Unit
@@ -1033,8 +1038,8 @@ theorem ablated : scheme.cfg.redeemSys.Complete ∧ ChallengeFree scheme ∧
 /-- Fixed context: both origins share `ctx_red = false`, and the digest omits the request. -/
 def fixed : Binding carriers Bool Bool := ⟨fun _ => false, fun _ _ => false⟩
 
-/-- Separated context and injective digest: `ctx_red` is the origin and `digest` is the
-request. -/
+/-- Separated context and digest injective in the request (so `separated.bind = id`): `ctx_red` is
+the origin and `digest` returns the request (ignoring `ctx_red`). -/
 def separated : Binding carriers Bool Bool := ⟨id, fun _ r => r⟩
 
 /-- One Anchor, single-show limit (`presentationLimit = 1`), issuance context `false`. -/
@@ -1045,7 +1050,9 @@ def policy : EndorsementPolicy carriers.PK carriers.Context :=
 theorem policy_wf : policy.WellFormed :=
   ⟨by decide, by decide, by simp [policy], by simp [policy, EndorsementPolicy.anchorSet]⟩
 
-/-- A singleton Anchor Set trivially satisfies `IhatScheme.UniqueVerifier`. -/
+/-- A singleton Anchor Set trivially satisfies `IhatScheme.UniqueVerifier` (note that universal
+`UniqueVerifier` fails for `|anchors| ≥ 2` in `uov-Ip` even on honest keys; for multi-Anchor sets
+use `bindingTrace_scheme_advantage_le` / `realView_scheme_advantage_le` or `NoLaterVerifier`). -/
 theorem policy_uniqueVerifier : scheme.UniqueVerifier policy.anchorSet := by
   intro i j _ _ _ _
   have hi := i.isLt
@@ -1233,34 +1240,38 @@ theorem binder_completes : binder.Completes := by
   supp_cases hz [binder]
   rfl
 
-/-- **Request replay with probability one.** Instantiates `unboundDigest_S3a_prob_one`. -/
+/-- **Request replay with probability one.** Instantiates `unboundDigest_S3a_prob_one`
+(inhabitation witness on `Witness.scheme`). -/
 theorem request_replay_eq_one : Experiment.succProbability
     (bindingGame scheme fixed target (binder.replay (target.intent.1, true)) Prod.snd) = 1 :=
   unboundDigest_S3a_prob_one scheme fixed target ablated.1 binder binder_completes
     (by decide) rfl
 
-/-- **Origin replay with probability one.** Instantiates `fixedCtxRed_S3b_prob_one`. -/
+/-- **Origin replay with probability one.** Instantiates `fixedCtxRed_S3b_prob_one`
+(inhabitation witness on `Witness.scheme`). -/
 theorem origin_replay_eq_one : Experiment.succProbability
     (bindingGame scheme fixed target (binder.replay (true, target.intent.2)) Prod.fst) = 1 :=
   fixedCtxRed_S3b_prob_one scheme fixed target ablated.1 binder binder_completes
     (by decide) rfl
 
 /-- **Challenge-free proof replay with probability one.** Instantiates
-`unboundChallengeDigest_breaks_S3` under the injective `separated` binding. -/
+`unboundChallengeDigest_breaks_S3` under `separated` (where `separated.bind = id`; inhabitation
+witness on `Witness.scheme`). -/
 theorem unbound_challenge_eq_one : Experiment.succProbability
     (bindingGame scheme separated target (binder.replay (target.intent.1, true)) Prod.snd) = 1 :=
   unboundChallengeDigest_breaks_S3 scheme separated target ablated.1 ablated.2.1 binder
     binder_completes (by decide)
 
-/-- **Malleability term reaches one.** Instantiates `challengeFree_malleate_eq_one` under the
-injective `separated` binding, where `separated.bind (false, false) ≠ separated.bind (false, true)`.
--/
+/-- **Malleability term reaches one.** Instantiates `challengeFree_malleate_eq_one` under
+`separated`, where `separated.bind (false, false) ≠ separated.bind (false, true)` (inhabitation
+witness on `Witness.scheme`). -/
 theorem challengeFree_malleate_eq_one :
     ihatMalleateAdv scheme separated target (binder.replay (false, true)) = 1 :=
   MoleSpec.Endorsement.challengeFree_malleate_eq_one scheme separated target ablated.1
     ablated.2.1 binder binder_completes rfl (by decide)
 
-/-- **Sharpness of `bindingGame_le`.** Instantiates `bindingGame_le_sharp` on `fixed`. -/
+/-- **Sharpness of `bindingGame_le`.** Instantiates `bindingGame_le_sharp` on `fixed` (inhabitation
+witness on `Witness.scheme`). -/
 theorem binding_sharp :
     Experiment.succProbability
         (bindingGame scheme fixed target (binder.replay (false, true)) Prod.snd) =
@@ -1269,14 +1280,15 @@ theorem binding_sharp :
   bindingGame_le_sharp scheme fixed target Prod.snd ablated.1 binder binder_completes rfl
     (by decide)
 
-/-- **Tag collision with probability one.** Instantiates `ctxFreeTag_collision_prob_one`. -/
+/-- **Tag collision with probability one.** Instantiates `ctxFreeTag_collision_prob_one`
+(inhabitation witness on `Witness.scheme`). -/
 theorem ctxFreeTag_collision_eq_one :
     Experiment.succProbability
       (ihatTagCollisionExperiment scheme.cfg (pure (some (⟨(), false⟩, ⟨(), true⟩)))) = 1 :=
   ctxFreeTag_collision_prob_one ablated.2.2.1 () (by decide)
 
 /-- **Relation-level cross-epoch grant transfer.** Instantiates `ctxFreeTag_grant_transfer` from
-epoch `true` to distinct epoch `false`. -/
+epoch `true` to distinct epoch `false` (inhabitation witness on `Witness.scheme`). -/
 theorem ctxFreeTag_transfer :
     scheme.cfg.redeemSys.rel (Target.stmt scheme separated target 0)
       ⟨0, fun _ => 0, (), 0, (true, ())⟩ :=
@@ -1299,7 +1311,8 @@ theorem ctxFreeTag_S1_eq_one :
     (fun _ => by simp [IHAT.allHonestAnchors, policy, EndorsementPolicy.anchorSet])
     (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => by decide)
 
-/-- **Cross-epoch `S2` break with probability one.** Instantiates `ctxFreeTag_breaks_S2`. -/
+/-- **Cross-epoch `S2` break with probability one.** Instantiates `ctxFreeTag_breaks_S2`
+(inhabitation witness on `Witness.scheme`). -/
 theorem ctxFreeTag_S2_eq_one :
     Experiment.succProbability (rateGame scheme separated false (fun _ : Fin 1 → Unit => policy)
       (ctxFreeAdversary scheme separated false false (fun _ => policy) 0
@@ -1310,8 +1323,8 @@ theorem ctxFreeTag_S2_eq_one :
     (fun _ => by simp [IHAT.allHonestAnchors, policy, EndorsementPolicy.anchorSet])
     (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => by decide)
 
-/-- **Tag and salt ablation witness.** Instantiates both conjuncts of `tag_and_salt_ablation` on
-`scheme`. -/
+/-- **Tag and salt ablation witness.** Instantiates both conjuncts of `tag_and_salt_ablation`
+(inhabitation witness on `Witness.scheme`). -/
 theorem tag_and_salt :
     scheme.cfg.mint.sig.verify () (scheme.cfg.mint.tag () true) (true, ()) = true ∧
     ∃ sig', sig' ≠ (true, ()) ∧ scheme.cfg.mint.sig.verify () () sig' = true :=

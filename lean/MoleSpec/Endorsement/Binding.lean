@@ -1,6 +1,8 @@
 module
 
 public import MoleSpec.Endorsement.GameHelpers
+import CslibFrontier.Crypto.Game.Linear
+import CslibFrontier.Probability.PMF.Bind
 
 /-!
 # Binding to the exact issuance request and Moderator
@@ -20,10 +22,16 @@ selectively aborting malicious Anchor keys are included without vacuity.
 * **Single show:** the adversary sees no sibling presentations of the same multishow key `nfKey`.
 * **Same nullifier only:** the game does not cover an attacker turning `(nf₁, pf₁)` into
   `(nf₂, pf₂)` with `nf₂ ≠ nf₁` on an honest Client's grant.
-* **Stored issuer index:** `Target.input` passes `T.issuer.val` directly, matching Anchor Protocol
-  `{#vole-ihat-finalization}`. `bindingTrace_eval_eq_scheme` shows exact distributional agreement
-  with `S.scheme.{issueReq, finalizeIssue, redeemReq}` under `IhatScheme.UniqueVerifier`; without
-  it, `commitProveIHAT.redeemReq`'s `findLastMatchIdx?` scan may pick a later verifying key.
+* **Stored issuer index:** `Target.input` and `bindingTrace` pass `T.issuer.val` directly,
+  following the draft's stored-`pk` rule (Anchor Protocol `{#vole-ihat-finalization}`). Against a
+  full-request `SchemeBinder` receiving the entire `IhatIssueRequest` (reduced to `Binder` via
+  `IhatScheme.emptyProof` and `IhatScheme.issueReq_eval`), `bindingTrace_eval_eq_scheme` shows
+  exact distributional agreement with `S.scheme.{issueReq, finalizeIssue, redeemReq}` whenever no
+  later Anchor in `T.policy.anchorSet` verifies a supported returned signature, and
+  `bindingTrace_scheme_advantage_le` unconditionally bounds any observer's distinguishing
+  advantage by the probability of such a later-Anchor verification (`bindingLaterVerify`).
+  Universal `IhatScheme.UniqueVerifier` fails for `|anchors| ≥ 2` in `uov-Ip` even on honest keys,
+  so it is kept only as the optional corollary `bindingTrace_eval_eq_scheme_of_unique`.
 -/
 
 @[expose] public section
@@ -128,71 +136,146 @@ def bindingTrace (sim : Bool) : ProbComp (Option (BindTrace C M R)) := do
     let pf ← if sim then S.cfg.redeemSys.simProve p.1 else S.cfg.redeemSys.prove p.1 p.2
     return some (p.1.nf, ← A.finish z.1 p.1.nf pf)
 
+/-- A full-request variant of `Binder` whose (possibly malicious) Anchor receives the entire
+`IhatIssueRequest` (including `req.proof`) produced by `S.scheme.issueReq`, not merely `req.c`. -/
+structure SchemeBinder (S : IhatScheme C) (T : Target S M R) (σ : Type) where
+  /-- Respond to the full wire issuance request with retained state and either a verified
+  signature on `tag req.c ctx_iss` or `none` to abort issuance. -/
+  issue : (req : IhatIssueRequest C.Com C.IssueProof) →
+    ProbComp (σ × Option {s : C.Sig // S.cfg.mint.sig.verify
+      (T.policy.anchorSet[T.issuer]) (S.cfg.mint.tag req.c T.policy.issuanceContext) s = true})
+  /-- Produce a candidate submission from the retained state and the honest presentation. -/
+  finish : σ → C.Nullifier → C.RedeemProof → ProbComp (Submission C M R)
+
+/-- Restrict a full-request `SchemeBinder` to a commitment-only `Binder` by supplying the fixed
+issuance proof `pf₀` (unique by `IhatScheme.emptyProof`; nonempty by
+`IhatScheme.issueProof_nonempty`). -/
+def SchemeBinder.toBinder {S : IhatScheme C} {T : Target S M R}
+    (B : SchemeBinder S T σ) (pf₀ : C.IssueProof) : Binder S T σ :=
+  ⟨fun c => B.issue ⟨c, pf₀⟩, B.finish⟩
+
 /-- The real binding transcript expressed directly through `S.scheme.issueReq`,
-`S.scheme.finalizeIssue`, and `S.scheme.redeemReq`. Only `req.c` is handed to `A.issue`, since
-issuance is proof-free and `req.proof` is ignored. -/
-def schemeBindingTrace : ProbComp (Option (BindTrace C M R)) := do
+`S.scheme.finalizeIssue`, and `S.scheme.redeemReq`. The Anchor `B.issue` receives the **full**
+`IhatIssueRequest` `req` (including `req.proof`). -/
+def schemeBindingTrace (B : SchemeBinder S T σ) : ProbComp (Option (BindTrace C M R)) := do
   let (pend, req) ← S.scheme.issueReq T.policy.issuanceContext
-  let (st, resp?) ← A.issue req.c
+  let (st, resp?) ← B.issue req
   let some s := resp? | return none
   let some tok := S.scheme.finalizeIssue pend T.policy.anchorSet[T.issuer]
     T.policy.issuanceContext s.val | return none
   let some rreq ← S.scheme.redeemReq tok (H.params T.policy T.intent) T.index.val | return none
-  return some (rreq.nf, ← A.finish st rreq.nf rreq.proof)
+  return some (rreq.nf, ← B.finish st rreq.nf rreq.proof)
 
-/-- Under `IhatScheme.UniqueVerifier` on `T.policy.anchorSet`, `bindingTrace ... false` has the
-exact same distribution as running `S.scheme.{issueReq, finalizeIssue, redeemReq}` directly.
-Without `UniqueVerifier`, `S.scheme.redeemReq` chooses the *last* verifying key via
-`findLastMatchIdx?`, whereas `bindingTrace` uses the stored index `T.issuer`. -/
-theorem bindingTrace_eval_eq_scheme (huniq : S.UniqueVerifier T.policy.anchorSet) :
-    (bindingTrace S H T A false).eval = (schemeBindingTrace S H T A).eval := by
-  have hiss : (S.scheme.issueReq T.policy.issuanceContext).eval.map (fun x => (x.1, x.2.c)) =
-      S.cfg.nfKeyGen.eval.bind fun k =>
-        S.cfg.mint.com.openSample.eval.map fun r =>
-          (⟨k, r, Target.commit S T k r⟩, Target.commit S T k r) := by
-    simp only [IhatScheme.scheme, commitProveIHAT, Target.commit, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, PMF.bind_const]
-    rfl
-  let cont : IhatPendingToken C.NfKey C.Com C.Opening × C.Com →
-      PMF (Option (BindTrace C M R)) := fun pr =>
-    (do
-      let (st, resp?) ← A.issue pr.2
-      let some s := resp? | return none
-      let some tok := S.scheme.finalizeIssue pr.1 T.policy.anchorSet[T.issuer]
-        T.policy.issuanceContext s.val | return none
-      let some rreq ← S.scheme.redeemReq tok (H.params T.policy T.intent) T.index.val | return none
-      return some (rreq.nf, ← A.finish st rreq.nf rreq.proof)).eval
-  have hrhs : (schemeBindingTrace S H T A).eval =
-      ((S.scheme.issueReq T.policy.issuanceContext).eval.map fun x => (x.1, x.2.c)).bind cont := by
-    rw [PMF.bind_map, schemeBindingTrace, ProbComp.eval_bind]
-    refine congrArg _ (funext fun ⟨pend, req⟩ => congrArg ProbComp.eval
-      (bind_congr fun ⟨st, resp?⟩ => ?_))
-    cases resp? with
-    | none => rfl
-    | some s =>
-      dsimp only
-      cases S.scheme.finalizeIssue pend T.policy.anchorSet[T.issuer]
-          T.policy.issuanceContext s.val with
-      | none => rfl
-      | some tok => exact bind_congr fun rreq? => by cases rreq? <;> rfl
-  rw [hrhs, hiss]
-  simp only [bindingTrace, prepare, cont, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind,
-    PMF.bind_map, PMF.pure_bind, Function.comp_def]
-  refine congrArg _ (funext fun k => congrArg _ (funext fun r => ?_))
-  refine congrArg _ (funext fun ⟨st, resp?⟩ => ?_)
-  cases resp? with
-  | none => simp [ProbComp.eval_pure]
+/-- Experiment testing whether the signature returned by `B.issue` on an honest
+`S.scheme.issueReq` output also verifies under some Anchor strictly after `T.issuer` in
+`T.policy.anchorSet`. Returns `false` when issuance aborts. -/
+def bindingLaterVerify (B : SchemeBinder S T σ) : Experiment := do
+  let (_, req) ← S.scheme.issueReq T.policy.issuanceContext
+  let (_, resp?) ← B.issue req
+  match resp? with
+  | none => return false
   | some s =>
-    have hfin : S.scheme.finalizeIssue ⟨k, r, Target.commit S T k r⟩ T.policy.anchorSet[T.issuer]
-        T.policy.issuanceContext s.val = some ⟨k, r, s.val⟩ := by
-      simp only [IhatScheme.scheme, commitProveIHAT, s.property, ↓reduceIte]
-    have hcaps : S.cfg.withinCaps (H.params T.policy T.intent) = true := by
-      simp [IhatConfig.withinCaps, Binding.params, T.showCap, T.anchorCap]
-    have hred := S.redeemReq_eq ⟨k, r, s.val⟩ (H.params T.policy T.intent) T.issuer T.index.val
-      T.valid.validAnchorSet hcaps T.index.isLt s.property huniq
-    simp only [Option.map_some, hfin, hred, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind,
-      ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map, Function.comp_def]
+    return S.hasLaterVerifier T.policy.anchorSet T.issuer
+      (S.cfg.mint.tag req.c T.policy.issuanceContext) s.val
+
+private theorem binding_finalize_redeem (k : C.NfKey) (r : C.Opening)
+    (s : {s : C.Sig // S.cfg.mint.sig.verify T.policy.anchorSet[T.issuer]
+      (S.cfg.mint.tag (Target.commit S T k r) T.policy.issuanceContext) s = true})
+    (hlast : S.NoLaterVerifier T.policy.anchorSet T.issuer
+      (S.cfg.mint.tag (Target.commit S T k r) T.policy.issuanceContext) s.val) :
+    S.scheme.finalizeIssue ⟨k, r, S.cfg.mint.com.eval ⟨k, T.policy.issuanceContext⟩ r⟩
+        T.policy.anchorSet[T.issuer] T.policy.issuanceContext s.val = some ⟨k, r, s.val⟩ ∧
+      S.scheme.redeemReq ⟨k, r, s.val⟩ (H.params T.policy T.intent) T.index.val =
+        (fun pf => some ⟨Target.derive S H T k, pf⟩) <$>
+          S.cfg.redeemSys.prove (Target.stmt S H T (Target.derive S H T k))
+            ⟨T.issuer.val, k, r, T.index.val, s.val⟩ := by
+  refine ⟨by
+    change (if S.cfg.mint.sig.verify T.policy.anchorSet[T.issuer]
+      (S.cfg.mint.tag (Target.commit S T k r) T.policy.issuanceContext) s.val = true
+      then some (IhatToken.mk k r s.val) else none) = some (IhatToken.mk k r s.val)
+    exact ite_eq_left s.property, ?_⟩
+  have hcaps : S.cfg.withinCaps (H.params T.policy T.intent) = true := by
+    simp [IhatConfig.withinCaps, Binding.params, T.showCap, T.anchorCap]
+  exact S.redeemReq_eq ⟨k, r, s.val⟩ (H.params T.policy T.intent) T.issuer T.index.val
+    T.valid.validAnchorSet hcaps T.index.isLt s.property hlast
+
+/-- Exact distributional bridge between `bindingTrace` (run with `B.toBinder pf₀`, i.e.
+`fun c => B.issue ⟨c, pf₀⟩`) and `schemeBindingTrace` (passing the full `IhatIssueRequest` to
+`B.issue`), assuming no Anchor strictly after `T.issuer` verifies any signature in the support of
+`B.issue` on honest requests. `S.issueReq_eval` eliminates `req.proof` using `S.emptyProof` (and
+`S.issueProof_nonempty T.policy.issuanceContext` guarantees `pf₀` exists). Because `bindingTrace`
+follows the draft's stored-`pk` rule (`{#vole-ihat-finalization}`) while `S.scheme.redeemReq` uses
+`findLastMatchIdx?`, see `bindingTrace_scheme_advantage_le` for the unconditional bound when
+rare later-Anchor collisions remain in the support (as in `uov-Ip` for `|anchors| ≥ 2`, where
+universal `UniqueVerifier` fails even on honest keys). -/
+theorem bindingTrace_eval_eq_scheme (B : SchemeBinder S T σ) (pf₀ : C.IssueProof)
+    (hlast : ∀ k ∈ S.cfg.nfKeyGen.eval.support,
+      ∀ r ∈ S.cfg.mint.com.openSample.eval.support,
+      ∀ st s, (st, some s) ∈ (B.issue ⟨Target.commit S T k r, pf₀⟩).eval.support →
+        S.NoLaterVerifier T.policy.anchorSet T.issuer
+          (S.cfg.mint.tag (Target.commit S T k r) T.policy.issuanceContext) s.val) :
+    (bindingTrace S H T (B.toBinder pf₀) false).eval = (schemeBindingTrace S H T B).eval := by
+  simp only [bindingTrace, prepare, SchemeBinder.toBinder, schemeBindingTrace,
+    ProbComp.eval_bind, S.issueReq_eval T.policy.issuanceContext pf₀, ProbComp.eval_pure,
+    PMF.bind_bind, PMF.pure_bind]
+  refine Probability.PMF.bind_congr_on_support _ _ _ fun k hk => ?_
+  refine Probability.PMF.bind_congr_on_support _ _ _ fun r hr => ?_
+  refine Probability.PMF.bind_congr_on_support _ _ _ fun ⟨st, resp?⟩ hz => ?_
+  cases resp? with
+  | none => rfl
+  | some s =>
+    obtain ⟨hfin, hred⟩ := binding_finalize_redeem S H T k r s (hlast k hk r hr st s hz)
+    simp only [Option.map_some, Bool.false_eq_true, ↓reduceIte, hfin, hred, ProbComp.eval_bind,
+      ProbComp.eval_map, PMF.bind_map, Function.comp_def]
     rfl
+
+/-- Unconditional distinguishing bound between `bindingTrace` (following the draft's stored-`pk`
+rule, run with `B.toBinder pf₀`) and the full-request `schemeBindingTrace` (using
+`S.scheme.redeemReq`'s `findLastMatchIdx?`). For every observer `D`, the advantage is at most the
+probability that `B.issue` returns a signature also verified by some Anchor strictly after
+`T.issuer` (`bindingLaterVerify`). Unlike universal `UniqueVerifier` (which fails for `uov-Ip` at
+`|anchors| ≥ 2` even on honest keys), this bound is unconditional and non-vacuous; `pf₀` always
+exists by `S.issueProof_nonempty T.policy.issuanceContext`. -/
+theorem bindingTrace_scheme_advantage_le (B : SchemeBinder S T σ) (pf₀ : C.IssueProof)
+    (D : Option (BindTrace C M R) → Experiment) :
+    Experiment.advantage (bindingTrace S H T (B.toBinder pf₀) false >>= D)
+      (schemeBindingTrace S H T B >>= D) ≤
+      Experiment.succProbability (bindingLaterVerify S T B) := by
+  simp only [Experiment.advantage, Experiment.succProbability, bindingTrace, prepare,
+    SchemeBinder.toBinder, schemeBindingTrace, bindingLaterVerify, ProbComp.eval_bind,
+    S.issueReq_eval T.policy.issuanceContext pf₀, ProbComp.eval_pure, PMF.bind_bind,
+    PMF.pure_bind]
+  refine Game.advantage_bind_le_succProbability_bind_on_support _ _ _ _ fun k _ => ?_
+  refine Game.advantage_bind_le_succProbability_bind_on_support _ _ _ _ fun r _ => ?_
+  refine Game.advantage_bind_le_succProbability_bind_on_support _ _ _ _ fun ⟨st, resp?⟩ _ => ?_
+  cases resp? with
+  | none =>
+    simp only [Option.map_none, ProbComp.eval_pure, PMF.pure_bind, Game.advantage_self]
+    exact zero_le
+  | some s =>
+    dsimp only [Option.map_some]
+    cases hbad : S.hasLaterVerifier T.policy.anchorSet T.issuer
+        (S.cfg.mint.tag (Target.commit S T k r) T.policy.issuanceContext) s.val with
+    | true =>
+      unfold Target.commit at hbad
+      simpa only [hbad, ProbComp.eval_pure, Game.succProbability, PMF.pure_apply,
+        ↓reduceIte, ENNReal.toNNReal_one] using Game.advantage_le_one _ _
+    | false =>
+      obtain ⟨hfin, hred⟩ := binding_finalize_redeem S H T k r s
+        ((S.hasLaterVerifier_eq_false_iff _ _ _ _).mp hbad)
+      simp only [Bool.false_eq_true, ↓reduceIte, hfin, hred, ProbComp.eval_bind,
+        ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+      exact (Game.advantage_self _).le.trans zero_le
+
+/-- Optional corollary of `bindingTrace_eval_eq_scheme` under universal `IhatScheme.UniqueVerifier`
+(for example, singleton Anchor Sets or schemes whose signatures embed the public key). Note that
+`UniqueVerifier` fails for `|anchors| ≥ 2` in `uov-Ip` even on honest keys; prefer
+`bindingTrace_scheme_advantage_le` or `bindingTrace_eval_eq_scheme` in general. -/
+theorem bindingTrace_eval_eq_scheme_of_unique (B : SchemeBinder S T σ) (pf₀ : C.IssueProof)
+    (huniq : S.UniqueVerifier T.policy.anchorSet) :
+    (bindingTrace S H T (B.toBinder pf₀) false).eval = (schemeBindingTrace S H T B).eval :=
+  bindingTrace_eval_eq_scheme S H T B pf₀ fun _ _ _ _ _ s _ =>
+    huniq.noLaterVerifier s.property
 
 /-- The receiving Moderator recomputes both hashes before verifying the candidate proof. -/
 def submitted (t : BindTrace C M R) : Statement C :=
