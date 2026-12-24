@@ -25,8 +25,8 @@ This module defines the variants of the scheme and the experiments of games 1, 1
 
 ## Main definitions
 
-* `MoleSpec.Credential.hybridScheme`: VOLE-ACT with honest or simulated proofs, with or without
-  the openings, and with commitments to the true or to the fixed message.
+* `MoleSpec.Credential.hybridScheme`: VOLE-ACT with simulated proofs, with or without the
+  openings, and with commitments to the true or to the fixed message.
 * `MoleSpec.Credential.hybridExperiment`: the Clients' side run with a hybrid scheme under a
   simulated reference string.
 -/
@@ -41,50 +41,30 @@ variable {V : VoleActTypes} [Inhabited V.Ctx] [DecidableEq V.Com] [Fintype V.Nf]
   [Fintype V.Salt] [Nonempty V.Salt] [Inhabited V.Opn]
 
 /-- **A hybrid of VOLE-ACT.** The Moderator's algorithms and the Client's two finalizations are
-those of `voleAct`. The Client's two randomized algorithms have three switches.
+those of `voleAct`. Every proof is simulated from the trapdoor `td`, and the Client's two
+randomized algorithms have two switches.
 
-* `td`: with `none`, proofs are honest; with `some td`, they are simulated from the trapdoor
-  `td`.
 * `blind`: when set, the Client stores a fixed value in place of each opening, and does not
   check, before presenting, that its Credential's commitment opens as expected.
 * `dummy`: when set, every commitment is to `dummyMsg` and not to the Client's state. -/
-noncomputable def hybridScheme (w : ℕ) (b : Binding) (P : VoleActPrims V) (td : Option V.Trap)
+noncomputable def hybridScheme (w : ℕ) (b : Binding) (P : VoleActPrims w V) (td : V.Trap)
     (blind dummy : Bool) : ActScheme w (voleActTypes V) :=
   { (voleAct w b P).toActScheme with
     issueReq := fun pp _ ctx _ =>
       ProbComp.uniform V.Nf >>= fun nf => P.com.openGen >>= fun o =>
-        pure (⟨nf, if blind then default else o,
-            P.com.com pp.1 (if dummy then dummyMsg V else comMsg b nf ctx 0) o⟩,
-          P.com.com pp.1 (if dummy then dummyMsg V else comMsg b nf ctx 0) o)
+        let c := P.com.com pp.1
+          (if dummy then dummyMsg w V else comMsg b nf ctx ⟨0, Nat.two_pow_pos w⟩) o
+        pure (⟨nf, if blind then default else o, c⟩, c)
     present := fun pp pk ctx chal cred s =>
-      if (blind = true ∨ cred.com = P.com.com pp.1 (comMsg b cred.nf ctx cred.t) cred.opn) ∧
-          credOk w b P pk ctx cred s then
+      if h : (blind = true ∨ credOpens w b P pp.1 ctx cred) ∧ credOk w b P pk ctx cred s then
         ProbComp.uniform V.Nf >>= fun nf' => P.com.openGen >>= fun o' =>
-          (match td with
-            | none =>
-              P.nizk.prove pp.2
-                (spendStmt pp.1 pk ctx chal cred s
-                  (P.com.com pp.1
-                    (if dummy then dummyMsg V else comMsg b nf' ctx (cred.t + cred.x - s)) o'))
-                (spendWit cred s nf' o')
-            | some td =>
-              P.nizk.simProve pp.2 td
-                (spendStmt pp.1 pk ctx chal cred s
-                  (P.com.com pp.1
-                    (if dummy then dummyMsg V else comMsg b nf' ctx (cred.t + cred.x - s))
-                    o'))) >>= fun π =>
+          let c' := P.com.com pp.1
+            (if dummy then dummyMsg w V
+              else comMsg b nf' ctx ⟨cred.t + cred.x - s, h.2.change_lt⟩) o'
+          P.nizk.simProve pp.2 td (spendStmt pp.1 pk ctx chal cred s c') >>= fun π =>
             pure (some
-              (⟨nf', cred.t + cred.x - s, if blind then default else o',
-                  P.com.com pp.1
-                    (if dummy then dummyMsg V else comMsg b nf' ctx (cred.t + cred.x - s)) o',
-                  (cred.nf, s,
-                    P.com.com pp.1
-                      (if dummy then dummyMsg V else comMsg b nf' ctx (cred.t + cred.x - s)) o',
-                    π)⟩,
-                (cred.nf, s,
-                  P.com.com pp.1
-                    (if dummy then dummyMsg V else comMsg b nf' ctx (cred.t + cred.x - s)) o',
-                  π)))
+              (⟨nf', cred.t + cred.x - s, if blind then default else o', c', (cred.nf, s, c', π)⟩,
+                (cred.nf, s, c', π)))
       else pure none }
 
 /-- **Games 1, 1' and 2.** The Clients' side of the protocol, run with the hybrid scheme with
@@ -92,10 +72,10 @@ simulated proofs, under a commitment key and a simulated reference string whose 
 hybrid holds. Game 1 is `blind := false`, `dummy := false`; game 1' is `blind := true`,
 `dummy := false`; game 2 is `blind := true`, `dummy := true`. -/
 noncomputable def hybridExperiment [DecidableEq V.SPK] [DecidableEq V.Ctx] (w : ℕ) (b : Binding)
-    (P : VoleActPrims V) (rule : PairRule) (k : ℕ) (blind dummy : Bool)
+    (P : VoleActPrims w V) (rule : PairRule) (k : ℕ) (blind dummy : Bool)
     (A : PrivAdversary w (voleActTypes V) k) : Experiment :=
   (voleAct w b P).simSetup >>= fun ppt =>
-    (privRealGame (hybridScheme w b P (some ppt.2) blind dummy) rule k ppt.1).run fun _ =>
+    (privRealGame (hybridScheme w b P ppt.2 blind dummy) rule k ppt.1).run fun _ =>
       A ppt.1
 
 end MoleSpec.Credential

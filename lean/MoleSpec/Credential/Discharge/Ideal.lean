@@ -26,21 +26,11 @@ Client's next nullifier (and `default` for every idle Client):
   so `credOk` holds whenever the balance covers the spend; and every waiting Client remembers the
   presentation that carries its new commitment.
 
-## Main definitions
-
-* `MoleSpec.Credential.eagerGame`: the ideal game with nullifiers drawn ahead of time.
-* `MoleSpec.Credential.fillStore`: the deferred-sampling kernel from `IdealState` to `EagerState`.
-* `MoleSpec.Credential.toEagerState`, `MoleSpec.Credential.DummyOk`: the projection from game 2
-  to `eagerGame` and the invariant it relies on.
-
 ## Main results
 
-* `MoleSpec.Credential.eval_eagerGame_eq_privIdealGame`: drawing nullifiers ahead of time and
-  drawing them when revealed yield the same outcome distribution.
-* `MoleSpec.Credential.eval_hybrid_dummy_eq_eagerGame`: game 2 and `eagerGame` have the same
-  outcome distribution.
 * `MoleSpec.Credential.eval_hybrid_dummy_eq_ideal`: game 2 and the ideal experiment have the same
-  outcome distribution.
+  outcome distribution, via `eval_hybrid_dummy_eq_eagerGame` (using `DummyOk` and `eagerGame`) and
+  `eval_eagerGame_eq_privIdealGame` (using `fillStore`).
 -/
 
 @[expose] public section
@@ -54,7 +44,7 @@ open Cslib Cslib.Crypto Cslib.Probability Cslib.Crypto.Protocols
 /-- **Revealing and resampling a coordinate.** Reading the coordinate `i` of a uniform function
 and replacing it by a fresh uniform value gives a pair of a uniform value and an independent
 uniform function. -/
-theorem uniform_bind_reveal_update {ι α β : Type} [Fintype ι] [DecidableEq ι] [Fintype α]
+private theorem uniform_bind_reveal_update {ι α β : Type} [Fintype ι] [DecidableEq ι] [Fintype α]
     [Nonempty α] (i : ι) (F : α → (ι → α) → PMF β) :
     ((PMF.uniformOfFintype (ι → α)).bind fun u =>
       (PMF.uniformOfFintype α).bind fun x => F (u i) (Function.update u i x)) =
@@ -72,7 +62,7 @@ theorem uniform_bind_reveal_update {ι α β : Type} [Fintype ι] [DecidableEq �
 
 /-- **Resampling a coordinate.** Replacing the coordinate `i` of a uniform function by a fresh
 uniform value gives a uniform function. -/
-theorem uniform_bind_update {ι α β : Type} [Fintype ι] [DecidableEq ι] [Fintype α]
+private theorem uniform_bind_update {ι α β : Type} [Fintype ι] [DecidableEq ι] [Fintype α]
     [Nonempty α] (i : ι) (G : (ι → α) → PMF β) :
     ((PMF.uniformOfFintype (ι → α)).bind fun u =>
       (PMF.uniformOfFintype α).bind fun x => G (Function.update u i x)) =
@@ -81,7 +71,7 @@ theorem uniform_bind_update {ι α β : Type} [Fintype ι] [DecidableEq ι] [Fin
 
 /-- Revealing and resampling a coordinate, when the revealed value is used by a sampler `S`
 before the new function is. -/
-theorem uniform_bind_reveal_bind {ι α β γ : Type} [Fintype ι] [DecidableEq ι] [Fintype α]
+private theorem uniform_bind_reveal_bind {ι α β γ : Type} [Fintype ι] [DecidableEq ι] [Fintype α]
     [Nonempty α] (i : ι) (S : α → PMF γ) (F : γ → (ι → α) → PMF β) :
     ((PMF.uniformOfFintype (ι → α)).bind fun u =>
       (PMF.uniformOfFintype α).bind fun x => (S (u i)).bind fun p =>
@@ -92,7 +82,7 @@ theorem uniform_bind_reveal_bind {ι α β γ : Type} [Fintype ι] [DecidableEq 
   exact congrArg _ (funext fun y => PMF.bind_comm _ _ _)
 
 /-- Revealing and resampling two distinct coordinates, one after the other. -/
-theorem uniform_bind_reveal_bind_pair {ι α β γ γ' : Type} [Fintype ι] [DecidableEq ι]
+private theorem uniform_bind_reveal_bind_pair {ι α β γ γ' : Type} [Fintype ι] [DecidableEq ι]
     [Fintype α] [Nonempty α] {i j : ι} (hij : i ≠ j) (S : α → PMF γ) (S' : α → PMF γ')
     (F : γ → γ' → (ι → α) → PMF β) :
     ((PMF.uniformOfFintype (ι → α)).bind fun u =>
@@ -126,26 +116,26 @@ def maskNf {w : ℕ} (c : IdealClient w (voleActTypes V)) (x : V.Nf) : V.Nf :=
   | .idle => default
   | _ => x
 
-@[simp] theorem maskNf_idle {w : ℕ} (x : V.Nf) :
+private theorem maskNf_idle {w : ℕ} (x : V.Nf) :
     maskNf (IdealClient.idle : IdealClient w (voleActTypes V)) x = default := rfl
 
-@[simp] theorem maskNf_issuing {w : ℕ} (pk : V.SPK) (ctx : V.Ctx) (c : Balance w) (req : V.Com)
+private theorem maskNf_issuing {w : ℕ} (pk : V.SPK) (ctx : V.Ctx) (c : Balance w) (req : V.Com)
     (x : V.Nf) :
     maskNf (IdealClient.issuing pk ctx c req : IdealClient w (voleActTypes V)) x = x := rfl
 
-@[simp] theorem maskNf_live {w : ℕ} (pk : V.SPK) (ctx : V.Ctx) (bal : Balance w) (x : V.Nf) :
+private theorem maskNf_live {w : ℕ} (pk : V.SPK) (ctx : V.Ctx) (bal : Balance w) (x : V.Nf) :
     maskNf (IdealClient.live pk ctx bal : IdealClient w (voleActTypes V)) x = x := rfl
 
-@[simp] theorem maskNf_presenting {w : ℕ} (pk : V.SPK) (ctx : V.Ctx) (bal : ℕ) (pres : VPres V)
+private theorem maskNf_presenting {w : ℕ} (pk : V.SPK) (ctx : V.Ctx) (bal : ℕ) (pres : VPres V)
     (x : V.Nf) :
     maskNf (IdealClient.presenting pk ctx bal pres : IdealClient w (voleActTypes V)) x = x := rfl
 
-@[simp] theorem maskNf_paired {w : ℕ} (pk : V.SPK) (ctx : V.Ctx) (bal : ℕ) (x : V.Nf) :
+private theorem maskNf_paired {w : ℕ} (pk : V.SPK) (ctx : V.Ctx) (bal : ℕ) (x : V.Nf) :
     maskNf (IdealClient.paired pk ctx bal : IdealClient w (voleActTypes V)) x = x := rfl
 
 /-- The store of nullifiers `u`, with a fixed value at every Client that holds nothing. -/
-def maskStore {w k : ℕ} (clients : Fin k → IdealClient w (voleActTypes V)) (u : Fin k → V.Nf) :
-    Fin k → V.Nf :=
+def maskStore {w k : ℕ} (clients : Fin k → IdealClient w (voleActTypes V))
+    (u : Fin k → V.Nf) : Fin k → V.Nf :=
   fun l => maskNf (clients l) (u l)
 
 /-- The state of the ideal game with nullifiers drawn ahead of time: the state of the ideal
@@ -156,17 +146,17 @@ abbrev EagerState (w : ℕ) (V : VoleActTypes) (k : ℕ) : Type :=
 /-- The states of the game with nullifiers drawn ahead of time that a state of the ideal game
 stands for: the store is uniformly random, with a fixed value at every Client that holds
 nothing. -/
-noncomputable def fillStore [Fintype V.Nf] {w k : ℕ} (t : IdealState w (voleActTypes V) k) :
-    PMF (EagerState w V k) :=
+noncomputable def fillStore [Fintype V.Nf] {w k : ℕ}
+    (t : IdealState w (voleActTypes V) k) : PMF (EagerState w V k) :=
   (PMF.uniformOfFintype (Fin k → V.Nf)).map fun u => (t, maskStore t.clients u)
 
 /-- Evaluating the masked store reads and masks the entry of that Client. -/
-theorem maskStore_apply {w k : ℕ} (cl : Fin k → IdealClient w (voleActTypes V))
+private theorem maskStore_apply {w k : ℕ} (cl : Fin k → IdealClient w (voleActTypes V))
     (u : Fin k → V.Nf) (l : Fin k) : maskStore cl u l = maskNf (cl l) (u l) := rfl
 
 /-- Moving a Client to the state `c` and giving it the nullifier `x` sets its entry in the
 store. -/
-theorem maskStore_update {w k : ℕ} (cl : Fin k → IdealClient w (voleActTypes V))
+private theorem maskStore_update {w k : ℕ} (cl : Fin k → IdealClient w (voleActTypes V))
     (u : Fin k → V.Nf) (i : Fin k) (c : IdealClient w (voleActTypes V)) (x : V.Nf) :
     maskStore (Function.update cl i c) (Function.update u i x) =
       Function.update (maskStore cl u) i (maskNf c x) := by
@@ -177,14 +167,14 @@ theorem maskStore_update {w k : ℕ} (cl : Fin k → IdealClient w (voleActTypes
   · simp [maskStore, h]
 
 /-- Moving a Client to the state `c` keeps its entry in the store, or resets it. -/
-theorem maskStore_update_left {w k : ℕ} (cl : Fin k → IdealClient w (voleActTypes V))
+private theorem maskStore_update_left {w k : ℕ} (cl : Fin k → IdealClient w (voleActTypes V))
     (u : Fin k → V.Nf) (i : Fin k) (c : IdealClient w (voleActTypes V)) :
     maskStore (Function.update cl i c) u =
       Function.update (maskStore cl u) i (maskNf c (u i)) := by
   rw [← maskStore_update, Function.update_eq_self]
 
 /-- A Client that keeps its state keeps its entry in the store. -/
-theorem update_maskStore_self {w k : ℕ} (cl : Fin k → IdealClient w (voleActTypes V))
+private theorem update_maskStore_self {w k : ℕ} (cl : Fin k → IdealClient w (voleActTypes V))
     (u : Fin k → V.Nf) (i : Fin k) (h : maskNf (cl i) (u i) = u i) :
     Function.update (maskStore cl u) i (u i) = maskStore cl u := by
   rw [← h, ← maskStore_apply, Function.update_eq_self]
@@ -197,24 +187,25 @@ variable {V : VoleActTypes} [Inhabited V.Ctx] [Inhabited V.Nf]
 
 /-- A simulated presentation that reveals the nullifier `nf`: a commitment to the fixed message
 and a simulated proof. The simulator of `voleAct` draws `nf` and then runs this. -/
-noncomputable def simPresentWith (P : VoleActPrims V) (pp : V.CK × V.CRS) (td : V.Trap)
-    (pk : V.SPK) (ctx : V.Ctx) (chal : V.Chal) (s : ℕ) (nf : V.Nf) : ProbComp (VPres V) :=
+noncomputable def simPresentWith {w : ℕ} (P : VoleActPrims w V) (pp : V.CK × V.CRS)
+    (td : V.Trap) (pk : V.SPK) (ctx : V.Ctx) (chal : V.Chal) (s : ℕ) (nf : V.Nf) :
+    ProbComp (VPres V) :=
   P.com.openGen >>= fun o =>
-    P.nizk.simProve pp.2 td ⟨pp.1, pk, ctx, chal, nf, s, P.com.com pp.1 (dummyMsg V) o⟩ >>=
-      fun π => pure (nf, s, P.com.com pp.1 (dummyMsg V) o, π)
+    P.nizk.simProve pp.2 td ⟨pp.1, pk, ctx, chal, nf, s, P.com.com pp.1 (dummyMsg w V) o⟩ >>=
+      fun π => pure (nf, s, P.com.com pp.1 (dummyMsg w V) o, π)
 
 variable [DecidableEq V.Com] [Fintype V.Nf] [Fintype V.Salt] [Nonempty V.Salt]
 
 /-- The simulated issuance request of `voleAct` commits to `dummyMsg`. -/
-theorem voleAct_simIssueReq (w : ℕ) (b : Binding) (P : VoleActPrims V) (pp : V.CK × V.CRS)
-    (td : V.Trap) (pk : V.SPK) (ctx : V.Ctx) (c : Balance w) :
+private theorem voleAct_simIssueReq (w : ℕ) (b : Binding) (P : VoleActPrims w V)
+    (pp : V.CK × V.CRS) (td : V.Trap) (pk : V.SPK) (ctx : V.Ctx) (c : Balance w) :
     (voleAct w b P).simIssueReq pp td pk ctx c =
-      P.com.openGen >>= fun o => pure (P.com.com pp.1 (dummyMsg V) o) := rfl
+      P.com.openGen >>= fun o => pure (P.com.com pp.1 (dummyMsg w V) o) := rfl
 
 /-- The simulated presentation of `voleAct` draws a uniform nullifier and runs
 `simPresentWith`. -/
-theorem voleAct_simPresent (w : ℕ) (b : Binding) (P : VoleActPrims V) (pp : V.CK × V.CRS)
-    (td : V.Trap) (pk : V.SPK) (ctx : V.Ctx) (chal : V.Chal) (s : ℕ) :
+private theorem voleAct_simPresent (w : ℕ) (b : Binding) (P : VoleActPrims w V)
+    (pp : V.CK × V.CRS) (td : V.Trap) (pk : V.SPK) (ctx : V.Ctx) (chal : V.Chal) (s : ℕ) :
     (voleAct w b P).simPresent pp td pk ctx chal s =
       ProbComp.uniform V.Nf >>= fun nf => simPresentWith P pp td pk ctx chal s nf := rfl
 
@@ -226,15 +217,15 @@ presentation that it replaces is made. It is kept in a store until it is reveale
 
 A Client that is left without a Credential has its entry in the store reset, so that the store
 holds nothing about it. -/
-noncomputable def eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleActPrims V)
+noncomputable def eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleActPrims w V)
     (rule : PairRule) (pp : V.CK × V.CRS) (td : V.Trap) :
     (q : PrivQuery w (voleActTypes V) k) → StateT (EagerState w V k) ProbComp q.Reply
   | .issue i pk ctx c => fun st =>
     match st.1.clients i with
     | .idle =>
       ProbComp.uniform V.Nf >>= fun nf => P.com.openGen >>= fun o =>
-        pure (some (P.com.com pp.1 (dummyMsg V) o),
-          (⟨Function.update st.1.clients i (.issuing pk ctx c (P.com.com pp.1 (dummyMsg V) o)),
+        pure (some (P.com.com pp.1 (dummyMsg w V) o),
+          (⟨Function.update st.1.clients i (.issuing pk ctx c (P.com.com pp.1 (dummyMsg w V) o)),
             st.1.pair⟩, Function.update st.2 i nf))
     | _ => pure (none, st)
   | .issueDone i resp => fun st =>
@@ -310,8 +301,8 @@ noncomputable def eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleActPrim
     | none => pure (false, st)
 
 /-- The ideal game with nullifiers drawn ahead of time. -/
-noncomputable def eagerGame (w : ℕ) (b : Binding) (P : VoleActPrims V) (rule : PairRule) (k : ℕ)
-    (pp : V.CK × V.CRS) (td : V.Trap) :
+noncomputable def eagerGame (w : ℕ) (b : Binding) (P : VoleActPrims w V) (rule : PairRule)
+    (k : ℕ) (pp : V.CK × V.CRS) (td : V.Trap) :
     OracleGame (PrivQuery.Reply (w := w) (T := voleActTypes V) (k := k)) (EagerState w V k) Unit
       Bool where
   init := pure ((), (⟨fun _ => .idle, none⟩, fun _ => default))
@@ -320,11 +311,8 @@ noncomputable def eagerGame (w : ℕ) (b : Binding) (P : VoleActPrims V) (rule :
 
 /-! ### Drawing nullifiers when they are revealed -/
 
-private theorem map_eq_bind_pure {α β : Type} (f : α → β) (p : PMF α) :
-    p.map f = p.bind fun a => PMF.pure (f a) := rfl
-
 /-- Every oracle procedure of `eagerGame` commutes with filling the nullifier store uniformly. -/
-theorem fillStore_bind_eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleActPrims V)
+private theorem fillStore_bind_eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleActPrims w V)
     (rule : PairRule) (pp : V.CK × V.CRS) (td : V.Trap) (q : PrivQuery w (voleActTypes V) k)
     (t : IdealState w (voleActTypes V) k) :
     ((fillStore t).bind fun s => ProbComp.eval (eagerOracle w b P rule pp td q s)) =
@@ -332,8 +320,8 @@ theorem fillStore_bind_eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleAc
         (fillStore z.2).map fun s => (z.1, s) := by
   cases q with
   | issue i pk ctx c =>
-    simp only [fillStore, map_eq_bind_pure, PMF.bind_bind, PMF.pure_bind, eagerOracle,
-      privIdealOracle]
+    simp only [fillStore, ← PMF.bind_pure_comp, Function.comp_def, PMF.bind_bind, PMF.pure_bind,
+      eagerOracle, privIdealOracle]
     rcases h : t.clients i with _ | ⟨pk', ctx', c', req⟩ | ⟨pk', ctx', bal⟩ |
       ⟨pk', ctx', bal, pres⟩ | ⟨pk', ctx', bal⟩
     · simp only [voleAct_simIssueReq, ProbComp.eval_bind, ProbComp.eval_pure,
@@ -342,8 +330,8 @@ theorem fillStore_bind_eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleAc
       simp only [maskStore_update, maskNf_issuing]
     all_goals simp only [ProbComp.eval_pure, PMF.pure_bind]
   | issueDone i resp =>
-    simp only [fillStore, map_eq_bind_pure, PMF.bind_bind, PMF.pure_bind, eagerOracle,
-      privIdealOracle]
+    simp only [fillStore, ← PMF.bind_pure_comp, Function.comp_def, PMF.bind_bind, PMF.pure_bind,
+      eagerOracle, privIdealOracle]
     rcases h : t.clients i with _ | ⟨pk', ctx', c', req⟩ | ⟨pk', ctx', bal⟩ |
       ⟨pk', ctx', bal, pres⟩ | ⟨pk', ctx', bal⟩
     case issuing =>
@@ -356,8 +344,8 @@ theorem fillStore_bind_eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleAc
           maskNf_idle]
     all_goals simp only [ProbComp.eval_pure, PMF.pure_bind]
   | present i chal s =>
-    simp only [fillStore, map_eq_bind_pure, PMF.bind_bind, PMF.pure_bind, eagerOracle,
-      privIdealOracle]
+    simp only [fillStore, ← PMF.bind_pure_comp, Function.comp_def, PMF.bind_bind, PMF.pure_bind,
+      eagerOracle, privIdealOracle]
     rcases h : t.clients i with _ | ⟨pk', ctx', c', req⟩ | ⟨pk', ctx', bal⟩ |
       ⟨pk', ctx', bal, pres⟩ | ⟨pk', ctx', bal⟩
     case live =>
@@ -369,8 +357,8 @@ theorem fillStore_bind_eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleAc
       · simp only [ite_eq_right hs, ProbComp.eval_pure, PMF.pure_bind]
     all_goals simp only [ProbComp.eval_pure, PMF.pure_bind]
   | update i u =>
-    simp only [fillStore, map_eq_bind_pure, PMF.bind_bind, PMF.pure_bind, eagerOracle,
-      privIdealOracle]
+    simp only [fillStore, ← PMF.bind_pure_comp, Function.comp_def, PMF.bind_bind, PMF.pure_bind,
+      eagerOracle, privIdealOracle]
     rcases h : t.clients i with _ | ⟨pk', ctx', c', req⟩ | ⟨pk', ctx', bal⟩ |
       ⟨pk', ctx', bal, pres⟩ | ⟨pk', ctx', bal⟩
     case presenting =>
@@ -378,8 +366,8 @@ theorem fillStore_bind_eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleAc
         maskNf_presenting]
     all_goals simp only [ProbComp.eval_pure, PMF.pure_bind]
   | presentPair i j chal s =>
-    simp only [fillStore, map_eq_bind_pure, PMF.bind_bind, PMF.pure_bind, eagerOracle,
-      privIdealOracle]
+    simp only [fillStore, ← PMF.bind_pure_comp, Function.comp_def, PMF.bind_bind, PMF.pure_bind,
+      eagerOracle, privIdealOracle]
     rcases hp : t.pair with _ | pr <;>
     rcases hi : t.clients i with _ | ⟨pk, ctx, c, req⟩ | ⟨pk, ctx, bal⟩ |
       ⟨pk, ctx, bal, pres⟩ | ⟨pk, ctx, bal⟩ <;>
@@ -398,8 +386,8 @@ theorem fillStore_bind_eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleAc
         simp only [maskStore_update, maskStore_apply, hi, hj, maskNf_live, maskNf_paired]
     · simp only [ite_eq_right hg, ProbComp.eval_pure, PMF.pure_bind]
   | updatePair u₁ u₂ =>
-    simp only [fillStore, map_eq_bind_pure, PMF.bind_bind, PMF.pure_bind, eagerOracle,
-      privIdealOracle]
+    simp only [fillStore, ← PMF.bind_pure_comp, Function.comp_def, PMF.bind_bind, PMF.pure_bind,
+      eagerOracle, privIdealOracle]
     rcases hp : t.pair with _ | ⟨a, d, p, p'⟩
     · simp only [ProbComp.eval_pure, PMF.pure_bind]
     rcases ha : t.clients a with _ | ⟨pk, ctx, c, req⟩ | ⟨pk, ctx, bal⟩ |
@@ -421,7 +409,7 @@ theorem fillStore_bind_eagerOracle {k : ℕ} (w : ℕ) (b : Binding) (P : VoleAc
 
 /-- **Deferred sampling of nullifiers.** Drawing each Client's next nullifier ahead of time gives
 the same outcome distribution as drawing it when it is revealed in the ideal game. -/
-theorem eval_eagerGame_eq_privIdealGame (w : ℕ) (b : Binding) (P : VoleActPrims V)
+theorem eval_eagerGame_eq_privIdealGame (w : ℕ) (b : Binding) (P : VoleActPrims w V)
     (rule : PairRule) (k : ℕ) (pp : V.CK × V.CRS) (td : V.Trap)
     (A : Unit → ProbOracleComp (PrivQuery.Reply (w := w) (T := voleActTypes V) (k := k)) Bool) :
     ProbComp.eval ((eagerGame w b P rule k pp td).run A) =
@@ -445,12 +433,13 @@ section Projection
 variable {V : VoleActTypes}
 
 /-- The balance of a stored VOLE-ACT Credential, as computed by `voleAct`. -/
-def credBalance (w : ℕ) (cred : VCred V) : Balance w :=
+private def credBalance (w : ℕ) (cred : VCred V) : Balance w :=
   if h : cred.t + cred.x < 2 ^ w then ⟨cred.t + cred.x, h⟩ else ⟨0, Nat.two_pow_pos w⟩
 
 /-- The ideal state of a Client of game 2: its key, context, balance, and pending wire message,
 with its signature, salt, commitment and nullifier dropped. -/
-def toIdealClient {w : ℕ} : RealClient w (voleActTypes V) → IdealClient w (voleActTypes V)
+private def toIdealClient {w : ℕ} :
+    RealClient w (voleActTypes V) → IdealClient w (voleActTypes V)
   | .idle => .idle
   | .issuing pk ctx c ist => .issuing pk ctx c ist.com
   | .live pk ctx cred => .live pk ctx (credBalance w cred)
@@ -458,7 +447,7 @@ def toIdealClient {w : ℕ} : RealClient w (voleActTypes V) → IdealClient w (v
   | .paired pk ctx ps => .paired pk ctx ps.t'
 
 /-- The nullifier a Client of game 2 holds for its next presentation, or `default` when idle. -/
-def clientNf [Inhabited V.Nf] {w : ℕ} : RealClient w (voleActTypes V) → V.Nf
+private def clientNf [Inhabited V.Nf] {w : ℕ} : RealClient w (voleActTypes V) → V.Nf
   | .idle => default
   | .issuing _ _ _ ist => ist.nf
   | .live _ _ cred => cred.nf
@@ -466,7 +455,7 @@ def clientNf [Inhabited V.Nf] {w : ℕ} : RealClient w (voleActTypes V) → V.Nf
   | .paired _ _ ps => ps.nf'
 
 /-- The pending pair of the ideal game, read off the two paired Clients' stored presentations. -/
-def toIdealPair {w k : ℕ} (cl : Fin k → RealClient w (voleActTypes V))
+private def toIdealPair {w k : ℕ} (cl : Fin k → RealClient w (voleActTypes V))
     (pr : Option (Fin k × Fin k)) : Option (Fin k × Fin k × VPres V × VPres V) :=
   match pr with
   | none => none
@@ -476,7 +465,7 @@ def toIdealPair {w k : ℕ} (cl : Fin k → RealClient w (voleActTypes V))
     | _, _ => none
 
 /-- The state of `eagerGame` that a state of game 2 represents. -/
-def toEagerState [Inhabited V.Nf] {w k : ℕ} (st : RealState w (voleActTypes V) k) :
+private def toEagerState [Inhabited V.Nf] {w k : ℕ} (st : RealState w (voleActTypes V) k) :
     EagerState w V k :=
   (⟨toIdealClient ∘ st.clients, toIdealPair st.clients st.pair⟩, clientNf ∘ st.clients)
 
@@ -501,19 +490,20 @@ private theorem val_credBalance {w : ℕ} {cred : VCred V} (h : cred.t + cred.x 
 /-- A Client of game 2 is consistent with its ideal projection: a live Credential carries a valid
 signature, respects `is_init`, and has its balance in range; a waiting Client stores the
 presentation whose new commitment is `ps.com'`. -/
-def ClientDummyOk [Inhabited V.Ctx] (w : ℕ) (b : Binding) (P : VoleActPrims V) :
+def ClientDummyOk [Inhabited V.Ctx] (w : ℕ) (b : Binding) (P : VoleActPrims w V) :
     RealClient w (voleActTypes V) → Prop
   | .idle => True
   | .issuing _ _ _ _ => True
   | .live pk ctx cred =>
-    P.sig.verify pk (tagMsg b cred.com cred.salt cred.isInit ctx cred.x) cred.sig = true ∧
-      (cred.isInit = true → cred.t = 0) ∧ cred.t + cred.x < 2 ^ w
+    ∃ hx : cred.x < 2 ^ w,
+      P.sig.verify pk (tagMsg b cred.com cred.salt cred.isInit ctx ⟨cred.x, hx⟩) cred.sig = true ∧
+        (cred.isInit = true → cred.t = 0) ∧ cred.t + cred.x < 2 ^ w
   | .presenting _ _ ps => ps.com' = ps.pres.2.2.1
   | .paired _ _ ps => ps.com' = ps.pres.2.2.1
 
 /-- The invariant of game 2: every Client satisfies `ClientDummyOk`, and a pending pair names two
 Clients that both await the update of a pair. -/
-structure DummyOk [Inhabited V.Ctx] {k : ℕ} (w : ℕ) (b : Binding) (P : VoleActPrims V)
+structure DummyOk [Inhabited V.Ctx] {k : ℕ} (w : ℕ) (b : Binding) (P : VoleActPrims w V)
     (st : RealState w (voleActTypes V) k) : Prop where
   /-- Every Client's stored state matches its ideal projection. -/
   clients : ∀ i, ClientDummyOk w b P (st.clients i)
@@ -522,7 +512,7 @@ structure DummyOk [Inhabited V.Ctx] {k : ℕ} (w : ℕ) (b : Binding) (P : VoleA
     (∃ pk ctx ps, st.clients a = .paired pk ctx ps) ∧
       (∃ pk ctx ps, st.clients c = .paired pk ctx ps)
 
-private theorem clients_update [Inhabited V.Ctx] {w k : ℕ} {b : Binding} {P : VoleActPrims V}
+private theorem clients_update [Inhabited V.Ctx] {w k : ℕ} {b : Binding} {P : VoleActPrims w V}
     {cl : Fin k → RealClient w (voleActTypes V)} (hcl : ∀ j, ClientDummyOk w b P (cl j))
     (i : Fin k) {v : RealClient w (voleActTypes V)} (hv : ClientDummyOk w b P v) :
     ∀ j, ClientDummyOk w b P (Function.update cl i v j) := by
@@ -532,7 +522,7 @@ private theorem clients_update [Inhabited V.Ctx] {w k : ℕ} {b : Binding} {P : 
     simpa only [Function.update_self] using hv
   · simpa only [Function.update_of_ne hj] using hcl j
 
-private theorem DummyOk.update [Inhabited V.Ctx] {w k : ℕ} {b : Binding} {P : VoleActPrims V}
+private theorem DummyOk.update [Inhabited V.Ctx] {w k : ℕ} {b : Binding} {P : VoleActPrims w V}
     {st : RealState w (voleActTypes V) k} (hst : DummyOk w b P st) (i : Fin k)
     {v : RealClient w (voleActTypes V)} (hv : ClientDummyOk w b P v)
     (hi : ∀ pk ctx ps, st.clients i ≠ .paired pk ctx ps) :
@@ -546,7 +536,7 @@ private theorem DummyOk.update [Inhabited V.Ctx] {w k : ℕ} {b : Binding} {P : 
       ⟨pkc, ctxc, psc, (Function.update_of_ne hci _ _).trans hc⟩⟩
 
 private theorem DummyOk.toIdealPair_update [Inhabited V.Ctx] {w k : ℕ} {b : Binding}
-    {P : VoleActPrims V} {st : RealState w (voleActTypes V) k} (hst : DummyOk w b P st)
+    {P : VoleActPrims w V} {st : RealState w (voleActTypes V) k} (hst : DummyOk w b P st)
     (i : Fin k) (v : RealClient w (voleActTypes V))
     (hi : ∀ pk ctx ps, st.clients i ≠ .paired pk ctx ps) :
     toIdealPair (Function.update st.clients i v) st.pair = toIdealPair st.clients st.pair := by
@@ -560,7 +550,7 @@ private theorem DummyOk.toIdealPair_update [Inhabited V.Ctx] {w k : ℕ} {b : Bi
     simp only [toIdealPair, Function.update_of_ne hai, Function.update_of_ne hci]
 
 private theorem DummyOk.pair_eq_none [Inhabited V.Ctx] {w k : ℕ} {b : Binding}
-    {P : VoleActPrims V} {st : RealState w (voleActTypes V) k} (hst : DummyOk w b P st)
+    {P : VoleActPrims w V} {st : RealState w (voleActTypes V) k} (hst : DummyOk w b P st)
     (h : toIdealPair st.clients st.pair = none) : st.pair = none := by
   cases hp : st.pair with
   | none => rfl
@@ -583,38 +573,39 @@ section DummyToEager
 variable {V : VoleActTypes} [Inhabited V.Ctx] [DecidableEq V.Com] [Fintype V.Nf] [Inhabited V.Nf]
   [Fintype V.Salt] [Nonempty V.Salt] [Inhabited V.Opn]
 
-private theorem balance_hybrid_dummy (w : ℕ) (b : Binding) (P : VoleActPrims V) (td : V.Trap)
+private theorem balance_hybrid_dummy (w : ℕ) (b : Binding) (P : VoleActPrims w V) (td : V.Trap)
     (cred : VCred V) :
-    (hybridScheme w b P (some td) true true).balance cred = credBalance w cred := rfl
+    (hybridScheme w b P td true true).balance cred = credBalance w cred := rfl
 
-private theorem sameRefund_hybrid_dummy (w : ℕ) (b : Binding) (P : VoleActPrims V) (td : V.Trap)
+private theorem sameRefund_hybrid_dummy (w : ℕ) (b : Binding) (P : VoleActPrims w V) (td : V.Trap)
     (u₁ u₂ : Option (ℕ × V.Salt × V.Sg)) :
-    sameRefund (hybridScheme w b P (some td) true true) u₁ u₂ =
+    sameRefund (hybridScheme w b P td true true) u₁ u₂ =
       sameRefund (voleAct w b P).toActScheme u₁ u₂ := rfl
 
 /-- In game 2, a live Client satisfying `ClientDummyOk` always produces a presentation when its
 balance covers `s`: it draws a fresh nullifier and runs `simPresentWith` on its stored one. -/
-private theorem eval_present_dummy {w : ℕ} {b : Binding} {P : VoleActPrims V} (td : V.Trap)
+private theorem eval_present_dummy {w : ℕ} {b : Binding} {P : VoleActPrims w V} (td : V.Trap)
     (pp : V.CK × V.CRS) {pk : V.SPK} {ctx : V.Ctx} (chal : V.Chal) {cred : VCred V} {s : ℕ}
     (hcred : ClientDummyOk w b P (.live pk ctx cred)) (hs : s ≤ (credBalance w cred).val) :
     ProbComp.eval
-        ((hybridScheme w b P (some td) true true).present pp pk ctx chal cred s) =
+        ((hybridScheme w b P td true true).present pp pk ctx chal cred s) =
       (ProbComp.eval (ProbComp.uniform V.Nf)).bind fun nf' =>
         (ProbComp.eval (simPresentWith P pp td pk ctx chal s cred.nf)).bind fun pres =>
           PMF.pure (some (⟨nf', cred.t + cred.x - s, default, pres.2.2.1, pres⟩, pres)) := by
-  obtain ⟨hsig, hinit, hlt⟩ := hcred
+  obtain ⟨hx, hsig, hinit, hlt⟩ := hcred
   rw [val_credBalance hlt] at hs
-  have hok : credOk w b P pk ctx cred s := ⟨hsig, hinit, hs, by omega⟩
-  simp only [hybridScheme, hok, true_or, and_self, ite_true, simPresentWith, spendStmt,
+  have hok : (True ∨ credOpens w b P pp.1 ctx cred) ∧ credOk w b P pk ctx cred s :=
+    ⟨Or.inl trivial, ⟨by omega, hx, by omega, hsig, hinit, hs, by omega⟩⟩
+  simp only [hybridScheme, dite_eq_left hok, ite_true, simPresentWith, spendStmt,
     ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
 
 /-- In game 2, every presentation that succeeds stores a `VPresState` whose commitment matches its
 wire presentation. -/
-private theorem dummyOk_present {w : ℕ} {b : Binding} {P : VoleActPrims V} (td : V.Trap)
+private theorem dummyOk_present {w : ℕ} {b : Binding} {P : VoleActPrims w V} (td : V.Trap)
     (pp : V.CK × V.CRS) (pk : V.SPK) (ctx : V.Ctx) (chal : V.Chal) (cred : VCred V) (s : ℕ)
     {ps : VPresState V} {pres : VPres V}
     (h : some (ps, pres) ∈ (ProbComp.eval
-      ((hybridScheme w b P (some td) true true).present pp pk ctx chal cred s)).support) :
+      ((hybridScheme w b P td true true).present pp pk ctx chal cred s)).support) :
     ps.com' = ps.pres.2.2.1 := by
   simp only [hybridScheme] at h
   split at h
@@ -624,10 +615,10 @@ private theorem dummyOk_present {w : ℕ} {b : Binding} {P : VoleActPrims V} (td
 
 /-- Finalizing an update in game 2 projects to `idealFinalize`, updates the stored nullifier via
 `maskNf`, and preserves `ClientDummyOk`. -/
-private theorem realFinalize_dummy {w : ℕ} {b : Binding} {P : VoleActPrims V} (td : V.Trap)
+private theorem realFinalize_dummy {w : ℕ} {b : Binding} {P : VoleActPrims w V} (td : V.Trap)
     (pp : V.CK × V.CRS) (pk : V.SPK) (ctx : V.Ctx) {ps : VPresState V}
     (hps : ps.com' = ps.pres.2.2.1) (u : Option (ℕ × V.Salt × V.Sg)) :
-    let rc := realFinalize (hybridScheme w b P (some td) true true) pp pk ctx ps u
+    let rc := realFinalize (hybridScheme w b P td true true) pp pk ctx ps u
     let ic := idealFinalize (voleAct w b P) pp pk ctx ps.t' ps.pres u
     toIdealClient rc = ic ∧ clientNf rc = maskNf ic ps.nf' ∧ ClientDummyOk w b P rc := by
   cases u with
@@ -635,23 +626,81 @@ private theorem realFinalize_dummy {w : ℕ} {b : Binding} {P : VoleActPrims V} 
   | some u =>
     dsimp only [realFinalize, idealFinalize, hybridScheme, voleAct]
     rw [hps]
-    by_cases hu : P.sig.verify pk (tagMsg b ps.pres.2.2.1 u.2.1 false ctx u.1) u.2.2 = true ∧
-        ps.t' + u.1 < 2 ^ w
-    · simp only [ite_eq_left hu, dite_eq_left hu, toIdealClient, credBalance, dite_eq_left hu.2,
-        clientNf, maskNf_live, ClientDummyOk]
-      exact ⟨trivial, trivial, hu.1, fun h => Bool.noConfusion h, hu.2⟩
-    · simp only [ite_eq_right hu, dite_eq_right hu, toIdealClient, clientNf, maskNf_idle,
+    by_cases hlt : ps.t' + u.1 < 2 ^ w
+    · have hu1 : u.1 < 2 ^ w := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hlt
+      by_cases hv : P.sig.verify pk
+          (tagMsg b ps.pres.2.2.1 u.2.1 false ctx ⟨u.1, hu1⟩) u.2.2 = true
+      · have hid : (if hu : u.1 < 2 ^ w then
+            P.sig.verify pk (tagMsg b ps.pres.2.2.1 u.2.1 false ctx ⟨u.1, hu⟩) u.2.2
+            else false) = true ∧ ps.t' + u.1 < 2 ^ w :=
+          ⟨by rw [dite_eq_left hu1]; exact hv, hlt⟩
+        simp only [dite_eq_left hlt, ite_eq_left hv, dite_eq_left hid, toIdealClient, credBalance,
+          clientNf, maskNf_live, ClientDummyOk]
+        exact ⟨trivial, trivial, hu1, hv, fun h => Bool.noConfusion h, hlt⟩
+      · have hid : ¬((if hu : u.1 < 2 ^ w then
+            P.sig.verify pk (tagMsg b ps.pres.2.2.1 u.2.1 false ctx ⟨u.1, hu⟩) u.2.2
+            else false) = true ∧ ps.t' + u.1 < 2 ^ w) := by
+          rintro ⟨h, -⟩
+          rw [dite_eq_left hu1] at h
+          exact hv h
+        simp only [dite_eq_left hlt, ite_eq_right hv, dite_eq_right hid, toIdealClient, clientNf,
+          maskNf_idle, ClientDummyOk, and_self]
+    · have hid : ¬((if hu : u.1 < 2 ^ w then
+          P.sig.verify pk (tagMsg b ps.pres.2.2.1 u.2.1 false ctx ⟨u.1, hu⟩) u.2.2
+          else false) = true ∧ ps.t' + u.1 < 2 ^ w) := fun h => hlt h.2
+      simp only [dite_eq_right hlt, dite_eq_right hid, toIdealClient, clientNf, maskNf_idle,
         ClientDummyOk, and_self]
 
 variable [DecidableEq V.SPK] [DecidableEq V.Ctx]
 
+/-- `presentPair` in game 2 commutes with `toEagerState` under `DummyOk`. -/
+private theorem map_toEagerState_presentPair {w k : ℕ} {b : Binding} {P : VoleActPrims w V}
+    (td : V.Trap) (rule : PairRule) (pp : V.CK × V.CRS) (i j : Fin k) (chal : V.Chal) (s : ℕ)
+    (st : RealState w (voleActTypes V) k) (hst : DummyOk w b P st) :
+    (ProbComp.eval
+        (privRealOracle (hybridScheme w b P td true true) rule pp
+          (.presentPair i j chal s) st)).map (Prod.map id toEagerState) =
+      ProbComp.eval (eagerOracle w b P rule pp td (.presentPair i j chal s) (toEagerState st)) := by
+  have hi := hst.clients i
+  have hj := hst.clients j
+  simp only [privRealOracle, eagerOracle, toEagerState, Function.comp_apply]
+  split
+  next pk ctx cred pk' ctx' cred' hp hci hcj =>
+    rw [hci] at hi
+    rw [hcj] at hj
+    simp only [hp, hci, hcj, toIdealPair, toIdealClient, balance_hybrid_dummy]
+    by_cases hg : i ≠ j ∧ pk = pk' ∧ ctx = ctx' ∧
+        s ≤ (credBalance w cred).val ∧ s ≤ (credBalance w cred').val
+    · obtain ⟨hij, rfl, rfl, hb, hb'⟩ := hg
+      rw [ite_eq_left ⟨hij, rfl, rfl, hb, hb'⟩, ite_eq_left ⟨hij, rfl, rfl, hb, hb'⟩]
+      simp only [ProbComp.eval_bind, PMF.map_bind]
+      rw [eval_present_dummy td pp chal hi hb, eval_present_dummy td pp chal hj hb']
+      simp only [PMF.bind_bind, PMF.pure_bind, clientNf]
+      refine congrArg _ (funext fun x => congrArg _ (funext fun pres =>
+        congrArg _ (funext fun x' => congrArg _ (funext fun pres' => ?_))))
+      by_cases hr : rule = .retire
+      · simp only [ite_eq_left hr, ProbComp.eval_pure, PMF.pure_map, Prod.map, id, toEagerState,
+          toIdealPair, Function.comp_update, toIdealClient, clientNf]
+      · simp only [ite_eq_right hr, ProbComp.eval_pure, PMF.pure_map, Prod.map, id, toEagerState,
+          toIdealPair, Function.comp_update, toIdealClient, clientNf, Function.update_of_ne hij,
+          Function.update_self, val_credBalance hi.2.2.2, val_credBalance hj.2.2.2]
+    · rw [ite_eq_right hg, ite_eq_right hg]
+      simp only [ProbComp.eval_pure, PMF.pure_map, Prod.map, id, toEagerState, hp, toIdealPair]
+  next hneg =>
+    split
+    next pk ctx bal pk' ctx' bal' hp hci hcj =>
+      obtain ⟨c, hc⟩ := toIdealClient_eq_live hci
+      obtain ⟨c', hc'⟩ := toIdealClient_eq_live hcj
+      exact (hneg _ _ _ _ _ _ (hst.pair_eq_none hp) hc hc').elim
+    next => simp only [ProbComp.eval_pure, PMF.pure_map, Prod.map, id, toEagerState]
+
 /-- From a state satisfying `DummyOk`, every oracle procedure of game 2 commutes with
 `toEagerState`. -/
-private theorem map_toEagerState_privRealOracle {w k : ℕ} {b : Binding} {P : VoleActPrims V}
+private theorem map_toEagerState_privRealOracle {w k : ℕ} {b : Binding} {P : VoleActPrims w V}
     (td : V.Trap) (rule : PairRule) (pp : V.CK × V.CRS) (q : PrivQuery w (voleActTypes V) k)
     (st : RealState w (voleActTypes V) k) (hst : DummyOk w b P st) :
     (ProbComp.eval
-        (privRealOracle (hybridScheme w b P (some td) true true) rule pp q st)).map
+        (privRealOracle (hybridScheme w b P td true true) rule pp q st)).map
           (Prod.map id toEagerState) =
       ProbComp.eval (eagerOracle w b P rule pp td q (toEagerState st)) := by
   cases q with
@@ -670,7 +719,7 @@ private theorem map_toEagerState_privRealOracle {w k : ℕ} {b : Binding} {P : V
     | issuing pk ctx c ist =>
       have hpr := fun v => hst.toIdealPair_update i v (by simp [hcl])
       simp only [toIdealClient, hybridScheme, voleAct]
-      by_cases hv : P.sig.verify pk (tagMsg b ist.com resp.1 true ctx c.val) resp.2 = true
+      by_cases hv : P.sig.verify pk (tagMsg b ist.com resp.1 true ctx c) resp.2 = true
       · have hbal : (if h : 0 + c.val < 2 ^ w then (⟨0 + c.val, h⟩ : Balance w)
             else ⟨0, Nat.two_pow_pos w⟩) = c := by
           have hlt : 0 + c.val < 2 ^ w := by simpa only [Nat.zero_add] using c.isLt
@@ -695,7 +744,7 @@ private theorem map_toEagerState_privRealOracle {w k : ℕ} {b : Binding} {P : V
         rw [eval_present_dummy td pp chal hi hs]
         simp only [PMF.bind_bind, PMF.pure_bind, ProbComp.eval_pure, PMF.pure_map, Prod.map, id,
           toEagerState, Function.comp_update, toIdealClient, clientNf, hpr,
-          val_credBalance hi.2.2]
+          val_credBalance hi.2.2.2]
       · simp only [hs, ite_false, ProbComp.eval_pure, PMF.pure_map, Prod.map, id, toEagerState]
     | _ => simp only [toIdealClient, ProbComp.eval_pure, PMF.pure_map, Prod.map, id, toEagerState]
   | update i u =>
@@ -706,7 +755,7 @@ private theorem map_toEagerState_privRealOracle {w k : ℕ} {b : Binding} {P : V
       rw [hcl] at hi
       have hpr := fun v => hst.toIdealPair_update i v (by simp [hcl])
       obtain ⟨hic, hnf, -⟩ := realFinalize_dummy (w := w) (b := b) (P := P) td pp pk ctx hi u
-      have hlive : (realFinalize (hybridScheme w b P (some td) true true) pp pk ctx ps u).isLive =
+      have hlive : (realFinalize (hybridScheme w b P td true true) pp pk ctx ps u).isLive =
           (idealFinalize (voleAct w b P) pp pk ctx ps.t' ps.pres u).isLive := by
         rw [← isLive_toIdealClient, hic]
       simp only [toIdealClient]
@@ -715,38 +764,7 @@ private theorem map_toEagerState_privRealOracle {w k : ℕ} {b : Binding} {P : V
       rfl
     | _ => simp only [toIdealClient, ProbComp.eval_pure, PMF.pure_map, Prod.map, id, toEagerState]
   | presentPair i j chal s =>
-    have hi := hst.clients i
-    have hj := hst.clients j
-    simp only [privRealOracle, eagerOracle, toEagerState, Function.comp_apply]
-    split
-    next pk ctx cred pk' ctx' cred' hp hci hcj =>
-      rw [hci] at hi
-      rw [hcj] at hj
-      simp only [hp, hci, hcj, toIdealPair, toIdealClient, balance_hybrid_dummy]
-      by_cases hg : i ≠ j ∧ pk = pk' ∧ ctx = ctx' ∧
-          s ≤ (credBalance w cred).val ∧ s ≤ (credBalance w cred').val
-      · obtain ⟨hij, rfl, rfl, hb, hb'⟩ := hg
-        rw [ite_eq_left ⟨hij, rfl, rfl, hb, hb'⟩, ite_eq_left ⟨hij, rfl, rfl, hb, hb'⟩]
-        simp only [ProbComp.eval_bind, PMF.map_bind]
-        rw [eval_present_dummy td pp chal hi hb, eval_present_dummy td pp chal hj hb']
-        simp only [PMF.bind_bind, PMF.pure_bind, clientNf]
-        refine congrArg _ (funext fun x => congrArg _ (funext fun pres =>
-          congrArg _ (funext fun x' => congrArg _ (funext fun pres' => ?_))))
-        by_cases hr : rule = .retire
-        · simp only [ite_eq_left hr, ProbComp.eval_pure, PMF.pure_map, Prod.map, id, toEagerState,
-            toIdealPair, Function.comp_update, toIdealClient, clientNf]
-        · simp only [ite_eq_right hr, ProbComp.eval_pure, PMF.pure_map, Prod.map, id, toEagerState,
-            toIdealPair, Function.comp_update, toIdealClient, clientNf, Function.update_of_ne hij,
-            Function.update_self, val_credBalance hi.2.2, val_credBalance hj.2.2]
-      · rw [ite_eq_right hg, ite_eq_right hg]
-        simp only [ProbComp.eval_pure, PMF.pure_map, Prod.map, id, toEagerState, hp, toIdealPair]
-    next hneg =>
-      split
-      next pk ctx bal pk' ctx' bal' hp hci hcj =>
-        obtain ⟨c, hc⟩ := toIdealClient_eq_live hci
-        obtain ⟨c', hc'⟩ := toIdealClient_eq_live hcj
-        exact (hneg _ _ _ _ _ _ (hst.pair_eq_none hp) hc hc').elim
-      next => simp only [ProbComp.eval_pure, PMF.pure_map, Prod.map, id, toEagerState]
+    exact map_toEagerState_presentPair td rule pp i j chal s st hst
   | updatePair u₁ u₂ =>
     simp only [privRealOracle, eagerOracle, toEagerState, Function.comp_apply]
     cases hp : st.pair with
@@ -762,11 +780,11 @@ private theorem map_toEagerState_privRealOracle {w k : ℕ} {b : Binding} {P : V
         realFinalize_dummy (w := w) (b := b) (P := P) td pp pk ctx hpsa u₁
       obtain ⟨hicc, hnfc, -⟩ :=
         realFinalize_dummy (w := w) (b := b) (P := P) td pp pk' ctx' hpsc u₂
-      have hlivea : (realFinalize (hybridScheme w b P (some td) true true) pp pk ctx ps u₁).isLive =
+      have hlivea : (realFinalize (hybridScheme w b P td true true) pp pk ctx ps u₁).isLive =
           (idealFinalize (voleAct w b P) pp pk ctx ps.t' ps.pres u₁).isLive := by
         rw [← isLive_toIdealClient, hica]
       have hlivec :
-          (realFinalize (hybridScheme w b P (some td) true true) pp pk' ctx' ps' u₂).isLive =
+          (realFinalize (hybridScheme w b P td true true) pp pk' ctx' ps' u₂).isLive =
           (idealFinalize (voleAct w b P) pp pk' ctx' ps'.t' ps'.pres u₂).isLive := by
         rw [← isLive_toIdealClient, hicc]
       simp only [toIdealPair, ha, hc, toIdealClient, sameRefund_hybrid_dummy, hlivea, hlivec]
@@ -784,11 +802,11 @@ private theorem map_toEagerState_privRealOracle {w k : ℕ} {b : Binding} {P : V
             id, toEagerState, toIdealPair, Function.comp_update, toIdealClient, clientNf]
 
 /-- Every oracle procedure of game 2 preserves `DummyOk`. -/
-private theorem dummyOk_privRealOracle {w k : ℕ} {b : Binding} {P : VoleActPrims V}
+private theorem dummyOk_privRealOracle {w k : ℕ} {b : Binding} {P : VoleActPrims w V}
     (td : V.Trap) (rule : PairRule) (pp : V.CK × V.CRS) (q : PrivQuery w (voleActTypes V) k)
     (st : RealState w (voleActTypes V) k) (hst : DummyOk w b P st) :
     ∀ z ∈ (ProbComp.eval
-        (privRealOracle (hybridScheme w b P (some td) true true) rule pp q st)).support,
+        (privRealOracle (hybridScheme w b P td true true) rule pp q st)).support,
       DummyOk w b P z.2 := by
   intro z hz
   cases q with
@@ -808,11 +826,12 @@ private theorem dummyOk_privRealOracle {w k : ℕ} {b : Binding} {P : VoleActPri
         split at hz <;> supp_cases hz
         · simp only [hybridScheme, voleAct] at hfin
           split at hfin
-          · rename_i hv
+          next hv =>
             cases hfin
-            exact hst.update i ⟨hv, fun _ => rfl, by simpa only [Nat.zero_add] using c.isLt⟩
+            exact hst.update i
+              ⟨c.isLt, hv, fun _ => rfl, by simpa only [Nat.zero_add] using c.isLt⟩
               (by simp [hcl])
-          · cases hfin
+          next => cases hfin
         · exact hst.update i trivial (by simp [hcl])
       next => supp_cases hz; exact hst.update i trivial (by simp [hcl])
     next => supp_cases hz; exact hst
@@ -889,14 +908,14 @@ private theorem dummyOk_privRealOracle {w k : ℕ} {b : Binding} {P : VoleActPri
     next => supp_cases hz; exact hst
 
 /-- Game 2 has the same outcome distribution as `eagerGame`. -/
-theorem eval_hybrid_dummy_eq_eagerGame (w : ℕ) (b : Binding) (P : VoleActPrims V)
+theorem eval_hybrid_dummy_eq_eagerGame (w : ℕ) (b : Binding) (P : VoleActPrims w V)
     (rule : PairRule) (k : ℕ) (pp : V.CK × V.CRS) (td : V.Trap)
     (A : Unit → ProbOracleComp (PrivQuery.Reply (w := w) (T := voleActTypes V) (k := k)) Bool) :
-    ProbComp.eval ((privRealGame (hybridScheme w b P (some td) true true) rule k pp).run A) =
+    ProbComp.eval ((privRealGame (hybridScheme w b P td true true) rule k pp).run A) =
       ProbComp.eval ((eagerGame w b P rule k pp td).run A) := by
   rw [OracleGame.eval_run, OracleGame.eval_run,
     ← OracleGame.law_map_of_represent_of_invariant
-      (privRealGame (hybridScheme w b P (some td) true true) rule k pp)
+      (privRealGame (hybridScheme w b P td true true) rule k pp)
       (eagerGame w b P rule k pp td) toEagerState (DummyOk w b P) ?_ ?_ ?_ A,
     PMF.map_comp]
   · rfl
@@ -913,7 +932,7 @@ theorem eval_hybrid_dummy_eq_eagerGame (w : ℕ) (b : Binding) (P : VoleActPrims
 /-- **Game 2 to game 3: fresh nullifiers are free.** Once proofs are simulated, openings are
 forgotten, and every commitment is to `dummyMsg`, the Clients answer every adversary with the
 exact same outcome distribution as the simulator of `voleAct`. -/
-theorem eval_hybrid_dummy_eq_ideal (w : ℕ) (b : Binding) (P : VoleActPrims V) (rule : PairRule)
+theorem eval_hybrid_dummy_eq_ideal (w : ℕ) (b : Binding) (P : VoleActPrims w V) (rule : PairRule)
     (k : ℕ) (A : PrivAdversary w (voleActTypes V) k) :
     ProbComp.eval (hybridExperiment w b P rule k true true A) =
       ProbComp.eval (privIdealExperiment (voleAct w b P) rule k A) := by
