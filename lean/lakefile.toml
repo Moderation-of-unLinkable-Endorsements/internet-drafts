@@ -68,3 +68,4 @@ leanOptions = {weak.linter.mathlibStandardSet = false, weak.linter.flexible = fa
 [[lean_exe]]
 name = "mole-spec-book"
 root = "MoleSpec.Book.Main"
+leanOptions = {weak.linter.mathlibStandardSet = false, weak.linter.flexible = false}

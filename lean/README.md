@@ -15,16 +15,17 @@ summary, find, and search pages), with 1,077 unique docstring embeds and 5 scrip
 of the five core MOLE drafts in the parent directory (`draft-jms-mole-architecture.md`,
 `draft-authors-mole-anchor-protocol.md`, `draft-authors-mole-moderator-protocol.md`,
 `draft-authors-mole-vole-ihat.md`, and `draft-authors-mole-vole-act.md`) includes a non-normative
-`{#formal-verification-summary}` cross-reference table at the end of its Security Considerations
+`{#formal-verification-summary}` cross-reference list at the end of its Security Considerations
 section linking its properties to verified headline theorems, Lean modules, and book pages.
 
 **Scheme variants vs. current draft text:** `MoleSpec/Endorsement/` models the salted, proof-free,
 late-binding variant of VOLE-IHAT, whereas `draft-authors-mole-vole-ihat.md` (and the layout check
 `IhatParams.draft_commitment_state` in `Architecture.lean`) still describes the early-binding,
-proof-bearing, unsalted construction, and `draft-authors-mole-anchor-protocol.md` is late-binding
-and proof-bearing. Likewise, `MoleSpec/Credential/` models the salted, proof-free variant of
-VOLE-ACT (signing `(com, salt, is_init, ctx_cred, amount)`), whereas
-`draft-authors-mole-vole-act.md` still describes unsalted, proof-bearing issuance.
+proof-bearing, unsalted, single-show construction, and `draft-authors-mole-anchor-protocol.md` is
+late-binding, proof-bearing, and unsalted. Likewise, `MoleSpec/Credential/` models the salted,
+proof-free variant of VOLE-ACT (signing `(com, salt, is_init, ctx_cred, amount)`), whereas
+`draft-authors-mole-vole-act.md` still describes unsalted, proof-bearing issuance and an unsalted
+two-argument `Tag()`.
 
 | Path | Contents |
 | --- | --- |
@@ -95,17 +96,27 @@ accepted.
 
 `scripts/check_draft_refs.py` (run from the repository root as
 `python3 lean/scripts/check_draft_refs.py --site lean/_site`) verifies that every `{#anchor}` cited
-in the Lean sources exists as an explicit anchor in `draft-*.md`, that every `SectionRef` literal
-resolves in its target draft, that every `MoleSpec.*` theorem and `lean/MoleSpec/...` module path
-cited in the five core drafts' `{#formal-verification-summary}` subsections matches
-`CheckAxioms.lean` and the files on disk (with no uppercase BCP 14 keywords), and that every cited
-Verso book page exists under `_site/`.
+in the Lean sources and `lean/README.md` exists as an explicit anchor in the five core drafts, that
+`SectionRef` literals (anonymous constructors, `SectionRef.mk`, and struct literals, including
+multiline and `Draft.`-qualified forms) resolve in their target core draft, and that each core
+draft's `{#formal-verification-summary}` subsection (including its heading) contains no uppercase
+BCP 14 keywords. It checks every entry's `MoleSpec.*` theorems against `CheckAxioms.lean`
+`headlineTheorems`, every prose `MoleSpec.*` theorem against declared non-private theorems in
+`lean/MoleSpec/`, every cited `lean/` path and `.html` book page (plus any `#fragment` ID, rejecting
+prefix typos, bad extensions, and `..` traversal), and per-entry `(theorem, module, book page)`
+pairing. When `--site` is omitted, valid book pages and anchors are derived from
+`MoleSpec/Book/Contents.lean` and the included `#doc (Manual)` chapters.
 
 None of this checks that a Lean definition says what the corresponding draft says. That is
 checked by reading: each definition names the draft section it transcribes.
 
-Continuous integration runs the same four commands and uploads the rendered book as the
-`mole-spec-book` artifact of each run.
+In continuous integration, `.github/workflows/lean.yml` runs the same four commands and uploads the
+rendered book as the `mole-spec-book` artifact whenever `lean/**` or `.github/workflows/lean.yml`
+changes. A separate lightweight workflow, `.github/workflows/lean-refs.yml`, runs
+`python3 lean/scripts/check_draft_refs.py` (without `--site`) whenever `draft-*.md`,
+`lean/README.md`, `lean/MoleSpec.lean`, `lean/MoleSpec/**`, `lean/scripts/CheckAxioms.lean`,
+`lean/scripts/check_draft_refs.py`, or `.github/workflows/lean-refs.yml` changes, so draft-only
+pull requests and pushes to `main` are checked without rebuilding Lean.
 
 ## Dependencies
 

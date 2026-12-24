@@ -746,26 +746,98 @@ attack described in {{VOLE-ACT}}.
 
 This subsection is non-normative and indexes the work-in-progress,
 machine-checked Lean 4 (Verso) specification and concrete, query-bounded
-game-based proof suite under `lean/`. It currently formalizes the salted,
-proof-free, late-binding variant of VOLE-IHAT (rather than this document's
-early-binding, proof-bearing, unsalted construction), alongside exact
-draft-parameter layout checks (`IhatParams.draft_commitment_state` and
-`IhatParams.draft_contextLen` in `lean/MoleSpec/Architecture.lean`); proofs use
-a plain-model stateless extractor and simulator and do not yet bridge to
-Fiat-Shamir VOLEitH in the random oracle model or UOV hash-and-sign.
+game-based proof suite under `lean/`; independent human cryptographic review
+has not yet occurred. Book-page paths below are relative to the rendered Verso
+output directory `lean/_site/` (built by `lake exe mole-spec-book` or published
+as the `mole-spec-book` CI artifact); see
+`Assumptions-and-Axiom-Ledger/index.html` for the full assumption and axiom
+ledger.
 
-| Property | Lean Theorem(s) | Module and Book Page |
-|:---------|:----------------|:---------------------|
-| Scheme-level request semantics | `MoleSpec.Endorsement.IhatScheme.issueReq_eval`, `MoleSpec.Endorsement.IhatScheme.redeemReq_eq` | `lean/MoleSpec/Endorsement/Defs.lean`, `Endorsements/index.html` |
-| Zero-grant unforgeability and bounded multishow | `MoleSpec.Endorsement.S1`, `MoleSpec.Endorsement.S2` | `lean/MoleSpec/Endorsement/Security.lean`, `Endorsements/index.html` |
-| One-more unforgeability discharge | `MoleSpec.Endorsement.ihatOneMoreAdv_le`, `MoleSpec.Endorsement.ihatOneMoreAdv_le_of_sound` | `lean/MoleSpec/Endorsement/Discharge.lean`, `Endorsements/index.html` |
-| Request and origin binding (single target) | `MoleSpec.Endorsement.S3a`, `MoleSpec.Endorsement.S3b`, `MoleSpec.Endorsement.crAdv_le` | `lean/MoleSpec/Endorsement/Binding.lean`, `Endorsements/index.html` |
-| Malleability discharge | `MoleSpec.Endorsement.malleability_discharge` | `lean/MoleSpec/Endorsement/Target.lean`, `Endorsements/index.html` |
-| Grant, cross-Moderator, and multishow unlinkability | `MoleSpec.Endorsement.P_GRANT`, `MoleSpec.Endorsement.P_CROSS`, `MoleSpec.Endorsement.P_MULTI`, `MoleSpec.Endorsement.ihatSimAdv_le` | `lean/MoleSpec/Endorsement/Privacy.lean`, `Endorsements/index.html` |
-| Nullifier-key secrecy | `MoleSpec.Endorsement.H1`, `MoleSpec.Endorsement.H1_discharge` | `lean/MoleSpec/Endorsement/KeySecrecy.lean`, `Endorsements/index.html` |
-| Context-separation, binding, and tag/salt ablations | `MoleSpec.Endorsement.CrossPlan.collision_le`, `MoleSpec.Endorsement.fixedCtxRed_planAdv_ge`, `MoleSpec.Endorsement.unboundChallengeDigest_breaks_S3`, `MoleSpec.Endorsement.ctxFreeTag_breaks_S1`, `MoleSpec.Endorsement.tag_and_salt_ablation` | `lean/MoleSpec/Endorsement/Necessity.lean`, `Endorsements/index.html`, `Counterexamples-and-Sharpness/index.html` |
-| Composed 16-bit VOLE rate limit | `MoleSpec.Composed.e2e_rate_limit_u16_vole` | `lean/MoleSpec/Composed/Discharge.lean`, `Three-Layer-Composition/index.html` |
-{: #tab-formal-verification title="Formal Verification Cross-References"}
+The suite currently formalizes the salted, proof-free, late-binding variant of
+VOLE-IHAT (rather than this document's early-binding, proof-bearing, unsalted,
+single-show construction, which commits directly to `nf` rather than a
+multishow PRF key), alongside exact draft-parameter layout checks
+(`MoleSpec.IhatParams.draft_commitment_state` and
+`MoleSpec.IhatParams.draft_contextLen` in `lean/MoleSpec/Architecture.lean`).
+Proofs use a plain-model stateless extractor and simulator, with no
+running-time bound on extractors or reductions (so computational meaning
+requires efficient extractors), and do not yet bridge to Fiat-Shamir VOLEitH in
+the random oracle model or UOV hash-and-sign.
+
+{: newline="true"}
+Scheme-level request semantics:
+: Theorems: `MoleSpec.Endorsement.IhatScheme.issueReq_eval`,
+  `MoleSpec.Endorsement.IhatScheme.redeemReq_eq`.
+  Module: `lean/MoleSpec/Endorsement/Defs.lean`.
+  Book: `Endorsements/index.html`.
+  Scope: `redeemReq_eq` assumes per-signature `NoLaterVerifier`.
+
+Zero-grant unforgeability and bounded multishow:
+: Theorems: `MoleSpec.Endorsement.S1`, `MoleSpec.Endorsement.S2`.
+  Module: `lean/MoleSpec/Endorsement/Security.lean`.
+  Book: `Endorsements/index.html`.
+  Scope: Single fixed policy and all-honest Anchor Set.
+
+One-more unforgeability discharge:
+: Theorems: `MoleSpec.Endorsement.ihatOneMoreAdv_le`,
+  `MoleSpec.Endorsement.ihatOneMoreAdv_le_of_sound`.
+  Module: `lean/MoleSpec/Endorsement/Discharge.lean`.
+  Book: `Endorsements/index.html`.
+  Scope: No running-time bound on the extractor or reduction;
+  `ihatOneMoreAdv_le_of_sound` assumes perfect extraction (every verifying
+  proof yields a valid witness from `ext`).
+
+Request and origin binding (single target):
+: Theorems: `MoleSpec.Endorsement.S3a`, `MoleSpec.Endorsement.S3b`,
+  `MoleSpec.Endorsement.crAdv_le`.
+  Module: `lean/MoleSpec/Endorsement/Binding.lean`.
+  Book: `Endorsements/index.html`.
+  Scope: Single-target, single-show, same-nullifier, with unkeyed `Binding`.
+
+Malleability discharge:
+: Theorem: `MoleSpec.Endorsement.malleability_discharge`.
+  Module: `lean/MoleSpec/Endorsement/Target.lean`.
+  Book: `Endorsements/index.html`.
+  Scope: Single-target, single-show, same-nullifier reduction with no
+  running-time bound on the extractor or reduction.
+
+Grant, cross-Moderator, and multishow unlinkability:
+: Theorems: `MoleSpec.Endorsement.P_GRANT`, `MoleSpec.Endorsement.P_CROSS`,
+  `MoleSpec.Endorsement.P_MULTI`, `MoleSpec.Endorsement.ihatSimAdv_le`.
+  Module: `lean/MoleSpec/Endorsement/Privacy.lean`.
+  Book: `Endorsements/index.html`.
+  Scope: Fixed admissible batch schedules.
+
+Nullifier-key secrecy:
+: Theorems: `MoleSpec.Endorsement.H1`, `MoleSpec.Endorsement.H1_discharge`.
+  Module: `lean/MoleSpec/Endorsement/KeySecrecy.lean`.
+  Book: `Endorsements/index.html`.
+  Scope: Baseline `1 / |Nullifier|`; assumes PRF security over all of
+  `Context x Fin 65536` (including index `65535`).
+
+Context-separation, binding, and tag/salt ablations:
+: Theorems: `MoleSpec.Endorsement.CrossPlan.collision_le`,
+  `MoleSpec.Endorsement.fixedCtxRed_planAdv_ge`,
+  `MoleSpec.Endorsement.unboundChallengeDigest_breaks_S3`,
+  `MoleSpec.Endorsement.ctxFreeTag_breaks_S1`,
+  `MoleSpec.Endorsement.tag_and_salt_ablation`.
+  Module: `lean/MoleSpec/Endorsement/Necessity.lean`.
+  Book: `Endorsements/index.html`,
+  `Counterexamples-and-Sharpness/index.html`.
+  Scope: `MoleSpec.Endorsement.CrossPlan.collision_le` is documented on
+  `Endorsements/index.html`; the salt conjunct of `tag_and_salt_ablation`
+  shows ignored-salt signature malleability only, not an unsalted-tag or
+  `S1`/`S2` break.
+
+Composed 16-bit VOLE rate limit:
+: Theorem: `MoleSpec.Composed.e2e_rate_limit_u16_vole`.
+  Module: `lean/MoleSpec/Composed/Discharge.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in `jointGame`; requires `Fixes` flags `zeroDefault`,
+  `oneUpdate`, and `spendNonce`, plus `OriginBound` (`origin = true` or
+  injective `keyOf`) and `PolicyHonest`, includes `+ corruptPresentedTopUp`
+  (capped per presentation, not cumulatively, by `maxAllowedTopUp`), and leaves
+  `auth.ufAdv` abstract.
 
 # IANA Considerations
 

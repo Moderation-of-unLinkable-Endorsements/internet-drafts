@@ -924,30 +924,150 @@ document does not provide either reduction.
 
 This subsection is non-normative and indexes the work-in-progress,
 machine-checked Lean 4 (Verso) specification and concrete, query-bounded
-game-based proof suite under `lean/`. It currently formalizes the salted,
-proof-free variant of VOLE-ACT (signing `(com, salt, is_init, ctx_cred, amount)`
-over generic balance width `w`, with 16-bit and binary specializations, rather
-than this document's unsalted, proof-bearing issuance), alongside exact
-draft-parameter layout checks (`ActParams.draft_commitment_state`,
-`ActParams.draft_tag_state`, and `ActParams.draft_credit_bits` in
-`lean/MoleSpec/Architecture.lean`); proofs use straight-line common reference
-string (CRS) extraction and multi-theorem zero-knowledge without a Fiat-Shamir
-VOLEitH random-oracle or UOV hash-and-sign bridge.
+game-based proof suite under `lean/`; independent human cryptographic review
+has not yet occurred. Book-page paths below are relative to the rendered Verso
+output directory `lean/_site/` (built by `lake exe mole-spec-book` or published
+as the `mole-spec-book` CI artifact); see
+`Assumptions-and-Axiom-Ledger/index.html` for the full assumption and axiom
+ledger.
 
-| Property | Lean Theorem(s) | Module and Book Page |
-|:---------|:----------------|:---------------------|
-| Spend-relation bounds and correctness | `MoleSpec.Credential.spendRel_bounds`, `MoleSpec.Credential.voleAct_correct` | `lean/MoleSpec/Credential/VoleAct.lean`, `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
-| Credit conservation and binary specialization | `MoleSpec.Credential.s4_credit_conservation`, `MoleSpec.Credential.s4_voleAct`, `MoleSpec.Credential.s4_voleAct_u16`, `MoleSpec.Credential.s4_binary_voleAct` | `lean/MoleSpec/Credential/Security.lean`, `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
-| Binary game equivalence | `MoleSpec.Credential.eval_run_binGame` | `lean/MoleSpec/Credential/Defs.lean`, `Credentials/index.html` |
-| Zero-issuance unforgeability | `MoleSpec.Credential.h2_unforgeability`, `MoleSpec.Credential.h2_voleAct`, `MoleSpec.Credential.actForgeAdv_voleAct_le` | `lean/MoleSpec/Credential/Security.lean`, `lean/MoleSpec/Credential/Discharge.lean`, `lean/MoleSpec/Credential/Discharge/Conservation.lean`, `Credentials/index.html` |
-| Conservation and revocation primitive reductions | `MoleSpec.Credential.actConservationAdv_voleAct_le_eufCma`, `MoleSpec.Credential.actConservationAdv_voleAct_le_ksOne`, `MoleSpec.Credential.actHonestZeroForgeAdv_voleAct_le_eufCma` | `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
-| Single-use per context | `MoleSpec.Credential.s5_single_use_pr`, `MoleSpec.Credential.s5_voleAct_prob` | `lean/MoleSpec/Credential/Invariant.lean`, `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
-| Zero-balance revocation and coverage | `MoleSpec.Credential.s6_revocation_sticks`, `MoleSpec.Credential.s6_voleAct_u16`, `MoleSpec.Credential.s6_cover_voleAct` | `lean/MoleSpec/Credential/Security.lean`, `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
-| Credential unlinkability | `MoleSpec.Credential.actSimAdv_voleAct_le_hiding`, `MoleSpec.Credential.pCredAdv_voleAct_le_hiding`, `MoleSpec.Credential.pCredAdv_voleAct_u16_le` | `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
-| Selective-failure linking (individual rule) | `MoleSpec.Credential.selective_failure_links_spend`, `MoleSpec.Credential.selective_failure_links_voleAct` | `lean/MoleSpec/Credential/Privacy.lean`, `lean/MoleSpec/Credential/Attacks.lean`, `Credentials/index.html`, `Counterexamples-and-Sharpness/index.html` |
-| Binding and range-check ablations | `MoleSpec.Credential.noInit_breaks_s4`, `MoleSpec.Credential.noCtx_breaks_s4`, `MoleSpec.Credential.noCtx_double_spend`, `MoleSpec.Credential.noRange_breaks_s6`, `MoleSpec.Credential.noRange_breaks_conservation` | `lean/MoleSpec/Credential/Attacks.lean`, `Credentials/index.html`, `Counterexamples-and-Sharpness/index.html` |
-| Composed VOLE rate limit and revocation | `MoleSpec.Composed.e2e_rate_limit_u16_vole`, `MoleSpec.Composed.e2e_S6_voleAct` | `lean/MoleSpec/Composed/Discharge.lean`, `Three-Layer-Composition/index.html` |
-{: #tab-formal-verification title="Formal Verification Cross-References"}
+The suite currently formalizes the salted, proof-free variant of VOLE-ACT
+(signing `(com, salt, is_init, ctx_cred, amount)` over generic balance width
+`w`, with 16-bit and binary specializations, rather than this document's
+unsalted, proof-bearing issuance and unsalted two-argument `Tag()`), alongside
+exact draft-parameter layout checks
+(`MoleSpec.ActParams.draft_commitment_state`,
+`MoleSpec.ActParams.draft_tag_state`, and
+`MoleSpec.ActParams.draft_credit_bits` in `lean/MoleSpec/Architecture.lean`).
+The packaged signature scheme absorbs `Tag` collision resistance (with `salt`
+in `TagMsg`); the model also permits `T_init = 0`, checks `t' + x' < 2^w` at
+`finalizeUpdate`, and leaves `st.chal` unconstrained in `spendRel` (no
+challenge freshness or non-malleability check). Proofs use straight-line
+common reference string (CRS) extraction and adaptive multi-theorem
+zero-knowledge, with no running-time bound on extractors or reductions (so
+computational meaning requires efficient extractors), and without a
+Fiat-Shamir VOLEitH random-oracle or UOV hash-and-sign bridge.
+
+{: newline="true"}
+Spend-relation bounds and correctness:
+: Theorems: `MoleSpec.Credential.spendRel_bounds`,
+  `MoleSpec.Credential.voleAct_correct`.
+  Modules: `lean/MoleSpec/Credential/VoleAct.lean`,
+  `lean/MoleSpec/Credential/Discharge.lean`.
+  Book: `Credentials/index.html`.
+  Scope: `spendRel` leaves `st.chal` unconstrained; `voleAct` permits
+  `T_init = 0` and checks `t' + x' < 2^w` at `finalizeUpdate`.
+
+Credit conservation and binary specialization:
+: Theorems: `MoleSpec.Credential.s4_credit_conservation`,
+  `MoleSpec.Credential.s4_voleAct`, `MoleSpec.Credential.s4_voleAct_u16`,
+  `MoleSpec.Credential.s4_binary_voleAct`.
+  Modules: `lean/MoleSpec/Credential/Security.lean`,
+  `lean/MoleSpec/Credential/Discharge.lean`.
+  Book: `Credentials/index.html`.
+  Scope: Generic-width `s4_voleAct` requires `1 < 2^w` (`w >= 1`).
+
+Binary game equivalence:
+: Theorem: `MoleSpec.Credential.eval_run_binGame`.
+  Module: `lean/MoleSpec/Credential/Defs.lean`.
+  Book: `Credentials/index.html`.
+
+Zero-issuance unforgeability:
+: Theorems: `MoleSpec.Credential.h2_unforgeability`,
+  `MoleSpec.Credential.h2_voleAct`,
+  `MoleSpec.Credential.actForgeAdv_voleAct_le`.
+  Modules: `lean/MoleSpec/Credential/Security.lean`,
+  `lean/MoleSpec/Credential/Discharge.lean`,
+  `lean/MoleSpec/Credential/Discharge/Conservation.lean`.
+  Book: `Credentials/index.html`.
+
+Conservation and revocation primitive reductions:
+: Theorems: `MoleSpec.Credential.actConservationAdv_voleAct_le_eufCma`,
+  `MoleSpec.Credential.actConservationAdv_voleAct_le_ksOne`,
+  `MoleSpec.Credential.actHonestZeroForgeAdv_voleAct_le_eufCma`.
+  Module: `lean/MoleSpec/Credential/Discharge.lean`.
+  Book: `Credentials/index.html`.
+  Scope: Require `1 < 2^w` (`w >= 1`), with no running-time bound on the
+  extractor or reductions; `actHonestZeroForgeAdv_voleAct_le_eufCma` applies
+  to `honestGame`.
+
+Single-use per context:
+: Theorems: `MoleSpec.Credential.s5_single_use_pr`,
+  `MoleSpec.Credential.s5_voleAct_prob`.
+  Modules: `lean/MoleSpec/Credential/Invariant.lean`,
+  `lean/MoleSpec/Credential/Discharge.lean`.
+  Book: `Credentials/index.html`.
+  Scope: Probability `0` per context on the oracle-enforced nullifier ledger.
+
+Zero-balance revocation and coverage:
+: Theorems: `MoleSpec.Credential.s6_revocation_sticks`,
+  `MoleSpec.Credential.s6_voleAct_u16`,
+  `MoleSpec.Credential.s6_cover_voleAct`.
+  Modules: `lean/MoleSpec/Credential/Security.lean`,
+  `lean/MoleSpec/Credential/Discharge.lean`.
+  Book: `Credentials/index.html`.
+  Scope: Proved in `honestGame`, which excludes raw malicious issuance and
+  updates on `submit`; `s6_cover_voleAct` requires `1 < 2^w` (`w >= 1`).
+  `SpendsRevoked` and `Covered` are evaluated against the Moderator's final
+  honest `notes` log in the context, excluding nullifier collisions with
+  positive-balance honest notes (no birthday term).
+
+Credential unlinkability (joint/retire rule):
+: Theorems: `MoleSpec.Credential.actSimAdv_voleAct_le_hiding`,
+  `MoleSpec.Credential.pCredAdv_voleAct_le_hiding`,
+  `MoleSpec.Credential.pCredAdv_voleAct_u16_le`.
+  Module: `lean/MoleSpec/Credential/Discharge.lean`.
+  Book: `Credentials/index.html`.
+  Scope: Both `pCredAdv_*` bounds require `rule != PairRule.individual`
+  (`PairRule.joint` or `PairRule.retire`); `actSimAdv_voleAct_le_hiding` is
+  the per-rule simulation bound (holding for arbitrary `rule`). The two
+  `*_le_hiding` bounds require `1 < 2^w` (`w >= 1`). `PairRule.joint` is a
+  game-level admissibility restriction, not locally enforceable by independent
+  Clients; the game also assumes honest `pp`, sequential single-pending-pair
+  updates with a shared challenge (in tension with `spendNonce` and
+  cross-origin spends), and no `reveal`.
+
+Selective-failure linking (individual rule):
+: Theorems: `MoleSpec.Credential.selective_failure_links_spend`,
+  `MoleSpec.Credential.selective_failure_links_voleAct`.
+  Modules: `lean/MoleSpec/Credential/Privacy.lean`,
+  `lean/MoleSpec/Credential/Attacks.lean`.
+  Book: `Credentials/index.html`, `Counterexamples-and-Sharpness/index.html`.
+  Scope: Distinguishing advantage `1` under `PairRule.individual`;
+  `selective_failure_links_spend` covers any `s <= c.val`, while
+  `selective_failure_links_voleAct` uses `s = 0`.
+
+Binding and range-check ablations:
+: Theorems: `MoleSpec.Credential.noInit_breaks_s4`,
+  `MoleSpec.Credential.noCtx_breaks_s4`,
+  `MoleSpec.Credential.noCtx_double_spend`,
+  `MoleSpec.Credential.noRange_breaks_s6`,
+  `MoleSpec.Credential.noRange_breaks_conservation`.
+  Module: `lean/MoleSpec/Credential/Attacks.lean`.
+  Book: `Credentials/index.html`, `Counterexamples-and-Sharpness/index.html`.
+  Scope: All five require `1 < 2^w` (`w >= 1`); `noInit_breaks_s4` targets
+  the proof-free variant; `noRange_breaks_s6` starts from an initial `c = 0`
+  credential.
+
+Composed VOLE rate limit (joint game):
+: Theorem: `MoleSpec.Composed.e2e_rate_limit_u16_vole`.
+  Module: `lean/MoleSpec/Composed/Discharge.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in `jointGame`; requires `Fixes` flags `zeroDefault`,
+  `oneUpdate`, and `spendNonce`, plus `OriginBound` (`origin = true` or
+  injective `keyOf`) and `PolicyHonest`, includes `+ corruptPresentedTopUp`
+  (capped per presentation, not cumulatively, by `maxAllowedTopUp`), and leaves
+  `auth.ufAdv` abstract.
+
+Composed VOLE-ACT revocation (separate game):
+: Theorem: `MoleSpec.Composed.e2e_S6_voleAct`.
+  Module: `lean/MoleSpec/Composed/Discharge.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in a separate honest-issuance `revGame` (not composed with
+  `jointGame`), with atomic adversary-chosen refunds, no raw issuance, no
+  `Fixes` hypotheses, and abstract `auth.ufAdv`; evaluated against the final
+  honest `notes` log, excluding nullifier collisions with positive-balance
+  honest notes (no birthday term).
 
 # IANA Considerations
 
