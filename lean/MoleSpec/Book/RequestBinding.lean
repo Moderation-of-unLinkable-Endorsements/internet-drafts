@@ -125,7 +125,7 @@ four concrete sender-authenticator families, necessity counterexamples, and cons
   * Property 2: honest-sender vouching
   * {name}`vouched_std`, {name}`vouched_keep`, {name}`vouched_and_bound_std_euf`,
     {name}`vouchedBody_std`
-  * {badge "proved"}[≤ euf + cover]
+  * {badge "proved"}[≤ euf + cover] (+ Prop. 1)
 *
   * `Sender.Hiding`
   * Property 3: hiding from Moderator (holds `k`)
@@ -428,7 +428,7 @@ on replays ({name}`fastPath_replay_skips_verify`) yet produces the exact same ou
 as `.verifyFirst` ({name}`ihatVerifyStep_fastPath_eq_verifyFirst`, {name}`fastPath_equiv`). For
 every `order ≠ .polluting`, rejected submissions leave `rp` unchanged
 ({name}`failedVerify_preserves_nullifiers`), and {name}`failedVerify_preserves_nullifiers_pr` and
-{name}`moleOnly_ihat_single_use_pr` hold with probability `0` (note the former checks
+{name}`moleOnly_ihat_single_use_pr` have violation probability `0` (note the former checks
 `seen = accepted.map nf` and `verifyRedeem`, omitting `checkReq`, which lives in
 {name}`IhatRpState.Sound`; the latter checks `¬st.rp.seen.Nodup`).
 
@@ -436,7 +436,9 @@ every `order ≠ .polluting`, rejected submissions leave `rp` unchanged
 * *Sequential/atomic execution (no TOCTOU):* `ihatVerifyStep` runs atomically without re-checking
   `seen` after `verifyRedeem`. A concurrent HTTP verifier must perform an atomic post-verify
   insert-if-absent to prevent a time-of-check-to-time-of-use double-spend.
-* *Uniform rejection and pre-lookup work:* `ihatVerifyStep` returns `Option C.Nullifier` (accept
+* *Uniform rejection and pre-lookup work:* `ihatVerifyStep` returns
+  `Option C.Nullifier × IhatRpState C Origin D × Bool` (reply, updated state, and
+  `calledProofVerify`), and {name}`ihatReqGame` exposes only the `Option C.Nullifier` reply (accept
   vs. reject). Returning distinct error codes for replayed nullifiers and invalid proofs, or
   leaking verification timing (or `calledProofVerify`), distinguishes `.fastPath` from
   `.verifyFirst` on an invalid proof carrying a seen nullifier and creates an unauthenticated
@@ -929,7 +931,8 @@ planted opening (`bindOpenCollReduction`).
 Because `bindHideReduction` makes at most `1` query, applying
 {name}`Credential.hideAdv_eq_mul_hidingExperiment` yields a *linear* factor `q` (not `q²`)
 multiplying *both* `Commitment.Scheme.hidingExperiment` and `Commitment.Scheme.bindingExperiment`
-on `bindOpenCollReduction`—giving `1 + q` binding terms total in
+on `bindOpenCollReduction`—giving `1 + q` binding terms total across two distinct reductions
+(`bindCollReduction` and `bindOpenCollReduction`) in
 {name}`actBindAdv_voleAct_le_hiding` (whereas {name}`actBindAdv_voleAct_le` is stated in terms of
 `sigUfAdv`, `bindAdv`, and `hideAdv`):
 
@@ -1054,13 +1057,16 @@ tag := "reqbind-m1-act-unlink"
 and spend `s`, inheriting honest `pp`, no-`reveal`, sequential single-pending-pair, and shared
 `(pk, ctx, s, chal)`. {name}`moleOnly_act_unlink_two_mul_of_class` restricts to an `lrAdv`-closed
 class `Adm`, whereas {name}`moleOnly_act_unlink_two_mul` quantifies over all `q`-bounded
-`PrivAdversary`s (unbounded `hsim`). {name}`moleOnly_act_unlink_voleAct_hiding` pays `2 * q` times
+`PrivAdversary`s (unbounded `hsim`). {name}`moleOnly_act_unlink_voleAct_hiding` (assuming
+`1 < 2 ^ w` and `q`-bounded `A`) pays `2 * q` times
 single-commitment `hidingExperiment` on each of the `false` and `true` branches.
 
 {name}`moleOnly_act_unlink_distinct` lifts the shared-request restriction so paired Clients may
 sign two *distinct* HTTP requests (with shared `(pk, ctx, s)`), provided both paired Credentials
 retire (`PairRule.retire`). It is defined via `distinctPairRed` (`≤ 4 * q` queries) and gates on
-{name}`ShadowClient`, which resets when `.sign` returns `none` but can still desync from
+{name}`ShadowClient`, which resets a `.live` slot to `.idle` on `.sign` only when `pol.checkReq`
+succeeds, `PrivQuery.present` returns `none`, and `s ≤ bal.val` (leaving `sh` unchanged when
+`checkReq` returns `none` or `s > bal.val`), and can still desync from
 `RealState.clients` for abstract `ActPrivScheme`s whose `finalizeUpdate` does not enforce
 `balance = rem + refundOf v < 2 ^ w` (no direct `RealState` equivalence lemma is mechanized). It
 has {name}`moleOnly_act_unlink_distinct_voleAct` only (no `_hiding` or `_u16` variants), with
@@ -1260,12 +1266,15 @@ _not_ ablated here include `requireAuthority` (unneeded in
 tag := "reqbind-m1-witness"
 %%%
 
-{module}`MoleSpec.RequestBinding.MoleOnly.Witness` exhibits concrete, pure-ASCII consistency
+{module}`MoleSpec.RequestBinding.MoleOnly.Witness` exhibits concrete, unconditional consistency
 witnesses (43 headline theorems): a computable canonical {name}`Witness.bitEnvelopeCodec` (one bit
 per octet, _not_ RFC 8949 CBOR) with bad-octet `[2]` and trailing-byte rejection (`= none`),
 `;body` zero-circularity on `req0` (`maxBodyBytes = none`), and a `POST` `rp.example`
-`formatRfc9421` check; honest `100 → 75` 16-bit spend-signed traces (both `SpendSignMode`s and
-both carriers, plus wire-level at `maxBodyBytes = none`) and honest Endorsement traces (request
+`formatRfc9421` check; an honest `100 → 75` 16-bit spend-signed trace via atomic `present`
+(checking `slot0HasBalance 75`, both `SpendSignMode`s and both carriers) plus a wire-level trace
+via `spendSignWire` and `submitWire` at `maxBodyBytes = none` (checking `accepted.length = 1`,
+`req0`, `acceptedSpendSum false = 25`, and `ledger.Conserved false`, with slot `0` left `.pending`
+rather than checking `slot0HasBalance 75`), and honest Endorsement traces (request
 and wire level, `order ≠ .polluting`); instantiations of the main security and unlinkability
 bounds; and concrete `Pr = 1` witnesses for all 11 necessity attacks alongside the `Pr = 0` DoS
 controls and verbatim-replay baselines.
@@ -1276,7 +1285,8 @@ controls and verbatim-replay baselines.
   simultaneously small. {name}`Witness.reqSound_act_reqBind_le` leaves `actBindAdv`;
   {name}`Witness.reqSound_act_reqBind_voleAct_u16` collapses `crsSimExtractAdv`, both
   `bindingExperiment` terms, and both `collisionExperiment` terms, leaving `zkAdv`,
-  `Pr[sig.eufCmaExperiment]`, and `q * Adv[hidingExperiment]` (which can reach `1` because
+  `Pr[sig.eufCmaExperiment]`, and `q * Adv[hidingExperiment]` (each advantage can reach `1`, so
+  `q * Adv[hidingExperiment]` can reach `q`, because
   `reqSoundPrimsOf` is neither hiding nor ZK); `reqSound_act_{S4,H2,S6}_le_eufCma` leave
   `Pr[sig.eufCmaExperiment]` (`S6` uses `sig.Correct`, `.honest`, `spendS6Finish true`);
   {name}`Witness.ihat_reqBind_le` leaves `ihatMalleateAdv`;
@@ -1294,7 +1304,9 @@ controls and verbatim-replay baselines.
   are no separate `Pr = 0` theorems for `rawIssueShadowAdv` in `.honest`,
   `omitted_body_digest_swap` under `strictPol`, or `colliding_body_digest_swap` under
   `idSpendBinding`). {name}`Witness.ihat_colliding_digest_transplant_eq_one` reuses
-  `constIhatBinding`. {name}`Witness.ihat_unlink_eq_zero` routes through
+  `constIhatBinding`, and {name}`Witness.reqSound_colliding_spend_digest_transplant_eq_one`
+  similarly reuses `constSpendBinding` (with `"spend-v1"` vs. `"spend-v2"`).
+  {name}`Witness.ihat_unlink_eq_zero` routes through
   {name}`moleOnly_ihat_unlink_discharge`, while `ihat_unlink_{multishow,cross}_eq_zero` route
   directly through `moleOnly_ihat_unlink_{multishow,cross}`. Sibling variants
   (`S1`/`S2_discharge`, `*_keyed`, `*_wire` bounds, `*_multi`, `S4_binary*`, `S6_all*`) are not
@@ -1751,8 +1763,9 @@ The eight security predicates evaluated on `RpState` define the experiments for 
    key for `Msg.spend` and `Msg.receipt` with no corruption oracle. In a shared-key HMAC deployment
    where the Moderator holds `k`, a malicious Moderator can forge `Msg.spend n none` and
    `Msg.receipt n none sc'` when `allowUnauth = true` to strip a commitment without knowing `k_rp`.
-   By contrast, `Mode.keep` holds even against a malicious Moderator (zero assumptions on
-   `rp.msch`).
+   By contrast, in `Mode.keep`, `BoundId`, `RejectsUnauth`, and (assuming `sa.DistinctIds`) `Bound`
+   hold even against a malicious Moderator (zero assumptions on `rp.msch`; note
+   {name}`receipt_backed_le` still uses `rp.msch.eufAdv` in every mode).
 5. *Single RP, abstract `Msg`, no `comap` bridge:* cross-RP and origin binding live in
    {ref "moderation"}[The Moderation Protocol]. {name}`Msg` omits `SpendParams` and `nullifier`,
    and no `AuthScheme.comap` bridge to `Encoding.lean` is proved here; bridging to
@@ -1805,9 +1818,11 @@ collision recorded in the ghost list `coll` shares the _same_ salt
 
 {docstring MoleSpec.RequestBinding.Sender.coll_sameSalt_of_consistent}
 
-In `Mode.keep`, binding and unauthenticated-request rejection hold with probability `0`
-unconditionally (even when `allowUnauth = true` and even against a malicious Moderator). In _any_
-mode, `onceEach_game` and `unauth_rejected_bound_context` hold with probability `0`, and setting
+In `Mode.keep`, {name}`binding_keep_id` and {name}`unauth_rejected_keep` have violation probability
+`0` with no cryptographic assumptions, and sender-level {name}`binding_keep` has violation
+probability `0` assuming `sa.DistinctIds` (all three even when `allowUnauth = true` and against a
+malicious Moderator). In _any_ mode, `onceEach_game` and `unauth_rejected_bound_context` have
+violation probability `0`, and setting
 `allowUnauth = false` rejects every unauthenticated POST (`log.any (·.sender.isNone)`). Three
 length bounds cap `log`, `sent`, and `coll` by `q` for any `q`-query adversary.
 
@@ -1838,12 +1853,14 @@ tag-exact `rc`) and, on a mixed endpoint with `allowUnauth = true`,
 {name}`unauth_rejected_commit_euf` / {name}`unauth_rejected_commit` (needing neither commitment
 binding nor `DistinctIds`).
 
-For binding, because the Relying Party recomputes the salt itself, a consistent salt source needs
-only *same-salt* binding ({name}`sameSaltBindAdv`, strictly weaker than
-`Commitment.Scheme.bindingExperiment`, as {name}`sameSaltBindAdv_le_bindingExperiment` and
-{name}`Witness.xorCommit` show). For an _arbitrary_ salt source, {name}`binding_std_euf` and
-{name}`binding_std` (and identifier-level {name}`binding_std_id`, without `DistinctIds`, using
-`ufAdv`) reduce directly to `bindingExperiment`, given a nontriviality witness `hId` and fallback
+For sender-level binding (requiring `sa.DistinctIds` in {name}`binding_std_sameSalt`,
+{name}`binding_std_euf`, and {name}`binding_std`), because the Relying Party recomputes the salt
+itself, a consistent salt source needs only *same-salt* binding ({name}`binding_std_sameSalt`, via
+{name}`sameSaltBindAdv`, strictly weaker than `Commitment.Scheme.bindingExperiment`, as
+{name}`sameSaltBindAdv_le_bindingExperiment` and {name}`Witness.xorCommit` show). For an
+_arbitrary_ salt source, {name}`binding_std_euf` and {name}`binding_std` (and identifier-level
+{name}`binding_std_id`, without `DistinctIds`, using `ufAdv`) reduce directly to
+`bindingExperiment`, given a nontriviality witness `hId` and fallback
 `defaultId`. Both oracle-free reductions `bindRed` and `sameSaltRed` return the most recently
 recorded collision (`coll.head?`, since `coll` is newest-first).
 
@@ -1987,8 +2004,10 @@ $$`\begin{aligned}
 
 When `Krp` and `In` are finite and `keyGenRp = ProbComp.uniform Krp`,
 {name}`prfAdvantage_uniform_eq_advantage` switches to `Cslib.Crypto.PRF.advantage`
-({name}`hiding_prf_finite`). {name}`hiding_prf_draft` and {name}`hiding_prf_draft_fixed`
-specialize `enc` to {name}`senderSaltInput` and `senderSaltInputFixed n` (such as `n = 32`).
+({name}`hiding_prf_finite`). {name}`hiding_prf_draft` specializes {name}`hiding_prf` to
+{name}`senderSaltInput` (targeting `PRF.prfAdvantage`), while {name}`hiding_prf_draft_fixed`
+specializes {name}`hiding_prf_finite` to `senderSaltInputFixed n` (such as `n = 32`) with a
+uniform finite `Krp` (targeting `PRF.advantage`).
 
 {docstring MoleSpec.RequestBinding.Sender.HideQuery}
 
@@ -2139,7 +2158,8 @@ tag := "reqbind-instances-families"
 %%%
 
 For {name}`signatureAuth`, modeling the signed input as {name}`signatureCover`
-(`dg req = (req.hdr, dg req.body)`) carries three implicit deployment assumptions: (1) the Relying
+(`signatureCover dg req = (req.hdr, dg req.body)`) carries three implicit deployment assumptions:
+(1) the Relying
 Party verifies that the `Content-Digest` header actually equals `dg req.body`, (2) the RFC 9421
 signature-base serialization of `(hdr, digest)` is injective, and (3) `Hdr` contains only covered
 request components.
@@ -2292,7 +2312,8 @@ unforgeability in `Mode.commit`, `enc` injectivity in `hiding_prf`, a public con
 * *Support-wide `hne` vs. `1 - sameSaltBindAdv`:* the `= 1` hiding theorems assume a support-wide
   non-collision premise `hne` (stronger than computational binding, and not guaranteed for
   compressing SHA-256 over `2 ^ 256` keys or salts). The `_eq` and `_ge` companions assume only
-  `id₀ ≠ id₁` (and `n₀ ≠ n₁` for repeated salt) and give exact `1 - sameSaltBindAdv` and
+  `id₀ ≠ id₁` (and `n₀ ≠ n₁` for repeated salt, plus an explicit `hId : ∃ x₀ x₁, x₀ ≠ x₁` for
+  `_ge`) and give exact `1 - sameSaltBindAdv` and
   `≥ 1 - Pr[bindingExperiment]` in `ℝ` (not truncated `ℝ≥0`), composing directly with
   {name}`draftHashCommitment_binding_le_hashColl` via `field_nontrivial`.
 :::
@@ -2394,7 +2415,9 @@ tag := "reqbind-witness"
 {module}`MoleSpec.RequestBinding.Sender.Witness` checks non-degeneracy with honest-spend traces
 (`honestSpendAdv`, `≤ 4` queries; `honestUnauthAdv`, `≤ 3` queries; note `_hmode` is unused in
 {name}`honest_spend_commit` because consistency suffices in any mode) and instantiates the core
-positive bounds and all ten primary necessity counterexamples on concrete finite types (companion
+positive bounds and all ten primary necessity counterexamples on concrete types (finite senders,
+IDs, headers, salts, commitments, and PRF domains; `ℕ` lookup tags and `List (ℕ × Fin 2)` salt
+state; companion
 variants `colliding_commit_resign`, `*_body`, `*_guess`, and `*_eq`/`*_ge` are not separately
 instantiated).
 

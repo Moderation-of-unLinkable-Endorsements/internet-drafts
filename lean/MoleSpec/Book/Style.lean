@@ -774,23 +774,23 @@ private def requestBindingFlowSvg : String := r##"
       com? = none · stores chal[n]
     </text>
     <text x="119" y="329" text-anchor="middle" class="svg-note">
-      P1: Pr = 0 (even bad Mod)
+      Prop. 1: Pr = 0 (even bad Mod)
     </text>
     <text x="119" y="343" text-anchor="middle" class="svg-note">
-      P3: Adv = 0 (incl. none vs some)
+      Prop. 3: Adv = 0 (incl. none vs some)
     </text>
 
     <rect x="237" y="282" width="206" height="70" rx="6" fill="#eef4f7" stroke="#6f90a2"/>
     <text x="340" y="299" text-anchor="middle" class="svg-msg-sm"
-          font-weight="600">Mode.commit (stateless)</text>
+          font-weight="600">Mode.commit (no chal[n])</text>
     <text x="340" y="315" text-anchor="middle" class="svg-note">
       salt = F(k_rp, enc n) · k_rp ⊥ k
     </text>
     <text x="340" y="329" text-anchor="middle" class="svg-note">
-      P1: ≤ eufAdv + bind (honest Mod)
+      Prop. 1: ≤ eufAdv + bind (honest Mod)
     </text>
     <text x="340" y="343" text-anchor="middle" class="svg-note">
-      P3: ≤ PRF₀ + q·hide + PRF₁
+      Prop. 3: ≤ PRF₀ + q·hide + PRF₁
     </text>
 
     <rect x="458" y="282" width="206" height="70" rx="6" fill="#fbeaea" stroke="#d29a9a"/>
@@ -813,9 +813,12 @@ private def requestBindingFlowSvg : String := r##"
     Mode 2, the Relying Party issues <code>(n, com?, sc)</code>, any
     Credential holder may obtain <code>rc</code> from the Moderator, and <code>post</code> delivers
     <code>body</code> with optional sender evidence <code>ev</code>. Bottom: <code>Mode.keep</code>
-    stores <code>chal[n]</code> locally and sends no commitment; <code>Mode.commit</code> commits
+    stores <code>chal[n]</code> locally and sends no commitment; <code>Mode.commit</code> drops
+    <code>chal[n]</code> (still keeping the spent-nonce list <code>used</code>) and commits
     with a salt derived under an independent RP-only key <code>k_rp</code> (emitting
-    <code>some c</code> vs. <code>none</code>, a 1-bit presence signal on mixed endpoints).
+    <code>some c</code> vs. <code>none</code>, a 1-bit presence signal on mixed endpoints). In both
+    modes, sender-level Property 1 (<code>Bound</code>) requires <code>DistinctIds</code>;
+    identifier-level <code>BoundId</code> and <code>RejectsUnauth</code> do not.
   </figcaption>
 </figure>
 "##

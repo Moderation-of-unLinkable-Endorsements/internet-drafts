@@ -292,9 +292,10 @@ tag := "attacks-moderation"
     {name Moderation.finalize_after_revoke_max_eq_one}`…_max_eq_one`,
     {name Moderation.finalize_after_revoke_S10_eq_one}`…_S10_eq_one`,
     {name Moderation.finalize_after_revoke_draft_eq_one}`…_draft_eq_one` (`≤ 5` queries)
-  * `FIX_ZERO_DEFAULT` → {name Moderation.strict_revocation_game_le}`strict_revocation_game_le`,
-    {name Moderation.max_revocation_game_le}`max_revocation_game_le`,
-    {name Moderation.S10_game_le}`S10_game_le`
+  * `FIX_ZERO_DEFAULT` + `spendNonce` + `orig` →
+    {name Moderation.strict_revocation_game_le}`strict_revocation_game_le`,
+    {name Moderation.max_revocation_game_le}`max_revocation_game_le`;
+    `FIX_ZERO_DEFAULT` + `oneUpdate` → {name Moderation.S10_game_le}`S10_game_le`
 *
   * `spendNonce = false`, `oneUpdate = false`
   * `S10`, caps, sum, 1-upd, revoc.
@@ -609,8 +610,9 @@ no slack.
   ({name Credential.Witness.noInit_full_eq_zero}`noInit_full_eq_zero`,
   {name Credential.Witness.noCtx_full_eq_zero}`noCtx_full_eq_zero`,
   {name Credential.Witness.noRange_full_eq_zero}`noRange_full_eq_zero`).
-* *Exact `S10` truth table:* every assignment to `(zeroDefault, oneUpdate, spendNonce,
-  originBound)`—where `originBound` means `origin = true ∨ Function.Injective keyOf`—is completely
+* *Exact `S10` truth table:* every assignment to
+  `(zeroDefault, oneUpdate, spendNonce, originBound)`—where `originBound` means
+  `origin = true ∨ Function.Injective keyOf`—is completely
   classified as either `≤ ufAdv` or `Pr = 1` (the `Pr = 1` rows assume `auth.Complete`,
   `0 < spend.val` in row 1, `spend.val + maxTopUp.val ≥ 2` for two distinct positive amounts in
   the double-refund rows, and `auth.Deterministic` in the `spendNonce = true`,

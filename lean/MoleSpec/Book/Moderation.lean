@@ -495,7 +495,8 @@ alone ({name}`S8_nullifier_game_le`) links both sessions back to accepted presen
 {docstring MoleSpec.Moderation.S8_nullifier_game_le}
 
 Adding `FIX_ORIGIN` upgrades {name}`S8_game_eq_zero` to global uniqueness of the `Spent` body
-across _all_ Relying Parties ({name}`S8_global_game_eq_zero`, probability `0`). Keying sessions by
+across _all_ Relying Parties ({name}`S8_global_game_eq_zero`, violation probability `0`). Keying
+sessions by
 the opaque `(ctx, nf)` pair instead of full `Spent` yields {name}`S8_ctx_game_le` (per RP) and
 {name}`S8_global_ctx_game_le` (across all RPs under `orig`), using {name}`ChallengeLogged` to
 reduce to {name}`AuthScheme.collAdv`. Both cover corrupted Relying Parties' sessions too and
@@ -1203,8 +1204,10 @@ tag := "moderation-bridge-inst"
 
 Pulling the seven sound keyed deployments and generator-based {name}`Deploy.lookupGen` back along
 `c.toWire` yields exact `ufAdv` (and, for `sigTaggedAuth`, `eufAdv`) equalities, ready-made `S7`
-(plus `S7_payload_sigTagged_le`), `S9`, `oneUpdate`-path `S10`, and `S10b` bounds (including
-`sigPerRoleAuth` and `lookupGenAuth`), and a concrete cross-RP replay theorem over any
+(plus `S7_payload_sigTagged_le`), `S9`, `oneUpdate`-path `S10`, and `S10b` bounds (including all
+four for `sigPerRoleAuth`, and `S7`, `S10`, and `S8_global_ctx` for `lookupGenAuth`;
+`macAsciiTaggedAuth` and `sigAsciiTaggedAuth` expose `ufAdv` equalities and single-key bounds, plus
+`S10_opaque_macAsciiTagged_le` below), and a concrete cross-RP replay theorem over any
 deterministic MAC `Deploy.Mac.ofDet tag`. Note that `macAsciiTaggedAuth` and `sigAsciiTaggedAuth`
 use the proposed, non-normative {name}`Deploy.asciiTaggedEnc` labels.
 

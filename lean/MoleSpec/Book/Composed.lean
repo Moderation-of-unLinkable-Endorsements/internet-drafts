@@ -635,27 +635,27 @@ abbreviates `ihatOneMoreAdv + actConservationAdv + auth.ufAdv` at a fixed Modera
   * `S10`, `S10b`
   * {name}`e2e_S10`, {name}`e2e_S10_nonce`, {name}`e2e_S10_exact`, {name}`e2e_S10_revoke`,
     {name}`e2e_S10_revoke_all_zero`, {name}`e2e_S10b`, {name}`e2e_S10b_exact`
-  * `jointGame`; `zeroDefault` + `oneUpdate` (`S10`), `spendNonce` + `OriginBound` (`_nonce`,
-    `_revoke`), `OriginBound` + (`oneUpdate` ∨ `spendNonce`) (`_exact`), `zeroDefault` alone
-    (`_all_zero`); `OriginBound` for `S10b_exact`
+  * `jointGame`; `zeroDefault` plus: `oneUpdate` (`S10`), `spendNonce` + `OriginBound` (`_nonce`,
+    `_revoke`), `OriginBound` + (`oneUpdate` ∨ `spendNonce`) (`_exact`), or nothing (`_all_zero`);
+    none for `S10b`, `OriginBound` for `S10b_exact`
   * {badge "proved"}[≤ ufAdv]
 *
   * 3-way `ufAdv` splits (7)
   * {name}`e2e_rate_limit_u16_split`, `e2e_S7*_split`, `e2e_S9_split`, `e2e_S10*_split`
   * `jointGame`; same rules as base bound
-  * {badge "proved"}[fresh+cross+rebind]
+  * {badge "proved"}[ufAdv → 3-way]
 *
   * `S6` (Mod / RP)
-  * {name}`e2e_S6_mod`, {name}`e2e_S6_mod_any`, {name}`e2e_S6`
-  * `revGame`; `PublicNullifier` (`Correct` for `S6`)
+  * {name}`e2e_S6_mod`, {name}`e2e_S6_mod_any`, {name}`e2e_S6`, {name}`e2e_S6_any`
+  * `revGame`; `PublicNullifier` (`act.Correct` for `S6`, `_any`)
   * {badge "proved"}[≤ (∑) zeroForge (+ ufAdv)]
 *
-  * `S6` (any / cover)
-  * {name}`e2e_S6_any`, {name}`e2e_S6_cover`, {name}`e2e_S6_cover_any`
+  * `S6` (cover)
+  * {name}`e2e_S6_cover`, {name}`e2e_S6_cover_any`
   * `revGame`; `act.Correct`, `PublicNullifier`
   * {badge "proved"}[≤ (∑) forge + ufAdv]
 *
-  * `revGame` HTTP (`S5`–`S10b`)
+  * `revGame` HTTP (`S5`, `S7`–`S10b`)
   * {name}`e2e_rev_S5`, {name}`e2e_rev_S7`, {name}`e2e_rev_S7_origin`, {name}`e2e_rev_S8`,
     {name}`e2e_rev_S8_global_ctx`, {name}`e2e_rev_S9`, {name}`e2e_rev_S10`,
     {name}`e2e_rev_S10_nonce`, {name}`e2e_rev_S10b`
