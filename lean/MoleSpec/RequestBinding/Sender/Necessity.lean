@@ -2,19 +2,24 @@ module
 
 public import MoleSpec.RequestBinding.Sender.Instances
 public import MoleSpec.RequestBinding.Sender.Hiding
+import CslibFrontier.Probability.PMF.Bool
 
 /-!
 # Necessity and sharpness counterexamples
 
-Every requirement of sender binding is necessary. This module gives explicit, query-bounded
-adversaries achieving probability (or distinguishing advantage) `1` whenever a requirement is
-dropped, for **any** complete `AuthScheme` (covering MACs, randomized signatures, and out-of-band
-lookups — not only deterministic MACs):
+Each of the core sender-binding requirements below is necessary. This module gives explicit,
+query-bounded adversaries achieving probability (or distinguishing advantage) `1` — or
+`1 - sameSaltBindAdv` for compressing commitments — whenever a requirement is dropped, for **any**
+complete `AuthScheme` (covering MACs, randomized signatures, and out-of-band lookups — not only
+deterministic MACs). (Separate counterexamples for dropping `rp.msch` unforgeability in
+`Mode.commit`, `enc` injectivity in `hiding_prf`, a public constant salt `SaltSource.const`, or the
+`used` replay check are not included here.)
 
 1. `unbound_resign` (3 queries, `isQueryBounded_resignAttacker`): in `Mode.unbound`, a corrupt
    sender `e` redeems honest sender `j`'s receipt under its own credentials with probability `1`.
-   `const_commit_resign` proves the same in `Mode.commit` when the commitment is constant, and
-   `unbound_strip_unauth` (3 queries, `isQueryBounded_stripAttacker`) shows an unauthenticated
+   `const_commit_resign` proves the same in `Mode.commit` when the commitment is constant (and
+   `colliding_commit_resign` when it collides pointwise on `j` and `e` for every `ck` and salt),
+   and `unbound_strip_unauth` (3 queries, `isQueryBounded_stripAttacker`) shows an unauthenticated
    request (`none`) also redeems `j`'s receipt with probability `1` when `allowUnauth = true`.
 2. `same_ident_resign` (3 queries): whenever `ident (.honest j) = ident (.corrupt e)` (for
    example, a signer-chosen key identifier, or two authentication methods without a method label,
@@ -32,15 +37,24 @@ lookups — not only deterministic MACs):
    authenticated request lets an attacker deliver a different receipt under `j`'s token with
    probability `1`.
 5. `unsalted_breaks_hiding` (1 query, `isQueryBounded_unsaltedAttacker`): without a secret salt
-   (`H.com` ignores the salt), the Moderator distinguishes two candidate senders with advantage
-   `1` (and guessing probability `1`, `unsalted_breaks_hiding_guess`).
+   (`H.com` ignores the salt), when `h ck id₀ ≠ h ck id₁` for every `ck` in `H.keyGen`'s support,
+   the Moderator distinguishes `id₀` from `id₁` with advantage `1` (and guessing probability `1`,
+   `unsalted_breaks_hiding_guess`).
 6. `shared_key_breaks_hiding` (1 query, `isQueryBounded_sharedKeyAttacker`): if `k_rp = k`
    (reusing the shared RP–Moderator key), the Moderator recomputes `salt = F k (enc nonce)` and
-   distinguishes two candidate senders with advantage `1` (and guessing probability `1`,
-   `shared_key_breaks_hiding_guess`).
+   distinguishes `id₀` from `id₁` with advantage `1` (and guessing probability `1`,
+   `shared_key_breaks_hiding_guess`) under a support-wide non-collision premise `hne` (stronger
+   than computational binding, and not guaranteed for compressing hashes such as SHA-256 over
+   `2 ^ 256` keys/salts). Assuming only `id₀ ≠ id₁`, `shared_key_breaks_hiding_eq` gives exact
+   advantage `1 - sameSaltBindAdv H (sharedKeyCollRed ...)` (and `shared_key_breaks_hiding_ge`
+   gives `≥ 1 - Pr[bindingExperiment]`), applying directly to `draftHashCommitment` with SHA-256.
 7. `repeated_salt_breaks_hiding` (2 queries, `isQueryBounded_repeatedSaltAttacker`): even if the
-   salt is kept secret from the Moderator, reusing one salt across two distinct nonces
-   (`SaltSource.fixed`) lets the Moderator link/distinguish spends with advantage `1`.
+   salt is kept secret from the Moderator, reusing one salt across two distinct nonces `n₀ ≠ n₁`
+   (`SaltSource.fixed`) gives advantage `1` under a support-wide non-collision premise `hne`
+   (again stronger than computational binding and not guaranteed for compressing SHA-256).
+   Assuming only `n₀ ≠ n₁` and `id₀ ≠ id₁`, `repeated_salt_breaks_hiding_eq` gives exact advantage
+   `1 - sameSaltBindAdv H (repeatedSaltCollRed ...)` (and `repeated_salt_breaks_hiding_ge` gives
+   `≥ 1 - Pr[bindingExperiment]`).
 -/
 
 @[expose] public section
@@ -236,8 +250,9 @@ theorem unbound_resign [DecidableEq E] (rp : RpConfig R) (sa : R.SenderAuth J E 
   rw [hch, hsend] at this
   cases this
 
-/-- In `Mode.commit`, a constant commitment (`com = fun _ _ _ => c₀`, placing nothing about the
-sender in the spend context) also lets `resignAttacker` break `Bound` with probability `1`. -/
+/-- In `Mode.commit`, for any complete `rp.msch`, a constant commitment (`com = fun _ _ _ => c₀`,
+placing nothing about the sender in the spend context) also lets `resignAttacker` break `Bound`
+with probability `1`. -/
 theorem const_commit_resign [DecidableEq E] (rp : RpConfig R)
     (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .commit)
     (c₀ : R.Com) (hconst : ∀ ck x r, rp.commit.com ck x r = c₀)
@@ -256,8 +271,35 @@ theorem const_commit_resign [DecidableEq E] (rp : RpConfig R)
   rw [hch, hsend] at this
   cases this
 
-/-- In `Mode.unbound` with `allowUnauth = true`, stripping the sender credential lets an
-unauthenticated request (`none`) redeem honest sender `j`'s receipt with probability `1`. -/
+/-- In `Mode.commit`, for any complete `rp.msch` and consistent `rp.salts`, if `rp.commit.com`
+collides on `sa.ident (.honest j)` and `sa.ident (.corrupt e)` for every commitment key `ck` and
+salt `r`, `resignAttacker` breaks `Bound` with probability `1` (generalizing `const_commit_resign`
+to non-constant commitments with colliding distinct identifiers). -/
+theorem colliding_commit_resign [DecidableEq E] (rp : RpConfig R)
+    (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .commit)
+    (hmsch : rp.msch.Complete) (hcons : rp.salts.Consistent) (j : J) (e : E)
+    (hcoll : ∀ ck r, rp.commit.com ck (sa.ident (.honest j)) r =
+      rp.commit.com ck (sa.ident (.corrupt e)) r) (h : R.Hdr) :
+    Pr[bindingExp rp sa (resignAttacker j e h)] = 1 := by
+  obtain ⟨SInv, hSinit, hSstep⟩ := hcons
+  refine pr_exp_eq_one fun z hz => decide_eq_true fun hb => ?_
+  obtain ⟨acc, hmem, hsend, hch⟩ := postAs_accepts rp sa hmsch j (some (.corrupt e)) h
+    (fun _ => by simp) (by simp) (fun hk => by rw [hmode] at hk; cases hk)
+    (fun ck ss₀ hss₀ _ _ ss₁ h₁ _ _ ss₂ h₂ => by
+      simp only [computeCom, hmode, ProbComp.eval_bind, ProbComp.eval_pure,
+        PMF.mem_support_bind_iff, PMF.mem_support_pure_iff, Prod.mk.injEq] at h₁ h₂
+      obtain ⟨⟨s₁, _⟩, hs₁, rfl, -, rfl⟩ := h₁
+      obtain ⟨⟨s₂, _⟩, hs₂, rfl, -, rfl⟩ := h₂
+      have hS₁ := (hSstep ss₀ _ 0 (hSinit ss₀ hss₀) (s₁, ss₁) hs₁).2
+      have hseq : s₂ = s₁ := (hSstep ss₁ _ 0 hS₁ (s₂, ss₂) hs₂).1 s₁ (by simp)
+      rw [hseq, hcoll ck s₁]) z hz
+  have := hb acc hmem
+  rw [hch, hsend] at this
+  cases this
+
+/-- In `Mode.unbound` with `allowUnauth = true`, for any complete `rp.msch`, stripping the sender
+credential lets an unauthenticated request (`none`) redeem honest sender `j`'s receipt with
+probability `1`. -/
 theorem unbound_strip_unauth (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     (hmode : rp.mode = .unbound) (hallow : rp.allowUnauth = true)
     (hmsch : rp.msch.Complete) (j : J) (h : R.Hdr) :
@@ -290,10 +332,11 @@ theorem same_ident_resign [DecidableEq E] (rp : RpConfig R)
   rw [hch, hsend] at this
   cases this
 
-/-- **Cross-method identifier collision.** Even when `methodOf` and `rawOf` are `MethodSeparated`
-(so `j` and `e` use *different* authentication methods), omitting the method label and setting
-`sa.ident = rawOf` lets `e` redeem `j`'s receipt with probability `1` whenever
-`rawOf (.honest j) = rawOf (.corrupt e)`. -/
+/-- **Cross-method identifier collision.** For any `methodOf` and `rawOf` (in particular, even when
+`MethodSeparated`), any complete `rp.msch`, and any consistent `rp.salts`, omitting the method
+label and setting `sa.ident = rawOf` lets `e` redeem `j`'s receipt with probability `1` whenever
+`rawOf (.honest j) = rawOf (.corrupt e)`. (The unused premise `_hdiff` guards that `j` and `e` use
+distinct authentication methods.) -/
 theorem cross_method_resign [DecidableEq E] {Method : Type} (rp : RpConfig R)
     (scheme : AuthScheme J SK PS Covered Ev) (covers : Request R.Hdr R.Com R.Tag → Covered)
     (methodOf : Principal J E → Method) (rawOf : Principal J E → R.SenderId)
@@ -353,9 +396,9 @@ theorem isQueryBounded_swapAttacker (j : J) (h : R.Hdr) (pub : Pub R PS) :
 variable [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
   [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
 
-/-- General body-swap theorem: whenever evidence issued by `sa.scheme` for `⟨h, b₁⟩` also verifies
-for `⟨h, b₂⟩`, `swapAttacker` breaks `VouchedBody` with probability `1` in **every** mode (both
-`Mode.keep` and `Mode.commit`). -/
+/-- General body-swap theorem: for any complete `rp.msch` and consistent `rp.salts`, whenever
+evidence issued by `sa.scheme` for `⟨h, b₁⟩` also verifies for `⟨h, b₂⟩`, `swapAttacker` breaks
+`VouchedBody` with probability `1` in **every** mode (including `Mode.keep` and `Mode.commit`). -/
 theorem swap_breaks_vouchedBody (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     (hmsch : rp.msch.Complete) (hcons : rp.salts.Consistent) (j : J) (h : R.Hdr)
     (hreuse : ∀ sk ∈ (ProbComp.eval sa.scheme.keyGen).support,
@@ -448,7 +491,7 @@ theorem swap_breaks_vouchedBody (rp : RpConfig R) (sa : R.SenderAuth J E SK PS C
   obtain ⟨rfl, rfl⟩ := h5
   obtain ⟨hIssRc₂, ha₆⟩ := Auth.mem_support_step_issue.mp hrc₂
   dsimp only [Auth.Issues] at hIssRc₂ ha₆; subst ha₆
-  -- 6. post body 2 with σ'
+  -- 6. post body 2 with σ
   simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
     ProbOracleComp.runWith_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hq₆
   obtain ⟨⟨okP, st₆⟩, hp, rfl⟩ := hq₆
@@ -498,8 +541,8 @@ theorem pr_vouchedExp_eq_one_of_body [DecidableEq R.Hdr] (rp : RpConfig R)
       of_decide_eq_true hw hv.vouchedBody)
 
 /-- **Necessity 3 (body level): headers-only proofs (RFC 9421 without `Content-Digest`, DPoP) fail
-`VouchedBody` with probability `1`.** Holds for any complete `scheme` (including randomized
-signatures) and in every binding mode. -/
+`VouchedBody` with probability `1`.** Holds for any complete `rp.msch`, any complete `scheme`
+(including randomized signatures), and any consistent `rp.salts`, in every binding mode. -/
 theorem headers_only_swap_body [DecidableEq R.Hdr] (rp : RpConfig R)
     (scheme : AuthScheme J SK PS R.Hdr Ev) (ident : Principal J E → R.SenderId)
     (hmsch : rp.msch.Complete) (hsch : scheme.Complete) (hcons : rp.salts.Consistent)
@@ -510,7 +553,8 @@ theorem headers_only_swap_body [DecidableEq R.Hdr] (rp : RpConfig R)
       hsch.verify_of_issue sk hsk [] j h σ hσ [⟨j, h, σ⟩] (by simp) ok hok
 
 /-- **Necessity 3: headers-only proofs (RFC 9421 without `Content-Digest`, DPoP) fail `Vouched`
-with probability `1`.** -/
+with probability `1`.** Holds for any complete `rp.msch`, any complete `scheme`, and any consistent
+`rp.salts`, in every binding mode. -/
 theorem headers_only_swap [DecidableEq R.Hdr] (rp : RpConfig R)
     (scheme : AuthScheme J SK PS R.Hdr Ev) (ident : Principal J E → R.SenderId)
     (hmsch : rp.msch.Complete) (hsch : scheme.Complete) (hcons : rp.salts.Consistent)
@@ -520,7 +564,8 @@ theorem headers_only_swap [DecidableEq R.Hdr] (rp : RpConfig R)
     (headers_only_swap_body rp scheme ident hmsch hsch hcons j h)
 
 /-- **Necessity 4 (general `covers`): `bearerScheme` fails `VouchedBody` with probability `1`
-regardless of `covers`**, because a cookie or bearer token ignores the request completely. -/
+regardless of `covers`**, for any complete `rp.msch` and consistent `rp.salts`, because a cookie or
+bearer token ignores the request completely. -/
 theorem bearerScheme_swap_body (rp : RpConfig R) (keyGen : ProbComp (J → Ev))
     (ident : Principal J E → R.SenderId) (covers : Request R.Hdr R.Com R.Tag → Covered)
     (hmsch : rp.msch.Complete) (hcons : rp.salts.Consistent) (j : J) (h : R.Hdr) :
@@ -531,7 +576,8 @@ theorem bearerScheme_swap_body (rp : RpConfig R) (keyGen : ProbComp (J → Ev))
         PMF.mem_support_pure_iff] at hσ hok
       simp [hok, hσ]
 
-/-- **Necessity 4 (body level): `bearerAuth` fails `VouchedBody` with probability `1`.** -/
+/-- **Necessity 4 (body level): `bearerAuth` fails `VouchedBody` with probability `1`** for any
+complete `rp.msch` and consistent `rp.salts`, in every binding mode. -/
 theorem bearer_swap_body (rp : RpConfig R) (keyGen : ProbComp (J → Ev))
     (ident : Principal J E → R.SenderId) (hmsch : rp.msch.Complete)
     (hcons : rp.salts.Consistent) (j : J) (h : R.Hdr) :
@@ -540,7 +586,7 @@ theorem bearer_swap_body (rp : RpConfig R) (keyGen : ProbComp (J → Ev))
 
 /-- **Necessity 4: cookies and bearer tokens (`bearerAuth`) fail `Vouched` with probability `1`.**
 Once an attacker observes one authenticated request from `j`, it can swap in a different receipt
-under `j`'s token in every binding mode. -/
+under `j`'s token in every binding mode (for any complete `rp.msch` and consistent `rp.salts`). -/
 theorem bearer_swap [DecidableEq R.Hdr] (rp : RpConfig R) (keyGen : ProbComp (J → Ev))
     (ident : Principal J E → R.SenderId) (hmsch : rp.msch.Complete)
     (hcons : rp.salts.Consistent) (j : J) (h : R.Hdr) :
@@ -607,8 +653,10 @@ private theorem unsalted_support [DecidableEq Nonce] [DecidableEq C]
   · simp [HideQuery.select]
 
 /-- **Necessity 5: an unsalted commitment breaks hiding with advantage `1`.** If `H.com` ignores
-its salt and separates `id₀` from `id₁`, `unsaltedAttacker` distinguishes the two senders with
-advantage `1` against *any* salt source (even fresh uniform salts). -/
+its salt and `h ck id₀ ≠ h ck id₁` for every `ck` in `H.keyGen`'s support (`hne`),
+`unsaltedAttacker` distinguishes `id₀` from `id₁` with advantage `1` against *any* salt source
+(even fresh uniform salts). (For `CK = Unit`, `hne` is simply `h () id₀ ≠ h () id₁`; for a keyed
+compressing family, `hne` is support-wide over `ck` and stronger than computational binding.) -/
 theorem unsalted_breaks_hiding [DecidableEq Nonce] [DecidableEq C]
     (H : Credential.HashCommitment CK SenderId C Salt) (h : CK → SenderId → C)
     (hunsalted : ∀ ck x r, H.com ck x r = h ck x)
@@ -620,8 +668,9 @@ theorem unsalted_breaks_hiding [DecidableEq Nonce] [DecidableEq C]
     (unsalted_support H h hunsalted msch mkSpend salts nonce id₀ id₁ hne false)
     (unsalted_support H h hunsalted msch mkSpend salts nonce id₀ id₁ hne true)
 
-/-- Guessing-game form of `unsalted_breaks_hiding`: `unsaltedAttacker` guesses the hidden bit `b`
-with probability `1`. -/
+/-- Guessing-game form of `unsalted_breaks_hiding`: when `H.com` ignores its salt and
+`h ck id₀ ≠ h ck id₁` for every `ck` in `H.keyGen`'s support, `unsaltedAttacker` guesses the hidden
+bit `b` with probability `1`. -/
 theorem unsalted_breaks_hiding_guess [DecidableEq Nonce] [DecidableEq C]
     (H : Credential.HashCommitment CK SenderId C Salt) (h : CK → SenderId → C)
     (hunsalted : ∀ ck x r, H.com ck x r = h ck x)
@@ -681,9 +730,15 @@ private theorem sharedKey_support [DecidableEq Nonce] [DecidableEq C]
   · simp [HideQuery.select, hne ck hck ak hak]
   · simp [HideQuery.select]
 
-/-- **Necessity 6: reusing `k_rp = k` breaks hiding with advantage `1`.** Even if `F` is an ideal
-PRF, `enc` is domain-separated (such as `senderSaltInput`), and `H` is perfectly hiding, the
-Moderator holds `k`, recomputes the salt, and distinguishes `id₀` from `id₁` with advantage `1`. -/
+/-- **Necessity 6: reusing `k_rp = k` breaks hiding with advantage `1` (under support-wide
+non-collision).** Even if `F` is an ideal PRF, `enc` is domain-separated (such as
+`senderSaltInput`), and `H` is perfectly hiding, the Moderator holds `k`, recomputes the salt, and
+distinguishes `id₀` from `id₁` with advantage `1`, **assuming** the support-wide non-collision
+premise `hne` (that `H.com ck id₀ (F k (enc nonce)) ≠ H.com ck id₁ (F k (enc nonce))` for every
+`ck` in `H.keyGen`'s support and every `k` in `msch.keyGen`'s support). Note that `hne` is strictly
+stronger than computational binding and need not hold for compressing hashes such as SHA-256 over
+`2 ^ 256` keys/salts; for the general `1 - sameSaltBindAdv` bound assuming only `id₀ ≠ id₁`, see
+`shared_key_breaks_hiding_eq` and `shared_key_breaks_hiding_ge`. -/
 theorem shared_key_breaks_hiding [DecidableEq Nonce] [DecidableEq C]
     (H : Credential.HashCommitment CK SenderId C Salt)
     (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
@@ -697,8 +752,10 @@ theorem shared_key_breaks_hiding [DecidableEq Nonce] [DecidableEq C]
     (sharedKey_support H msch mkSpend F enc nonce id₀ id₁ hne false)
     (sharedKey_support H msch mkSpend F enc nonce id₀ id₁ hne true)
 
-/-- Guessing-game form of `shared_key_breaks_hiding`: `sharedKeyAttacker` guesses the hidden bit
-`b` with probability `1`. -/
+/-- Guessing-game form of `shared_key_breaks_hiding`: under the same support-wide non-collision
+premise `hne` over `H.keyGen` and `msch.keyGen` (stronger than computational binding; see
+`shared_key_breaks_hiding`), `sharedKeyAttacker` guesses the hidden bit `b` with probability
+`1`. -/
 theorem shared_key_breaks_hiding_guess [DecidableEq Nonce] [DecidableEq C]
     (H : Credential.HashCommitment CK SenderId C Salt)
     (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
@@ -711,6 +768,79 @@ theorem shared_key_breaks_hiding_guess [DecidableEq Nonce] [DecidableEq C]
   pr_guessingExp_eq_one
     (sharedKey_support H msch mkSpend F enc nonce id₀ id₁ hne false)
     (sharedKey_support H msch mkSpend F enc nonce id₀ id₁ hne true)
+
+/-- Computable, non-oracle `sameSaltBindExp` adversary backing `shared_key_breaks_hiding_eq`:
+samples `ak ← msch.keyGen` and outputs `some (F (ak.2 ()) (enc nonce), id₀, id₁)`. -/
+def sharedKeyCollRed (msch : AuthScheme Unit K PA V T) (F : K → In → Salt) (enc : Nonce → In)
+    (nonce : Nonce) (id₀ id₁ : SenderId) :
+    CK → ProbComp (Option (Salt × SenderId × SenderId)) := fun _ => do
+  let ak ← msch.keyGen
+  pure (some (F (ak.2 ()) (enc nonce), id₀, id₁))
+
+private theorem eval_sharedKey_run [DecidableEq Nonce] [DecidableEq C]
+    (H : Credential.HashCommitment CK SenderId C Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
+    (F : K → In → Salt) (enc : Nonce → In) (nonce : Nonce) (id₀ id₁ : SenderId) (b : Bool) :
+    ProbComp.eval ((sharedKeyHidingGame H msch mkSpend F enc b).run
+      (sharedKeyAttacker H F enc nonce id₀ id₁)) =
+      (ProbComp.eval H.keyGen).bind fun ck =>
+        (ProbComp.eval msch.keyGen).bind fun ak =>
+          PMF.pure (decide (H.com ck (if b then id₁ else id₀) (F (ak.2 ()) (enc nonce)) =
+            H.com ck id₁ (F (ak.2 ()) (enc nonce)))) := by
+  simp only [OracleGame.run, sharedKeyHidingGame, sharedKeyAttacker,
+    runState_query_bind_eq, runState_pure_eq, bind_assoc, pure_bind,
+    senderHidingOracle, List.not_mem_nil, ↓reduceIte, HideQuery.select,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+
+/-- **Necessity 6 (general, exact `1 - sameSaltBindAdv` form).** Assuming only `id₀ ≠ id₁` (no
+support-wide non-collision premise `hne`, so this applies directly to compressing hashes such as
+`draftHashCommitment` with SHA-256), reusing `k_rp = k` gives `sharedKeyAttacker` distinguishing
+advantage equal to `1 - sameSaltBindAdv H (sharedKeyCollRed ...)`. -/
+theorem shared_key_breaks_hiding_eq [DecidableEq Nonce] [DecidableEq SenderId] [DecidableEq C]
+    (H : Credential.HashCommitment CK SenderId C Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
+    (F : K → In → Salt) (enc : Nonce → In) (nonce : Nonce) {id₀ id₁ : SenderId}
+    (hid : id₀ ≠ id₁) :
+    (sharedKeyHidingAdv H msch mkSpend F enc
+      (sharedKeyAttacker H F enc nonce id₀ id₁) : ℝ) =
+      1 - sameSaltBindAdv H (sharedKeyCollRed msch F enc nonce id₀ id₁) := by
+  have h0 : ProbComp.eval ((sharedKeyHidingGame H msch mkSpend F enc false).run
+      (sharedKeyAttacker H F enc nonce id₀ id₁)) =
+      ProbComp.eval (sameSaltBindExp H (sharedKeyCollRed msch F enc nonce id₀ id₁)) := by
+    rw [eval_sharedKey_run]
+    simp only [sameSaltBindExp, sharedKeyCollRed, Bool.false_eq_true, ↓reduceIte,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, hid, ne_eq,
+      not_false_eq_true, true_and]
+  have h1 : Pr[(sharedKeyHidingGame H msch mkSpend F enc true).run
+      (sharedKeyAttacker H F enc nonce id₀ id₁)] = 1 := by
+    refine pr_eq_one_of_forall_mem_support fun g hg => ?_
+    rw [eval_sharedKey_run] at hg
+    simp only [↓reduceIte, decide_true, PMF.bind_const, PMF.mem_support_pure_iff] at hg
+    exact hg
+  have h0pr : Pr[(sharedKeyHidingGame H msch mkSpend F enc false).run
+      (sharedKeyAttacker H F enc nonce id₀ id₁)] =
+      sameSaltBindAdv H (sharedKeyCollRed msch F enc nonce id₀ id₁) :=
+    congrArg (fun p : PMF Bool => (p true).toReal) h0
+  have hle : sameSaltBindAdv H (sharedKeyCollRed msch F enc nonce id₀ id₁) ≤ 1 :=
+    Probability.PMF.toReal_apply_le_one _ _
+  rw [sharedKeyHidingAdv, coe_advantage, h0pr, h1, abs_of_nonpos (sub_nonpos.mpr hle), neg_sub]
+
+/-- **Necessity 6 (general, `Commitment.Scheme.bindingExperiment` lower bound).** Assuming only
+`id₀ ≠ id₁`, reusing `k_rp = k` gives `sharedKeyAttacker` advantage at least
+`1 - Pr[(H.toScheme hId).bindingExperiment (toBindingAdv H id₀ (sharedKeyCollRed ...))]`. Composes
+directly with `draftHashCommitment_binding_le_hashColl` (taking `hId = field_nontrivial`). -/
+theorem shared_key_breaks_hiding_ge [DecidableEq Nonce] [DecidableEq SenderId] [DecidableEq C]
+    (H : Credential.HashCommitment CK SenderId C Salt)
+    (hId : ∃ x₀ x₁ : SenderId, x₀ ≠ x₁)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
+    (F : K → In → Salt) (enc : Nonce → In) (nonce : Nonce) {id₀ id₁ : SenderId}
+    (hid : id₀ ≠ id₁) :
+    1 - Pr[(H.toScheme hId).bindingExperiment
+        (toBindingAdv H id₀ (sharedKeyCollRed msch F enc nonce id₀ id₁))] ≤
+      (sharedKeyHidingAdv H msch mkSpend F enc
+        (sharedKeyAttacker H F enc nonce id₀ id₁) : ℝ) := by
+  rw [shared_key_breaks_hiding_eq H msch mkSpend F enc nonce hid]
+  exact sub_le_sub_left (sameSaltBindAdv_le_bindingExperiment H hId id₀ _) 1
 
 /-- Two-query linking attacker against a reused secret salt: queries `⟨n₀, id₀, id₀⟩` and
 `⟨n₁, id₀, id₁⟩` on distinct nonces `n₀ ≠ n₁` and outputs `decide (c₀ ≠ c₁)`. -/
@@ -731,9 +861,14 @@ theorem isQueryBounded_repeatedSaltAttacker [DecidableEq C] (n₀ n₁ : Nonce)
   cases r₀ <;> cases r₁ <;> exact .pure _ 0
 
 /-- **Necessity 7: reusing a secret salt across challenges breaks hiding (linkability) with
-advantage `1`.** Even when the salt is sampled secretly and never revealed to the Moderator,
-reusing it across `n₀ ≠ n₁` (`SaltSource.fixed`) repeats the commitment for the same sender and
-gives `repeatedSaltAttacker` advantage `1`. -/
+advantage `1` (under support-wide non-collision).** Even when the salt is sampled secretly and
+never revealed to the Moderator, reusing it across `n₀ ≠ n₁` (`SaltSource.fixed`) gives
+`repeatedSaltAttacker` advantage `1`, **assuming** the support-wide non-collision premise `hne`
+(that `H.com ck id₀ r ≠ H.com ck id₁ r` for every `ck` in `H.keyGen`'s support and every `r` in
+`saltGen`'s support). Note that `hne` is strictly stronger than computational binding and need not
+hold for compressing hashes such as SHA-256 over `2 ^ 256` salts; for the general
+`1 - sameSaltBindAdv` bound assuming only `n₀ ≠ n₁` and `id₀ ≠ id₁`, see
+`repeated_salt_breaks_hiding_eq` and `repeated_salt_breaks_hiding_ge`. -/
 theorem repeated_salt_breaks_hiding [DecidableEq Nonce] [DecidableEq C]
     (H : Credential.HashCommitment CK SenderId C Salt)
     (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
@@ -772,6 +907,82 @@ theorem repeated_salt_breaks_hiding [DecidableEq Nonce] [DecidableEq C]
     · simp [HideQuery.select]
     · simp [HideQuery.select, hne ck hck s₁ hr]
   exact adv_eq_one_of_support (hsup false) (hsup true)
+
+/-- Computable, non-oracle `sameSaltBindExp` adversary backing `repeated_salt_breaks_hiding_eq`:
+samples `r ← saltGen` and outputs `some (r, id₀, id₁)`. -/
+def repeatedSaltCollRed (saltGen : ProbComp Salt) (id₀ id₁ : SenderId) :
+    CK → ProbComp (Option (Salt × SenderId × SenderId)) := fun _ => do
+  let r ← saltGen
+  pure (some (r, id₀, id₁))
+
+private theorem eval_repeatedSalt_run [DecidableEq Nonce] [DecidableEq C]
+    (H : Credential.HashCommitment CK SenderId C Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
+    (saltGen : ProbComp Salt) {n₀ n₁ : Nonce} (hn : n₀ ≠ n₁) (id₀ id₁ : SenderId) (b : Bool) :
+    ProbComp.eval ((senderHidingGame H msch mkSpend (SaltSource.fixed saltGen) b).run
+      (repeatedSaltAttacker n₀ n₁ id₀ id₁)) =
+      (ProbComp.eval H.keyGen).bind fun ck =>
+        (ProbComp.eval saltGen).bind fun r =>
+          PMF.pure (decide (H.com ck id₀ r ≠ H.com ck (if b then id₁ else id₀) r)) := by
+  simp only [OracleGame.run, senderHidingGame, SaltSource.fixed, repeatedSaltAttacker,
+    runState_query_bind_eq, runState_pure_eq, bind_assoc, pure_bind,
+    senderHidingOracle, List.not_mem_nil, List.mem_singleton, Ne.symm hn, ↓reduceIte,
+    HideQuery.select, ite_self, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+
+/-- **Necessity 7 (general, exact `1 - sameSaltBindAdv` form).** Assuming only `n₀ ≠ n₁` and
+`id₀ ≠ id₁` (no support-wide non-collision premise `hne`, so this applies directly to compressing
+hashes such as `draftHashCommitment` with SHA-256), reusing a single secret salt across `n₀` and
+`n₁` (`SaltSource.fixed saltGen`) gives `repeatedSaltAttacker` distinguishing advantage equal to
+`1 - sameSaltBindAdv H (repeatedSaltCollRed saltGen id₀ id₁)`. -/
+theorem repeated_salt_breaks_hiding_eq [DecidableEq Nonce] [DecidableEq SenderId] [DecidableEq C]
+    (H : Credential.HashCommitment CK SenderId C Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
+    (saltGen : ProbComp Salt) {n₀ n₁ : Nonce} (hn : n₀ ≠ n₁) {id₀ id₁ : SenderId}
+    (hid : id₀ ≠ id₁) :
+    (senderHidingAdv H msch mkSpend (SaltSource.fixed saltGen)
+      (repeatedSaltAttacker n₀ n₁ id₀ id₁) : ℝ) =
+      1 - sameSaltBindAdv H (repeatedSaltCollRed saltGen id₀ id₁) := by
+  have h0 : Pr[(senderHidingGame H msch mkSpend (SaltSource.fixed saltGen) false).run
+      (repeatedSaltAttacker n₀ n₁ id₀ id₁)] = 0 := by
+    refine pr_eq_zero_of_forall_mem_support fun g hg => ?_
+    rw [eval_repeatedSalt_run H msch mkSpend saltGen hn id₀ id₁ false] at hg
+    simp only [Bool.false_eq_true, ↓reduceIte, ne_eq, not_true_eq_false, decide_false,
+      PMF.bind_const, PMF.mem_support_pure_iff] at hg
+    exact hg
+  have h1f : ProbComp.eval ((senderHidingGame H msch mkSpend (SaltSource.fixed saltGen) true).run
+      (repeatedSaltAttacker n₀ n₁ id₀ id₁)) false =
+      ProbComp.eval (sameSaltBindExp H (repeatedSaltCollRed saltGen id₀ id₁)) true := by
+    rw [eval_repeatedSalt_run H msch mkSpend saltGen hn id₀ id₁ true]
+    simp only [sameSaltBindExp, repeatedSaltCollRed, ↓reduceIte, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, PMF.bind_apply, PMF.pure_apply]
+    refine tsum_congr fun ck => congrArg _ (tsum_congr fun r => congrArg _ ?_)
+    by_cases heq : H.com ck id₀ r = H.com ck id₁ r <;> simp [heq, hid]
+  have h1 : Pr[(senderHidingGame H msch mkSpend (SaltSource.fixed saltGen) true).run
+      (repeatedSaltAttacker n₀ n₁ id₀ id₁)] =
+      1 - sameSaltBindAdv H (repeatedSaltCollRed saltGen id₀ id₁) :=
+    (Probability.PMF.toReal_true_eq_one_sub _).trans (by rw [h1f]; rfl)
+  have hle : sameSaltBindAdv H (repeatedSaltCollRed saltGen id₀ id₁) ≤ 1 :=
+    Probability.PMF.toReal_apply_le_one _ _
+  rw [senderHidingAdv, coe_advantage, h0, h1, zero_sub, abs_neg, abs_of_nonneg (sub_nonneg.mpr hle)]
+
+/-- **Necessity 7 (general, `Commitment.Scheme.bindingExperiment` lower bound).** Assuming only
+`n₀ ≠ n₁` and `id₀ ≠ id₁`, reusing a single secret salt across `n₀` and `n₁` gives
+`repeatedSaltAttacker` advantage at least
+`1 - Pr[(H.toScheme hId).bindingExperiment (toBindingAdv H id₀ (repeatedSaltCollRed ...))]`.
+Composes directly with `draftHashCommitment_binding_le_hashColl` (taking `hId = field_nontrivial`).
+-/
+theorem repeated_salt_breaks_hiding_ge [DecidableEq Nonce] [DecidableEq SenderId] [DecidableEq C]
+    (H : Credential.HashCommitment CK SenderId C Salt)
+    (hId : ∃ x₀ x₁ : SenderId, x₀ ≠ x₁)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
+    (saltGen : ProbComp Salt) {n₀ n₁ : Nonce} (hn : n₀ ≠ n₁) {id₀ id₁ : SenderId}
+    (hid : id₀ ≠ id₁) :
+    1 - Pr[(H.toScheme hId).bindingExperiment
+        (toBindingAdv H id₀ (repeatedSaltCollRed saltGen id₀ id₁))] ≤
+      (senderHidingAdv H msch mkSpend (SaltSource.fixed saltGen)
+        (repeatedSaltAttacker n₀ n₁ id₀ id₁) : ℝ) := by
+  rw [repeated_salt_breaks_hiding_eq H msch mkSpend saltGen hn hid]
+  exact sub_le_sub_left (sameSaltBindAdv_le_bindingExperiment H hId id₀ _) 1
 
 end HidingAttacks
 

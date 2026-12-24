@@ -7,12 +7,12 @@ import CslibFrontier.Probability.PMF.Bool
 /-!
 # Property 2: an honest sender vouches for the receipt
 
-When a receipt POST is accepted for an honest sender `j`, did `j` actually present that request (or
-that receipt body)? This module proves Property 2 from the invariant of `Binding.lean`, with an
-explicit `q`-query reduction `senderAdv` to `sa.scheme.eufAdv` (existential unforgeability suffices
-— mauling a signature on an already-authenticated request does not break vouching) and explicit,
-**computable** collision-finding reductions (`coverRed`, `bodyCoverRed`, `digestRed`) over the
-`log` and `sent` lists (each of length at most `q`).
+When a receipt POST is accepted for an honest sender `j`, did `j` actually authenticate that
+request (or that receipt body)? This module proves Property 2 from the invariant of `Binding.lean`,
+with an explicit `q`-query reduction `senderAdv` to `sa.scheme.eufAdv` (existential unforgeability
+suffices — mauling a signature on an already-authenticated request does not break vouching) and
+explicit, **computable** collision-finding reductions (`coverRed`, `bodyCoverRed`, `digestRed`)
+over the `log` and `sent` lists (each of length at most `q`).
 
 ## Main definitions
 
@@ -434,35 +434,6 @@ private theorem runState_verifySenderQuery (scheme : AuthScheme J SK PS Covered 
       | none => rfl
       | some σ => simp only [ProbOracleComp.runState_query]; rfl
 
-private theorem runState_sample_bind_eq {Q σ α γ : Type} {spec : Q → Type}
-    (O : (q : Q) → StateT σ ProbComp (spec q)) (p : ProbComp α)
-    (f : α → ProbOracleComp spec γ) (s : σ) :
-    ((ProbOracleComp.sample p >>= f).runState O).run s =
-      p >>= fun a => ((f a).runState O).run s := by
-  simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, StateT.run_bind,
-    StateT.run_lift, bind_assoc, pure_bind]
-
-private theorem runState_query_bind_eq {Q σ γ : Type} {spec : Q → Type}
-    (O : (q : Q) → StateT σ ProbComp (spec q)) (q : Q)
-    (f : spec q → ProbOracleComp spec γ) (s : σ) :
-    ((ProbOracleComp.query q >>= f).runState O).run s =
-      O q s >>= fun z => ((f z.1).runState O).run z.2 := by
-  simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_query, StateT.run_bind]
-  rfl
-
-private theorem runState_pure_eq {Q σ α : Type} {spec : Q → Type}
-    (O : (q : Q) → StateT σ ProbComp (spec q)) (a : α) (s : σ) :
-    ((pure a : ProbOracleComp spec α).runState O).run s = pure (a, s) := by
-  simp only [ProbOracleComp.runState_pure, StateT.run_pure]
-
-private theorem red_oracleLaw_eq {Q Q' ρ σ Pub' Pub'' Out Out' : Type}
-    {spec : Q → Type} {spec' : Q' → Type}
-    (red : Credential.Reduction spec spec' ρ Pub' Pub'' Out Out')
-    (P : OracleGame spec' σ Pub'' Out') (q : Q) (rs : ρ × σ) :
-    (red.game P).oracleLaw q rs =
-      ProbComp.eval ((fun x : (spec q × ρ) × σ => (x.1.1, x.1.2, x.2)) <$>
-        ((red.handler q rs.1).runState P.oracle).run rs.2) := rfl
-
 /-- Exact distributional equality between `exp` and `Auth.exp sa.scheme` on `senderAdv`, for every
 predicate `win` of the sender authenticator's state. -/
 theorem eval_sender_eq (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
@@ -632,10 +603,10 @@ theorem vouched_keep [DecidableEq E] [DecidableEq R.Hdr] (rp : RpConfig R)
   rw [binding_keep rp sa hmode hid A, zero_add] at hle
   exact hle.trans (vouched_std rp sa A)
 
-/-- **Joint binding and vouching in `Mode.commit` (`eufAdv`).** Every accepted receipt was
-challenged to its delivering sender and every receipt accepted for an honest sender was presented
-by that sender, up to sender-auth `eufAdv`, `coverAdv`, spend-context `eufAdv`, and commitment
-binding. -/
+/-- **Joint binding and vouching in `Mode.commit` (`eufAdv`).** Under `sa.DistinctIds`, every
+accepted receipt was challenged to its attributed sender and every receipt accepted for an honest
+sender was authenticated by that sender, up to sender-auth `eufAdv`, `coverAdv`, spend-context
+`eufAdv`, and commitment binding. -/
 theorem vouched_and_bound_std_euf [DecidableEq E] [DecidableEq R.Hdr] (rp : RpConfig R)
     (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .commit)
     (hid : sa.DistinctIds) (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁) (defaultId : R.SenderId)
@@ -653,8 +624,8 @@ theorem vouched_and_bound_std_euf [DecidableEq E] [DecidableEq R.Hdr] (rp : RpCo
   exact hle.trans (add_le_add (vouched_std rp sa A)
     (binding_std_euf rp sa hmode hid hId defaultId A))
 
-/-- **Joint binding and vouching in `Mode.commit` (`ufAdv`).** As `vouched_and_bound_std_euf`,
-using `rp.msch.ufAdv`. -/
+/-- **Joint binding and vouching in `Mode.commit` (`ufAdv`).** As `vouched_and_bound_std_euf`
+(assuming `sa.DistinctIds`), using `rp.msch.ufAdv`. -/
 theorem vouched_and_bound_std [DecidableEq E] [DecidableEq R.Hdr] (rp : RpConfig R)
     (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .commit)
     (hid : sa.DistinctIds) (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁) (defaultId : R.SenderId)

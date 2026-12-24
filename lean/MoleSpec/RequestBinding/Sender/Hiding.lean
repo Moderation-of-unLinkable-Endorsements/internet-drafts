@@ -32,8 +32,10 @@ This module defines the multi-challenge adaptive Moderator indistinguishability 
 
 ## Main results
 
-* `hiding_keep`: in `Mode.keep`, the spend context carries no commitment, so the Moderator's
-  distinguishing advantage is `0` unconditionally (even for unbounded adversaries).
+* `hiding_keep`, `hiding_keep_computeCom`: in `Mode.keep`, the spend context carries no commitment,
+  so the Moderator's distinguishing advantage is `0` unconditionally (even for unbounded
+  adversaries, and including authenticated-versus-unauthenticated presence in
+  `hiding_keep_computeCom`).
 * `hiding_fresh_eq`, `hiding_fresh`: with `SaltSource.fresh H.openGen`, a `q`-query Moderator's
   advantage equals (hence is at most) `q` times the single-commitment hiding advantage of
   `senderHideOneRed` in `cslib-frontier`'s `Commitment.Scheme.hidingExperiment`, via
@@ -49,16 +51,37 @@ This module defines the multi-challenge adaptive Moderator indistinguishability 
   nonces and fixed-length `FixedBytes n` nonces such as `n = 32`).
 * `isQueryBounded_hideAdvRed`, `isQueryBounded_prfDist`: explicit `q`-query bounds on both oracle
   reductions.
-* `sharedKeyHidingGame`, `sharedKeyHidingAdv`: the broken variant reusing `k_rp = k`, shown to
-  have advantage `1` in `Necessity.lean` (`shared_key_breaks_hiding`).
+* `sharedKeyHidingGame`, `sharedKeyHidingAdv`: the broken variant reusing `k_rp = k`, shown in
+  `Necessity.lean` to have advantage `1 - sameSaltBindAdv` for any `id₀ ≠ id₁`
+  (`shared_key_breaks_hiding_eq`, `shared_key_breaks_hiding_ge`), and advantage `1` under a
+  support-wide non-collision premise `hne` (`shared_key_breaks_hiding`, stronger than computational
+  binding and not guaranteed for compressing hashes such as SHA-256).
 
-## Scope note on nonce uniqueness
+## Scope boundaries
 
-`senderHidingGame` enforces distinct nonces by returning `none` on a repeat. A stateless RP that
-samples uniform random nonces from `FixedBytes 32` instead of using a counter incurs an additional
-birthday-collision term (at most `q * (q - 1) / 2 ^ 257`), because a repeated nonce repeats the
-PRF-derived salt; see `repeated_salt_breaks_hiding` in `Necessity.lean` for the attack when a
-salt repeats.
+* **Nonce uniqueness:** `senderHidingGame` enforces distinct nonces by returning `none` on a repeat.
+  A stateless RP that samples uniform random nonces from `FixedBytes 32` instead of using a counter
+  incurs an additional birthday-collision term of at most `q * (q - 1) / 2 ^ 257` (not mechanized
+  here), because a repeated nonce repeats the PRF-derived salt; see `repeated_salt_breaks_hiding`
+  and `repeated_salt_breaks_hiding_eq` in `Necessity.lean` for the attack when a salt repeats.
+* **Authenticated-versus-unauthenticated 1-bit leakage in `Mode.commit`:** `HideQuery` compares two
+  authenticated `SenderId` values, not `Option SenderId`. In `computeCom`, an authenticated
+  challenge emits `some c` while an unauthenticated challenge emits `none`, so on a mixed endpoint
+  (`allowUnauth = true`) the Moderator learns the 1-bit fact of whether the challenged request was
+  authenticated (unlike `Mode.keep`, where both emit `none`; see `hiding_keep_computeCom`).
+* **Honest Relying Party:** `senderHidingGame` assumes an honest RP that samples `k_rp`
+  independently of `k` and commits faithfully. Because the spend context is opaque to the Client, a
+  malicious RP can reveal `sender_id` to the Moderator without the Client detecting it.
+* **No `post` (redemption) oracle, sender collusion, or side channels:** `senderHidingGame` gives
+  the Moderator no `response_url` oracle. A malicious Moderator holding `k` that also controls or
+  colludes with a candidate sender `id₀` can issue a receipt for `(n, c, sc)` and POST it as `id₀`
+  to test whether `n` was challenged to `id₀` (in both `Mode.commit` and `Mode.keep`). Ambient
+  credentials or signatures sent to the Moderator (sidecar isolation) and network/timing metadata
+  are likewise outside the game.
+* **No random-oracle-model hiding proof for SHA-256:** this module assumes
+  `Commitment.Scheme.hidingExperiment` directly. Hiding of `draftHashCommitment` instantiated with
+  SHA-256 in the random-oracle model is not mechanized here (only its binding reduction to
+  `hashCollExp` is proved, in `Instances.lean`).
 -/
 
 @[expose] public section
@@ -70,8 +93,9 @@ open scoped NNReal
 
 /-! ### The adaptive Moderator hiding game -/
 
-/-- A single challenge query from the malicious Moderator: a nonce and two candidate sender
-identifiers. -/
+/-- A single challenge query from the malicious Moderator: a nonce and two candidate (authenticated)
+sender identifiers. (In `senderHidingGame`, `SenderId` is not wrapped in `Option`, so
+authenticated-versus-unauthenticated presence in mixed `Mode.commit` is not hidden.) -/
 structure HideQuery (Nonce SenderId : Type) where
   /-- The spend-challenge nonce (must be fresh; repeated nonces return `none`). -/
   nonce : Nonce
@@ -134,7 +158,9 @@ def senderHidingOracle {CK SenderId C Salt SaltSt K PA V T Nonce : Type} [Decida
 
 /-- **Multi-challenge adaptive Moderator hiding game.** Samples `ck`, `(authPub, ks)`, and the
 salt source's initial state **independently**, gives `(ck, authPub, ks ())` to the Moderator, and
-answers fresh-nonce queries with `(commitment, spend_context_tag)` for `q.select b`. -/
+answers fresh-nonce queries with `(commitment, spend_context_tag)` for `q.select b`. Assumes an
+honest RP, compares only authenticated `SenderId` pairs (not `Option SenderId`), and provides no
+`post` (redemption) oracle; see the module's `Scope boundaries` section. -/
 def senderHidingGame {CK SenderId C Salt SaltSt K PA V T Nonce : Type} [DecidableEq Nonce]
     (H : Credential.HashCommitment CK SenderId C Salt)
     (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
@@ -209,8 +235,11 @@ theorem pr_guessingExp_eq_one {e : Bool → Experiment}
 
 /-! ### Stateful hiding (`Mode.keep`) -/
 
-/-- Moderator hiding game for `Mode.keep`: the spend context carries no commitment (only the nonce
-and the tag on `mkUnbound nonce`), regardless of `b`. -/
+/-- Standalone arbitrary-`Nonce` Moderator hiding game abstracting `Mode.keep`: the spend context
+carries no commitment (only the nonce and the tag on `mkUnbound nonce`), regardless of `b`. For the
+variant wired directly through `computeCom` over `Option (Principal J E)`, see
+`senderHidingComputeComGame` and `hiding_keep_computeCom` (as well as `computeCom_keep` and
+`challengeOracle_keep_indep_sender`). -/
 def senderHidingKeepGame {SenderId K PA V T Nonce : Type} [DecidableEq Nonce]
     (msch : AuthScheme Unit K PA V T) (mkUnbound : Nonce → V) (_b : Bool) :
     OracleGame (fun _ : HideQuery Nonce SenderId => Option T)
@@ -236,36 +265,49 @@ theorem hiding_keep {SenderId K PA V T Nonce : Type} [DecidableEq Nonce]
       (senderHidingKeepGame msch mkUnbound true).run A] = 0 :=
   Game.advantage_self _
 
+/-- Moderator hiding game wired directly through `computeCom` over `Option (Principal J E)`
+(covering both authenticated and unauthenticated challenges, `some _` versus `none`). On each fresh
+nonce it calls `computeCom` for `q.select b` and issues the `Msg.spend` tag under `rp.msch`. -/
+def senderHidingComputeComGame {R : RpTypes} {J E : Type}
+    (rp : RpConfig R) (ident : Principal J E → R.SenderId) (b : Bool) :
+    OracleGame (fun _ : HideQuery ℕ (Option (Principal J E)) => Option (Option R.Com × R.Tag))
+      (HideState R.CK R.AuthKey ℕ R.SaltSt (Msg R.Com R.Tag) R.Tag)
+      (HidePub R.CK R.AuthPub R.AuthKey) Bool where
+  init := do
+    let ck ← rp.commit.keyGen
+    let ak ← rp.msch.keyGen
+    let ss ← rp.salts.init
+    pure ((ck, ak.1, ak.2 ()), ⟨ck, ak.2 (), ss, [], []⟩)
+  oracle q := fun st =>
+    if q.nonce ∈ st.seen then pure (none, st)
+    else do
+      let (c?, _, ss') ← computeCom rp ident st.ck q.nonce (q.select b) st.saltSt
+      let v : Msg R.Com R.Tag := .spend q.nonce c?
+      let sc ← rp.msch.issue st.authKey st.authLog () v
+      pure (some (c?, sc), { st with
+        saltSt := ss'
+        seen := q.nonce :: st.seen
+        authLog := st.authLog ++ [⟨(), v, sc⟩] })
+  finish b' _ := b'
+
+/-- **Perfect hiding in `Mode.keep` (wired through `computeCom`, including authentication
+presence).** When `rp.mode = .keep`, `computeCom_keep` guarantees `computeCom` emits `none` for
+every `Option (Principal J E)`, so the Moderator's distinguishing advantage is `0` unconditionally
+(even for unbounded adversaries, and even between `some _` and `none`). -/
+theorem hiding_keep_computeCom {R : RpTypes} {J E : Type}
+    (rp : RpConfig R) (ident : Principal J E → R.SenderId) (hmode : rp.mode = .keep)
+    (A : HidePub R.CK R.AuthPub R.AuthKey →
+      ProbOracleComp (fun _ : HideQuery ℕ (Option (Principal J E)) =>
+        Option (Option R.Com × R.Tag)) Bool) :
+    Adv[(senderHidingComputeComGame rp ident false).run A,
+      (senderHidingComputeComGame rp ident true).run A] = 0 := by
+  have heq : senderHidingComputeComGame rp ident false =
+      senderHidingComputeComGame rp ident true := by
+    simp only [senderHidingComputeComGame, computeCom_keep rp ident hmode]
+  rw [heq]
+  exact Game.advantage_self _
+
 /-! ### Fresh-salt hiding (`hiding_fresh`) -/
-
-private theorem runState_sample_bind_eq {Q σ α γ : Type} {spec : Q → Type}
-    (O : (q : Q) → StateT σ ProbComp (spec q)) (p : ProbComp α)
-    (f : α → ProbOracleComp spec γ) (s : σ) :
-    ((ProbOracleComp.sample p >>= f).runState O).run s =
-      p >>= fun a => ((f a).runState O).run s := by
-  simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, StateT.run_bind,
-    StateT.run_lift, bind_assoc, pure_bind]
-
-private theorem runState_query_bind_eq {Q σ γ : Type} {spec : Q → Type}
-    (O : (q : Q) → StateT σ ProbComp (spec q)) (q : Q)
-    (f : spec q → ProbOracleComp spec γ) (s : σ) :
-    ((ProbOracleComp.query q >>= f).runState O).run s =
-      O q s >>= fun z => ((f z.1).runState O).run z.2 := by
-  simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_query, StateT.run_bind]
-  rfl
-
-private theorem runState_pure_eq {Q σ α : Type} {spec : Q → Type}
-    (O : (q : Q) → StateT σ ProbComp (spec q)) (a : α) (s : σ) :
-    ((pure a : ProbOracleComp spec α).runState O).run s = pure (a, s) := by
-  simp only [ProbOracleComp.runState_pure, StateT.run_pure]
-
-private theorem red_oracleLaw_eq {Q Q' ρ σ Pub' Pub'' Out Out' : Type}
-    {spec : Q → Type} {spec' : Q' → Type}
-    (red : Credential.Reduction spec spec' ρ Pub' Pub'' Out Out')
-    (P : OracleGame spec' σ Pub'' Out') (q : Q) (rs : ρ × σ) :
-    (red.game P).oracleLaw q rs =
-      ProbComp.eval ((fun x : (spec q × ρ) × σ => (x.1.1, x.1.2, x.2)) <$>
-        ((red.handler q rs.1).runState P.oracle).run rs.2) := rfl
 
 private theorem lookup_eq_none_of_not_mem_fst {α β : Type} [DecidableEq α]
     {l : List (α × β)} {a : α} (h : ∀ p ∈ l, p.1 ≠ a) : l.lookup a = none := by
@@ -716,9 +758,10 @@ section DraftEncoding
 variable {CK SenderId C Salt K Krp PA V T : Type} [DecidableEq C] [Fintype Salt] [Nonempty Salt]
 
 /-- **Hiding with the proposed `senderSaltInput` encoding (arbitrary-length nonces).** With
-`salt = F k_rp ("MOLE-Sender-Salt-v1" || 0x00 || nonce)` and `k_rp` independent of `k`, a
-`q`-query Moderator's advantage is bounded by `PRF.prfAdvantage` plus `q` times commitment
-hiding. -/
+`salt = F k_rp ("MOLE-Sender-Salt-v1" || 0x00 || nonce)`, `k_rp` sampled independently of `k`, and
+`H.openGen` uniform on `Salt`, a `q`-query Moderator's advantage is bounded by the sum of **two**
+`q`-query `PRF.prfAdvantage` terms (worlds `false` and `true`) plus `q` times the single-commitment
+hiding advantage in `Commitment.Scheme.hidingExperiment`. -/
 theorem hiding_prf_draft (H : Credential.HashCommitment CK SenderId C Salt)
     (hId : ∃ x₀ x₁ : SenderId, x₀ ≠ x₁) (defaultId : SenderId)
     (hunif : ProbComp.eval H.openGen = PMF.uniformOfFintype Salt)
@@ -737,8 +780,10 @@ theorem hiding_prf_draft (H : Credential.HashCommitment CK SenderId C Salt)
   hiding_prf H hId defaultId hunif msch mkSpend keyGenRp F senderSaltInput_injective A hA
 
 /-- **Hiding with the proposed `senderSaltInput` encoding (fixed-length `n`-octet nonces, e.g.
-`n = 32`).** Stated directly in terms of `Cslib.Crypto.PRF.advantage` over `FixedBytes (20 + n)`
-and `Commitment.Scheme.hidingExperiment`. -/
+`n = 32`).** With `k_rp` uniform on `Krp` (independent of `k`) and `H.openGen` uniform on `Salt`, a
+`q`-query Moderator's advantage is bounded by the sum of **two** `q`-query
+`Cslib.Crypto.PRF.advantage` terms over `FixedBytes (20 + n)` (worlds `false` and `true`) plus `q`
+times the single-commitment hiding advantage in `Commitment.Scheme.hidingExperiment`. -/
 theorem hiding_prf_draft_fixed [Fintype Krp] [Nonempty Krp] (n : ℕ)
     (H : Credential.HashCommitment CK SenderId C Salt)
     (hId : ∃ x₀ x₁ : SenderId, x₀ ≠ x₁) (defaultId : SenderId)

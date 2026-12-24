@@ -8,12 +8,15 @@ import CslibFrontier.Languages.Probabilistic.Norm
 
 This module verifies that the sender-binding game is non-degenerate (honest bound spends succeed
 with probability `1` in both `Mode.keep` and `Mode.commit`, and honest unauthenticated spends
-succeed when `allowUnauth = true`) and instantiates every main theorem and necessity
-counterexample on concrete, non-trivial types (`J = Fin 2`, `E = Fin 2`, `SenderId = Fin 4` or
-`Fin 2`):
+succeed when `allowUnauth = true`) and instantiates the core theorems and ten primary necessity
+counterexamples listed below on concrete types (`J = Fin 2`, `E = Fin 2`, `SenderId = Fin 4` for
+`soundTypes`; `J = E = Unit`, `SenderId = Fin 2` for `xorTypes` in
+`xor_binding_std_sameSalt_eq_zero`; and `SenderId = Fin 2` for the hiding witnesses):
 
 * **Honest traces:** `honest_spend_keep` and `honest_spend_commit` (`Pr = 1`, 4 queries), plus
-  `honest_unauth_succeeds` (`Pr = 1`, 3 queries, when `allowUnauth = true`).
+  `honest_unauth_succeeds` (`Pr = 1`, 3 queries, when `allowUnauth = true`), instantiated
+  concretely by `honest_spend_keep_eq_one`, `honest_spend_commit_eq_one`, and
+  `honest_unauth_succeeds_eq_one`.
 * **Binding and connection-vouching witness (`Witness.pairCommit`, `Deploy.lookup`):**
   `pairCommit` outputs `(id, salt)` (perfectly binding: `Pr[bindingExperiment] = 0` for all
   adversaries). Paired with `Deploy.lookup` (`ufAdv = 0`), `binding_std_eq_zero`,
@@ -25,10 +28,12 @@ counterexample on concrete, non-trivial types (`J = Fin 2`, `E = Fin 2`, `Sender
   `vouched_signature` for any `Signature.Scheme` with `N = 2` honest signers and `dg = id`
   (`digestAdv = 0`); `vouched_signature_le`, `vouched_signature_zero_query_eq_zero`,
   `binding_signature_eq_zero`, and `honest_spend_signature_eq_one` confirm hypothesis
-  satisfiability and non-degeneracy. **Scope disclaimer:** as in `MoleSpec.Composed.Witness`,
-  `echoSig` is a hypothesis-inhabitation witness, **not** EUF-CMA-secure (no deterministic
-  public-key verifier is unforgeable against unbounded adversaries; a 0-query forger outputting
-  `(m, some m)` wins `eufCmaExperiment` with probability `1`).
+  satisfiability and non-degeneracy. **Scope disclaimer:** like
+  `MoleSpec.Credential.Witness.echoSig` (defined in `MoleSpec.Credential.Attacks` and reused in
+  `MoleSpec.Composed.Witness`), `echoSig` is a hypothesis-inhabitation witness, **not**
+  EUF-CMA-secure (no correct deterministic public-key verifier over a nonempty message space is
+  unforgeable against unbounded adversaries; a 0-query forger outputting `(m, some m)` wins
+  `eufCmaExperiment` with probability `1`).
 * **Hiding and simultaneous same-salt-binding witness (`Witness.xorCommit`, `Witness.tablePrf`):**
   `xorCommit` sets `com () x r = x + r` in `Fin 2` with uniform `r`. It is perfectly hiding
   (`xorCommit_perfectlyHiding`), and `tablePrf` is a uniform function table (`PRF.advantage = 0`).
@@ -39,10 +44,13 @@ counterexample on concrete, non-trivial types (`J = Fin 2`, `E = Fin 2`, `Sender
   (whereas `xor_bindingExperiment_eq_one` shows it fails distinct-opening `bindingExperiment`,
   illustrating why `sameSaltBindAdv` is strictly weaker and why no scheme is unconditionally both
   perfectly hiding and perfectly binding under distinct openings).
-* **Concrete necessity witnesses:** `unbound_resign_eq_one`, `same_ident_resign_eq_one`,
-  `headers_only_swap_eq_one`, `bearer_swap_eq_one`, `unsalted_breaks_hiding_eq_one`,
-  `shared_key_breaks_hiding_eq_one` (on the *same* `xorCommit` and `tablePrf` as
-  `hiding_prf_eq_zero`, isolating the `k_rp = k` bug!), and `repeated_salt_breaks_hiding_eq_one`.
+* **Concrete necessity witnesses (ten primary counterexamples):** `unbound_resign_eq_one`,
+  `const_commit_resign_eq_one`, `unbound_strip_unauth_eq_one`, `same_ident_resign_eq_one`,
+  `cross_method_resign_eq_one` (with `crossMethod_separated`), `headers_only_swap_eq_one`,
+  `bearer_swap_eq_one`, `unsalted_breaks_hiding_eq_one`, `shared_key_breaks_hiding_eq_one` (on the
+  *same* `xorCommit` and `tablePrf` as `hiding_prf_eq_zero`, isolating the `k_rp = k` bug), and
+  `repeated_salt_breaks_hiding_eq_one`. (Companion variants such as `colliding_commit_resign`,
+  `*_body`, `*_guess`, and `*_eq`/`*_ge` are not separately instantiated here.)
 -/
 
 @[expose] public section
@@ -209,7 +217,9 @@ theorem honest_spend_keep [DecidableEq E] [DecidableEq R.Hdr]
     exact h₁.1.trans h₂.1.symm
 
 /-- **Honest stateless bound-spend trace (`Mode.commit`).** For any complete `rp.msch` and
-`sa.scheme` and any consistent `rp.salts`, `honestSpendAdv` succeeds with probability `1`. -/
+`sa.scheme` and any consistent `rp.salts`, `honestSpendAdv` succeeds with probability `1`. (The
+unused premise `_hmode` records the intended `Mode.commit` setting; the proof itself holds in any
+mode with consistent `rp.salts`.) -/
 theorem honest_spend_commit [DecidableEq E] [DecidableEq R.Hdr]
     (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     (_hmode : rp.mode = .commit) (hmsch : rp.msch.Complete) (hsa : sa.scheme.Complete)
@@ -382,6 +392,13 @@ theorem honest_spend_commit_eq_one (j : Fin 2) (h : Bool) :
   honest_spend_commit (soundRp .commit) soundConn rfl Deploy.lookup_complete Deploy.lookup_complete
     (SaltSource.consistent_fresh _) j h
 
+/-- Honest unauthenticated trace succeeds with probability `1` on `soundRp mode true` in every
+mode. -/
+theorem honest_unauth_succeeds_eq_one (mode : Mode) (h : Bool) :
+    Pr[exp (soundRp mode true) soundConn
+      (fun ok st => ok && decide (st.rp.log.length = 1)) (honestUnauthAdv h)] = 1 :=
+  honest_unauth_succeeds (soundRp mode true) soundConn rfl Deploy.lookup_complete h
+
 /-- `binding_keep` instantiated on `soundRp .keep`: violation probability `0` for all `A`. -/
 theorem binding_keep_eq_zero {β : Type} (A : Adversary soundTypes (Fin 2) (Fin 2) Unit ℕ β) :
     Pr[bindingExp (soundRp .keep) soundConn A] = 0 :=
@@ -424,13 +441,15 @@ theorem bound_and_vouched_connection_eq_zero {β : Type}
 
 /-! #### Signature-vouching witness -/
 
-/-- Default `Body` value for `soundTypes` (needed only for `Inhabited` in `signatureForger`). -/
-instance instInhabitedSoundBody : Inhabited (Body (Fin 4 × Fin 2) ℕ) :=
+/-- Default `Body` value for `soundTypes` (scoped to `Witness`, needed only for `Inhabited` in
+`signatureForger`). -/
+scoped instance instInhabitedSoundBody : Inhabited (Body (Fin 4 × Fin 2) ℕ) :=
   ⟨⟨0, none, 0, 0⟩⟩
 
 /-- Message-echoing signature scheme (`sign _ m = pure (some m)`, `verify _ m σ = (σ == some m)`).
 Correct and rejects `default = none`; **not** EUF-CMA-secure (hypothesis-inhabitation witness
-only, as in `MoleSpec.Composed.Witness`). -/
+only, mirroring `MoleSpec.Credential.Witness.echoSig` in `MoleSpec.Credential.Attacks`, reused in
+`MoleSpec.Composed.Witness`). -/
 def echoSig (M : Type) [DecidableEq M] : Signature.Scheme Unit Unit M (Option M) where
   keyGen := pure ((), ())
   sign _ m := pure (some m)
@@ -502,7 +521,8 @@ theorem honest_spend_signature_eq_one (j : Fin 2) (h : Bool) :
     (signatureAuth_complete (echoSig_correct _) 2 ident4 id) (SaltSource.consistent_fresh _) j h
 
 /-- Stateless binding holds with violation probability `0` for `signatureAuth echoSig` (confirming
-Property 1 does not depend on EUF-CMA security of the signature scheme). -/
+Property 1 does not depend on EUF-CMA security of the signature scheme; note `echoSig` has
+`VK = Unit`, reflecting that `ident4` is static and key-independent). -/
 theorem binding_signature_eq_zero {β : Type}
     (A : Adversary soundTypes (Fin 2) (Fin 2) (Fin 2 → Unit) (Option echoSigMsg) β) :
     Pr[bindingExp (soundRp .commit) (signatureAuth (echoSig echoSigMsg) 2 ident4 id) A] = 0 := by
@@ -577,7 +597,9 @@ theorem tablePrf_advantage_eq_zero {D R : Type} [Fintype D] [DecidableEq D]
   Game.advantage_self _
 
 /-- A simple deterministic MAC authenticator keyed by a function table `D → Fin 2` (so `k` and
-`k_rp` share the same key type, enabling direct comparison with `sharedKeyHidingGame`). -/
+`k_rp` share the same key type, enabling direct comparison with `sharedKeyHidingGame`). Its 1-bit
+tag is **not** unforgeable; it is used solely in hiding witnesses, where the Moderator already
+holds `k`. -/
 noncomputable def tableMac (D : Type) [Fintype D] [DecidableEq D] :
     AuthScheme Unit (D → Fin 2) Unit (D × Fin 2) (Fin 2) :=
   (Deploy.Mac.ofDet fun (k : D → Fin 2) (m : D × Fin 2) => k m.1 + m.2).auth
@@ -686,21 +708,72 @@ theorem xor_binding_std_sameSalt_eq_zero {β : Type}
     simpa only [rp, xorCommit_sameSaltBindAdv_eq_zero, add_zero] using h
   exact h'.trans heuf
 
-/-! #### Concrete instantiations of all necessity counterexamples -/
+/-! #### Concrete instantiations of the ten primary necessity counterexamples -/
 
 /-- Concrete `unbound_resign` witness on `soundRp .unbound` and `soundConn`. -/
 theorem unbound_resign_eq_one :
     Pr[bindingExp (soundRp .unbound) soundConn (resignAttacker 0 0 false)] = 1 :=
   unbound_resign (soundRp .unbound) soundConn rfl Deploy.lookup_complete 0 0 false
 
-/-- Concrete `same_ident_resign` witness in `Mode.commit` (and `Mode.keep`) when `ident` is
-constant. -/
+/-- Concrete `const_commit_resign` witness in `Mode.commit` with a constant commitment returning
+`(0, 0)`. -/
+theorem const_commit_resign_eq_one :
+    let rp : RpConfig soundTypes :=
+      { soundRp .commit with commit := ⟨pure (), fun _ _ _ => (0, 0), ProbComp.unifFin 1⟩ }
+    Pr[bindingExp rp soundConn (resignAttacker 0 0 false)] = 1 :=
+  const_commit_resign _ soundConn rfl (0, 0) (fun _ _ _ => rfl) Deploy.lookup_complete 0 0 false
+
+/-- Concrete `unbound_strip_unauth` witness on `soundRp .unbound true` and `soundConn`. -/
+theorem unbound_strip_unauth_eq_one :
+    Pr[unauthExp (soundRp .unbound true) soundConn (stripAttacker 0 false)] = 1 :=
+  unbound_strip_unauth (soundRp .unbound true) soundConn rfl rfl Deploy.lookup_complete 0 false
+
+/-- Concrete `same_ident_resign` witness in every mode (`Mode.keep`, `Mode.commit`, and
+`Mode.unbound`) when `ident` is constant. -/
 theorem same_ident_resign_eq_one (mode : Mode) :
     Pr[bindingExp (soundRp mode)
       (connectionAuth (Deploy.lookup (Fin 2) (Request Bool (Fin 4 × Fin 2) ℕ)) (fun _ => 0))
       (resignAttacker 0 0 false)] = 1 :=
   same_ident_resign (soundRp mode) _ Deploy.lookup_complete (SaltSource.consistent_fresh _)
     0 0 rfl false
+
+/-- Authentication-method assignment for `cross_method_resign_eq_one`: honest senders use
+`AuthMethod.httpMsgSig`, corrupt senders use `AuthMethod.dpop`. -/
+def crossMethodOf : Principal (Fin 2) (Fin 2) → AuthMethod
+  | .honest _ => .httpMsgSig
+  | .corrupt _ => .dpop
+
+/-- Raw (unlabeled) identifier assignment for `cross_method_resign_eq_one`: injective within each
+method, but overlapping between `.honest j` and `.corrupt j`. -/
+def crossRawOf : Principal (Fin 2) (Fin 2) → Fin 4
+  | .honest j => ⟨j.val, by omega⟩
+  | .corrupt e => ⟨e.val, by omega⟩
+
+/-- `crossMethodOf` and `crossRawOf` are genuinely `MethodSeparated`. -/
+theorem crossMethod_separated : MethodSeparated crossMethodOf crossRawOf := by
+  refine ⟨fun p₁ p₂ hm hr => ?_⟩
+  cases p₁ with
+  | honest j₁ =>
+    cases p₂ with
+    | honest j₂ =>
+      simp only [crossRawOf, Fin.mk.injEq] at hr
+      exact congrArg Principal.honest (Fin.ext hr)
+    | corrupt _ => cases hm
+  | corrupt e₁ =>
+    cases p₂ with
+    | honest _ => cases hm
+    | corrupt e₂ =>
+      simp only [crossRawOf, Fin.mk.injEq] at hr
+      exact congrArg Principal.corrupt (Fin.ext hr)
+
+/-- Concrete `cross_method_resign` witness in every mode on the `MethodSeparated` pair
+`(crossMethodOf, crossRawOf)` (see `crossMethod_separated`) when the method label is omitted. -/
+theorem cross_method_resign_eq_one (mode : Mode) :
+    Pr[bindingExp (soundRp mode)
+      ⟨Deploy.lookup (Fin 2) (Request Bool (Fin 4 × Fin 2) ℕ), crossRawOf, connectionCover⟩
+      (resignAttacker 0 0 false)] = 1 :=
+  cross_method_resign (soundRp mode) _ connectionCover crossMethodOf crossRawOf 0 0
+    (by decide) rfl Deploy.lookup_complete (SaltSource.consistent_fresh _) false
 
 /-- Concrete `headers_only_swap` witness with an unforgeable `Deploy.lookup` header authenticator
 (so `Vouched` fails purely because the body is uncovered, not because the signature is weak). -/

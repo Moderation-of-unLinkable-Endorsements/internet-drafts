@@ -40,8 +40,11 @@ mechanism from which it was derived.
     `([], [0, 0])` and `([0, 2], [])` still collide (`senderCommitInput_collision_varSalt`),
     because `salt` itself carries no length prefix. Fixing the salt length (such as the 32-octet
     output of HMAC-SHA-256) is therefore essential.
-  * Allowing `sender_id.length = 2 ^ 16` wraps `I2OSP(len(sender_id), 2)` to `00 00` and breaks
-    prefix-freeness (`senderCommitInput_not_prefixFree_overflow`).
+  * Allowing `sender_id.length = 2 ^ 16` causes the total Lean model `Deploy.i2osp 2` to wrap
+    modulo `256 ^ 2` to `00 00` and breaks prefix-freeness
+    (`senderCommitInput_not_prefixFree_overflow`). RFC 8017 §4.1 `I2OSP` (and the Moderator
+    Protocol) instead rejects lengths `≥ 2 ^ 16`; this theorem models a truncating/wrapping
+    implementation and motivates bounding `sender_id` by `Deploy.Field`.
 * **Domain separation.** `senderSaltInput` and `senderCommitInput` are disjoint from each other
   (`senderSaltInput_ne_senderCommitInput`), from every `Deploy.taggedEnc` role
   (`senderSaltInput_ne_taggedEnc`, `senderCommitInput_ne_taggedEnc`), from
@@ -164,7 +167,9 @@ theorem senderCommitInput_inj_of_salt_length_eq {salt₁ salt₂ id₁ id₂ : O
   exact ⟨hs, hid⟩
 
 /-- `senderCommitInput` is injective on fixed-length salts and sender identifiers shorter than
-`2 ^ 16` octets. -/
+`2 ^ 16` octets. The length premises `_h₁` and `_h₂` record the RFC 8017 two-octet `I2OSP` domain;
+standalone injectivity holds without them (`senderCommitInput_inj_of_salt_length_eq`), whereas
+prefix-freeness (`senderCommitInput_append_inj`) requires them. -/
 theorem senderCommitInput_inj {salt₁ salt₂ id₁ id₂ : OctetString}
     (hsalt : salt₁.length = salt₂.length) (_h₁ : id₁.length < 2 ^ 16)
     (_h₂ : id₂.length < 2 ^ 16)
@@ -208,10 +213,12 @@ theorem senderCommitInput_collision_varSalt :
       senderCommitInput s₁ id₁ = senderCommitInput s₂ id₂ :=
   ⟨by decide, by decide, by decide, by decide⟩
 
-/-- **Length overflow breaks prefix-freeness of `senderCommitInput`.** Even with a fixed-length
-salt, if `sender_id` reaches `2 ^ 16 = 65536` octets, `I2OSP(len(sender_id), 2)` wraps modulo
-`256 ^ 2` to `00 00`, colliding as a prefix with the empty `sender_id` followed by the same
-`65536` octets. -/
+/-- **Length overflow breaks prefix-freeness of `senderCommitInput` under wrapping `Deploy.i2osp`.**
+Even with a fixed-length salt, if `sender_id` reaches `2 ^ 16 = 65536` octets, the total Lean
+model `Deploy.i2osp 2` wraps modulo `256 ^ 2` to `00 00`, colliding as a prefix with the empty
+`sender_id` followed by the same `65536` octets. (RFC 8017 §4.1 `I2OSP` and the Moderator Protocol
+reject lengths `≥ 2 ^ 16`; this theorem models a truncating/wrapping implementation and motivates
+`Deploy.Field`.) -/
 theorem senderCommitInput_not_prefixFree_overflow (salt : OctetString) :
     let big : OctetString := List.replicate 65536 0
     big ≠ [] ∧
@@ -302,6 +309,18 @@ theorem boundSpendContext_inj {n₁ n₂ c₁ c₂ t₁ t₂ : OctetString}
   obtain ⟨h₂, h₃⟩ := List.append_inj hrest hc
   exact ⟨h₁, h₂, h₃⟩
 
+/-- A bound wire spend context `nonce || commitment || tag` with a non-empty commitment is disjoint
+from every unbound wire spend context `nonce' || tag'` when nonces and tags have fixed lengths.
+(With variable-length tags, such as DER-encoded signatures, `boundSpendContext n c t` equals the
+unbound `n ++ (c ++ t)`.) -/
+theorem boundSpendContext_ne_unbound {n₁ c t₁ n₂ t₂ : OctetString}
+    (hn : n₁.length = n₂.length) (ht : t₁.length = t₂.length) (hc : c ≠ []) :
+    boundSpendContext n₁ c t₁ ≠ n₂ ++ t₂ := by
+  intro h
+  have hlen := congrArg List.length h
+  simp only [boundSpendContext, List.length_append, hn, ht] at hlen
+  exact hc (List.eq_nil_of_length_eq_zero (by omega))
+
 /-- `Deploy.taggedEnc` is prefix-free: appending an arbitrary trailing octet string determines both
 the `WireMsg` and the suffix. -/
 theorem taggedEnc_append_inj {x y : WireMsg} {s₁ s₂ : OctetString}
@@ -389,9 +408,9 @@ theorem boundSpendContextInput_draftEnc_collision_varNonce (s t : U32) (url o n 
   simp [boundSpendContextInput, draftEnc, List.append_assoc]
 
 /-- **Bound spend contexts under `Deploy.draftEnc` inherit the `U32` spend-versus-refund
-collision.** For any non-empty commitment `c` (such as 32 octets) whose combined suffix with the
-spend parameters fits in two octets, choosing `maxTopUp = L * 65536` collides with a crafted
-`WireMsg.refund`. -/
+collision.** For any commitment `c` (including `[]`, or a 32-octet digest) whose combined suffix
+with the spend parameters fits in two octets, choosing `maxTopUp = L * 65536` collides with a
+crafted `WireMsg.refund`. -/
 theorem boundSpendContextInput_draftEnc_refund_collision (a : U32) (url o n : Field)
     (c : OctetString) (hL : 6 + url.val.length + o.val.length + n.val.length + c.length < 65536) :
     let L := 6 + url.val.length + o.val.length + n.val.length + c.length

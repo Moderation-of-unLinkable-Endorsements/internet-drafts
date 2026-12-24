@@ -71,6 +71,36 @@ The adversary receives `(ck, authPub, senderPub)` and drives four oracles:
 * **Static sender partition.** Corrupt or stolen-credential senders live in `E`; there is no
   adaptive sender-corruption query. (For bearer credentials, `bearer_swap` shows a single observed
   `authn` already breaks vouching without corrupting `j`.)
+* **Static, key-independent `SenderAuth.ident`:** `ident : Principal J E → SenderId` does not depend
+  on the keys or tokens sampled by `sa.scheme.keyGen`, and `Query.post` supplies `who` explicitly
+  rather than resolving `who` from `ev`. Consequently, the binding theorems carry no `keyGen`,
+  key-thumbprint, certificate-hash, or cookie-hash collision term; deployments deriving `sender_id`
+  from a credential must justify `SenderAuth.DistinctIds` (or add the corresponding collision
+  probability) separately.
+* **Honest Moderator / uncorrupted `rp.msch`:** `game` exposes no corruption oracle for `rp.msch`
+  and uses a single `Unit`-indexed key for both `Msg.spend` and `Msg.receipt`. In a shared-key HMAC
+  deployment where the Moderator holds `k`, `Mode.commit` binding and
+  `unauth_rejected_commit{,_euf}` assume an honest Moderator: when `allowUnauth = true`, a
+  malicious Moderator holding `k` can forge `Msg.spend n none` and `Msg.receipt n none sc'` to strip
+  an authenticated challenge's commitment without knowing `k_rp`. By contrast, `Mode.keep` preserves
+  `Bound` and `RejectsUnauth` even against a malicious Moderator (zero assumptions on `rp.msch`).
+* **Single RP and abstract `Msg` (no `comap` bridge):** `game` models a single RP (cross-RP and
+  origin binding live in `MoleSpec.Moderation`). `Msg` omits `SpendParams` (`spend`, `max_top_up`,
+  `moderator_url`, `origin`) and the presentation `nullifier`, and no `AuthScheme.comap` bridge
+  connecting `Msg` to `Encoding.lean` is proved here; `Msg.spend n (some c) ≠ Msg.spend n none` and
+  `Msg.spend ≠ Msg.receipt` rely on the typed sum. Bridging via `comap` to `Deploy.taggedEnc` and
+  `boundSpendContextInput` additionally requires `c ≠ []`, `Deploy.Field`-bounded nonces and tags
+  (`< 2 ^ 16`), and fixed-length `nonce` and `tag` to separate `nonce || c || tag` from
+  `nonce || tag` (`boundSpendContext_ne_unbound`).
+* **Observed sender evidence (`authn`):** `Query.authn` returns `Ev` directly to the adversary,
+  modeling an attacker that can observe or intercept sender proofs (such as a proxy or a leaked
+  token), rather than an off-path attacker outside TLS.
+* **Whole-POST forwarding and final-state `Vouched`:** `Vouched` and `VouchedBody` check only that
+  the honest sender authenticated the request (or body); they do not forbid an on-path attacker
+  from forwarding an honest sender's *entire* already-authenticated POST before `j` delivers it.
+  Both predicates are evaluated on the final `s.sent`, so an adversary that forges and later queries
+  `authn j req` masks its own win (dropping the trailing query preserves the supremum over
+  adversaries).
 * **Counter nonces.** Challenges use unbounded counter nonces `0, 1, 2, ... : ℕ` to isolate sender
   binding from 32-octet nonce wrap-around or birthday collisions; see `Hiding.lean` for arbitrary
   nonce types including `OctetString` and `FixedBytes 32`.
@@ -142,7 +172,9 @@ inductive Mode where
 
 /-! ### Messages and requests -/
 
-/-- Values authenticated between the Relying Party and the Moderator in the sender-binding game. -/
+/-- Values authenticated between the Relying Party and the Moderator in the sender-binding game.
+This typed sum omits `SpendParams` and the presentation `nullifier` and is not bridged to
+`Encoding.lean` via `AuthScheme.comap`; see the module's scope boundaries. -/
 inductive Msg (C T : Type) where
   /-- A spend context covering the challenge nonce and optional sender commitment. -/
   | spend (nonce : ℕ) (com : Option C)
@@ -359,7 +391,10 @@ structure SenderAuth (J E SK PS SenderId Hdr C T Covered Ev : Type) where
   /-- The underlying authenticator for honest senders, indexed by `J`, producing and verifying
   evidence `Ev` over the covered projection `Covered`. -/
   scheme : AuthScheme J SK PS Covered Ev
-  /-- The sender identifier the Relying Party derives from verified authentication of a sender. -/
+  /-- The sender identifier the Relying Party derives from verified authentication of a sender.
+  Modeled as static and independent of the keys/tokens sampled by `scheme.keyGen` (so no key,
+  thumbprint-hash, certificate-hash, or cookie-hash collision term is charged), while `Query.post`
+  passes `who` explicitly. -/
   ident : Principal J E → SenderId
   /-- The portion of a receipt-delivery request covered by the sender's proof. -/
   covers : Request Hdr C T → Covered
@@ -401,7 +436,7 @@ structure RpState (R : RpTypes) (J E : Type) where
   sent : List (J × Request R.Hdr R.Com R.Tag) := []
   /-- Spend contexts `(nonce, com, sc)` for which the Moderator issued a receipt, newest first. -/
   moderated : List (ℕ × Option R.Com × R.Tag) := []
-  /-- Ghost log of commitment collisions encountered on accepted POSTs. -/
+  /-- Ghost log of commitment collisions encountered on accepted POSTs, newest first. -/
   coll : List (Commitment.BindingCollision R.SenderId R.Com R.Salt) := []
 
 /-- The initial `RpState`. -/
@@ -463,6 +498,14 @@ def computeCom (rp : RpConfig R) (ident : Principal J E → R.SenderId) (ck : R.
     let (r, saltSt') ← rp.salts.get n saltSt
     pure (some (rp.commit.com ck (ident p) r), some r, saltSt')
   | _, _ => pure (none, none, saltSt)
+
+/-- In `Mode.keep`, `computeCom` always returns `(none, none, saltSt)` regardless of `who`
+(including `some _` versus `none`), leaving the salt source untouched. -/
+theorem computeCom_keep (rp : RpConfig R) (ident : Principal J E → R.SenderId)
+    (hmode : rp.mode = .keep) (ck : R.CK) (n : ℕ) (who : Option (Principal J E))
+    (saltSt : R.SaltSt) :
+    computeCom rp ident ck n who saltSt = pure (none, none, saltSt) := by
+  simp [computeCom, hmode]
 
 /-- The stateful `Mode.keep` guard: the nonce must have been issued and the delivering request's
 optional derived sender identifier must equal the stored one. In `Mode.commit` and `Mode.unbound`,
@@ -556,7 +599,9 @@ def moderateOracle (rp : RpConfig R) (nonce : ℕ) (com : Option R.Com) (sc : R.
   else
     pure (none, { st with auth := auth₁ })
 
-/-- Handle `Query.authn`: honest sender `j` authenticates `sa.covers req` and logs `(j, req)`. -/
+/-- Handle `Query.authn`: honest sender `j` authenticates `sa.covers req`, logs `(j, req)`, and
+returns the resulting evidence `Ev` directly to the adversary (modeling an attacker that can
+observe or intercept proofs). -/
 def authnOracle (sa : R.SenderAuth J E SK PS Covered Ev) (j : J)
     (req : Request R.Hdr R.Com R.Tag) :
     StateT (GameState R J E SK Covered Ev) ProbComp Ev := fun st => do
@@ -564,7 +609,11 @@ def authnOracle (sa : R.SenderAuth J E SK PS Covered Ev) (j : J)
   pure (σ, { st with rp := { st.rp with sent := (j, req) :: st.rp.sent }, senderAuth := sAuth' })
 
 /-- Handle `Query.post`: enforce single-use nonce, unauthenticated-request policy, `keepGuard`,
-recomputed commitment equality, spend-context and receipt verification, and sender evidence. -/
+recomputed commitment equality, spend-context and receipt verification, and sender evidence.
+Note that `Mode.commit` still updates `used` (on accept), `saltSt` (e.g. for `SaltSource.fresh`),
+and `auth` (for stateful `AuthScheme`s such as `Deploy.lookup`). Once the commitment matches, this
+procedure verifies *both* `Msg.spend` and `Msg.receipt` and invokes `verifySender` even if `ok1` or
+`ok2` is `false` (sound; at most enlarges `sa.scheme.eufAdv` on rejected POSTs). -/
 def postOracle (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag) (ev : Option Ev) :
     StateT (GameState R J E SK Covered Ev) ProbComp Bool := fun st =>
@@ -686,8 +735,37 @@ theorem pr_exp_eq_one {β : Type} {rp : RpConfig R} {sa : R.SenderAuth J E SK PS
   rw [pr_exp, (PMF.toOuterMeasure_apply_eq_one_iff _ _).mpr fun z hz => h z hz,
     ENNReal.toReal_one]
 
+/-- In `Mode.commit`, both the RP's acceptance verdict and every non-ghost field of the output
+`GameState` (`ck`, `saltSt`, `rp.next`, `rp.used`, `rp.log`, `rp.sent`, `rp.moderated`, `auth`,
+and `senderAuth`) in `postOracle` are independent of the ghost fields `chal`, `chalSalt`, and
+`coll`, so independence composes across multiple steps. -/
+theorem postOracle_commit_indep_ghost (rp : RpConfig R)
+    (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .commit)
+    (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag) (ev : Option Ev)
+    (st : GameState R J E SK Covered Ev) (chal' : ℕ → Option (Option (Principal J E)))
+    (chalSalt' : ℕ → Option R.Salt)
+    (coll' : List (Commitment.BindingCollision R.SenderId R.Com R.Salt)) :
+    (fun z => (z.1, z.2.ck, z.2.saltSt, z.2.rp.next, z.2.rp.used, z.2.rp.log, z.2.rp.sent,
+        z.2.rp.moderated, z.2.auth, z.2.senderAuth)) <$> postOracle rp sa who req ev
+        { st with rp := { st.rp with chal := chal', chalSalt := chalSalt', coll := coll' } } =
+      (fun z => (z.1, z.2.ck, z.2.saltSt, z.2.rp.next, z.2.rp.used, z.2.rp.log, z.2.rp.sent,
+        z.2.rp.moderated, z.2.auth, z.2.senderAuth)) <$> postOracle rp sa who req ev st := by
+  simp only [postOracle, hmode, keepGuard_commit, Bool.not_true, Bool.or_false]
+  split_ifs
+  · rfl
+  · simp only [map_bind]
+    refine bind_congr fun ⟨ec, r?, ss'⟩ => ?_
+    dsimp only
+    split_ifs
+    · simp only [map_bind]
+      refine bind_congr fun ⟨ok1, a₁⟩ => bind_congr fun ⟨ok2, a₂⟩ =>
+        bind_congr fun ⟨ok3, sa'⟩ => ?_
+      dsimp only; split_ifs <;> rfl
+    · rfl
+
 /-- In `Mode.commit`, the RP's acceptance verdict in `postOracle` does not depend on the ghost
-fields `chal`, `chalSalt`, or `coll`. -/
+fields `chal`, `chalSalt`, or `coll` (see `postOracle_commit_indep_ghost` for the full non-ghost
+output state). -/
 theorem postOracle_commit_verdict_indep_ghost (rp : RpConfig R)
     (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .commit)
     (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag) (ev : Option Ev)
@@ -709,6 +787,21 @@ theorem postOracle_commit_verdict_indep_ghost (rp : RpConfig R)
         bind_congr fun ⟨ok3, sa'⟩ => ?_
       dsimp only; split_ifs <;> rfl
     · rfl
+
+omit [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
+  [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev] in
+/-- In `Mode.keep`, the spend context emitted by `challengeOracle` (and all state outside the RP's
+private `chal` table) is identical for any two senders `who₁` and `who₂`, including `some _`
+versus `none`. -/
+theorem challengeOracle_keep_indep_sender (rp : RpConfig R)
+    (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .keep)
+    (who₁ who₂ : Option (Principal J E)) (st : GameState R J E SK Covered Ev) :
+    (fun z => (z.1, z.2.saltSt, z.2.rp.next, z.2.rp.used, z.2.auth, z.2.senderAuth)) <$>
+        challengeOracle rp sa who₁ st =
+      (fun z => (z.1, z.2.saltSt, z.2.rp.next, z.2.rp.used, z.2.auth, z.2.senderAuth)) <$>
+        challengeOracle rp sa who₂ st := by
+  simp only [challengeOracle, computeCom_keep rp sa.ident hmode, pure_bind, map_bind, map_pure,
+    RpState.afterChallenge]
 
 end Oracle
 
@@ -748,12 +841,14 @@ def ReceiptBacked (s : RpState R J E) : Prop :=
   ∀ e ∈ s.log, (e.req.body.nonce, e.req.body.com, e.req.body.sc) ∈ s.moderated
 
 /-- **Property 2 (full-request vouching).** Every receipt POST accepted for an honest sender `j`
-is a request (headers and body) that `j` actually authenticated. -/
+is a request (headers and body) that `j` authenticated (recorded in the final `s.sent`; this does
+not forbid forwarding `j`'s entire already-authenticated POST). -/
 def Vouched (s : RpState R J E) : Prop :=
   ∀ e ∈ s.log, ∀ j, e.sender = some (.honest j) → (j, e.req) ∈ s.sent
 
 /-- **Property 2 (body/receipt vouching).** Every receipt POST accepted for an honest sender `j`
-carries a receipt body that `j` actually authenticated (possibly with different headers). -/
+carries a receipt body that `j` authenticated (possibly with different headers, recorded in the
+final `s.sent`; this does not forbid forwarding `j`'s entire already-authenticated POST). -/
 def VouchedBody (s : RpState R J E) : Prop :=
   ∀ e ∈ s.log, ∀ j, e.sender = some (.honest j) →
     ∃ req, (j, req) ∈ s.sent ∧ req.body = e.req.body
@@ -952,5 +1047,43 @@ def boundAndVouchedExp [DecidableEq E] [DecidableEq R.Hdr] (rp : RpConfig R)
   exp rp sa (fun _ st => decide (¬ (Bound st.rp ∧ Vouched st.rp))) A
 
 end Experiments
+
+/-! ### Shared `runState` and `Credential.Reduction` rewrite helpers -/
+
+/-- Running `ProbOracleComp.sample p >>= f` in `StateT σ ProbComp` binds `p` directly without
+modifying the state `s`. -/
+theorem runState_sample_bind_eq {Q σ α γ : Type} {spec : Q → Type}
+    (O : (q : Q) → StateT σ ProbComp (spec q)) (p : ProbComp α)
+    (f : α → ProbOracleComp spec γ) (s : σ) :
+    ((ProbOracleComp.sample p >>= f).runState O).run s =
+      p >>= fun a => ((f a).runState O).run s := by
+  simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, StateT.run_bind,
+    StateT.run_lift, bind_assoc, pure_bind]
+
+/-- Running `ProbOracleComp.query q >>= f` in `StateT σ ProbComp` invokes `O q s` and continues
+with the returned answer and updated state. -/
+theorem runState_query_bind_eq {Q σ γ : Type} {spec : Q → Type}
+    (O : (q : Q) → StateT σ ProbComp (spec q)) (q : Q)
+    (f : spec q → ProbOracleComp spec γ) (s : σ) :
+    ((ProbOracleComp.query q >>= f).runState O).run s =
+      O q s >>= fun z => ((f z.1).runState O).run z.2 := by
+  simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_query, StateT.run_bind]
+  rfl
+
+/-- Running `pure a` in `StateT σ ProbComp` returns `(a, s)`. -/
+theorem runState_pure_eq {Q σ α : Type} {spec : Q → Type}
+    (O : (q : Q) → StateT σ ProbComp (spec q)) (a : α) (s : σ) :
+    ((pure a : ProbOracleComp spec α).runState O).run s = pure (a, s) := by
+  simp only [ProbOracleComp.runState_pure, StateT.run_pure]
+
+/-- Unfold `(red.game P).oracleLaw` as a `ProbComp.eval` of `red.handler` executed with
+`P.oracle`. -/
+theorem red_oracleLaw_eq {Q Q' ρ σ Pub' Pub'' Out Out' : Type}
+    {spec : Q → Type} {spec' : Q' → Type}
+    (red : Credential.Reduction spec spec' ρ Pub' Pub'' Out Out')
+    (P : OracleGame spec' σ Pub'' Out') (q : Q) (rs : ρ × σ) :
+    (red.game P).oracleLaw q rs =
+      ProbComp.eval ((fun x : (spec q × ρ) × σ => (x.1.1, x.1.2, x.2)) <$>
+        ((red.handler q rs.1).runState P.oracle).run rs.2) := rfl
 
 end MoleSpec.RequestBinding.Sender

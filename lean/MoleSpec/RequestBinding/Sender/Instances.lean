@@ -67,7 +67,8 @@ inductive AuthMethod where
   | bearer
   deriving DecidableEq, Repr
 
-/-- Distinct, NUL-free ASCII label for each `AuthMethod`. -/
+/-- Distinct, NUL-free ASCII label for each `AuthMethod`. These six strings are illustrative
+examples rather than labels standardized by the proposed sender-binding section. -/
 def AuthMethod.label : AuthMethod → OctetString
   | .httpMsgSig => asciiOctets "http-msg-sig"
   | .dpop => asciiOctets "dpop"
@@ -88,6 +89,18 @@ theorem AuthMethod.label_injective : Function.Injective AuthMethod.label := by
 /-- Encode a `TaggedId AuthMethod OctetString` as `label || 0x00 || raw`. -/
 def encodeMethodId (t : TaggedId AuthMethod OctetString) : OctetString :=
   labeledSenderId t.method.label t.raw
+
+/-- The octet length of `encodeMethodId t` is `t.method.label.length + 1 + t.raw.length`. -/
+@[simp] theorem length_encodeMethodId (t : TaggedId AuthMethod OctetString) :
+    (encodeMethodId t).length = t.method.label.length + 1 + t.raw.length := by
+  simp only [encodeMethodId, labeledSenderId, List.length_append, List.length_cons]
+  omega
+
+/-- Package `encodeMethodId t` as a `Deploy.Field` (for use with `draftHashCommitment`) whenever
+the encoded length fits in two octets (`< 65536`). -/
+def encodeMethodIdField (t : TaggedId AuthMethod OctetString)
+    (h : t.method.label.length + 1 + t.raw.length < 65536) : Field :=
+  ⟨encodeMethodId t, by simpa only [length_encodeMethodId] using h⟩
 
 /-- `encodeMethodId` is injective across all six methods and arbitrary raw octet strings. -/
 theorem encodeMethodId_injective : Function.Injective encodeMethodId := by
@@ -112,7 +125,11 @@ theorem field_nontrivial : ∃ x₀ x₁ : Field, x₀ ≠ x₁ :=
 /-- The `HashCommitment` induced by a (possibly keyed) hash function `hash` applied to
 `senderCommitInput salt sender_id` with fixed-length `saltLen`-octet salts and `Deploy.Field`
 sender identifiers (`length < 2 ^ 16`). For SHA-256, take `CK = Unit`, `saltLen = 32`,
-`C = FixedBytes 32`. -/
+`C = FixedBytes 32` (and `openGen = ProbComp.uniform (FixedBytes 32)` to apply `hiding_prf_draft`
+or `hiding_prf_draft_fixed`). As with any unkeyed compressing hash (`CK = Unit`), concrete binding
+is meaningful only against the explicit reduction (an unbounded adversary can hardcode a
+collision). Only *binding* is reduced here (`draftHashCommitment_binding_le_hashColl`); hiding in
+the random-oracle model is not mechanized. -/
 def draftHashCommitment {CK C : Type} (saltLen : ℕ) (keyGen : ProbComp CK)
     (hash : CK → OctetString → C) (openGen : ProbComp (FixedBytes saltLen)) :
     Credential.HashCommitment CK Field C (FixedBytes saltLen) where
@@ -700,10 +717,10 @@ private theorem eval_eufSlot_le [Inhabited W] [Inhabited T] [DecidableEq W] [Dec
   simp [hwt, hv, freshMessage, hfresh]
 
 /-- **Multi-key signature `eufAdv` to single-key `Signature.Scheme.eufCmaExperiment` (loss `N`).**
-When `N` key pairs are sampled independently from `keyGen`, the existential unforgeability
-advantage of any `N`-key signature adversary `A` (with verification queries and adaptive
-corruption) is at most `N` times the single-key `eufCmaExperiment` success probability of
-`toEufForger`, with no verification-query loss. -/
+When `N` key pairs are sampled independently and identically (i.i.d.) from `keyGen`, the
+existential unforgeability advantage of any `N`-key signature adversary `A` (with verification
+queries and adaptive corruption) is at most `N` times the single-key `eufCmaExperiment` success
+probability of `toEufForger`, with no verification-query loss. -/
 theorem sig_eufAdv_le_eufCma [Inhabited W] [Inhabited T] [DecidableEq W] [DecidableEq T]
     (sig : Deploy.Sig SK VK W T) (keyGen : ProbComp (SK × VK)) (N : ℕ)
     (A : Auth.Adversary (Fin N) (SK × VK) (Fin N → VK) W T β) :
@@ -796,7 +813,11 @@ end MultiKeyEuf
 /-! ### 1. HTTP Message Signatures covering `Content-Digest` (RFC 9421 + RFC 9530) -/
 
 /-- Coverage projection of an HTTP Message Signature that covers the selected header components
-and a digest `dg` of the request body (`Content-Digest`, RFC 9530). -/
+and a digest `dg` of the request body (`Content-Digest`, RFC 9530). This abstraction assumes that
+(i) the RP verifies the signed `Content-Digest` header equals `dg req.body`, (ii) RFC 9421
+signature-base serialization of `(hdr, dg body)` is injective (no component-canonicalization
+ambiguity), and (iii) `Hdr` holds only the *covered* header components (when uncovered headers are
+also present, use `vouchedBody_of_coversBodyDigest`). -/
 def signatureCover {Hdr C T D : Type} (dg : Body C T → D) (req : Request Hdr C T) : Hdr × D :=
   (req.hdr, dg req.body)
 
@@ -806,8 +827,10 @@ theorem signatureCover_coversRequestDigest {Hdr C T D : Type} (dg : Body C T →
   intro r₁ r₂ h
   exact Prod.mk.inj h
 
-/-- `SenderAuth` for `N` honest signers with independent key pairs drawn from a `cslib-frontier`
-`Signature.Scheme`, covering `(hdr, dg body)` (RFC 9421 + RFC 9530, e.g. Web Bot Auth). -/
+/-- `SenderAuth` for `N` honest signers with i.i.d. key pairs drawn from a `cslib-frontier`
+`Signature.Scheme`, covering `(hdr, dg body)` (RFC 9421 + RFC 9530, e.g. Web Bot Auth). Here
+`ident` is static and independent of the sampled verification keys, so no `S.keyGen` or
+key-thumbprint hash-collision term is charged. -/
 def signatureAuth {E VK SK SenderId Hdr C T D Ev : Type}
     (S : Signature.Scheme VK SK (Hdr × D) Ev) (N : ℕ)
     (ident : Principal (Fin N) E → SenderId) (dg : Body C T → D) :
@@ -874,7 +897,7 @@ theorem vouched_signature_auth {J SK' PS : Type} [DecidableEq J] (rp : RpConfig 
     (signatureCover_coversRequestDigest dg) A
 
 /-- **Vouching for HTTP Message Signatures + `Content-Digest` (discharged to
-`Signature.Scheme.eufCmaExperiment`).** With `N` honest signers holding independent key pairs of
+`Signature.Scheme.eufCmaExperiment`).** With `N` honest signers holding i.i.d. key pairs of
 `S`, a receipt POST accepted for an honest signer was signed by that signer, except with
 probability at most `N * Pr[S.eufCmaExperiment (signatureForger ...)]` plus `digestAdv dg`. -/
 theorem vouched_signature [Inhabited R.Hdr] [Inhabited D] [Inhabited Ev]
@@ -897,7 +920,8 @@ theorem vouched_signature_one [Inhabited R.Hdr] [Inhabited D] [Inhabited Ev]
         digestAdv dg (digestRed rp (signatureAuth S 1 ident dg) A) := by
   simpa only [Nat.cast_one, one_mul] using vouched_signature rp S 1 ident dg A
 
-/-- Stateful binding (`Mode.keep`) for `signatureAuth`: violation probability `0`. -/
+/-- Stateful binding (`Mode.keep`) for `signatureAuth`, assuming `Function.Injective ident`:
+violation probability `0` (no `S.keyGen` or thumbprint-hash collision term; see `signatureAuth`). -/
 theorem binding_signature_keep [DecidableEq E] (rp : RpConfig R)
     (S : Signature.Scheme VK SK (R.Hdr × D) Ev) (N : ℕ)
     (ident : Principal (Fin N) E → R.SenderId) (dg : Body R.Com R.Tag → D)
@@ -906,7 +930,8 @@ theorem binding_signature_keep [DecidableEq E] (rp : RpConfig R)
     Pr[bindingExp rp (signatureAuth S N ident dg) A] = 0 :=
   binding_keep rp (signatureAuth S N ident dg) hmode hid A
 
-/-- Stateless binding (`Mode.commit`) for `signatureAuth`. -/
+/-- Stateless binding (`Mode.commit`) for `signatureAuth`, assuming `Function.Injective ident`
+(and an uncorrupted `rp.msch`). -/
 theorem binding_signature_std [DecidableEq E] (rp : RpConfig R)
     (S : Signature.Scheme VK SK (R.Hdr × D) Ev) (N : ℕ)
     (ident : Principal (Fin N) E → R.SenderId) (dg : Body R.Com R.Tag → D)
@@ -919,9 +944,44 @@ theorem binding_signature_std [DecidableEq E] (rp : RpConfig R)
           (bindRed rp (signatureAuth S N ident dg) defaultId A)] :=
   binding_std rp (signatureAuth S N ident dg) hmode hid hId defaultId A
 
-/-- Joint binding and vouching in `Mode.commit` for `signatureAuth`, discharged to
-`Signature.Scheme.eufCmaExperiment`, `digestAdv`, `rp.msch.ufAdv`, and
-`Commitment.Scheme.bindingExperiment`. -/
+/-- Joint binding and vouching in `Mode.keep` for `signatureAuth`, assuming
+`Function.Injective ident`, discharged to `Signature.Scheme.eufCmaExperiment` and `digestAdv` with
+zero `rp.msch` or commitment-binding cost. -/
+theorem bound_and_vouched_signature_keep [DecidableEq E] [Inhabited R.Hdr] [Inhabited D]
+    [Inhabited Ev] (rp : RpConfig R) (S : Signature.Scheme VK SK (R.Hdr × D) Ev) (N : ℕ)
+    (ident : Principal (Fin N) E → R.SenderId) (dg : Body R.Com R.Tag → D)
+    (hmode : rp.mode = .keep) (hid : Function.Injective ident)
+    (A : Adversary R (Fin N) E (Fin N → VK) Ev β) :
+    Pr[boundAndVouchedExp rp (signatureAuth S N ident dg) A] ≤
+      (N : ℝ) * Pr[S.eufCmaExperiment (signatureForger rp S N ident dg A)] +
+        digestAdv dg (digestRed rp (signatureAuth S N ident dg) A) := by
+  refine (vouched_keep rp (signatureAuth S N ident dg) hmode hid A).trans (add_le_add ?_ ?_)
+  · exact ofScheme_eufAdv_le_eufCma S N _
+  · exact coverAdv_le_digestAdv (signatureCover_coversRequestDigest dg) _
+
+/-- Joint binding and vouching in `Mode.commit` for `signatureAuth` (`eufAdv` form), assuming
+`Function.Injective ident`, discharged to `Signature.Scheme.eufCmaExperiment`, `digestAdv`,
+`rp.msch.eufAdv`, and `Commitment.Scheme.bindingExperiment`. -/
+theorem bound_and_vouched_signature_euf [DecidableEq E] [Inhabited R.Hdr] [Inhabited D]
+    [Inhabited Ev] (rp : RpConfig R) (S : Signature.Scheme VK SK (R.Hdr × D) Ev) (N : ℕ)
+    (ident : Principal (Fin N) E → R.SenderId) (dg : Body R.Com R.Tag → D)
+    (hmode : rp.mode = .commit) (hid : Function.Injective ident)
+    (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁) (defaultId : R.SenderId)
+    (A : Adversary R (Fin N) E (Fin N → VK) Ev β) :
+    Pr[boundAndVouchedExp rp (signatureAuth S N ident dg) A] ≤
+      ((N : ℝ) * Pr[S.eufCmaExperiment (signatureForger rp S N ident dg A)] +
+        digestAdv dg (digestRed rp (signatureAuth S N ident dg) A)) +
+      (rp.msch.eufAdv (authAdv rp (signatureAuth S N ident dg) A) +
+        Pr[(rp.commit.toScheme hId).bindingExperiment
+          (bindRed rp (signatureAuth S N ident dg) defaultId A)]) := by
+  refine (vouched_and_bound_std_euf rp (signatureAuth S N ident dg) hmode hid hId defaultId A).trans
+    (add_le_add (add_le_add ?_ ?_) le_rfl)
+  · exact ofScheme_eufAdv_le_eufCma S N _
+  · exact coverAdv_le_digestAdv (signatureCover_coversRequestDigest dg) _
+
+/-- Joint binding and vouching in `Mode.commit` for `signatureAuth`, assuming
+`Function.Injective ident`, discharged to `Signature.Scheme.eufCmaExperiment`, `digestAdv`,
+`rp.msch.ufAdv`, and `Commitment.Scheme.bindingExperiment`. -/
 theorem bound_and_vouched_signature [DecidableEq E] [Inhabited R.Hdr] [Inhabited D] [Inhabited Ev]
     (rp : RpConfig R) (S : Signature.Scheme VK SK (R.Hdr × D) Ev) (N : ℕ)
     (ident : Principal (Fin N) E → R.SenderId) (dg : Body R.Com R.Tag → D)
@@ -955,7 +1015,8 @@ theorem connectionCover_coversRequest {Hdr C T : Type} :
 /-- `SenderAuth` for an authenticated TLS connection (mutual TLS with a client certificate, or a
 TLS exporter value). For a TLS exporter value, each connection is its own `Principal`, so the
 receipt must be delivered on the same connection that received the challenge. TLS itself is
-abstracted by `conn`. -/
+abstracted by `conn`, and `ident` is static and independent of `conn.keyGen` (no certificate-hash
+or exporter-collision term is charged). -/
 def connectionAuth {J E SK PS SenderId Hdr C T Ev : Type}
     (conn : AuthScheme J SK PS (Request Hdr C T) Ev)
     (ident : Principal J E → SenderId) :
@@ -988,7 +1049,8 @@ theorem vouched_connection_uf (rp : RpConfig R)
       conn.ufAdv (senderAdv rp (connectionAuth conn ident) A) :=
   (vouched_connection rp conn ident A).trans (AuthScheme.eufAdv_le_ufAdv _ _)
 
-/-- Stateful binding (`Mode.keep`) for `connectionAuth`: violation probability `0`. -/
+/-- Stateful binding (`Mode.keep`) for `connectionAuth`, assuming `Function.Injective ident`:
+violation probability `0`. -/
 theorem binding_connection_keep [DecidableEq E] (rp : RpConfig R)
     (conn : AuthScheme J SK PS (Request R.Hdr R.Com R.Tag) Ev)
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .keep)
@@ -996,7 +1058,7 @@ theorem binding_connection_keep [DecidableEq E] (rp : RpConfig R)
     Pr[bindingExp rp (connectionAuth conn ident) A] = 0 :=
   binding_keep rp (connectionAuth conn ident) hmode hid A
 
-/-- Stateless binding (`Mode.commit`) for `connectionAuth`. -/
+/-- Stateless binding (`Mode.commit`) for `connectionAuth`, assuming `Function.Injective ident`. -/
 theorem binding_connection_std [DecidableEq E] (rp : RpConfig R)
     (conn : AuthScheme J SK PS (Request R.Hdr R.Com R.Tag) Ev)
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .commit)
@@ -1008,7 +1070,8 @@ theorem binding_connection_std [DecidableEq E] (rp : RpConfig R)
           (bindRed rp (connectionAuth conn ident) defaultId A)] :=
   binding_std rp (connectionAuth conn ident) hmode hid hId defaultId A
 
-/-- Joint binding and vouching in `Mode.keep` for `connectionAuth`. -/
+/-- Joint binding and vouching in `Mode.keep` for `connectionAuth`, assuming
+`Function.Injective ident`. -/
 theorem bound_and_vouched_connection_keep [DecidableEq E] (rp : RpConfig R)
     (conn : AuthScheme J SK PS (Request R.Hdr R.Com R.Tag) Ev)
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .keep)
@@ -1019,7 +1082,8 @@ theorem bound_and_vouched_connection_keep [DecidableEq E] (rp : RpConfig R)
   simpa only [connectionAuth, coverAdv_eq_zero_of_coversRequest connectionCover_coversRequest,
     add_zero] using h
 
-/-- Joint binding and vouching in `Mode.commit` for `connectionAuth`. -/
+/-- Joint binding and vouching in `Mode.commit` for `connectionAuth`, assuming
+`Function.Injective ident`. -/
 theorem bound_and_vouched_connection_std [DecidableEq E] (rp : RpConfig R)
     (conn : AuthScheme J SK PS (Request R.Hdr R.Com R.Tag) Ev)
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .commit)
@@ -1043,8 +1107,9 @@ request body, modeling RFC 9421 without `Content-Digest` and DPoP (RFC 9449). -/
 def headerCover {Hdr C T : Type} (req : Request Hdr C T) : Hdr := req.hdr
 
 /-- `SenderAuth` for headers-only sender proofs (HTTP Message Signatures omitting `Content-Digest`,
-or DPoP). Satisfies Property 1 (`binding_headersOnly_keep`, `binding_headersOnly_std`), but fails
-Property 2 with probability `1` (`headers_only_swap` in `Necessity.lean`). -/
+or DPoP). Satisfies Property 1 (`binding_headersOnly_keep`, `binding_headersOnly_std`, for
+injective, static `ident`), but fails Property 2 with probability `1` (`headers_only_swap` in
+`Necessity.lean`). -/
 def headersOnlyAuth {J E SK PS SenderId Hdr C T Ev : Type}
     (scheme : AuthScheme J SK PS Hdr Ev) (ident : Principal J E → SenderId) :
     SenderAuth J E SK PS SenderId Hdr C T Hdr Ev where
@@ -1058,15 +1123,16 @@ variable {R : RpTypes} {J E SK PS Ev β : Type}
   [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag] [DecidableEq R.Hdr]
   [DecidableEq J] [DecidableEq E] [DecidableEq Ev]
 
-/-- Stateful binding (`Mode.keep`) still holds for `headersOnlyAuth` with violation probability
-`0`. -/
+/-- Stateful binding (`Mode.keep`) still holds for `headersOnlyAuth`, assuming
+`Function.Injective ident`, with violation probability `0`. -/
 theorem binding_headersOnly_keep (rp : RpConfig R) (scheme : AuthScheme J SK PS R.Hdr Ev)
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .keep)
     (hid : Function.Injective ident) (A : Adversary R J E PS Ev β) :
     Pr[bindingExp rp (headersOnlyAuth scheme ident) A] = 0 :=
   binding_keep rp (headersOnlyAuth scheme ident) hmode hid A
 
-/-- Stateless binding (`Mode.commit`) still holds for `headersOnlyAuth`. -/
+/-- Stateless binding (`Mode.commit`) still holds for `headersOnlyAuth`, assuming
+`Function.Injective ident`. -/
 theorem binding_headersOnly_std (rp : RpConfig R) (scheme : AuthScheme J SK PS R.Hdr Ev)
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .commit)
     (hid : Function.Injective ident) (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁)
@@ -1093,9 +1159,10 @@ theorem bearerScheme_complete {J Covered Ev : Type} [DecidableEq Ev]
   (Deploy.Mac.complete_ofDet _).auth keyGen
 
 /-- `SenderAuth` for a cookie or bearer token (covering `()` and presenting the token itself).
-Satisfies Property 1 (`binding_bearer_keep`, `binding_bearer_std`), where "the sender" is any
-party holding the token; fails Property 2 with probability `1` once the token is observed
-(`bearer_swap` in `Necessity.lean`). -/
+Satisfies Property 1 (`binding_bearer_keep`, `binding_bearer_std`, for injective `ident`), where
+"the sender" is any party holding the token; fails Property 2 with probability `1` once the token
+is observed (`bearer_swap` in `Necessity.lean`). Here `ident` is static and independent of the
+tokens sampled by `keyGen`, so no token-collision or cookie-hash-collision term is charged. -/
 def bearerAuth {J E SenderId Hdr C T Ev : Type} [DecidableEq Ev]
     (keyGen : ProbComp (J → Ev)) (ident : Principal J E → SenderId) :
     SenderAuth J E Ev Unit SenderId Hdr C T Unit Ev where
@@ -1110,7 +1177,8 @@ variable {R : RpTypes} {J E Ev β : Type}
   [DecidableEq J] [DecidableEq E] [DecidableEq Ev]
 
 /-- Stateful binding (`Mode.keep`) still holds for `bearerAuth` (where "the sender" is any holder
-of the token): violation probability `0`. -/
+of the token), assuming `Function.Injective ident`: violation probability `0` (no token or
+cookie-hash collision term; see `bearerAuth`). -/
 theorem binding_bearer_keep (rp : RpConfig R) (keyGen : ProbComp (J → Ev))
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .keep)
     (hid : Function.Injective ident) (A : Adversary R J E Unit Ev β) :
@@ -1118,7 +1186,7 @@ theorem binding_bearer_keep (rp : RpConfig R) (keyGen : ProbComp (J → Ev))
   binding_keep rp (bearerAuth keyGen ident) hmode hid A
 
 /-- Stateless binding (`Mode.commit`) still holds for `bearerAuth` (where "the sender" is any
-holder of the token). -/
+holder of the token), assuming `Function.Injective ident`. -/
 theorem binding_bearer_std (rp : RpConfig R) (keyGen : ProbComp (J → Ev))
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .commit)
     (hid : Function.Injective ident) (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁)

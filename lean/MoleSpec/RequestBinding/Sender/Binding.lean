@@ -23,15 +23,21 @@ TLS certificates, TLS exporter values, cookies, and bearer tokens.
 * **Unauthenticated-request rejection:**
   * `unauth_rejected_keep`: in `Mode.keep`, `Pr[unauthExp] = 0` unconditionally, even when
     `rp.allowUnauth = true`.
-  * `unauth_rejected_of_not_allowUnauth`: in any mode (including `Mode.commit`), when
-    `rp.allowUnauth = false`, `Pr[unauthExp] = 0` unconditionally.
+  * `unauth_rejected_of_not_allowUnauth`, `no_unauth_accepted_of_not_allowUnauth`: in any mode
+    (including `Mode.commit`), when `rp.allowUnauth = false`, `Pr[unauthExp] = 0` and in fact no
+    unauthenticated POST is accepted at all, unconditionally.
   * `unauth_rejected_bound_context`: in any mode and for any `allowUnauth`, a receipt carrying a
     sender commitment (`com = some _`) is never accepted on an unauthenticated request
     (`Pr[unauthBoundCtxExp] = 0`).
   * `unauth_rejected_commit_euf`, `unauth_rejected_commit`: in `Mode.commit` with
     `rp.allowUnauth = true` (a mixed endpoint storing zero per-nonce sender bits, not even whether
     the challenge was authenticated), `Pr[unauthExp]` is bounded by `rp.msch.eufAdv` (and hence
-    `rp.msch.ufAdv`) of `authAdv`, with no commitment-binding or `DistinctIds` assumption.
+    `rp.msch.ufAdv`) of `authAdv`, with no commitment-binding or `DistinctIds` assumption. Because
+    `rp.msch` is never corrupted in `game`, `Mode.commit` binding and these two bounds assume an
+    **honest Moderator** in a shared-key HMAC deployment: a malicious Moderator holding `k` can
+    forge `Msg.spend n none` and `Msg.receipt n none sc'` to strip an authenticated challenge's
+    commitment without knowing `k_rp` (whereas `Mode.keep` holds even against a malicious
+    Moderator). Note also that `sa.ident` is static and key-independent (see `Defs.lean`).
 * **Stateless binding (`Mode.commit`):**
   * `authRed`, `authAdv`, `isQueryBounded_authAdv`: explicit stateful reduction to `Auth.game`
     making at most `2 * q` queries for a `q`-query adversary.
@@ -185,7 +191,8 @@ structure GoodAuth (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
   challenge. -/
   unauth : rp.mode = .commit → ∀ e ∈ st.rp.log, e.sender = none →
     st.rp.chal e.req.body.nonce = some none
-  /-- Every accepted POST carries a Moderator-issued receipt. -/
+  /-- Every accepted POST carries a spend context `(nonce, com, sc)` for which the Moderator issued
+  a receipt (payload-level, not tag-exact `rc`, matching `eufAdv`). -/
   backed : ReceiptBacked st.rp
 
 /-- Invariants holding unless an existential forgery against `sa.scheme` was accepted. -/
@@ -443,6 +450,73 @@ private theorem mem_support_verifySender {scheme : AuthScheme J SK PS Covered Ev
         cases hj'
         exact hmem hok hnc
 
+omit [DecidableEq R.Tag] [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev] in
+private theorem goodAuth_afterAccept {rp : RpConfig R} {sa : R.SenderAuth J E SK PS Covered Ev}
+    {st : GameState R J E SK Covered Ev} {who : Option (Principal J E)}
+    {req : Request R.Hdr R.Com R.Tag} {ec : Option R.Com} {r? : Option R.Salt}
+    {ss' : R.SaltSt} {a₂ : Auth.State Unit R.AuthKey (Msg R.Com R.Tag) R.Tag}
+    {sAuth' : Auth.State J SK Covered Ev}
+    (g : GoodAuth rp sa st) (ha₂Log : a₂.log = st.auth.log)
+    (hcom : req.body.com = ec)
+    (hcNone : who = none → ec = none)
+    (hcSome : rp.mode = .commit → ∀ p, who = some p →
+      ∃ r, r? = some r ∧ ec = some (rp.commit.com st.ck (sa.ident p) r))
+    (hsp : ∃ y₁ ∈ st.auth.log, y₁.value = .spend req.body.nonce req.body.com)
+    (hrec : ∃ y₂ ∈ st.auth.log, y₂.value = .receipt req.body.nonce req.body.com req.body.sc) :
+    GoodAuth rp sa { st with
+      saltSt := ss'
+      rp := st.rp.afterAccept rp.commit.com st.ck sa.ident who req r?
+      auth := a₂
+      senderAuth := sAuth' } := by
+  obtain ⟨y₁, hy₁, hy₁v⟩ := hsp
+  obtain ⟨y₂, hy₂, hy₂v⟩ := hrec
+  obtain ⟨orig, hch, hcm⟩ := g.spend y₁ hy₁ _ _ hy₁v
+  refine ⟨fun x hx => g.spend x (ha₂Log ▸ hx), fun x hx => g.receipt x (ha₂Log ▸ hx), ?_, ?_, ?_⟩
+  · intro hm e he
+    rcases List.mem_cons.mp he with rfl | he
+    · have hcm' := hcm hm
+      cases who with
+      | none =>
+        have hbn : req.body.com = none := hcom.trans (hcNone rfl)
+        cases orig with
+        | none => exact Or.inl (by simp [RpState.afterAccept, hch])
+        | some p₀ =>
+          obtain ⟨r₀, -, hce⟩ := hcm'
+          rw [hbn] at hce; cases hce
+      | some p =>
+        obtain ⟨r₁, hr₁, hec⟩ := hcSome hm p rfl
+        have hbp : req.body.com = some (rp.commit.com st.ck (sa.ident p) r₁) := hcom.trans hec
+        cases orig with
+        | none => rw [hbp] at hcm'; cases hcm'
+        | some p₀ =>
+          obtain ⟨r₀, hr₀, hce⟩ := hcm'
+          have hceq : rp.commit.com st.ck (sa.ident p₀) r₀ =
+              rp.commit.com st.ck (sa.ident p) r₁ :=
+            (Option.some.inj (hbp.symm.trans hce)).symm
+          by_cases hid : sa.ident p₀ = sa.ident p
+          · exact Or.inl (by simp [RpState.afterAccept, hch, hid])
+          · right
+            simp only [RpState.afterAccept, recordColl, hch, hr₀, hr₁, hid, hceq,
+              ne_eq, not_false_eq_true, and_self, ↓reduceIte]
+            exact List.cons_ne_nil _ _
+    · rcases g.boundId hm e he with hb | hcol
+      · exact Or.inl hb
+      · exact Or.inr (recordColl_ne_nil hcol)
+  · intro hm e he hnone
+    rcases List.mem_cons.mp he with rfl | he
+    · have hbn : req.body.com = none := hcom.trans (hcNone hnone)
+      have hcm' := hcm hm
+      cases orig with
+      | none => exact hch
+      | some p₀ =>
+        obtain ⟨r₀, -, hce⟩ := hcm'
+        rw [hbn] at hce; cases hce
+    · exact g.unauth hm e he hnone
+  · intro e he
+    rcases List.mem_cons.mp he with rfl | he
+    · exact g.receipt y₂ hy₂ _ _ _ hy₂v
+    · exact g.backed e he
+
 private theorem inv_post (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag) (ev : Option Ev)
     (st : GameState R J E SK Covered Ev) (h : Inv rp sa st)
@@ -521,54 +595,9 @@ private theorem inv_post (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered 
           obtain ⟨y₁, hy₁, -, hy₁v⟩ := hsp hok1 hnc₀
           obtain ⟨y₂, hy₂, -, hy₂v⟩ := hrec hok2 hnc₁
           rw [ha₁, Auth.State.log_verified] at hy₂
-          obtain ⟨orig, hch, hcm⟩ := g.spend y₁ hy₁ _ _ hy₁v
-          refine ⟨fun x hx => g.spend x (ha₂Log ▸ hx), fun x hx => g.receipt x (ha₂Log ▸ hx),
-            ?_, ?_, ?_⟩
-          · intro hm e he
-            rcases List.mem_cons.mp he with rfl | he
-            · have hcm' := hcm hm
-              cases who with
-              | none =>
-                have hbn : req.body.com = none := hcom.trans (hcNone rfl).1
-                cases orig with
-                | none => exact Or.inl (by simp [RpState.afterAccept, hch])
-                | some p₀ =>
-                  obtain ⟨r₀, -, hce⟩ := hcm'
-                  rw [hbn] at hce; cases hce
-              | some p =>
-                obtain ⟨r₁, -, hr₁, hec⟩ := hcSome hm p rfl
-                have hbp : req.body.com = some (rp.commit.com st.ck (sa.ident p) r₁) :=
-                  hcom.trans hec
-                cases orig with
-                | none => rw [hbp] at hcm'; cases hcm'
-                | some p₀ =>
-                  obtain ⟨r₀, hr₀, hce⟩ := hcm'
-                  have hceq : rp.commit.com st.ck (sa.ident p₀) r₀ =
-                      rp.commit.com st.ck (sa.ident p) r₁ :=
-                    (Option.some.inj (hbp.symm.trans hce)).symm
-                  by_cases hid : sa.ident p₀ = sa.ident p
-                  · exact Or.inl (by simp [RpState.afterAccept, hch, hid])
-                  · right
-                    simp only [RpState.afterAccept, recordColl, hch, hr₀, hr₁, hid, hceq,
-                      ne_eq, not_false_eq_true, and_self, ↓reduceIte]
-                    exact List.cons_ne_nil _ _
-            · rcases g.boundId hm e he with hb | hcol
-              · exact Or.inl hb
-              · exact Or.inr (recordColl_ne_nil hcol)
-          · intro hm e he hnone
-            rcases List.mem_cons.mp he with rfl | he
-            · have hbn : req.body.com = none := hcom.trans (hcNone hnone).1
-              have hcm' := hcm hm
-              cases orig with
-              | none => exact hch
-              | some p₀ =>
-                obtain ⟨r₀, -, hce⟩ := hcm'
-                rw [hbn] at hce; cases hce
-            · exact g.unauth hm e he hnone
-          · intro e he
-            rcases List.mem_cons.mp he with rfl | he
-            · exact g.receipt y₂ hy₂ _ _ _ hy₂v
-            · exact g.backed e he
+          exact goodAuth_afterAccept g ha₂Log hcom (fun hn => (hcNone hn).1)
+            (fun hm p hp => let ⟨r₁, _, hr₁, hec⟩ := hcSome hm p hp; ⟨r₁, hr₁, hec⟩)
+            ⟨y₁, hy₁, hy₁v⟩ ⟨y₂, hy₂, hy₂v⟩
       · by_cases hfs : sAuth'.eufForged = true
         · exact Or.inl hfs
         · right
@@ -784,8 +813,9 @@ theorem binding_keep_id (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered E
 
 /-- **Stateful binding (`Mode.keep`).** When the RP stores the challenged sender identifier with
 the nonce and distinct senders have distinct identifiers (`sa.DistinctIds`), a receipt is accepted
-only from the sender that was challenged: violation probability is `0`, with zero cryptographic
-assumptions on the sender authenticator, RP–Moderator authenticator, or commitment. -/
+only for (attributed to) the sender that was challenged: violation probability is `0`, with zero
+cryptographic assumptions on the sender authenticator, RP–Moderator authenticator, or commitment.
+(Preventing another party from impersonating an honest sender is Property 2, `Vouched`.) -/
 theorem binding_keep [DecidableEq E] (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     (hmode : rp.mode = .keep) (hid : sa.DistinctIds) (A : Adversary R J E PS Ev β) :
     Pr[bindingExp rp sa A] = 0 :=
@@ -803,9 +833,11 @@ theorem unauth_rejected_keep (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Cove
     simp [((inv_of_mem_support rp sa A z hz).1.kept hmode).rejectsUnauth]
 
 /-- **Strict unauthenticated rejection (`allowUnauth = false`).** On a `response_url` that refuses
-unauthenticated receipt deliveries, a receipt arriving on an unauthenticated request (`none`) is
-always rejected (violation probability `0`) in every mode, including `Mode.commit`, with zero
-cryptographic assumptions. -/
+unauthenticated receipt deliveries, `RejectsUnauth` holds with violation probability `0` (no
+receipt for an authenticated challenge is accepted on `none`) in every mode, including
+`Mode.commit`, with zero cryptographic assumptions. For the stronger statement that *no*
+unauthenticated POST is accepted at all, see `no_unauth_accepted_of_not_allowUnauth` (and
+`BaseInv.noUnauth`). -/
 theorem unauth_rejected_of_not_allowUnauth (rp : RpConfig R)
     (sa : R.SenderAuth J E SK PS Covered Ev) (hno : rp.allowUnauth = false)
     (A : Adversary R J E PS Ev β) : Pr[unauthExp rp sa A] = 0 :=
@@ -815,6 +847,21 @@ theorem unauth_rejected_of_not_allowUnauth (rp : RpConfig R)
       have hs := h e he
       simp [hnone] at hs
     simp [hr]
+
+/-- **No unauthenticated POST accepted (`allowUnauth = false`).** Stronger form of
+`unauth_rejected_of_not_allowUnauth`: when `rp.allowUnauth = false`, no receipt POST with
+`sender = none` is ever accepted (even for an unauthenticated challenge), in every mode and with
+zero cryptographic assumptions. -/
+theorem no_unauth_accepted_of_not_allowUnauth (rp : RpConfig R)
+    (sa : R.SenderAuth J E SK PS Covered Ev) (hno : rp.allowUnauth = false)
+    (A : Adversary R J E PS Ev β) :
+    Pr[exp rp sa (fun _ st => st.rp.log.any fun e => e.sender.isNone) A] = 0 :=
+  pr_exp_eq_zero fun z hz => by
+    have h := (inv_of_mem_support rp sa A z hz).1.noUnauth hno
+    simp only [List.any_eq_false, Option.isNone_iff_eq_none]
+    intro e he hnone
+    have hs := h e he
+    simp [hnone] at hs
 
 /-- **Unauthenticated rejection of commitment-carrying receipts.** In every mode and even when
 `rp.allowUnauth = true`, a receipt whose spend context carries a sender commitment (`com = some _`)
@@ -1034,35 +1081,6 @@ theorem isQueryBounded_authAdv (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Co
         dsimp only; split_ifs <;> exact .pure _ 0
       · exact .pure _ 2
 
-private theorem runState_sample_bind_eq {Q σ α γ : Type} {spec : Q → Type}
-    (O : (q : Q) → StateT σ ProbComp (spec q)) (p : ProbComp α)
-    (f : α → ProbOracleComp spec γ) (s : σ) :
-    ((ProbOracleComp.sample p >>= f).runState O).run s =
-      p >>= fun a => ((f a).runState O).run s := by
-  simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, StateT.run_bind,
-    StateT.run_lift, bind_assoc, pure_bind]
-
-private theorem runState_query_bind_eq {Q σ γ : Type} {spec : Q → Type}
-    (O : (q : Q) → StateT σ ProbComp (spec q)) (q : Q)
-    (f : spec q → ProbOracleComp spec γ) (s : σ) :
-    ((ProbOracleComp.query q >>= f).runState O).run s =
-      O q s >>= fun z => ((f z.1).runState O).run z.2 := by
-  simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_query, StateT.run_bind]
-  rfl
-
-private theorem runState_pure_eq {Q σ α : Type} {spec : Q → Type}
-    (O : (q : Q) → StateT σ ProbComp (spec q)) (a : α) (s : σ) :
-    ((pure a : ProbOracleComp spec α).runState O).run s = pure (a, s) := by
-  simp only [ProbOracleComp.runState_pure, StateT.run_pure]
-
-private theorem red_oracleLaw_eq {Q Q' ρ σ Pub' Pub'' Out Out' : Type}
-    {spec : Q → Type} {spec' : Q' → Type}
-    (red : Credential.Reduction spec spec' ρ Pub' Pub'' Out Out')
-    (P : OracleGame spec' σ Pub'' Out') (q : Q) (rs : ρ × σ) :
-    (red.game P).oracleLaw q rs =
-      ProbComp.eval ((fun x : (spec q × ρ) × σ => (x.1.1, x.1.2, x.2)) <$>
-        ((red.handler q rs.1).runState P.oracle).run rs.2) := rfl
-
 /-- Exact distributional equality between `exp` and `Auth.exp rp.msch` on `authAdv`, for every
 predicate `win` of the RP–Moderator authenticator state. -/
 theorem eval_auth_eq (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
@@ -1139,7 +1157,9 @@ theorem receipt_backed_le (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered
 `rp.allowUnauth = true` (so the RP mixes authenticated and unauthenticated challenges and stores
 zero per-nonce sender bits), an unauthenticated request can redeem an authenticated challenge's
 receipt only by existentially forging `rp.msch` — no commitment-binding or `DistinctIds`
-assumption is needed, because `Msg.spend n (some c) ≠ Msg.spend n none`. -/
+assumption is needed, because `Msg.spend n (some c) ≠ Msg.spend n none`. Assumes an uncorrupted
+`rp.msch` (an honest Moderator in a shared-key HMAC deployment, where a malicious Moderator holding
+`k` could forge `Msg.spend n none` and `Msg.receipt n none sc'` without knowing `k_rp`). -/
 theorem unauth_rejected_commit_euf (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     (hmode : rp.mode = .commit) (A : Adversary R J E PS Ev β) :
     Pr[unauthExp rp sa A] ≤ rp.msch.eufAdv (authAdv rp sa A) := by
@@ -1222,8 +1242,8 @@ variable {R : RpTypes} {J E SK PS Covered Ev β : Type}
   [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
 
 /-- Computable reduction to `Commitment.Scheme.bindingExperiment`: given `ck`, run `gameAt` locally
-and output the first recorded collision in `coll` (or a trivial fallback using `defaultId` and a
-fresh draw from `rp.commit.openGen` if `coll` is empty). -/
+and output the most recently recorded collision (`coll.head?`, since `recordColl` prepends), or a
+trivial fallback using `defaultId` and a fresh draw from `rp.commit.openGen` if `coll` is empty. -/
 def bindRed (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     (defaultId : R.SenderId) (A : Adversary R J E PS Ev β) :
     R.CK → ProbComp (Commitment.BindingCollision R.SenderId R.Com R.Salt) := fun ck => do
@@ -1235,7 +1255,8 @@ def bindRed (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     pure ⟨rp.commit.com ck defaultId r, defaultId, r, defaultId, r⟩
 
 /-- Computable reduction to `sameSaltBindExp`: given `ck`, run `gameAt` locally and output
-`(opening₀, msg₀, msg₁)` of the first recorded collision in `coll`, if any. -/
+`(opening₀, msg₀, msg₁)` of the most recently recorded collision (`coll.head?`, since `recordColl`
+prepends), if any. -/
 def sameSaltRed (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     (A : Adversary R J E PS Ev β) :
     R.CK → ProbComp (Option (R.Salt × R.SenderId × R.SenderId)) := fun ck => do
