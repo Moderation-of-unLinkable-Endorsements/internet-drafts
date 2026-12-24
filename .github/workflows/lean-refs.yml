@@ -1,0 +1,35 @@
+name: Lean draft cross-references
+
+on:
+  pull_request:
+    paths:
+      - "draft-*.md"
+      - "lean/README.md"
+      - "lean/MoleSpec.lean"
+      - "lean/MoleSpec/**"
+      - "lean/scripts/CheckAxioms.lean"
+      - "lean/scripts/check_draft_refs.py"
+      - ".github/workflows/lean-refs.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "draft-*.md"
+      - "lean/README.md"
+      - "lean/MoleSpec.lean"
+      - "lean/MoleSpec/**"
+      - "lean/scripts/CheckAxioms.lean"
+      - "lean/scripts/check_draft_refs.py"
+      - ".github/workflows/lean-refs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check draft cross-references
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check draft cross-references
+        run: python3 lean/scripts/check_draft_refs.py

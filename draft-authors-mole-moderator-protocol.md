@@ -1068,6 +1068,197 @@ treatment.
 
 All exchanges defined in this document MUST be carried over HTTPS.
 
+## Formal Verification Summary (Non-Normative) {#formal-verification-summary}
+
+This subsection is non-normative and indexes the work-in-progress,
+machine-checked Lean 4 (Verso) specification and concrete, query-bounded
+game-based proof suite under `lean/` (with no machine-model running-time bound
+on reductions); independent human cryptographic review has not yet occurred.
+Book-page paths below are relative to the rendered Verso output directory
+`lean/_site/` (built by `lake exe mole-spec-book` or published as the
+`mole-spec-book` CI artifact); see `Assumptions-and-Axiom-Ledger/index.html`
+for the full assumption and axiom ledger.
+
+The standalone moderation model assumes honest Moderators (with adaptive
+Relying Party corruption) and uses 16-bit amounts, narrowing this document's
+`balance_width` `1..64` and 4-octet `I2OSP(..., 4)` wire fields. It checks a
+net-increase refund cap (`amount <= spend + maxTopUp`), enforced by the model
+at update time, though not yet stated in this document for finalization, and
+parameterizes four `Fixes` flags (`spendNonce`, `origin`, `zeroDefault`, and
+`oneUpdate`, where the last two cover update-flow rules not yet stated in this
+document).
+
+For untagged wire encodings under a shared key across roles, the suite
+documents cross-role collisions using a crafted `receipt` octet string
+(breaking `roleSepAdv`, not a live `input || HMAC(k, input)` refund forgery):
+`draftEnc` (2-octet lengths) collides for 32-bit `max_top_up` (spend-vs-refund
+needing `max_top_up >= 6 * 2^16`) or an empty receipt `spend_context`, and
+`draftEnc4` (4-octet lengths) collides even for 16-bit amounts. These contrast
+with `draftEnc` injectivity on 16-bit amounts with non-empty receipt
+`spend_context` and with domain-separated `taggedEnc`.
+
+{: newline="true"}
+Authenticator unforgeability split:
+: Theorems: `MoleSpec.AuthScheme.ufAdv_le_ufRoleAdv_add_roleSepAdv`,
+  `MoleSpec.AuthScheme.eufAdv_le_ufAdv`.
+  Module: `lean/MoleSpec/Auth/Adv.lean`.
+  Book: `Authenticators-and-Deployments/index.html`.
+
+Untagged and tagged wire encodings:
+: Theorems: `MoleSpec.Deploy.draftEnc_collision`,
+  `MoleSpec.Deploy.draftEnc_realistic_collision`,
+  `MoleSpec.Deploy.draftEnc_empty_ctx_collision`,
+  `MoleSpec.Deploy.draftEnc4_u16_collision`,
+  `MoleSpec.Deploy.draftEnc_injective_of_u16`,
+  `MoleSpec.Deploy.taggedEnc_injective`.
+  Module: `lean/MoleSpec/Deploy/Encoding.lean`.
+  Book: `Authenticators-and-Deployments/index.html`,
+  `Counterexamples-and-Sharpness/index.html`.
+  Scope: Collisions assume a shared key across roles and a crafted `receipt`
+  octet string (breaking `roleSepAdv`, not a live MAC-authenticated receipt);
+  `draftEnc_injective_of_u16` assumes 2-octet lengths, 16-bit amounts, and
+  non-empty receipt `spend_context`.
+
+MAC and signature multi-key bounds:
+: Theorems: `MoleSpec.Deploy.macTagged_ufAdv_le_vqForge`,
+  `MoleSpec.Deploy.macPerRole_ufAdv_le_vqForge`,
+  `MoleSpec.Deploy.sigAsym_ufAdv_le_sufCma`.
+  Module: `lean/MoleSpec/Deploy/MultiKey.lean`.
+  Book: `Authenticators-and-Deployments/index.html`.
+  Scope: `sigAsym` uses an independent Moderator key pair per Relying Party key
+  index (`2 * N` keys, not one shared Moderator signing key).
+
+Malleable signatures and lookup tables:
+: Theorems: `MoleSpec.Deploy.sigTagged_malleable_ufAdv`,
+  `MoleSpec.Deploy.lookup_ufAdv`,
+  `MoleSpec.Deploy.lookupBytes_roleSepAdv`.
+  Module: `lean/MoleSpec/Deploy/Instances.lean`.
+  Book: `Authenticators-and-Deployments/index.html`.
+
+Nullifier single-use and spend-context authenticity:
+: Theorems: `MoleSpec.Moderation.S5_game_eq_zero`,
+  `MoleSpec.Moderation.spend_context_game_le`,
+  `MoleSpec.Moderation.spend_context_exact_game_le`.
+  Module: `lean/MoleSpec/Moderation/Security.lean`.
+  Book: `The-Moderation-Protocol/index.html`.
+  Scope: Honest Moderators; `spend_context_exact_game_le` requires
+  `origin = true` or injective `keyOf`.
+
+Receipt authenticity (tag-exact, payload, and exact-origin):
+: Theorems: `MoleSpec.Moderation.S7_game_le`,
+  `MoleSpec.Moderation.S7_payload_game_le`,
+  `MoleSpec.Moderation.S7_exact_game_le`.
+  Module: `lean/MoleSpec/Moderation/Security.lean`.
+  Book: `The-Moderation-Protocol/index.html`.
+  Scope: Honest Moderators; `S7_game_le` is tag-exact up to shared key,
+  `S7_payload_game_le` bounds payload forgery by `eufAdv`, and
+  `S7_exact_game_le` adds exact-origin attribution under `origin = true` or
+  injective `keyOf`.
+
+Receipt replay and origin binding:
+: Theorems: `MoleSpec.Moderation.S8_game_eq_zero`,
+  `MoleSpec.Moderation.S8_nullifier_game_le`,
+  `MoleSpec.Moderation.S9_game_le`,
+  `MoleSpec.Moderation.S9_game_eq_zero`.
+  Module: `lean/MoleSpec/Moderation/Security.lean`.
+  Book: `The-Moderation-Protocol/index.html`.
+  Scope: Honest Moderators; `S8_game_eq_zero` and `S8_nullifier_game_le`
+  require `spendNonce`; `S9_game_le` requires `origin = true` or injective
+  `keyOf`; `S9_game_eq_zero` requires `origin = true`.
+
+Refund authenticity and revocation:
+: Theorems: `MoleSpec.Moderation.S10_game_le`,
+  `MoleSpec.Moderation.S10_game_nonce_le`,
+  `MoleSpec.Moderation.S10_exact_game_le`,
+  `MoleSpec.Moderation.S10b_game_le`,
+  `MoleSpec.Moderation.strict_revocation_game_le`,
+  `MoleSpec.Moderation.max_revocation_game_le`.
+  Module: `lean/MoleSpec/Moderation/Security.lean`.
+  Book: `The-Moderation-Protocol/index.html`.
+  Scope: Honest Moderators; `S10_game_le` requires `zeroDefault` and
+  `oneUpdate`; `S10_game_nonce_le`, `strict_revocation_game_le`, and
+  `max_revocation_game_le` require `zeroDefault`, `spendNonce`, and
+  `origin = true` or injective `keyOf`; `S10_exact_game_le` requires
+  `zeroDefault`, `origin = true` or injective `keyOf`, and `oneUpdate` or
+  `spendNonce`; `S10b_game_le` requires no `Fixes` flags.
+
+Single update and refund conservation:
+: Theorems: `MoleSpec.Moderation.multiple_updates_game_eq_zero`,
+  `MoleSpec.Moderation.refund_conservation_game_eq_zero`,
+  `MoleSpec.Moderation.refund_conservation_noTopUp_game_eq_zero`,
+  `MoleSpec.Moderation.mod_refund_conservation_game_eq_zero`.
+  Module: `lean/MoleSpec/Moderation/Security.lean`.
+  Book: `The-Moderation-Protocol/index.html`.
+  Scope: Honest Moderators; all four require `oneUpdate`.
+  `refund_conservation_noTopUp_game_eq_zero` gates `NoTopUp` as a
+  winning-event conjunct rather than inside `PresentOk`.
+
+Wire-codec deployment bridge:
+: Theorems: `MoleSpec.Moderation.WireCodec.toWire_injective`,
+  `MoleSpec.Moderation.WireCodec.S10_macTagged_le_vqForge`,
+  `MoleSpec.Moderation.WireCodec.S10_sigAsym_le_sufCma`.
+  Module: `lean/MoleSpec/Moderation/Bridge.lean`.
+  Book: `The-Moderation-Protocol/index.html`.
+  Scope: Both `S10` bounds require `zeroDefault` and `oneUpdate`. `WireCodec`
+  packs serialized `params` into `spendContext` (unlike the receipt formula in
+  this document), and `sigAsym` uses `2 * N` independent key pairs (one
+  Moderator pair per Relying Party key index).
+
+Replay, cross-RP, and default-refund necessity:
+: Theorems: `MoleSpec.Moderation.replay_game_eq_one`,
+  `MoleSpec.Moderation.crossRP_game_eq_one`,
+  `MoleSpec.Moderation.finalize_game_eq_one`.
+  Module: `lean/MoleSpec/Moderation/Necessity.lean`.
+  Book: `The-Moderation-Protocol/index.html`,
+  `Counterexamples-and-Sharpness/index.html`.
+  Scope: `replay_game_eq_one` sets `spendNonce = false`;
+  `finalize_game_eq_one` sets `zeroDefault = false`; `crossRP_game_eq_one`
+  sets `origin = false` under a shared key and uses per-RP counter nonces
+  starting at `0` (requiring `Deterministic` when `spendNonce = true`, unlike
+  `random(32)`).
+
+Single-update, role-separation, and malleability necessity:
+: Theorems: `MoleSpec.Moderation.double_refund_game_eq_one`,
+  `MoleSpec.Moderation.crossRP_double_refund_game_eq_one`,
+  `MoleSpec.Moderation.corruptRP_double_refund_eq_one`,
+  `MoleSpec.Moderation.upgrade_revocation_game_eq_one`,
+  `MoleSpec.Moderation.role_confusion_game_eq_one`,
+  `MoleSpec.Moderation.malleable_sig_game_eq_one`.
+  Module: `lean/MoleSpec/Moderation/Necessity.lean`.
+  Book: `The-Moderation-Protocol/index.html`,
+  `Counterexamples-and-Sharpness/index.html`.
+  Scope: `double_refund_game_eq_one` and `upgrade_revocation_game_eq_one`
+  disable `spendNonce` alongside `oneUpdate`; `corruptRP_double_refund_eq_one`
+  disables `oneUpdate` alone and measures the `State.credited` sum;
+  `crossRP_double_refund_game_eq_one` disables `origin` and `oneUpdate` under
+  a shared key with per-RP counter nonces starting at `0` (requiring
+  `Deterministic` when `spendNonce = true`, unlike `random(32)`);
+  `role_confusion_game_eq_one` is an abstract `AuthScheme` separation
+  (`ConfusesSpendWithRefund`, not instantiated by `draftEnc` over a
+  key-dependent MAC); `malleable_sig_game_eq_one` breaks tag-exact `S7`, not
+  `S7_payload`.
+
+Composed rate limit and refund revocation (joint game):
+: Theorems: `MoleSpec.Composed.e2e_rate_limit_u16`,
+  `MoleSpec.Composed.e2e_S10_revoke`.
+  Module: `lean/MoleSpec/Composed/Security.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in `jointGame` with abstract `auth.ufAdv`.
+  `e2e_rate_limit_u16` requires `zeroDefault`, `oneUpdate`, `spendNonce`,
+  `OriginBound` (`origin = true` or injective `keyOf`), and `PolicyHonest`,
+  and includes `+ corruptPresentedTopUp` (capped per presentation, not
+  cumulatively, by `maxAllowedTopUp`); `e2e_S10_revoke` requires `zeroDefault`,
+  `spendNonce`, and `OriginBound`.
+
+Composed Credential revocation (separate game):
+: Theorem: `MoleSpec.Composed.e2e_S6`.
+  Module: `lean/MoleSpec/Composed/Security.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in a separate honest-issuance `revGame` (not composed with
+  `jointGame` or `e2e_S10_revoke`), with atomic adversary-chosen refunds, no
+  raw issuance, no `Fixes` hypotheses, and abstract `auth.ufAdv`;
+  `RevQuery.finalize` checks refund tags without calling `act.update`.
+
 # IANA Considerations {#iana-considerations}
 
 ## Media Types {#iana-media-types}

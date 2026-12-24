@@ -566,6 +566,162 @@ The Redeem & Issue flow is particularly susceptible to DDOS as it is the only fl
 
 As the Endorsement flow is triggered by the Anchor in a context where it already trusts the user, it is less vulnerable to DDOS.
 
+## Formal Verification Summary (Non-Normative) {#formal-verification-summary}
+
+This subsection is non-normative and indexes the work-in-progress,
+machine-checked Lean 4 (Verso) specification and concrete, query-bounded
+game-based proof suite under `lean/`; independent human cryptographic review
+has not yet occurred. Book-page paths below are relative to the rendered Verso
+output directory `lean/_site/` (built by `lake exe mole-spec-book` or published
+as the `mole-spec-book` CI artifact); see
+`Assumptions-and-Axiom-Ledger/index.html` for the full assumption and axiom
+ledger.
+
+The suite models the salted, proof-free variants of VOLE-IHAT (with late
+binding) and VOLE-ACT rather than the unsalted, proof-bearing draft text;
+`EC-IHAT`, `EC-ACT`, and `VOLE-AT` are not modeled. It leaves out
+machine-model running time (with no running-time bound on extractors or
+reductions, so computational meaning requires efficient extractors),
+transport-level denial-of-service considerations, and bridges to Fiat-Shamir
+VOLEitH in the random oracle model (ROM) or UOV hash-and-sign.
+
+In the composed suite, `jointGame` assumes `PolicyHonest` (no Anchor-corruption
+oracle) with one active Endorsement policy and credential context per
+Moderator, and the VOLE discharges leave the authenticator bound `auth.ufAdv`
+abstract. Several bounds require `Fixes` flags from the moderation model;
+`zeroDefault` and `oneUpdate` are not yet stated in the Moderator Protocol
+draft, and `OriginBound` means `origin = true` or injective `keyOf`. The
+Endorsement-binding and Credential-revocation theorems live in separate games
+(`bindingExp` and `revGame`) rather than `jointGame`.
+
+{: newline="true"}
+Client-mediated topology and monotone corruption:
+: Theorems: `MoleSpec.Message.client_is_endpoint`,
+  `MoleSpec.Corruption.le_corrupt`.
+  Module: `lean/MoleSpec/Architecture.lean`.
+  Book: `Architecture/index.html`.
+
+Balance updates and binary standing:
+: Theorems: `MoleSpec.Balance.update_eq_some_iff`,
+  `MoleSpec.Balance.val_add_of_update_eq_some`,
+  `MoleSpec.Standing.map_toBalance_update`.
+  Module: `lean/MoleSpec/Architecture.lean`.
+  Book: `Architecture/index.html`.
+
+End-to-end rate limits (16-bit and binary):
+: Theorems: `MoleSpec.Composed.e2e_rate_limit_u16`,
+  `MoleSpec.Composed.e2e_rate_limit_u16_noTopUp`,
+  `MoleSpec.Composed.e2e_rate_limit_binary`.
+  Module: `lean/MoleSpec/Composed/Security.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in `jointGame`; all three require `zeroDefault`, `oneUpdate`,
+  `spendNonce`, `OriginBound`, and `PolicyHonest`, with abstract `auth.ufAdv`.
+  Both `e2e_rate_limit_u16` and `e2e_rate_limit_binary` include a
+  `+ corruptPresentedTopUp` allowance summed over accepted corrupted-key
+  presentations (capped per presentation, not cumulatively, by
+  `maxAllowedTopUp`); `e2e_rate_limit_u16_noTopUp` drops it when
+  `maxAllowedTopUp` is `0` for every Relying Party at that Moderator.
+
+End-to-end VOLE rate-limit discharge:
+: Theorem: `MoleSpec.Composed.e2e_rate_limit_u16_vole`.
+  Module: `lean/MoleSpec/Composed/Discharge.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in `jointGame`; requires `zeroDefault`, `oneUpdate`,
+  `spendNonce`, `OriginBound`, and `PolicyHonest`, includes
+  `+ corruptPresentedTopUp`, leaves `auth.ufAdv` abstract, and has no
+  Fiat-Shamir VOLEitH ROM or UOV hash-and-sign bridge.
+
+End-to-end VOLE-ACT revocation discharge (separate game):
+: Theorem: `MoleSpec.Composed.e2e_S6_voleAct`.
+  Module: `lean/MoleSpec/Composed/Discharge.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in the separate honest-issuance `revGame` (not composed with
+  `jointGame`), with atomic adversary-chosen refunds, no raw issuance, no
+  `Fixes` hypotheses, and abstract `auth.ufAdv`; evaluated against the final
+  honest `notes` log, excluding nullifier collisions with positive-balance
+  honest notes (no birthday term).
+
+End-to-end unforgeability and conservation:
+: Theorems: `MoleSpec.Composed.e2e_S1`, `MoleSpec.Composed.e2e_S2`,
+  `MoleSpec.Composed.e2e_S4`.
+  Module: `lean/MoleSpec/Composed/Security.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in `jointGame`; `e2e_S1` and `e2e_S2` assume `PolicyHonest`,
+  and `e2e_S4` requires `oneUpdate`.
+
+End-to-end Endorsement binding (separate game):
+: Theorems: `MoleSpec.Composed.e2e_S3a`, `MoleSpec.Composed.e2e_S3b`.
+  Module: `lean/MoleSpec/Composed/Security.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in a separate three-phase, single-target, single-show
+  `bindingExp` with unkeyed `cfg.bind`, bounded in expectation over
+  non-uniform `bindingPrep` snapshot advice.
+
+End-to-end receipt and origin binding:
+: Theorems: `MoleSpec.Composed.e2e_S7`, `MoleSpec.Composed.e2e_S9`.
+  Module: `lean/MoleSpec/Composed/Security.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in `jointGame`; `e2e_S9` requires `OriginBound`.
+
+End-to-end single-use and replay checks:
+: Theorems: `MoleSpec.Composed.e2e_S5`, `MoleSpec.Composed.e2e_S8`,
+  `MoleSpec.Composed.e2e_S8_nullifier`.
+  Module: `lean/MoleSpec/Composed/Security.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in `jointGame`; `e2e_S8` and `e2e_S8_nullifier` require
+  `spendNonce`.
+
+End-to-end refund binding and revocation (joint game):
+: Theorems: `MoleSpec.Composed.e2e_S10`, `MoleSpec.Composed.e2e_S10_revoke`.
+  Module: `lean/MoleSpec/Composed/Security.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in `jointGame`; `e2e_S10` requires `zeroDefault` and
+  `oneUpdate`, and `e2e_S10_revoke` requires `zeroDefault`, `spendNonce`, and
+  `OriginBound`.
+
+End-to-end Credential revocation (separate game):
+: Theorem: `MoleSpec.Composed.e2e_S6`.
+  Module: `lean/MoleSpec/Composed/Security.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Proved in the separate honest-issuance `revGame` (not composed with
+  `jointGame` or `e2e_S10_revoke`): `honestSpend` settles atomic
+  adversary-chosen refunds, `RevQuery.finalize` checks refund tags without
+  calling `act.update`, `endorse` is decoupled from `honestIssue`, raw
+  issuance and updates on `submit` are omitted, and no `Fixes` hypotheses are
+  used. Evaluated against the final honest `notes` log, excluding nullifier
+  collisions with positive-balance honest notes (no birthday term).
+
+End-to-end unlinkability (joint/retire rule):
+: Theorems: `MoleSpec.Composed.e2e_unlinkability_dynamic`,
+  `MoleSpec.Composed.e2e_P_GRANT_dynamic`,
+  `MoleSpec.Composed.e2e_P_CROSS_dynamic`,
+  `MoleSpec.Composed.e2e_P_MULTI_dynamic`, `MoleSpec.Composed.e2e_P_CRED`.
+  Module: `lean/MoleSpec/Composed/Privacy.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: All five require `rule != PairRule.individual` (`PairRule.joint` or
+  `PairRule.retire`); `PairRule.joint` is a game-level admissibility
+  restriction, not locally enforceable by independent Clients. The game also
+  assumes honest public parameters `pp`, sequential single-pending-pair
+  updates with a shared challenge (in tension with `spendNonce` and
+  cross-origin spends), no `reveal`, a single Endorsement batch, and
+  independent layer setups; the four `*_dynamic` bounds take an expectation
+  over non-uniform snapshot advice `snap`.
+
+Selective-failure linking (individual rule):
+: Theorem: `MoleSpec.Composed.e2e_selective_failure_links_spend`.
+  Module: `lean/MoleSpec/Composed/Privacy.lean`.
+  Book: `Three-Layer-Composition/index.html`,
+  `Counterexamples-and-Sharpness/index.html`.
+  Scope: Distinguishing advantage `1` under `PairRule.individual` for any
+  spend `s <= c.val`, matching the `joint`/`retire` precondition above.
+
+Moderator corruption key leakage:
+: Theorem: `MoleSpec.Composed.Config.corruptModerator_leaks_all`.
+  Module: `lean/MoleSpec/Composed/Defs.lean`.
+  Book: `Three-Layer-Composition/index.html`.
+  Scope: Corrupting a Moderator leaks its Credential secret key and the
+  authenticator key of every Relying Party whose key belongs to it.
+
 # Privacy Considerations
 
 ## Anonymity Sets and Minimum Thresholds

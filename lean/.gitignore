@@ -1,0 +1,4 @@
+# Lake build outputs and fetched dependencies
+/.lake/
+# Rendered Verso book
+/_site/
