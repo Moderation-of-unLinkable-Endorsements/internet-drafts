@@ -22,7 +22,9 @@ establishing:
 2. **Earlier-only per-key corruption escape** (`KeyLeaked`): corrupting a Relying Party's key
    *after* a presentation, delivery, or update does **not** retroactively excuse an earlier
    violation, and corrupting a different key index of the same Moderator never excuses an event
-   under an uncorrupted key.
+   under an uncorrupted key. Note that `S9_trace_le` (`OriginUniquePrec`) checks `KeyLeaked` in the
+   suffix before the second delivery `q`, so it excuses leaking `q'.rp`'s key *between* the first
+   delivery `q'` and `q`.
 
 Note on `finalize` idempotency: `emitEvents` emits `.update u` when `Deployment.applyUpdate`
 records a new update (not when it echoes an already-recorded `(presentation, amount)` pair). When
@@ -117,6 +119,7 @@ def Event.CorruptsKey (D : Deployment I M R) (i : I) : Event M R Nf T → Prop
   | .corrupt r => D.keyOf r = i
   | _ => False
 
+/-- Decidability of `Event.CorruptsKey`. -/
 instance [DecidableEq I] (D : Deployment I M R) (i : I) :
     ∀ e : Event M R Nf T, Decidable (e.CorruptsKey D i)
   | .corrupt r => inferInstanceAs (Decidable (D.keyOf r = i))
@@ -126,6 +129,7 @@ instance [DecidableEq I] (D : Deployment I M R) (i : I) :
 def KeyLeaked (D : Deployment I M R) (i : I) (rest : List (Event M R Nf T)) : Prop :=
   ∃ e ∈ rest, e.CorruptsKey D i
 
+/-- Decidability of `KeyLeaked`. -/
 instance [DecidableEq I] (D : Deployment I M R) (i : I) (rest : List (Event M R Nf T)) :
     Decidable (KeyLeaked D i rest) :=
   inferInstanceAs (Decidable (∃ e ∈ rest, _))
@@ -401,7 +405,9 @@ def RefundExactPrec (e : Event M R Nf T) (rest : List (Event M R Nf T)) : Prop :
 
 /-- Event-level S10 (positive updates require an earlier grant): every `.update u` with
 `0 < u.amount.val` is strictly preceded either by a leak of `D.keyOf u.presentation.origin` or by
-a matching `.authorize g` under the same key index. -/
+a matching `.authorize g` under the same key index. This checks each *individual* positive update
+(up to shared key), not cumulative `State.credited` (unlike `S10_game_le` and
+`S10_game_nonce_le`). -/
 def PositiveUpdatePrec (e : Event M R Nf T) (rest : List (Event M R Nf T)) : Prop :=
   match e with
   | .update u =>
@@ -430,6 +436,7 @@ section DecidableInstances
 
 variable [DecidableEq I] [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T]
 
+/-- Decidability of `SpendContextPrec`. -/
 instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     Decidable (SpendContextPrec D e rest) := by
   cases e with
@@ -441,6 +448,7 @@ instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     exact inferInstanceAs (Decidable (_ ∨ ∃ e' ∈ rest, _))
   | _ => exact isTrue trivial
 
+/-- Decidability of `SpendContextExactPrec`. -/
 instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     Decidable (SpendContextExactPrec D e rest) := by
   cases e with
@@ -452,6 +460,7 @@ instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     exact inferInstanceAs (Decidable (_ ∨ ∃ e' ∈ rest, _))
   | _ => exact isTrue trivial
 
+/-- Decidability of `ReceiptPrec`. -/
 instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     Decidable (ReceiptPrec D e rest) := by
   cases e with
@@ -462,6 +471,7 @@ instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     exact inferInstanceAs (Decidable (_ ∨ ∃ e' ∈ rest, _))
   | _ => exact isTrue trivial
 
+/-- Decidability of `ReceiptExactPrec`. -/
 instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     Decidable (ReceiptExactPrec D e rest) := by
   cases e with
@@ -472,6 +482,7 @@ instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     exact inferInstanceAs (Decidable (_ ∨ ∃ e' ∈ rest, _))
   | _ => exact isTrue trivial
 
+/-- Decidability of `ReceiptPayloadPrec`. -/
 instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     Decidable (ReceiptPayloadPrec D e rest) := by
   cases e with
@@ -482,6 +493,7 @@ instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     exact inferInstanceAs (Decidable (_ ∨ ∃ e' ∈ rest, _))
   | _ => exact isTrue trivial
 
+/-- Decidability of `OriginUniquePrec`. -/
 instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     Decidable (OriginUniquePrec D e rest) := by
   cases e with
@@ -493,6 +505,7 @@ instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     exact inferInstanceAs (Decidable (∀ e' ∈ rest, _))
   | _ => exact isTrue trivial
 
+/-- Decidability of `RefundPrec`. -/
 instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     Decidable (RefundPrec D e rest) := by
   cases e with
@@ -504,6 +517,7 @@ instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     exact inferInstanceAs (Decidable (_ → _ ∨ ∃ e' ∈ rest, _))
   | _ => exact isTrue trivial
 
+/-- Decidability of `RefundExactPrec`. -/
 instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     Decidable (RefundExactPrec D e rest) := by
   cases e with
@@ -515,6 +529,7 @@ instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     exact inferInstanceAs (Decidable (_ → _ ∨ ∃ e' ∈ rest, _))
   | _ => exact isTrue trivial
 
+/-- Decidability of `PositiveUpdatePrec`. -/
 instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     Decidable (PositiveUpdatePrec D e rest) := by
   cases e with
@@ -526,6 +541,7 @@ instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     exact inferInstanceAs (Decidable (_ → _ ∨ ∃ e' ∈ rest, _))
   | _ => exact isTrue trivial
 
+/-- Decidability of `StrictRevocationPrec`. -/
 instance (e : Event M R Nf T) (rest : List (Event M R Nf T)) :
     Decidable (StrictRevocationPrec D e rest) := by
   cases e with
@@ -1208,15 +1224,18 @@ theorem S10b_exact_trace_le (hfix : D.fixes.origin = true ∨ Function.Injective
   pr_tracedExp_le_ufAdv D auth A fun _ _ h hf => h.refund_exact_prec hfix hf
 
 /-- **Temporal S10 (positive updates require an earlier grant)** under `FIX_ZERO_DEFAULT`, with
-strict precedence and earlier-only per-key `KeyLeaked` escape. -/
+strict precedence and earlier-only per-key `KeyLeaked` escape. Checks each *individual* positive
+update (up to shared key), not cumulative `State.credited` (unlike `S10_game_le` and
+`S10_game_nonce_le`). -/
 theorem S10_trace_le (hz : D.fixes.zeroDefault = true) :
     Pr[tracedExp D auth (fun ts _ => decide (¬AllPrec (PositiveUpdatePrec D) ts.log)) A] ≤
       auth.ufAdv (D.reduction A) :=
   pr_tracedExp_le_ufAdv D auth A fun _ _ h hf => h.pos_update_prec hz hf
 
 /-- **Temporal strict revocation** under `FIX_ZERO_DEFAULT`, `FIX_SPEND_NONCE`, and origin binding:
-no recorded update exceeds any strictly earlier grant by `u.presentation.origin` for
-`u.presentation.receipt`, unless that key was leaked strictly before the update. -/
+no individual recorded update exceeds any strictly earlier grant by `u.presentation.origin` for
+`u.presentation.receipt` (per-update, not cumulative `State.credited`), unless that key was leaked
+strictly before the update, except with probability at most `auth.ufAdv (D.reduction A)`. -/
 theorem strict_revocation_trace_le (hz : D.fixes.zeroDefault = true)
     (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :

@@ -42,9 +42,11 @@ platform keys `keyOf`), adaptive Relying Party corruption, 16-bit amounts, 32-oc
 * `MoleSpec.Moderation.Bridge`: injective `WireCodec.toWire : Msg → Deploy.WireMsg` bridge
   instantiating `Moderation` over `macTagged`, `macPerRole`, `sigTagged`, and `sigAsym` (including
   single-key `cslib-frontier` bounds, `crossRP_macTagged_eq_one`, and `exampleCodec`), plus
-  `macAsciiTaggedAuth`, `sigAsciiTaggedAuth`, `sigPerRoleAuth`, `lookupGenAuth`, generic
+  `macAsciiTaggedAuth`, `sigAsciiTaggedAuth`, `sigPerRoleAuth`, `lookupGenAuth` (with query-bounded
+  `lookupGenAuth_collAdv` and the `freshOctets32Gen` non-vacuity witness on `exampleCodec`), generic
   `*_deployed` bounds for any injective `enc : Msg → W`, and the opaque-receipt bridge
-  `WireCodec.toOpaqueWire` / `WireCodec.opaque_ufAdv_le` (omitting plaintext `SpendParams`).
+  `WireCodec.toOpaqueWire` / `WireCodec.opaque_ufAdv_le` (omitting plaintext `SpendParams`, for
+  protocol reductions `D.reduction A`, with undischarged known-key `collAdv`).
 
 ## Headline results
 
@@ -248,8 +250,12 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Moderation.WireCodec.ufAdv_macAsciiTaggedAuth_le_vqForge,
 `MoleSpec.Moderation.WireCodec.ufAdv_sigAsciiTaggedAuth_le_sufCma,
 `MoleSpec.Moderation.WireCodec.ufAdv_sigPerRoleAuth_le_sufCma,
+`MoleSpec.Moderation.WireCodec.isQueryBounded_asciiTaggedReduction,
+`MoleSpec.Moderation.WireCodec.isQueryBounded_macAsciiTaggedVqForger,
+`MoleSpec.Moderation.WireCodec.isQueryBounded_sigAsciiTaggedSufForger,
 `MoleSpec.Moderation.WireCodec.isQueryBounded_sigPerRoleSufForger,
 `MoleSpec.Moderation.WireCodec.isQueryBounded_opaqueReduction,
+`MoleSpec.Moderation.WireCodec.isQueryBounded_opaqueAsciiTaggedReduction,
 `MoleSpec.Moderation.WireCodec.opaque_ufAdv_le,
 `MoleSpec.Moderation.WireCodec.S7_opaque_le,
 `MoleSpec.Moderation.WireCodec.S7_exact_opaque_le,
@@ -258,6 +264,9 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Moderation.WireCodec.S10_nonce_opaque_le,
 `MoleSpec.Moderation.WireCodec.S10b_opaque_le,
 `MoleSpec.Moderation.WireCodec.strict_revocation_opaque_le,
-`MoleSpec.Moderation.WireCodec.S10_opaque_macAsciiTagged_le
+`MoleSpec.Moderation.WireCodec.S10_opaque_macAsciiTagged_le,
+`MoleSpec.Moderation.freshOctets32Gen_fresh,
+`MoleSpec.Moderation.exampleCodec_lookupGen_collAdv,
+`MoleSpec.Moderation.exampleCodec_S8_global_ctx_lookupGen_eq_zero
 ```
 -/

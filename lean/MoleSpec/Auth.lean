@@ -17,9 +17,9 @@ authenticates them.
   `Auth.exp`, `Auth.law`), invariant and support lemmas, strong (`ufAdv`) and existential
   (`eufAdv`) unforgeability, and the split of `AuthScheme.ufAdv` into non-cross-role-replay
   unforgeability (`ufRoleAdv`, still granting `issue`/`verify` access to all roles under the same
-  key), role separation (`roleSepAdv`), and binding (`bindAdv`), plus tag-collision advantage
-  (`collAdv`) and the three-way cross-key-aware (`ufAdv_le_split`) and same-key
-  (`ufAdv_le_split_sameKey`) forgery splits.
+  key), role separation (`roleSepAdv`), and binding (`bindAdv`), plus undischarged known-key
+  tag-collision advantage (`collAdv`) and the three-way cross-key-aware (`ufAdv_le_split`) and
+  same-key (`ufAdv_le_split_sameKey`) forgery splits.
 
 ## Headline results
 

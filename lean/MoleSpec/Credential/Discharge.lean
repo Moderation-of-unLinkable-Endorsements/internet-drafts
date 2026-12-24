@@ -849,11 +849,14 @@ theorem isQueryBounded_storedCredSigReduction (w : ℕ) (P : VoleActPrims w V)
             (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0
         · exact .pure _ 1
 
-/-- **Stored-Credential authenticity (`H2`) for VOLE-ACT.** An adversary querying a VOLE-ACT
-Moderator's `issue`, `spend`, and `refund` oracles cannot make `voleAct.finalizeIssue` accept a
-Credential whose `(com, salt, ctx, c)` was never signed by an initial `issue` query, except with
-probability at most `sigUfAdv P.sig (storedCredSigReduction w P A)`. (In particular, `refund`
-signatures carry `is_init = false` and cannot be passed off as initial issuances.) -/
+/-- **Stored-Credential authenticity (`H2`) for VOLE-ACT.** In the single-Moderator
+`storedCredGame`, an adversary querying `issue`, `spend`, and `refund` oracles cannot make
+`voleAct.finalizeIssue` accept a Credential whose `(com, salt, ctx, c)` was never signed by an
+initial `issue` query, except with probability at most
+`sigUfAdv P.sig (storedCredSigReduction w P A)`. (In particular, `refund` signatures carry
+`is_init = false` and cannot be passed off as initial issuances.) Scope: single Moderator and
+`finalizeIssue` only (not `finalizeUpdate`); `(com, salt, ctx, c)` does not directly cover the
+opening `(nf, opn)` or signature `σ`; and `P.sig` absorbs `Tag` collision resistance. -/
 theorem voleAct_stored_cred_issued (w : ℕ) (P : VoleActPrims w V) (A : StoredCredAdversary w V) :
     Pr[(storedCredGame w P).run fun pub => A pub.1 pub.2] ≤
       sigUfAdv P.sig (storedCredSigReduction w P A) := by

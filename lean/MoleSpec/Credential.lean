@@ -77,8 +77,9 @@ The layer is in three parts.
   signature scheme, rejecting amounts `≥ 2 ^ w`), its 16-bit `echoSig` instantiation
   `Witness.soundPrims` (with probability-zero separation under `Binding.full`, explicitly not
   EUF-CMA), and `Witness.privPrims` (perfectly hiding and zero-knowledge, rejecting invalid
-  signatures), plus `voleActNoKeyCheck` and `Witness.twoKeyPrivPrims` (`0`-vs-`1` `P_CRED`
-  separation for omitting `P.sig.verify pk`).
+  signatures), plus `voleActNoKeyCheck` and `Witness.twoKeyPrivPrims` (a privacy-separation witness
+  only; `0`-vs-`1` `P_CRED` separation for omitting `P.sig.verify pk` when `rule ≠ .individual`,
+  with advantage `1` for every `PairRule`).
 
 ## Headline results
 
@@ -227,6 +228,9 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Credential.isQueryBounded_trackConsAdv,
 `MoleSpec.Credential.isQueryBounded_trackForgeAdv,
 `MoleSpec.Credential.isQueryBounded_trackBinAdv,
+`MoleSpec.Credential.isQueryBounded_s4AnyReduction,
+`MoleSpec.Credential.isQueryBounded_h2AnyReduction,
+`MoleSpec.Credential.isQueryBounded_s4BinAnyReduction,
 `MoleSpec.Credential.s4_credit_conservation_any,
 `MoleSpec.Credential.h2_unforgeability_any,
 `MoleSpec.Credential.s4_binary_any,

@@ -1450,9 +1450,11 @@ section LookupGen
 
 variable [DecidableEq T]
 
-/-- **Generalized out-of-band lookup deployment** with an arbitrary handle type `T` (such as UUIDs)
-and a possibly randomized handle generator `gen : List T → ProbComp T` given the list of handles
-issued so far. Verification accepts `(i, v, t)` iff `⟨i, v, t⟩` is in the issuance log. -/
+/-- **Generalized out-of-band lookup deployment** with an arbitrary handle type `T` (such as UUIDs
+or `Octets 32`) and a possibly randomized handle generator `gen : List T → ProbComp T` given the
+list of handles issued so far. Verification accepts `(i, v, t)` iff `⟨i, v, t⟩` is in the issuance
+log. For finite `T`, collision-freedom requires a query budget `q ≤ |T|` (see `lookupGen_collAdv`);
+an unbounded generator avoiding every `used : List T` can exist only when `T` is infinite. -/
 def lookupGen (I V : Type) [DecidableEq I] [DecidableEq V] (gen : List T → ProbComp T) :
     AuthScheme I Unit Unit V T where
   keyGen := pure ((), fun _ => ())
@@ -1486,23 +1488,71 @@ theorem lookupGen_ufAdv (gen : List T → ProbComp T) (A : Adversary I Unit Unit
     · rw [hok, decide_eq_false hmem, State.verified_false]; exact ha
   | corrupt _ => rw [mem_support_step_corrupt.mp hz']; exact ha
 
-/-- **A `lookupGen` table whose generator avoids already-issued handles never collides.** -/
-theorem lookupGen_collAdv (gen : List T → ProbComp T)
-    (hgen : ∀ used, ∀ u ∈ (ProbComp.eval (gen used)).support, u ∉ used)
-    (A : Adversary I Unit Unit V T β) :
+private theorem lookupGen_runWith_collided (gen : List T → ProbComp T) {q : ℕ}
+    (hgen : ∀ used, used.length < q → ∀ u ∈ (ProbComp.eval (gen used)).support, u ∉ used)
+    {α : Type} {prog : ProbOracleComp (Spec I Unit V T) α} {r : ℕ}
+    (hp : prog.IsQueryBounded r) :
+    ∀ (a : State I Unit V T), a.log.length + r ≤ q → a.collided = false →
+      ∀ z ∈ (ProbOracleComp.runWith (step (lookupGen I V gen)) prog a).support,
+        z.2.collided = false := by
+  induction hp with
+  | pure _ _ =>
+    intro a _ hc z hz
+    rw [ProbOracleComp.runWith_pure, PMF.mem_support_pure_iff] at hz
+    subst hz; exact hc
+  | liftBind qr cont n _ ih =>
+    intro a hle hc z hz
+    rcases qr with k | qr
+    · change z ∈ (ProbOracleComp.runWith (step (lookupGen I V gen))
+          (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont) a).support at hz
+      rw [ProbOracleComp.runWith_sample_bind, PMF.mem_support_bind_iff] at hz
+      obtain ⟨x, -, hz⟩ := hz
+      exact ih x a (by simpa only [Sum.elim_inl, Nat.add_zero] using hle) hc z hz
+    · change z ∈ (ProbOracleComp.runWith (step (lookupGen I V gen))
+          (ProbOracleComp.query qr >>= cont) a).support at hz
+      rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+        PMF.mem_support_bind_iff] at hz
+      obtain ⟨z', hstep, hz⟩ := hz
+      simp only [Sum.elim_inr] at hle
+      cases qr with
+      | issue _ _ =>
+        obtain ⟨ht, hz'⟩ := mem_support_step_issue.mp hstep
+        have hlt : (a.log.map Issued.tag).length < q := by
+          rw [List.length_map]; omega
+        have hfresh : z'.1 ∉ a.log.map Issued.tag :=
+          hgen _ hlt z'.1 (by simpa [lookupGen, Issues] using ht)
+        refine ih z'.1 z'.2 ?_ ?_ z hz
+        · rw [hz', State.log_issued, List.length_append, List.length_singleton]; omega
+        · rw [hz']
+          exact State.collided_issued_eq_false hc fun y hy hyt =>
+            hfresh (List.mem_map.mpr ⟨y, hy, hyt⟩)
+      | verify _ _ _ =>
+        have hz' := (mem_support_step_verify.mp hstep).2
+        refine ih z'.1 z'.2 ?_ ?_ z hz
+        · have hl : z'.2.log.length = a.log.length := by rw [hz']; simp
+          omega
+        · rw [hz']; simpa using hc
+      | corrupt _ =>
+        have hz' := mem_support_step_corrupt.mp hstep
+        refine ih z'.1 z'.2 ?_ ?_ z hz
+        · have hl : z'.2.log.length = a.log.length := by rw [hz']; simp
+          omega
+        · rw [hz']; exact hc
+
+/-- **A `lookupGen` table whose generator avoids already-issued handles up to `q` issuances never
+collides against a `q`-query adversary.** The length guard `used.length < q` keeps `hgen`
+satisfiable for finite handle types `T` (such as 128-bit UUIDs or `Octets 32`) whenever `q ≤ |T|`
+via a deduplicating or rejection-sampling generator; an unbounded `∀ used, ...` hypothesis would
+force `T` to be infinite, and a uniform generator without deduplication has a birthday-bound
+collision probability rather than `0`. -/
+theorem lookupGen_collAdv (gen : List T → ProbComp T) {q : ℕ}
+    (hgen : ∀ used, used.length < q → ∀ u ∈ (ProbComp.eval (gen used)).support, u ∉ used)
+    (A : Adversary I Unit Unit V T β) (hA : ∀ pub, (A pub).IsQueryBounded q) :
     (lookupGen I V gen).collAdv A = 0 := by
   refine pr_exp_eq_zero fun z hz => ?_
-  refine law_invariant (fun a => a.collided = false) (fun _ => rfl)
-    (fun q a ha z' hz' => ?_) A z hz
-  cases q with
-  | issue _ _ =>
-    obtain ⟨ht, hz'⟩ := mem_support_step_issue.mp hz'
-    have hfresh : z'.1 ∉ a.log.map Issued.tag := hgen _ z'.1 (by simpa [lookupGen, Issues] using ht)
-    rw [hz']
-    exact State.collided_issued_eq_false ha fun y hy hyt =>
-      hfresh (List.mem_map.mpr ⟨y, hy, hyt⟩)
-  | verify _ _ _ => rw [(mem_support_step_verify.mp hz').2]; simpa using ha
-  | corrupt _ => rw [mem_support_step_corrupt.mp hz']; exact ha
+  obtain ⟨pk, -, hrun⟩ := mem_support_law.mp hz
+  exact lookupGen_runWith_collided gen hgen (hA pk.1) (State.init pk.2)
+    (by simp [State.init]) rfl z hrun
 
 /-- A single shared `lookupGen` table storing untagged `draftEnc` octet strings for all three
 roles. -/

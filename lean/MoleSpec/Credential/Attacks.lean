@@ -721,6 +721,7 @@ def credOkNoKey (w : ℕ) (cred : VCred V) (s : ℕ) : Prop :=
   cred.t < 2 ^ w ∧ cred.x < 2 ^ w ∧ s < 2 ^ w ∧
     (cred.isInit = true → cred.t = 0) ∧ s ≤ cred.t + cred.x ∧ cred.t + cred.x - s < 2 ^ w
 
+/-- Decidability of `credOkNoKey`. -/
 instance (w : ℕ) (cred : VCred V) (s : ℕ) : Decidable (credOkNoKey w cred s) := by
   unfold credOkNoKey
   infer_instance
@@ -729,7 +730,10 @@ instance (w : ℕ) (cred : VCred V) (s : ℕ) : Decidable (credOkNoKey w cred s)
 and `present` (and in `validIssue`). Used to show that verifying the Moderator's issuance signature
 against the claimed `pk` is necessary for `P_CRED` even under `PairRule.retire` and
 `PairRule.joint` (`Witness.twoKey_noKeyCheck_pCredAdv_eq_one` vs.
-`Witness.twoKey_pCredAdv_eq_zero`). -/
+`Witness.twoKey_pCredAdv_eq_zero`). Note that `finalizeUpdate` retains `P.sig.verify pk`, dropping
+the check in `finalizeIssue` alone would be caught by `credOk` in `present`, and the resulting
+attack models unverified-signature tagging under one claimed `pk` (not `pk₀ ≠ pk₁`, which
+`presentPair` forbids). -/
 noncomputable def voleActNoKeyCheck (w : ℕ) (b : Binding) (P : VoleActPrims w V) :
     ActPrivScheme w (voleActTypes V) :=
   { voleAct w b P with
@@ -1443,7 +1447,9 @@ signature (`keyGen` outputs `(true, true)`, `sign sk _ = sk`, `verify pk _ σ = 
 and a proof system whose `prove` echoes `wt.sig`, `verify` checks `π = st.pk`, and `simProve`
 outputs `st.pk`. On every *true* statement of `spendRel`, `wt.sig = st.pk`, so `zkAdv = 0` and
 `hideAdv = 0`; on an unverified alternate-key witness (`wt.sig = false ≠ true = st.pk`), `prove`
-leaks the alternate key and fails `verify` under `pk = true`. -/
+leaks the alternate key and fails `verify` under `pk = true`. This is a **privacy-separation witness
+only** (not unforgeable, binding, or sound; `keyGen` is constant `(true, true)`, so `false` is
+outside `keyGen`'s support). -/
 def twoKeyPrivPrims (w : ℕ) : VoleActPrims w twoKeyPrivTypes where
   com := { keyGen := pure (), com := fun _ _ _ => (), openGen := pure () }
   sig :=
@@ -1571,7 +1577,11 @@ private theorem twoKey_noKeyCheck_aux (w : ℕ) (rule : PairRule) (c : Balance w
 same `twoKeyPrivPrims 16`, dropping `P.sig.verify pk` (`voleActNoKeyCheck`) lets the 5-query
 `noKeyCheckAdv` (signing Client `1`'s response under the alternate key `false` and testing with
 `voleAct.verify` under `pk = true`) win with `P_CRED` advantage `1` for **every** `PairRule`,
-including `.retire` and `.joint`. -/
+including `.retire` and `.joint`. Paired with `twoKey_pCredAdv_eq_zero`, this gives a `0`-vs-`1`
+separation for every `rule ≠ .individual` (while advantage `1` here holds for every `PairRule`).
+Note that `voleActNoKeyCheck` retains `P.sig.verify pk` in `finalizeUpdate`, dropping the check in
+`finalizeIssue` alone would be caught by `credOk` in `present`, and the attack tags under one
+claimed `pk` (`true`), not `pk₀ ≠ pk₁` (which `presentPair` forbids). -/
 theorem twoKey_noKeyCheck_pCredAdv_eq_one (rule : PairRule) (c : U16) (s : ℕ) (hs : s ≤ c.val)
     (k : ℕ) :
     pCredAdv (voleActNoKeyCheck 16 .full (twoKeyPrivPrims 16)) rule (k + 2)

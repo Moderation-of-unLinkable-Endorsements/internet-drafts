@@ -35,8 +35,12 @@ without modifying any existing declaration:
    * `adaptive_S3_le` bounds simultaneous multi-client, multi-show same-nullifier `(m, req)`
      malleability by `adaptiveMalleateAdv + crAdv`, with ideal corollaries `adaptive_S3_ideal` and
      `adaptive_S3_of_digest_injective`. **Scope note:** unlike single-target `ihatMalleateAdv`
-     (discharged in `MoleSpec.Endorsement.Extraction`), `adaptiveMalleateAdv` is a **named,
-     undischarged** interactive assumption (and still covers same-nullifier mismatches only).
+     (discharged by `malleability_discharge` in `MoleSpec.Endorsement.Target`, via
+     `ihatMalleateAdv_le` in `MoleSpec.Endorsement.Extraction`), `adaptiveMalleateAdv` is a
+     **named, undischarged** interactive assumption (same-nullifier mismatches only; `H.bind` is
+     unkeyed, `.enroll` uses only honest Anchors in `Fin N`, and `adaptiveMalleateAdv` absorbs
+     `deriveNf` collision/preimage resistance, including `grant`-issued and external keys in
+     `policy m pks`).
 3. **Adaptive interactive unlinkability and key secrecy (`H1`):** `AdaptivePrivQuery` lets a
    malicious Anchor/Moderator adversary dynamically call `newClient`, per-client `finalize` (a
    rejected signature aborts only that client, not the whole batch), `redeem`, and repeated
@@ -47,13 +51,17 @@ without modifying any existing declaration:
      `adaptiveSimAdv S (adaptivePrivRed H false A) + adaptiveSimAdv S (adaptivePrivRed H true A)`
      (with `≤ 4 * q` queries, using the `checkKey`-free oracle `AdaptiveOQ`).
    * `adaptive_H1` lets the adversary adaptively pick `(j, g) : ℕ × C.NfKey` and bounds key-guessing
-     success by `adaptiveSimKeyAdv S (adaptiveH1Dist H b A)` (`≤ 4 * q + 1` queries, with
-     `adaptive_H1_ideal_eq_zero`). **Scope note:** `adaptiveSimAdv` and `adaptiveSimKeyAdv` are
-     **named, undischarged** interactive simulation assumptions (unlike static-batch
-     `ihatSimAdv_le` and `H1_discharge`). Because `adaptiveKeyIdealOracle` always answers
-     `checkKey` with `false`, `adaptiveSimKeyAdv` absorbs the `1 / |C.NfKey|` random-guessing
-     baseline (see `adaptive_H1_ideal_uniform_le` for the explicit baseline against an independent
-     uniform key).
+     success by `adaptiveSimKeyAdv S (adaptiveH1Dist H b A)` (`≤ 4 * q + 1` total queries and `≤ 1`
+     `checkKey` query via `isCostBounded_checkKey_adaptiveH1Dist`, with `adaptive_H1_ideal_eq_zero`,
+     making `adaptive_H1` an exact equality). **Scope note:** `adaptiveSimAdv` and
+     `adaptiveSimKeyAdv` are separate **named, undischarged** interactive simulation assumptions
+     (unlike static-batch `ihatSimAdv_le` and `H1_discharge`). Because `adaptiveKeyIdealOracle`
+     always answers `checkKey` with `false`, `adaptiveSimKeyAdv` absorbs up to `q_ck / |C.NfKey|`
+     for a general distinguisher making `q_ck` `checkKey` queries (up to `1` once
+     `q_ck ≥ |C.NfKey|`; `1 / |C.NfKey|` for a single `checkKey` query such as `adaptiveH1Dist`).
+     `adaptive_H1_ideal_uniform_le` is a standalone lemma recording the `1 / |C.NfKey|` baseline
+     against an independent uniform key in the `checkKey`-free ideal game (not chained to
+     `adaptiveH1Game` or `adaptiveSimAdv`).
 -/
 
 @[expose] public section
@@ -743,10 +751,24 @@ theorem adaptive_S1_le [Inhabited C.Context] (S : IhatScheme C) (H : Binding C M
       ihatOneMoreAdv S (adaptiveOmufRed S H policy A) :=
   adaptiveRateGame_le S H policy A _ fun _ _ _ ⟨hg, ha⟩ => by simpa [hg] using ha
 
-/-- **Primitive-level discharge of `adaptive_S1S2_le`** via `ihatOneMoreAdv_le` (inherits the same
-plain-model straight-line `Extractor` and salted-signature scope caveats; see
-`isQueryBounded_adaptiveOmufRed` and `length_le_adaptiveOmufRed` for the `q` query and batch-length
-bounds). -/
+/-- The single-Anchor `eufCmaExperiment` forger in `adaptive_S1S2_discharge` makes at most `q`
+signing queries whenever `A` makes at most `q` queries. -/
+theorem isQueryBounded_ihatSingleKeyForger_adaptiveOmufRed [Inhabited C.Context]
+    [DecidableEq C.Target] [Inhabited C.Target] [Inhabited C.Sig]
+    (S : IhatScheme C) (ext : Extractor C) (H : Binding C M R)
+    (policy : M → (Fin N → C.PK) → EndorsementPolicy C.PK C.Context)
+    {A : AdaptiveAdversary C N M R β} {q : ℕ} (hA : ∀ pks, (A pks).IsQueryBounded q)
+    (pk : C.PK) :
+    (ihatOmufSingleKeyForger S.cfg N ext (adaptiveOmufRed S H policy A) pk).IsQueryBounded q :=
+  ihatOmufSingleKeyForger_queryBound _ _ _ _
+    (isQueryBounded_adaptiveOmufRed S H policy hA) pk
+
+/-- **Primitive-level discharge of `adaptive_S1S2_le`** via `ihatOneMoreAdv_le`. Inherits the same
+plain-model, **stateless**, straight-line `Extractor` and salted-signature scope caveats, with **no
+running-time bound** on `ext` or the reductions. Incurs a factor-`N` loss in the number of honest
+Anchors on the signature term (contrasting with factor `1` in `M`). See
+`isQueryBounded_adaptiveOmufRed`, `isQueryBounded_ihatSingleKeyForger_adaptiveOmufRed`, and
+`length_le_adaptiveOmufRed` for the `q` query and batch-length bounds. -/
 theorem adaptive_S1S2_discharge [Inhabited C.Context] [DecidableEq C.Target] [Inhabited C.Target]
     [Inhabited C.Sig] [DecidableEq C.NfKey] [DecidableEq C.Com]
     [Nontrivial (IhatComMsg C.NfKey C.Context)]
@@ -790,9 +812,14 @@ def adaptiveMalleateEvent (H : Binding C M R) (t : AdaptiveTrace C N M R β) : B
   decide (∃ hs ∈ t.state.honestShows, ∃ e ∈ t.state.accepted,
     e.nf = hs.nf ∧ H.bind (hs.moderator, hs.req) ≠ H.bind (e.moderator, e.req))
 
-/-- **Named interactive multi-client, multi-show non-malleability advantage** (same-nullifier).
-Unlike single-target `ihatMalleateAdv` (discharged in `MoleSpec.Endorsement.Extraction`), this
-interactive assumption is **not** discharged to primitives here. -/
+/-- **Named, undischarged interactive multi-client, multi-show non-malleability advantage**
+(same-nullifier). Unlike single-target `ihatMalleateAdv` (discharged by `malleability_discharge` in
+`MoleSpec.Endorsement.Target`, via `ihatMalleateAdv_le` in `MoleSpec.Endorsement.Extraction`), this
+interactive assumption is **not** discharged to primitives here. Note that `.enroll` uses only
+honest Anchors in `Fin N` (unlike `bindingGame`'s malicious-Anchor issuance), and
+`adaptiveMalleateAdv` absorbs `deriveNf` collision and preimage resistance (including `grant`-issued
+keys and external keys in `policy m pks`, since `adaptiveS3Event` and `adaptiveMalleateEvent` do not
+filter `allHonestAnchors`). -/
 noncomputable def adaptiveMalleateAdv (S : IhatScheme C) (H : Binding C M R)
     (policy : M → (Fin N → C.PK) → EndorsementPolicy C.PK C.Context)
     (A : AdaptiveAdversary C N M R β) : ℝ≥0 :=
@@ -810,8 +837,13 @@ def adaptiveCollisionFinder [Inhabited M] [Inhabited R] (S : IhatScheme C) (H : 
     | none => ((default, default), (default, default))) <$> adaptiveTrace S H policy A
 
 /-- **Interactive `S3` (concrete).** Any accepted redemption reusing an honest Client's nullifier
-for a different `(moderator, req)` either breaks `adaptiveMalleateAdv` or yields a collision of
-`H.bind` for `adaptiveCollisionFinder`. -/
+for a different `(moderator, req)` either breaks `adaptiveMalleateAdv` or yields a collision of the
+unkeyed map `H.bind` for `adaptiveCollisionFinder`. Here `adaptiveMalleateAdv` is a **named,
+undischarged** interactive assumption (equal to `Experiment.succProbability (adaptiveS3Game ...)`
+when `H.bind` is injective); `.enroll` uses only honest Anchors in `Fin N` (unlike `bindingGame`'s
+malicious-Anchor issuance), and `adaptiveMalleateAdv` absorbs `deriveNf` collision/preimage
+resistance (including `grant`-issued keys and external keys in `policy m pks`, since
+`adaptiveS3Event` does not filter `allHonestAnchors`). -/
 theorem adaptive_S3_le [Inhabited M] [Inhabited R] (S : IhatScheme C) (H : Binding C M R)
     (policy : M → (Fin N → C.PK) → EndorsementPolicy C.PK C.Context)
     (A : AdaptiveAdversary C N M R β) :
@@ -838,7 +870,12 @@ theorem adaptive_S3_le [Inhabited M] [Inhabited R] (S : IhatScheme C) (H : Bindi
     exact of_decide_eq_true hp
   · exact Or.inl (decide_eq_true ⟨hs, hhs, e, he, hnf, hb⟩)
 
-/-- **Interactive `S3` for an injective `H.bind`** (no `crAdv` term). -/
+/-- **Interactive `S3` for an injective `H.bind`** (no `crAdv` term). Here `adaptiveMalleateAdv` is
+a **named, undischarged** interactive assumption, and because the unkeyed map `H.bind` is injective
+this bound is in fact an exact equality. Note that `.enroll` uses only honest Anchors in `Fin N`
+(unlike `bindingGame`'s malicious-Anchor issuance), and `adaptiveMalleateAdv` absorbs `deriveNf`
+collision/preimage resistance (including `grant`-issued keys and external keys in `policy m pks`,
+since `adaptiveS3Event` does not filter `allHonestAnchors`). -/
 theorem adaptive_S3_ideal (S : IhatScheme C) (H : Binding C M R)
     (policy : M → (Fin N → C.PK) → EndorsementPolicy C.PK C.Context)
     (A : AdaptiveAdversary C N M R β) (hinj : Function.Injective H.bind) :
@@ -849,7 +886,13 @@ theorem adaptive_S3_ideal (S : IhatScheme C) (H : Binding C M R)
   obtain ⟨hs, hhs, e, he, hnf, hne⟩ := of_decide_eq_true ht
   exact decide_eq_true ⟨hs, hhs, e, he, hnf, fun hb => hne (hinj hb)⟩
 
-/-- **Interactive `S3` when `fun x => H.digest (H.red x.1) x.2` is injective.** -/
+/-- **Interactive `S3` when `fun x => H.digest (H.red x.1) x.2` is injective.** Here
+`adaptiveMalleateAdv` is a **named, undischarged** interactive assumption, and because the unkeyed
+map `H.bind` is then injective this bound is in fact an exact equality. Note that `.enroll` uses
+only honest Anchors in `Fin N` (unlike `bindingGame`'s malicious-Anchor issuance), and
+`adaptiveMalleateAdv` absorbs `deriveNf` collision/preimage resistance (including `grant`-issued
+keys and external keys in `policy m pks`, since `adaptiveS3Event` does not filter
+`allHonestAnchors`). -/
 theorem adaptive_S3_of_digest_injective (S : IhatScheme C) (H : Binding C M R)
     (policy : M → (Fin N → C.PK) → EndorsementPolicy C.PK C.Context)
     (A : AdaptiveAdversary C N M R β)
@@ -1115,10 +1158,12 @@ noncomputable def adaptiveKeyIdealGame (S : IhatPrivScheme C) :
   oracle := adaptiveKeyIdealOracle S
   finish b _ := b
 
-/-- **Named interactive simulation advantage with `checkKey`.** Because `adaptiveKeyIdealOracle`
-always answers `checkKey` with `false`, this advantage absorbs the `1 / |C.NfKey|` guessing
-baseline (unlike static-batch `H1_discharge`, which separates the baseline and discharges to
-primitives). -/
+/-- **Named, undischarged interactive simulation advantage with `checkKey`** (separate from the
+`checkKey`-free `adaptiveSimAdv`). Because `adaptiveKeyIdealOracle` always answers `checkKey` with
+`false`, this advantage absorbs up to `q_ck / |C.NfKey|` for a distinguisher `D` making `q_ck`
+`checkKey` queries (up to `1` once `q_ck ≥ |C.NfKey|`; `1 / |C.NfKey|` for a single `checkKey`
+query such as `adaptiveH1Dist`), unlike static-batch `H1_discharge`, which separates the baseline
+and discharges to primitives. -/
 noncomputable def adaptiveSimKeyAdv [DecidableEq C.NfKey] (S : IhatPrivScheme C)
     (D : ProbOracleComp (AdaptiveKeySpec C) Bool) : ℝ≥0 :=
   Experiment.advantage
@@ -1284,7 +1329,10 @@ theorem eval_adaptiveIdeal_indep {M R : Type} (S : IhatPrivScheme C) (H : Bindin
 
 /-- **Adaptive interactive Endorsement unlinkability** (per-client `finalize`, arbitrary
 adversary-chosen policies and requests, repeated `challenge` queries with `n₀ < L ∧ n₁ < L`).
-Bounded by two calls to the named interactive assumption `adaptiveSimAdv`. -/
+Bounded by two calls to the **named, undischarged** interactive assumption `adaptiveSimAdv`. Note
+that `adaptiveRealOracle` uses the stored-`pk` rule (`pol.anchorSet.idxOf apk`, with no
+`S.scheme.redeemReq` bridge) and counts shows per `H.red m` (so a constant `H.red` does not break
+`adaptive_unlinkability`, unlike `fixedCtxRed_breaks_P_CROSS`). -/
 theorem adaptive_unlinkability {M R : Type} (S : IhatPrivScheme C) (H : Binding C M R)
     (A : ProbOracleComp (AdaptivePrivSpec C M R) Bool) :
     adaptiveUnlinkAdv S H A ≤
@@ -1307,7 +1355,8 @@ def adaptiveH1Dist {M R : Type} (H : Binding C M R) (b : Bool)
 
 omit [DecidableEq C.PK] [DecidableEq C.Context] [Fintype C.NfKey] [Nonempty C.NfKey]
   [Fintype C.Nullifier] [Nonempty C.Nullifier] in
-/-- `adaptiveH1Dist` makes at most `4 * q + 1` queries to `AdaptiveKeyOQ`. -/
+/-- `adaptiveH1Dist` makes at most `4 * q + 1` total queries to `AdaptiveKeyOQ` (of which at most
+`1` is a `checkKey` query; see `isCostBounded_checkKey_adaptiveH1Dist`). -/
 theorem isQueryBounded_adaptiveH1Dist {M R : Type} (H : Binding C M R) (b : Bool)
     {A : ProbOracleComp (AdaptivePrivSpec C M R) (ℕ × C.NfKey)} {q : ℕ}
     (hA : A.IsQueryBounded q) :
@@ -1316,6 +1365,44 @@ theorem isQueryBounded_adaptiveH1Dist {M R : Type} (H : Binding C M R) (b : Bool
     (fun q : AdaptiveOQ C => ProbOracleComp.IsQueryBounded.query (AdaptiveKeyOQ.base q))
     (isQueryBounded_adaptivePrivRed H b hA)).bind
     fun _ => ProbOracleComp.IsQueryBounded.query _
+
+/-- Query cost on `AdaptiveKeyOQ` charging `1` for `.checkKey` and `0` for `.base`. -/
+def checkKeyCost : AdaptiveKeyOQ C → ℕ
+  | .base _ => 0
+  | .checkKey .. => 1
+
+private theorem isCostBounded_zero_cost {ι : Type} {spec : ι → Type} {α : Type}
+    (cost : ι → ℕ) (hcost : ∀ q, cost q = 0) (p : OracleComp spec α) :
+    OracleComp.IsCostBounded cost p 0 := by
+  induction p with
+  | pure a => exact OracleComp.IsCostBounded.pure a 0
+  | liftBind q cont ih =>
+    exact OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by rw [hcost q], fun a => by rw [hcost q]; exact ih a⟩
+
+omit [DecidableEq C.PK] [DecidableEq C.Context] [Fintype C.NfKey] [Nonempty C.NfKey]
+  [Fintype C.Nullifier] [Nonempty C.Nullifier] in
+/-- `adaptiveH1Dist` issues at most `1` `checkKey` query to `AdaptiveKeyOQ` (even for an unbounded
+`A`). -/
+theorem isCostBounded_checkKey_adaptiveH1Dist {M R : Type} (H : Binding C M R) (b : Bool)
+    (A : ProbOracleComp (AdaptivePrivSpec C M R) (ℕ × C.NfKey)) :
+    OracleComp.IsCostBounded (Sum.elim (fun _ => 0) checkKeyCost) (adaptiveH1Dist H b A) 1 := by
+  have hsim : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) checkKeyCost)
+      (ProbOracleComp.simulate
+        (fun q : AdaptiveOQ C => ProbOracleComp.query (spec := AdaptiveKeySpec C) (.base q))
+        (adaptivePrivRed H b A)) 0 :=
+    ProbOracleComp.isCostBounded_simulate (coinCost := fun _ => 0) (cost := fun _ => 0)
+      (fun q => ProbOracleComp.isCostBounded_query checkKeyCost (.base q))
+      (isCostBounded_zero_cost _ (fun q => by cases q <;> rfl) _)
+  unfold adaptiveH1Dist
+  have hq : ∀ jg : ℕ × C.NfKey,
+      OracleComp.IsCostBounded (Sum.elim (fun _ => 0) checkKeyCost)
+        (ProbOracleComp.query (spec := AdaptiveKeySpec C) (.checkKey jg.1 jg.2)) 1 :=
+    fun jg => ProbOracleComp.isCostBounded_query (spec := AdaptiveKeySpec C)
+      checkKeyCost (.checkKey jg.1 jg.2)
+  have h := hsim.bind hq
+  rw [Nat.zero_add] at h
+  exact h
 
 /-- Real adaptive `H1` key-secrecy experiment: `A` interacts adaptively via `AdaptivePrivQuery` and
 outputs `(j, g)`, winning iff slot `j` exists and its secret `nfKey` equals `g`. -/
@@ -1346,9 +1433,13 @@ theorem adaptive_H1_ideal_eq_zero {M R : Type} (S : IhatPrivScheme C) (H : Bindi
   simp [Experiment.succProbability, Game.succProbability, h0]
 
 /-- **Adaptive `H1` (Endorsement key secrecy).** An adaptive adversary outputting `(j, g)` guesses
-Client `j`'s nullifier key with probability at most `adaptiveSimKeyAdv S (adaptiveH1Dist H b A)`
-(which absorbs the `1 / |C.NfKey|` random-guessing baseline because the ideal `checkKey` returns
-`false`; see `adaptive_H1_ideal_uniform_le` and static-batch `H1_discharge`). -/
+Client `j`'s nullifier key with probability at most `adaptiveSimKeyAdv S (adaptiveH1Dist H b A)`.
+Here `adaptiveSimKeyAdv` is a **named, undischarged** interactive assumption, separate from
+`adaptiveSimAdv`. Because `adaptive_H1_ideal_eq_zero` gives `0`, this inequality is in fact an
+**exact equality**. Since `adaptiveH1Dist` makes at most `1` `checkKey` query
+(`isCostBounded_checkKey_adaptiveH1Dist`), it absorbs the `1 / |C.NfKey|` random-guessing baseline
+(whereas a general distinguisher making `q_ck` `checkKey` queries absorbs up to `q_ck / |C.NfKey|`).
+See `adaptive_H1_ideal_uniform_le` (standalone) and static-batch `H1_discharge`. -/
 theorem adaptive_H1 {M R : Type} [DecidableEq C.NfKey] (S : IhatPrivScheme C) (H : Binding C M R)
     (b : Bool) (A : ProbOracleComp (AdaptivePrivSpec C M R) (ℕ × C.NfKey)) :
     Experiment.succProbability (adaptiveH1Game S H b A) ≤
@@ -1360,9 +1451,10 @@ theorem adaptive_H1 {M R : Type} [DecidableEq C.NfKey] (S : IhatPrivScheme C) (H
   rw [h0, zero_add]
   rfl
 
-/-- Explicit `1 / |C.NfKey|` baseline in the `checkKey`-free ideal adaptive game: comparing `A`'s
-guessed key `g` against an independent uniform `k ← ProbComp.uniform C.NfKey` succeeds with
-probability at most `1 / |C.NfKey|`. -/
+/-- **Standalone** `1 / |C.NfKey|` baseline in the `checkKey`-free ideal adaptive game: comparing
+`A`'s guessed key `g` against an independent uniform `k ← ProbComp.uniform C.NfKey` succeeds with
+probability at most `1 / |C.NfKey|`. This lemma is not chained to `adaptiveH1Game` or
+`adaptiveSimAdv`. -/
 theorem adaptive_H1_ideal_uniform_le {M R : Type} [DecidableEq C.NfKey] (S : IhatPrivScheme C)
     (H : Binding C M R) (b : Bool)
     (A : ProbOracleComp (AdaptivePrivSpec C M R) (ℕ × C.NfKey)) :

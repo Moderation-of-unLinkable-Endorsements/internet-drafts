@@ -28,30 +28,45 @@ omits plaintext `params`; the Relying Party recovers `params` from its stored ch
 and `tag` into `WireMsg.refund`'s `receipt` field) so that `toWire` is unconditionally injective.
 Deployments that omit plaintext `params` from `spend_context` rely on the Relying Party's
 challenge-table lookup (`State.Issued`) and `HMAC` binding of `ctx` to `params`, rather than on
-`WireCodec.toWire` alone. `WireCodec.toOpaqueWire` models that exact omission directly (receipts
-cover only `(ctx, nf)`, refunds cover `(amount, ctx, nf, tag)`) and `WireCodec.opaque_ufAdv_le`
-proves that under `FIX_SPEND_NONCE` its strong unforgeability reduces to
-`base.ufAdv + base.collAdv`.
+`WireCodec.toWire` alone. `WireCodec.toOpaqueWire` models that omission directly (receipts cover
+only `(ctx, nf)`, refunds cover `(amount, ctx, nf, tag)` with a length-prefixed trailing `tag`) and
+`WireCodec.opaque_ufAdv_le` proves that under `FIX_SPEND_NONCE`, for protocol reductions
+`D.reduction A` (not arbitrary `Auth.Adversary`, which can win via `rebindAdv_comap_eq_one`
+whenever `SpendParams` has at least two elements), strong unforgeability reduces to
+`base.ufAdv + base.collAdv`, where `base.collAdv` is an undischarged known-key collision-resistance
+assumption (see `AuthScheme.collAdv`).
 
 ## Main definitions
 
 * `MoleSpec.Moderation.encodeOptNonce`: injective encoding of `Option Nonce` into `Deploy.Field`.
 * `MoleSpec.Moderation.WireCodec`: bounded injective encodings of `M`, `R`, `Nf`, `T`, with
-  `toWire`, `macTaggedAuth`, `macPerRoleAuth`, `sigTaggedAuth`, and `sigAsymAuth`.
-* `MoleSpec.Moderation.exampleCodec`: concrete realistic `WireCodec Unit Bool (Octets 24)
-  (Octets 32)` using the draft's `https://` Moderator URL and two distinct `https://` origins.
+  `toWire`, `toOpaqueWire`, `encOpaqueReceipt`, `macTaggedAuth`, `macAsciiTaggedAuth`,
+  `macPerRoleAuth`, `sigTaggedAuth`, `sigAsciiTaggedAuth`, `sigPerRoleAuth`, `sigAsymAuth`, and
+  `lookupGenAuth`.
+* `MoleSpec.Moderation.exampleCodec`, `MoleSpec.Moderation.freshOctets32Gen`: concrete realistic
+  `WireCodec Unit Bool (Octets 24) (Octets 32)` using the draft's `https://` Moderator URL and two
+  distinct `https://` origins, plus a deduplicating 32-octet handle generator witnessing
+  non-vacuity of the query-bounded `lookupGenAuth` collision theorems up to `2 ^ 256` handles.
 
 ## Main results
 
 * `MoleSpec.Moderation.WireCodec.toWire_injective`, `toWire_isU16Nonempty`,
-  `draftEnc_comp_toWire_injective`.
-* `MoleSpec.Moderation.WireCodec.macTaggedAuth_ufAdv`, `macPerRoleAuth_ufAdv`,
-  `sigTaggedAuth_ufAdv`, `sigTaggedAuth_eufAdv`, `sigAsymAuth_ufAdv`, and the instantiated
-  `S7`/`S7_payload`/`S9`/`S10`/`S10b` bounds.
+  `draftEnc_comp_toWire_injective`, `toOpaqueWire_spend_inj`, `encOpaqueReceipt_inj`.
+* `MoleSpec.Moderation.WireCodec.macTaggedAuth_ufAdv`, `macAsciiTaggedAuth_ufAdv`,
+  `macPerRoleAuth_ufAdv`, `sigTaggedAuth_ufAdv`, `sigTaggedAuth_eufAdv`, `sigAsciiTaggedAuth_ufAdv`,
+  `sigPerRoleAuth_ufAdv`, `sigAsymAuth_ufAdv`, `lookupGenAuth_ufAdv`, `lookupGenAuth_collAdv`
+  (query-bounded), and the instantiated `S7`/`S7_payload`/`S8_global_ctx`/`S9`/`S10`/`S10b` bounds
+  (plus `freshOctets32Gen_fresh`, `exampleCodec_lookupGen_collAdv`, and
+  `exampleCodec_S8_global_ctx_lookupGen_eq_zero`).
 * `MoleSpec.Moderation.WireCodec.ufAdv_macTaggedAuth_le_vqForge` (loss `N`),
-  `ufAdv_macPerRoleAuth_le_vqForge` (loss `3 * N`), `ufAdv_sigTaggedAuth_le_sufCma` (loss `N`),
-  `ufAdv_sigAsymAuth_le_sufCma` (loss `2 * N`), with end-to-end `S7`/`S10` corollaries and
-  `IsQueryBounded` lemmas for the composed reductions.
+  `ufAdv_macAsciiTaggedAuth_le_vqForge` (loss `N`), `ufAdv_macPerRoleAuth_le_vqForge`
+  (loss `3 * N`), `ufAdv_sigTaggedAuth_le_sufCma` (loss `N`), `ufAdv_sigAsciiTaggedAuth_le_sufCma`
+  (loss `N`), `ufAdv_sigAsymAuth_le_sufCma` (loss `2 * N`), `ufAdv_sigPerRoleAuth_le_sufCma`
+  (loss `3 * N`), with end-to-end `S7`/`S10` corollaries and `IsQueryBounded` lemmas for the
+  composed reductions.
+* `MoleSpec.Moderation.WireCodec.opaque_ufAdv_le`, the lifted `*_opaque_le` bounds, and
+  `S10_opaque_macAsciiTagged_le` (for `D.reduction A` under `FIX_SPEND_NONCE`), plus generic
+  `*_deployed` bounds for any `base` and injective `enc : Msg → W`.
 * `MoleSpec.Moderation.WireCodec.crossRP_macTagged_eq_one`: `crossRP_game_eq_one` instantiated over
   any deterministic MAC `Deploy.Mac.ofDet tag` (such as HMAC), including with `spendNonce = true`.
 -/
@@ -692,6 +707,14 @@ def lookupGenAuth [DecidableEq I] [DecidableEq T] (gen : List T → ProbComp T) 
 
 variable [DecidableEq I] [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T]
 
+omit [DecidableEq I] in
+/-- Composing `D.reduction A` with `c.toWire` and `asciiTaggedEnc` preserves the `2 * n` query
+bound. -/
+theorem isQueryBounded_asciiTaggedReduction {P : Type} (D : Deployment I M R)
+    {A : Adversary K P M R Nf T β} {n : ℕ} (hA : ∀ pub, (A pub).IsQueryBounded n) (pub : P) :
+    (((D.reduction A).comap c.toWire).comap asciiTaggedEnc pub).IsQueryBounded (2 * n) :=
+  Auth.Adversary.isQueryBounded_comap asciiTaggedEnc (c.isQueryBounded_wireReduction D hA) pub
+
 /-- Strong unforgeability of `macAsciiTaggedAuth` equals `Mac.sufAdv` on ASCII-labeled queries. -/
 theorem macAsciiTaggedAuth_ufAdv (mac : Mac K OctetString T) (keyGen : ProbComp (I → K))
     (B : Auth.Adversary I K Unit (Msg M R Nf T) T β) :
@@ -764,21 +787,27 @@ theorem lookupGenAuth_ufAdv (gen : List T → ProbComp T)
     (c.lookupGenAuth (I := I) gen).ufAdv B = 0 := by
   rw [lookupGenAuth, AuthScheme.ufAdv_comap _ c.toWire_injective, lookupGen_ufAdv]
 
-/-- `lookupGenAuth` has zero tag-collision advantage whenever `gen` avoids previously issued
-handles. -/
-theorem lookupGenAuth_collAdv (gen : List T → ProbComp T)
-    (hgen : ∀ used, ∀ u ∈ (ProbComp.eval (gen used)).support, u ∉ used)
-    (B : Auth.Adversary I Unit Unit (Msg M R Nf T) T β) :
+/-- `lookupGenAuth` has zero tag-collision advantage against any `q`-query adversary whenever `gen`
+avoids previously issued handles on logs of length `< q`. Because `WireCodec.encTag` embeds `T`
+injectively into the finite type `Deploy.Field`, `T` is necessarily finite, so the `used.length < q`
+guard (with `q ≤ |T|`) is required for non-vacuity; see `exampleCodec_lookupGen_collAdv` for a
+concrete `Octets 32` witness with `q ≤ 2 ^ 256`. -/
+theorem lookupGenAuth_collAdv (gen : List T → ProbComp T) {q : ℕ}
+    (hgen : ∀ used, used.length < q → ∀ u ∈ (ProbComp.eval (gen used)).support, u ∉ used)
+    (B : Auth.Adversary I Unit Unit (Msg M R Nf T) T β)
+    (hB : ∀ pub, (B pub).IsQueryBounded q) :
     (c.lookupGenAuth (I := I) gen).collAdv B = 0 := by
-  rw [lookupGenAuth, AuthScheme.collAdv_comap _ c.toWire_injective, lookupGen_collAdv gen hgen]
+  rw [lookupGenAuth, AuthScheme.collAdv_comap _ c.toWire_injective]
+  exact lookupGen_collAdv gen hgen (B.comap c.toWire)
+    (Auth.Adversary.isQueryBounded_comap c.toWire hB)
 
-/-- Tag-exact `S7` holds with probability zero over `lookupGenAuth`. -/
+/-- The tag-exact `S7` violation game has probability zero over `lookupGenAuth`. -/
 theorem S7_lookupGen_eq_zero (D : Deployment I M R) (gen : List T → ProbComp T)
     (A : Adversary Unit Unit M R Nf T β) :
     Pr[S7_game D (c.lookupGenAuth gen) A] = 0 :=
   le_antisymm ((S7_game_le D _ A).trans_eq (c.lookupGenAuth_ufAdv gen _)) ENNReal.toReal_nonneg
 
-/-- `S10` holds with probability zero over `lookupGenAuth` under `FIX_ZERO_DEFAULT` and
+/-- The `S10` violation game has probability zero over `lookupGenAuth` under `FIX_ZERO_DEFAULT` and
 `FIX_ONE_UPDATE`. -/
 theorem S10_lookupGen_eq_zero (D : Deployment I M R) (gen : List T → ProbComp T)
     (A : Adversary Unit Unit M R Nf T β)
@@ -787,14 +816,20 @@ theorem S10_lookupGen_eq_zero (D : Deployment I M R) (gen : List T → ProbComp 
   le_antisymm ((S10_game_le D _ A hz ho).trans_eq (c.lookupGenAuth_ufAdv gen _))
     ENNReal.toReal_nonneg
 
-/-- Global `(ctx, nf)`-keyed `S8` holds with probability zero over `lookupGenAuth` whenever `gen`
-avoids previously issued handles. -/
+/-- The global `(ctx, nf)`-keyed `S8` violation game has probability zero over `lookupGenAuth`
+against any `n`-query protocol adversary whenever `gen` avoids previously issued handles on logs of
+length `< 2 * n` (`D.reduction A` makes at most `2 * n` authenticator queries). See
+`exampleCodec_S8_global_ctx_lookupGen_eq_zero` for a concrete `Octets 32` witness with
+`2 * n ≤ 2 ^ 256`. -/
 theorem S8_global_ctx_lookupGen_eq_zero (D : Deployment I M R) (gen : List T → ProbComp T)
-    (hgen : ∀ used, ∀ u ∈ (ProbComp.eval (gen used)).support, u ∉ used)
-    (A : Adversary Unit Unit M R Nf T β) (hn : D.fixes.spendNonce = true)
+    {n : ℕ}
+    (hgen : ∀ used, used.length < 2 * n → ∀ u ∈ (ProbComp.eval (gen used)).support, u ∉ used)
+    (A : Adversary Unit Unit M R Nf T β) (hA : ∀ pub, (A pub).IsQueryBounded n)
+    (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
     Pr[S8_global_ctx_game D (c.lookupGenAuth gen) A] = 0 :=
-  le_antisymm ((S8_global_ctx_game_le D _ A hn hfix).trans_eq (c.lookupGenAuth_collAdv gen hgen _))
+  le_antisymm ((S8_global_ctx_game_le D _ A hn hfix).trans_eq
+    (c.lookupGenAuth_collAdv gen hgen (D.reduction A) (D.isQueryBounded_reduction hA)))
     ENNReal.toReal_nonneg
 
 end ExtraInstantiations
@@ -838,6 +873,25 @@ theorem ufAdv_sigPerRoleAuth_le_sufCma (sig : Sig SK VK OctetString T)
   rw [sigPerRoleAuth, AuthScheme.ufAdv_comap _ c.toWire_injective]
   exact sigPerRole_ufAdv_le_sufCma sig keyGen N (B.comap c.toWire)
 
+/-- Query bound (`2 * n`) for the single-key `macAsciiTaggedAuth` reduction of a protocol
+adversary. -/
+theorem isQueryBounded_macAsciiTaggedVqForger (mac : Mac K OctetString T) (keyGen : ProbComp K)
+    {N : ℕ} (D : Deployment (Fin N) M R) {A : Adversary K Unit M R Nf T β} {n : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded n) (pk : Unit) :
+    (mac.toVqForger keyGen N (((D.reduction A).comap c.toWire).comap asciiTaggedEnc)
+      pk).IsQueryBounded (2 * n) :=
+  mac.isQueryBounded_toVqForger keyGen N (c.isQueryBounded_asciiTaggedReduction D hA) pk
+
+/-- Query bound (`2 * n`) for the single-key `sigAsciiTaggedAuth` reduction of a protocol
+adversary. -/
+theorem isQueryBounded_sigAsciiTaggedSufForger (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (SK × VK)) {N : ℕ} (D : Deployment (Fin N) M R)
+    {A : Adversary (SK × VK) (Fin N → VK) M R Nf T β} {n : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded n) (vk : VK) :
+    (sig.toSufForger keyGen N (((D.reduction A).comap c.toWire).comap asciiTaggedEnc)
+      vk).IsQueryBounded (2 * n) :=
+  sig.isQueryBounded_toSufForger keyGen N (c.isQueryBounded_asciiTaggedReduction D hA) vk
+
 /-- Query bound (`3 * (2 * n)`) for the single-key `sigPerRoleAuth` reduction of a protocol
 adversary. -/
 theorem isQueryBounded_sigPerRoleSufForger (sig : Sig SK VK OctetString T)
@@ -856,8 +910,10 @@ section Opaque
 
 variable {M R Nf T : Type} (c : WireCodec M R Nf T)
 
-/-- Pack a `Receipt` without its plaintext `SpendParams`, keeping only `(ctx, nf, tag)` (at most
-`36006` octets). -/
+/-- Pack a `Receipt` without its plaintext `SpendParams`, keeping only `(ctx, nf, tag)` as
+`lp ctx || lp nf || lp tag` (at most `36006` octets). Note: unlike `{#receipts}`, which writes
+`input || HMAC(k, input)` without a length prefix on the trailing tag, this applies a 2-octet `lp`
+prefix to the trailing `tag` as well. -/
 def encOpaqueReceipt (x : Receipt M R Nf T) : Field :=
   ⟨lp (c.encTag x.spent.ctx) ++ (lp (c.encNf x.spent.nf) ++ lp (c.encTag x.tag)), by
     have hctx := c.encTag_len x.spent.ctx
@@ -876,12 +932,15 @@ theorem encOpaqueReceipt_inj {x x' : Receipt M R Nf T}
   obtain ⟨hnf, h₂⟩ := lp_append_inj h₁
   exact ⟨c.encTag_injective hctx, c.encNf_injective hnf, c.encTag_injective (lp_inj h₂)⟩
 
-/-- **Opaque-receipt wire encoding** matching `{#receipts}` and `{#refund-context}`: `.spend`
+/-- **Opaque-receipt wire encoding** modeling `{#receipts}` and `{#refund-context}`: `.spend`
 encodes the full `SpendParams`, whereas `.receipt` authenticates only `(ctx, nf)` and `.refund`
 authenticates only `(amount, ctx, nf, tag)`, omitting plaintext `SpendParams` (and even the
-plaintext `nonce`). Unlike `toWire`, `toOpaqueWire` is *not* injective when `SpendParams` has two
-elements; `opaque_ufAdv_le` recovers full `Msg` unforgeability under `FIX_SPEND_NONCE` up to an
-extra `base.collAdv` term. -/
+plaintext `nonce`). Framing note: `encOpaqueReceipt` includes a 2-octet `lp` prefix on the trailing
+`tag`, whereas `{#receipts}` appends `HMAC(k, input)` unprefixed. Unlike `toWire`, `toOpaqueWire` is
+*not* injective when `SpendParams` has at least two elements (so an arbitrary `Auth.Adversary` wins
+with probability `1` via `AuthScheme.rebindAdv_comap_eq_one`); `opaque_ufAdv_le` recovers full
+`Msg` unforgeability specifically for protocol reductions `D.reduction A` under `FIX_SPEND_NONCE`,
+up to an extra undischarged known-key `base.collAdv` term. -/
 def toOpaqueWire : Msg M R Nf T → WireMsg
   | .spend p => .spend (u16ToU32 p.spend) (u16ToU32 p.maxTopUp)
       (c.encMod p.moderator) (c.encOptOrigin p.origin) (encodeOptNonce p.nonce)
@@ -904,6 +963,15 @@ theorem isQueryBounded_opaqueReduction {I K P β : Type}
     (hA : ∀ pub, (A pub).IsQueryBounded n) (pub : P) :
     ((D.reduction A).comap c.toOpaqueWire pub).IsQueryBounded (2 * n) :=
   Auth.Adversary.isQueryBounded_comap c.toOpaqueWire (D.isQueryBounded_reduction hA) pub
+
+/-- Composing `D.reduction A` with `c.toOpaqueWire` and `asciiTaggedEnc` preserves the `2 * n` query
+bound. -/
+theorem isQueryBounded_opaqueAsciiTaggedReduction {I K P β : Type}
+    [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T]
+    (D : Deployment I M R) {A : Adversary K P M R Nf T β} {n : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded n) (pub : P) :
+    (((D.reduction A).comap c.toOpaqueWire).comap asciiTaggedEnc pub).IsQueryBounded (2 * n) :=
+  Auth.Adversary.isQueryBounded_comap asciiTaggedEnc (c.isQueryBounded_opaqueReduction D hA) pub
 
 private theorem collided_map_verified {I K V W T : Type}
     [DecidableEq I] [DecidableEq V] [DecidableEq W] [DecidableEq T]
@@ -943,12 +1011,19 @@ private theorem params_eq_of_logged_challenges {I K : Type} [DecidableEq I] [Dec
 variable {I K P β : Type} [DecidableEq I] [DecidableEq M] [DecidableEq R] [DecidableEq Nf]
   [DecidableEq T]
 
-/-- **Opaque-receipt unforgeability reduction.** Under `FIX_SPEND_NONCE`, running `Moderation` over
-`base.comap c.toOpaqueWire` (where receipts and refunds omit plaintext `SpendParams`) yields a
-strong forgery on the full `Msg` only if `base` suffers either a strong forgery or a tag collision
-on the encoded issuance log: every accepted receipt or refund carries a `ctx` traced on both sides
-to a logged `.spend` challenge, so collision freedom of `base` forces the omitted `SpendParams` to
-match. -/
+/-- **Opaque-receipt unforgeability reduction (for protocol reductions `D.reduction A`).** Under
+`FIX_SPEND_NONCE`, running `Moderation` over `base.comap c.toOpaqueWire` (where receipts and refunds
+omit plaintext `SpendParams`) yields a strong forgery on the full `Msg` only if `base` suffers
+either a strong forgery or a tag collision on the encoded issuance log: every accepted receipt or
+refund carries a `ctx` traced on both sides to a logged `.spend` challenge, so collision freedom of
+`base` forces the omitted `SpendParams` to match.
+
+**Scope caveats:** This applies only to `D.reduction A`, not to an arbitrary `Auth.Adversary` (see
+`toOpaqueWire`). Moreover, `base.collAdv` is an **undischarged, known-key** collision-resistance
+assumption (it includes corrupted-key `issue` / `forge` queries after `corrupt` reveals `K`, is not
+implied by PRF security or SUF-CMA, and is trivially broken on CBC-MAC, CMAC, or GMAC once any
+single key is corrupted; see `AuthScheme.collAdv`), although this proof itself only compares
+`.spend` challenges issued under the same currently uncorrupted key index. -/
 theorem opaque_ufAdv_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
     (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true) :
     (base.comap c.toOpaqueWire).ufAdv (D.reduction A) ≤
@@ -1089,7 +1164,8 @@ theorem opaque_ufAdv_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg 
         exact absurd (hno.symm.trans hf) Bool.false_ne_true
   rwa [AuthScheme.pr_forgedUnder_comap, AuthScheme.pr_collided_map_comap] at hsplit
 
-/-- Tag-exact `S7` over an opaque-receipt deployment (`FIX_SPEND_NONCE` required). -/
+/-- Tag-exact `S7` over an opaque-receipt deployment (`FIX_SPEND_NONCE` required; inherits the
+undischarged known-key `collAdv` caveat of `opaque_ufAdv_le`). -/
 theorem S7_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
     (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true) :
     Pr[S7_game D (base.comap c.toOpaqueWire) A] ≤
@@ -1097,7 +1173,8 @@ theorem S7_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
         base.collAdv ((D.reduction A).comap c.toOpaqueWire) :=
   (S7_game_le D _ A).trans (c.opaque_ufAdv_le D base A hn)
 
-/-- Exact-origin `S7` over an opaque-receipt deployment (`FIX_SPEND_NONCE` and origin binding). -/
+/-- Exact-origin `S7` over an opaque-receipt deployment (`FIX_SPEND_NONCE` and origin binding;
+inherits the undischarged known-key `collAdv` caveat of `opaque_ufAdv_le`). -/
 theorem S7_exact_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
     (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
@@ -1106,7 +1183,8 @@ theorem S7_exact_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireM
         base.collAdv ((D.reduction A).comap c.toOpaqueWire) :=
   (S7_exact_game_le D _ A hfix).trans (c.opaque_ufAdv_le D base A hn)
 
-/-- `S9` over an opaque-receipt deployment (`FIX_SPEND_NONCE` and origin binding). -/
+/-- `S9` over an opaque-receipt deployment (`FIX_SPEND_NONCE` and origin binding; inherits the
+undischarged known-key `collAdv` caveat of `opaque_ufAdv_le`). -/
 theorem S9_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
     (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
@@ -1116,7 +1194,7 @@ theorem S9_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
   (S9_game_le D _ A hfix).trans (c.opaque_ufAdv_le D base A hn)
 
 /-- `S10` over an opaque-receipt deployment (with `FIX_SPEND_NONCE`, `FIX_ZERO_DEFAULT`, and
-`FIX_ONE_UPDATE`). -/
+`FIX_ONE_UPDATE`; inherits the undischarged known-key `collAdv` caveat of `opaque_ufAdv_le`). -/
 theorem S10_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
     (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true)
     (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
@@ -1126,7 +1204,8 @@ theorem S10_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
   (S10_game_le D _ A hz ho).trans (c.opaque_ufAdv_le D base A hn)
 
 /-- `S10` without `FIX_ONE_UPDATE` over an opaque-receipt deployment (`FIX_ZERO_DEFAULT`,
-`FIX_SPEND_NONCE`, and origin binding). -/
+`FIX_SPEND_NONCE`, and origin binding; inherits the undischarged known-key `collAdv` caveat of
+`opaque_ufAdv_le`). -/
 theorem S10_nonce_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
     (A : Adversary K P M R Nf T β) (hz : D.fixes.zeroDefault = true)
     (hn : D.fixes.spendNonce = true)
@@ -1136,7 +1215,8 @@ theorem S10_nonce_opaque_le (D : Deployment I M R) (base : AuthScheme I K P Wire
         base.collAdv ((D.reduction A).comap c.toOpaqueWire) :=
   (S10_game_nonce_le D _ A hz hn hfix).trans (c.opaque_ufAdv_le D base A hn)
 
-/-- `S10b` over an opaque-receipt deployment (`FIX_SPEND_NONCE` required). -/
+/-- `S10b` over an opaque-receipt deployment (`FIX_SPEND_NONCE` required; inherits the undischarged
+known-key `collAdv` caveat of `opaque_ufAdv_le`). -/
 theorem S10b_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
     (A : Adversary K P M R Nf T β) (hn : D.fixes.spendNonce = true) :
     Pr[S10b_game D (base.comap c.toOpaqueWire) A] ≤
@@ -1145,7 +1225,7 @@ theorem S10b_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T
   (S10b_game_le D _ A).trans (c.opaque_ufAdv_le D base A hn)
 
 /-- Strict revocation over an opaque-receipt deployment (`FIX_ZERO_DEFAULT`, `FIX_SPEND_NONCE`, and
-origin binding). -/
+origin binding; inherits the undischarged known-key `collAdv` caveat of `opaque_ufAdv_le`). -/
 theorem strict_revocation_opaque_le (D : Deployment I M R) (base : AuthScheme I K P WireMsg T)
     (A : Adversary K P M R Nf T β) (hz : D.fixes.zeroDefault = true)
     (hn : D.fixes.spendNonce = true)
@@ -1155,7 +1235,11 @@ theorem strict_revocation_opaque_le (D : Deployment I M R) (base : AuthScheme I 
         base.collAdv ((D.reduction A).comap c.toOpaqueWire) :=
   (strict_revocation_game_le D _ A hz hn hfix).trans (c.opaque_ufAdv_le D base A hn)
 
-/-- Opaque-receipt `S10` specialized to `Deploy.macAsciiTagged`. -/
+/-- Opaque-receipt `S10` specialized to `Deploy.macAsciiTagged`. Unlike `mac.sufAdv` (which reduces
+to `vqForgeExperiment`), `(mac.auth keyGen).collAdv` remains an **undischarged, known-key**
+collision-resistance assumption (includes corrupted-key `issue` / `forge` queries after `corrupt`
+reveals `K`; not implied by PRF security or SUF-CMA; trivially broken on CBC-MAC, CMAC, or GMAC once
+any single key is corrupted; see `AuthScheme.collAdv`). -/
 theorem S10_opaque_macAsciiTagged_le (D : Deployment I M R) (mac : Mac K OctetString T)
     (keyGen : ProbComp (I → K)) (A : Adversary K Unit M R Nf T β)
     (hn : D.fixes.spendNonce = true) (hz : D.fixes.zeroDefault = true)
@@ -1208,12 +1292,15 @@ theorem S8_deployed (enc : Msg M R Nf T → W) (hn : D.fixes.spendNonce = true) 
     Pr[S8_game D (base.comap enc) A] = 0 :=
   S8_game_eq_zero D _ A hn
 
-/-- Per-Relying-Party `(ctx, nf)`-keyed `S8` over `base.comap enc` for any injective `enc`. -/
+/-- Per-Relying-Party `(ctx, nf)`-keyed `S8` over `base.comap enc` for any injective `enc`
+(`base.collAdv` is an undischarged known-key collision-resistance assumption; see
+`AuthScheme.collAdv`). -/
 theorem S8_ctx_deployed (hn : D.fixes.spendNonce = true) :
     Pr[S8_ctx_game D (base.comap enc) A] ≤ base.collAdv ((D.reduction A).comap enc) :=
   (S8_ctx_game_le D _ A hn).trans_eq (base.collAdv_comap henc _)
 
-/-- Global `(ctx, nf)`-keyed `S8` over `base.comap enc` for any injective `enc`. -/
+/-- Global `(ctx, nf)`-keyed `S8` over `base.comap enc` for any injective `enc` (`base.collAdv` is
+an undischarged known-key collision-resistance assumption; see `AuthScheme.collAdv`). -/
 theorem S8_global_ctx_deployed (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
     Pr[S8_global_ctx_game D (base.comap enc) A] ≤ base.collAdv ((D.reduction A).comap enc) :=
@@ -1285,5 +1372,73 @@ def exampleCodec : WireCodec Unit Bool (Octets 24) (Octets 32) where
   encOrigin_len r := by cases r <;> decide
   encNf_len _ := by simp
   encTag_len _ := by simp
+
+/-- Deterministic deduplicating 32-octet handle generator: encodes `0, 1, ..., used.length` in
+big-endian via `natToFixedBytesBE 32` and returns the first value absent from `used` (falling back
+to `natToFixedBytesBE 32 0` if every candidate is already in `used`, which is possible only when
+`used.length ≥ 2 ^ 256`). -/
+def freshOctets32Gen (used : List (Octets 32)) : ProbComp (Octets 32) :=
+  pure <| match ((List.range (used.length + 1)).map (natToFixedBytesBE 32)).find?
+      (fun t => decide (t ∉ used)) with
+    | some t => t
+    | none => natToFixedBytesBE 32 0
+
+/-- `freshOctets32Gen` always returns a handle outside `used` whenever `used.length < 2 ^ 256` (by
+pigeonhole over `0, 1, ..., used.length`). -/
+theorem freshOctets32Gen_fresh (used : List (Octets 32)) (hlen : used.length < 2 ^ 256) :
+    ∀ u ∈ (ProbComp.eval (freshOctets32Gen used)).support, u ∉ used := by
+  have hpow : (2 : ℕ) ^ 256 = 256 ^ 32 := by
+    change (2 : ℕ) ^ (8 * 32) = (2 ^ 8) ^ 32
+    rw [pow_mul]
+  set cands := (List.range (used.length + 1)).map (natToFixedBytesBE 32)
+  have hnd : cands.Nodup := by
+    refine List.nodup_range.map_on fun x hx y hy hxy => ?_
+    have hx' : x < 256 ^ 32 := by rw [List.mem_range] at hx; omega
+    have hy' : y < 256 ^ 32 := by rw [List.mem_range] at hy; omega
+    exact Deploy.i2osp_inj hx' hy' (congrArg FixedBytes.toList hxy)
+  have hex : ∃ t ∈ cands, t ∉ used := by
+    by_contra hall
+    push Not at hall
+    have hsub : cands.toFinset ⊆ used.toFinset := fun t ht =>
+      List.mem_toFinset.mpr (hall t (List.mem_toFinset.mp ht))
+    have hcard := Finset.card_le_card hsub
+    rw [List.toFinset_card_of_nodup hnd] at hcard
+    have hle : used.toFinset.card ≤ used.length := List.toFinset_card_le used
+    have hc : cands.length = used.length + 1 := by simp [cands]
+    omega
+  have hsome : (cands.find? fun t => decide (t ∉ used)).isSome :=
+    List.find?_isSome.mpr (let ⟨t, ht, hnu⟩ := hex; ⟨t, ht, decide_eq_true hnu⟩)
+  obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp hsome
+  intro u hu
+  simp only [freshOctets32Gen, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hu
+  change u = match cands.find? (fun t => decide (t ∉ used)) with
+    | some t => t | none => natToFixedBytesBE 32 0 at hu
+  rw [ht] at hu
+  subst hu
+  have hok := List.find?_some ht
+  exact of_decide_eq_true hok
+
+/-- **Non-vacuity witness for `WireCodec.lookupGenAuth_collAdv`** on `exampleCodec` (finite 32-octet
+handles `Octets 32`) for any query budget `q ≤ 2 ^ 256`. -/
+theorem exampleCodec_lookupGen_collAdv {I β : Type} [DecidableEq I] {q : ℕ} (hq : q ≤ 2 ^ 256)
+    (B : Auth.Adversary I Unit Unit (Msg Unit Bool (Octets 24) (Octets 32)) (Octets 32) β)
+    (hB : ∀ pub, (B pub).IsQueryBounded q) :
+    (exampleCodec.lookupGenAuth (I := I) freshOctets32Gen).collAdv B = 0 :=
+  exampleCodec.lookupGenAuth_collAdv freshOctets32Gen
+    (fun used hlen => freshOctets32Gen_fresh used (lt_of_lt_of_le hlen hq)) B hB
+
+/-- **Non-vacuity witness for `WireCodec.S8_global_ctx_lookupGen_eq_zero`** on `exampleCodec`
+(finite 32-octet handles `Octets 32`): for any deployment with `FIX_SPEND_NONCE` and origin binding
+(such as `Fixes.draft` or `Fixes.all`) and any `n`-query protocol adversary with `2 * n ≤ 2 ^ 256`,
+the global `(ctx, nf)`-keyed `S8` violation game has probability zero. -/
+theorem exampleCodec_S8_global_ctx_lookupGen_eq_zero {I β : Type} [DecidableEq I]
+    (D : Deployment I Unit Bool) {n : ℕ} (hnq : 2 * n ≤ 2 ^ 256)
+    (A : Adversary Unit Unit Unit Bool (Octets 24) (Octets 32) β)
+    (hA : ∀ pub, (A pub).IsQueryBounded n)
+    (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S8_global_ctx_game D (exampleCodec.lookupGenAuth freshOctets32Gen) A] = 0 :=
+  exampleCodec.S8_global_ctx_lookupGen_eq_zero D freshOctets32Gen
+    (fun used hlen => freshOctets32Gen_fresh used (lt_of_lt_of_le hlen hnq)) A hA hn hfix
 
 end MoleSpec.Moderation

@@ -532,8 +532,9 @@ theorem labeledEnc_injective {label : AuthRole → OctetString} {body : WireMsg 
   obtain ⟨hl, hb⟩ := append_zero_cons_inj (hzero x.role) (hzero y.role) h
   exact hbody (hlabel hl) hb
 
-/-- ASCII domain-separation labels for the three authenticated Moderator Protocol values, matching
-the `"MOLE-...-v1" || 0x00` convention of `DeriveRedemptionContext`. -/
+/-- Proposed (non-normative) ASCII domain-separation labels for the three authenticated Moderator
+Protocol values. These three strings do not appear in the current drafts; they follow the
+`"MOLE-...-v1" || 0x00` convention of `DeriveRedemptionContext` and `DeriveChallengeDigest`. -/
 def asciiRoleLabel : AuthRole → OctetString
   | .spendContext => asciiOctets "MOLE-Spend-Context-v1"
   | .receipt => asciiOctets "MOLE-Receipt-v1"
@@ -548,8 +549,9 @@ theorem asciiRoleLabel_injective : Function.Injective asciiRoleLabel := by
   intro a b h
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
 
-/-- The ASCII-labelled domain-separated encoding: `asciiRoleLabel x.role || 0x00 || draftEnc x`,
-keeping the draft's two-octet length prefixes and unprefixed trailing nonce. -/
+/-- The proposed ASCII-labelled domain-separated encoding:
+`asciiRoleLabel x.role || 0x00 || draftEnc x`, keeping the draft's two-octet length prefixes and
+unprefixed trailing nonce (see `asciiRoleLabel` regarding non-normative label strings). -/
 def asciiTaggedEnc : WireMsg → OctetString :=
   labeledEnc asciiRoleLabel draftEnc
 

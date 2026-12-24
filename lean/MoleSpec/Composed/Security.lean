@@ -1453,7 +1453,8 @@ private theorem pr_joint_le_collAdv (cfg : Config K N M) (A : Adversary K N M β
     (challengeLogged_of_mem_support_joint cfg _ A z hz) (by simpa using hc)
     (of_decide_eq_true hbad)
 
-/-- **Simultaneous composed `S1`** across all `M` Moderators. -/
+/-- **Simultaneous composed `S1`** across all `M` Moderators, via a union bound summing over
+`m : Fin M` (factor `M`, unlike `Endorsement.adaptive_S1S2_le`'s factor-1 bound). -/
 theorem e2e_S1_any [DecidableEq K.endorse.Context] (cfg : Config K N M) (A : Adversary K N M β) :
     Pr[cfg.jointExp (fun _ st => decide (∃ m : Fin M, cfg.PolicyHonest m st.anchorPKs ∧
         st.anchorGrants cfg m = 0 ∧ 0 < (st.redemptionsAt m).length)) A] ≤
@@ -1467,7 +1468,8 @@ theorem e2e_S1_any [DecidableEq K.endorse.Context] (cfg : Config K N M) (A : Adv
         exact ⟨m, Finset.mem_univ _, decide_eq_true hm⟩)).trans ?_
   exact Finset.sum_le_sum fun m _ => e2e_S1 cfg m A
 
-/-- **Simultaneous composed `S2`** across all `M` Moderators. -/
+/-- **Simultaneous composed `S2`** across all `M` Moderators, via a union bound summing over
+`m : Fin M` (factor `M`, unlike `Endorsement.adaptive_S1S2_le`'s factor-1 bound). -/
 theorem e2e_S2_any [DecidableEq K.endorse.Context] (cfg : Config K N M) (A : Adversary K N M β) :
     Pr[cfg.jointExp (fun _ st => decide (∃ m : Fin M, cfg.PolicyHonest m st.anchorPKs ∧
         st.showLimit cfg m * st.anchorGrants cfg m < (st.redemptionsAt m).length)) A] ≤
@@ -1519,9 +1521,11 @@ theorem e2e_S4_presented_any (cfg : Config K N M) (hone : cfg.deploy.fixes.oneUp
   exact Finset.sum_le_sum fun m _ => e2e_S4_presented cfg hone m A
 
 /-- **Composed `S4` with zero initial balance (blocked-only initial issuance).** When
-`cfg.initBal m = 0`, initial `redeemIssue` calls contribute zero credits, so total presented spend
-at an uncorrupted Moderator `m` exceeds recorded update refunds with probability at most
-`actConservationAdv` alone (no `ihatOneMoreAdv` term and no `PolicyHonest` assumption). -/
+`cfg.initBal m = 0` (permitted because `Config.initBal : Fin M → U16` is unconstrained), initial
+`redeemIssue` calls contribute zero credits, so total presented spend at an uncorrupted Moderator
+`m` exceeds recorded update refunds with probability at most `actConservationAdv` alone (no
+`ihatOneMoreAdv` term and no `PolicyHonest` assumption). Zero total spend follows only when no
+positive updates are recorded at `m`. -/
 theorem e2e_S4_zero_init (cfg : Config K N M) (hone : cfg.deploy.fixes.oneUpdate = true)
     (m : Fin M) (hzero : cfg.initBal m = 0) (A : Adversary K N M β) :
     Pr[cfg.jointExp (fun _ st => decide (m ∉ st.cred.corrupted ∧
@@ -1542,8 +1546,13 @@ theorem e2e_S8_global (cfg : Config K N M) (hn : cfg.deploy.fixes.spendNonce = t
   pr_joint_eq_zero cfg A fun _ h => h.mod.not_globalReceiptReuse hn ho
 
 /-- **End-to-end per-Relying-Party `(ctx, nf)`-keyed `S8`.** Under `FIX_SPEND_NONCE`, no Relying
-Party opens two sessions with the same `(spend_context, nullifier)` pair, except with probability at
-most `cfg.auth.collAdv (cfg.authAdv A)`. -/
+Party (including corrupted Relying Parties) opens two sessions with the same
+`(spend_context, nullifier)` pair, except with probability at most
+`cfg.auth.collAdv (cfg.authAdv A)`. Here `collAdv` is an undischarged **known-key**
+collision-resistance assumption: it includes corrupted-key `issue` (and `forge`) queries after
+`corruptRP` or `corruptModerator` reveals a key, so it is not implied by PRF or SUF-CMA security and
+is trivially broken on CBC-MAC, CMAC, or GMAC once any single key is corrupted (see
+`AuthScheme.collAdv`). -/
 theorem e2e_S8_ctx (cfg : Config K N M) (hn : cfg.deploy.fixes.spendNonce = true)
     (A : Adversary K N M β) :
     Pr[cfg.jointExp (fun _ st => decide (Moderation.CtxNfReuse st.mod)) A] ≤
@@ -1551,8 +1560,12 @@ theorem e2e_S8_ctx (cfg : Config K N M) (hn : cfg.deploy.fixes.spendNonce = true
   pr_joint_le_collAdv cfg A fun _ h hcl hc => h.mod.not_ctxNfReuse hcl hc hn
 
 /-- **End-to-end global `(ctx, nf)`-keyed `S8`.** Under `FIX_SPEND_NONCE` and `cfg.OriginBound`, no
-two sessions anywhere in `jointGame` share `(spend_context, nullifier)`, except with probability at
-most `cfg.auth.collAdv (cfg.authAdv A)`. -/
+two sessions anywhere in `jointGame` (including corrupted Relying Parties' sessions) share
+`(spend_context, nullifier)`, except with probability at most `cfg.auth.collAdv (cfg.authAdv A)`.
+Here `collAdv` is an undischarged **known-key** collision-resistance assumption: it includes
+corrupted-key `issue` (and `forge`) queries after `corruptRP` or `corruptModerator` reveals a key,
+so it is not implied by PRF or SUF-CMA security and is trivially broken on CBC-MAC, CMAC, or GMAC
+once any single key is corrupted (see `AuthScheme.collAdv`). -/
 theorem e2e_S8_global_ctx (cfg : Config K N M) (hn : cfg.deploy.fixes.spendNonce = true)
     (horig : cfg.OriginBound) (A : Adversary K N M β) :
     Pr[cfg.jointExp (fun _ st => decide (Moderation.GlobalCtxNfReuse st.mod)) A] ≤
@@ -1739,7 +1752,8 @@ private theorem pr_rev_eq_zero (cfg : Config K N M)
     decide_eq_false (h z.2 (revInv_of_mem_support hact pnf _ A z hz))
 
 /-- **`revGame` companion of `S5`:** no Moderator accepts a duplicate nullifier in `st.mod` during
-`revGame` (separate from `jointGame`; `RevQuery.finalize` does not invoke `act.update`). -/
+`revGame` (separate from `jointGame`; `RevQuery.finalize` does not invoke `act.update`). Here `hact`
+is carried only to reuse `revInv_of_mem_support`. -/
 theorem e2e_rev_S5 (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (A : RevAdversary K N M β) :
@@ -1747,7 +1761,7 @@ theorem e2e_rev_S5 (cfg : Config K N M)
   pr_rev_eq_zero cfg hact pnf A fun _ h => h.mod.not_nullifierReuse
 
 /-- **`revGame` companion of `S7`** (tag-exact, up to shared key; `RevQuery.finalize` does not
-invoke `act.update`). -/
+invoke `act.update`; `hact` is carried only to reuse `revInv_of_mem_support`). -/
 theorem e2e_rev_S7 (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (A : RevAdversary K N M β) :
@@ -1757,7 +1771,7 @@ theorem e2e_rev_S7 (cfg : Config K N M)
   pr_rev_le_ufAdv cfg hact pnf A fun _ h hf => h.mod.not_unbackedSession hf
 
 /-- **`revGame` companion of exact-origin `S7`** (`RevQuery.finalize` does not invoke
-`act.update`). -/
+`act.update`; `hact` is carried only to reuse `revInv_of_mem_support`). -/
 theorem e2e_rev_S7_origin (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (horig : cfg.OriginBound)
@@ -1767,7 +1781,9 @@ theorem e2e_rev_S7_origin (cfg : Config K N M)
       cfg.auth.ufAdv (cfg.revAuthAdv pnf A) :=
   pr_rev_le_ufAdv cfg hact pnf A fun _ h hf => h.mod.not_unbackedSessionExact hf horig
 
-/-- **`revGame` companion of `S8`** (per-Relying-Party full `Spent` payload). -/
+/-- **`revGame` companion of `S8`** (per-Relying-Party full `Spent` payload; separate from
+`jointGame`, `RevQuery.finalize` does not invoke `act.update`, and `hact` is carried only to reuse
+`revInv_of_mem_support`). -/
 theorem e2e_rev_S8 (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act)
@@ -1775,7 +1791,14 @@ theorem e2e_rev_S8 (cfg : Config K N M)
     Pr[cfg.revExp pnf (fun _ st => decide (Moderation.ReceiptReuse st.mod)) A] = 0 :=
   pr_rev_eq_zero cfg hact pnf A fun _ h => h.mod.not_receiptReuse hn
 
-/-- **`revGame` companion of global `(ctx, nf)`-keyed `S8`**, bounded by `collAdv`. -/
+/-- **`revGame` companion of global `(ctx, nf)`-keyed `S8`**, bounded by
+`cfg.auth.collAdv (cfg.revAuthAdv pnf A)` (separate from `jointGame`; `RevQuery.finalize` does not
+invoke `act.update`; `hact` is carried only to reuse `revInv_of_mem_support`). Covers corrupted
+Relying Parties' sessions too; `collAdv` is an undischarged **known-key** collision-resistance
+assumption covering corrupted-key `issue` (and `forge`) queries after `corruptRP` or
+`corruptModerator` reveals a key, so it is not implied by PRF or SUF-CMA security and is trivially
+broken on CBC-MAC, CMAC, or GMAC once any single key is corrupted (see
+`AuthScheme.collAdv`). -/
 theorem e2e_rev_S8_global_ctx (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act)
@@ -1791,7 +1814,9 @@ theorem e2e_rev_S8_global_ctx (cfg : Config K N M)
     (challengeLogged_of_mem_support_rev cfg pnf _ A z hz) (by simpa using hc) hn horig
     (of_decide_eq_true hbad)
 
-/-- **`revGame` companion of `S9`** (cross-Relying-Party receipt uniqueness). -/
+/-- **`revGame` companion of `S9`** (cross-Relying-Party receipt uniqueness; separate from
+`jointGame`, `RevQuery.finalize` does not invoke `act.update`, and `hact` is carried only to reuse
+`revInv_of_mem_support`). -/
 theorem e2e_rev_S9 (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (horig : cfg.OriginBound)
@@ -1805,7 +1830,8 @@ theorem e2e_rev_S9 (cfg : Config K N M)
 
 /-- **`revGame` companion of `S10`** (with `FIX_ONE_UPDATE`). Note: governs `st.mod.updates`
 recorded by `RevQuery.finalize`, which does **not** invoke `act.update` (`RevQuery.honestSpend`
-settles its Credential replacement atomically with an adversary-supplied `refund`). -/
+settles its Credential replacement atomically with an adversary-supplied `refund`). Here `hact` is
+carried only to reuse `revInv_of_mem_support`. -/
 theorem e2e_rev_S10 (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act)
@@ -1817,7 +1843,8 @@ theorem e2e_rev_S10 (cfg : Config K N M)
   pr_rev_le_ufAdv cfg hact pnf A fun _ h hf => h.mod.not_excessRefund hf hz (Or.inl hone)
 
 /-- **`revGame` companion of `S10` without `FIX_ONE_UPDATE`** (governs `st.mod.updates`;
-`RevQuery.finalize` does not invoke `act.update`). -/
+`RevQuery.finalize` does not invoke `act.update`; `hact` is carried only to reuse
+`revInv_of_mem_support`). -/
 theorem e2e_rev_S10_nonce (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act)
@@ -1829,7 +1856,7 @@ theorem e2e_rev_S10_nonce (cfg : Config K N M)
   pr_rev_le_ufAdv cfg hact pnf A fun _ h hf => h.mod.not_excessRefund hf hz (Or.inr ⟨hn, horig⟩)
 
 /-- **`revGame` companion of `S10b`** (governs `st.mod.updates`; `RevQuery.finalize` does not
-invoke `act.update`). -/
+invoke `act.update`; `hact` is carried only to reuse `revInv_of_mem_support`). -/
 theorem e2e_rev_S10b (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (A : RevAdversary K N M β) :

@@ -177,6 +177,7 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Endorsement.S3_joint_ideal,
 `MoleSpec.Endorsement.S3_joint_of_digest_injective,
 `MoleSpec.Endorsement.isQueryBounded_adaptiveOmufRed,
+`MoleSpec.Endorsement.isQueryBounded_ihatSingleKeyForger_adaptiveOmufRed,
 `MoleSpec.Endorsement.length_le_adaptiveOmufRed,
 `MoleSpec.Endorsement.adaptiveInv_of_mem_support,
 `MoleSpec.Endorsement.adaptive_S1S2_le,
@@ -189,6 +190,7 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Endorsement.eval_adaptiveIdeal_indep,
 `MoleSpec.Endorsement.adaptive_unlinkability,
 `MoleSpec.Endorsement.isQueryBounded_adaptiveH1Dist,
+`MoleSpec.Endorsement.isCostBounded_checkKey_adaptiveH1Dist,
 `MoleSpec.Endorsement.adaptive_H1_ideal_eq_zero,
 `MoleSpec.Endorsement.adaptive_H1,
 `MoleSpec.Endorsement.adaptive_H1_ideal_uniform_le

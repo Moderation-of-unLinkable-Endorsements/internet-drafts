@@ -624,7 +624,9 @@ section Collisions
 variable {I K V T : Type} [DecidableEq I] [DecidableEq V] [DecidableEq T]
 
 /-- Whether two recorded `issue` queries on distinct `(key, value)` pairs produced the same tag.
-This inspects every record in `a.log`, including records issued under corrupted key indices. -/
+This inspects every record in `a.log`, including records issued under corrupted key indices after
+`Query.corrupt` reveals the real secret key `K`, so collision freedom is a **known-key** property
+(see `AuthScheme.collAdv`). -/
 def State.collided (a : State I K V T) : Bool :=
   a.log.any fun x => a.log.any fun y =>
     decide (x.tag = y.tag ∧ (x.key ≠ y.key ∨ x.value ≠ y.value))
@@ -764,12 +766,21 @@ open Auth
 variable {I K P V T β : Type} [DecidableEq I] [DecidableEq V] [DecidableEq T]
 
 /-- The tag-collision experiment: the adversary wins when two `issue` queries on distinct
-`(key, value)` pairs return the same tag (including queries under corrupted key indices). -/
+`(key, value)` pairs return the same tag (including queries under corrupted key indices after
+`Query.corrupt` returns the real key `K`; see `AuthScheme.collAdv`). -/
 def collExp (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : Experiment :=
   exp S (fun _ a => a.collided) A
 
-/-- **Tag-collision advantage.** The probability that two `issue` queries on distinct
-`(key, value)` pairs return the same tag (including queries under corrupted key indices). -/
+/-- **Tag-collision advantage (undischarged, known-key).** The probability that two `issue` queries
+on distinct `(key, value)` pairs return the same tag, including queries under corrupted key indices
+(such as `Moderation`'s `forge`) after `Query.corrupt` reveals the real secret key `K`.
+
+**Scope caveat:** `collAdv` is an **undischarged, known-key** collision-resistance assumption; it
+is **not** implied by PRF security or SUF-CMA. For any MAC lacking known-key collision resistance
+(such as CBC-MAC, CMAC, GMAC, or polynomial MACs), corrupting a single (even unrelated) key lets an
+adversary compute colliding inputs offline and achieve `collAdv = 1` via two `issue` (or `forge`)
+queries. Even for HMAC-SHA-256 it assumes known-key collision resistance (and turns truncated-tag
+collision search into offline work). -/
 noncomputable def collAdv (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : ℝ :=
   Pr[S.collExp A]
 

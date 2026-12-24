@@ -930,6 +930,37 @@ def multiBinBlockedOnlyExperiment {β : Type} (S : ActScheme 16 T) (n : ℕ)
     (A : MultiBinAnyAdversary T n β) : Experiment :=
   S.setup >>= fun pp => (multiGameAny n (binBlockedOnlyGame S pp) (·.sk)).run (A pp)
 
+/-- The single-Moderator `consGame` reduction in `s4_credit_conservation_any` makes at most `q`
+queries whenever `A` makes at most `q` queries. -/
+theorem isQueryBounded_s4AnyReduction {β : Type} (S : ActScheme w T) (n : ℕ) (m : Fin n)
+    {A : MultiConsAnyAdversary w T n β} {q : ℕ}
+    (hA : ∀ pp pks, (A pp pks).IsQueryBounded q) (pp : T.PP) (pk : T.PK) :
+    (trackConsAdv (fun pp => multiReductionAny n (consAnyGame S pp) (·.sk) m (A pp))
+      pp pk).IsQueryBounded q :=
+  isQueryBounded_trackConsAdv
+    (fun pp' => isQueryBounded_multiReductionAny n (consAnyGame S pp') (·.sk) m (hA pp')) pp pk
+
+/-- The single-Moderator `forgeGame` reduction in `h2_unforgeability_any` makes at most `q` queries
+whenever `A` makes at most `q` queries. -/
+theorem isQueryBounded_h2AnyReduction {β : Type} (S : ActScheme w T) (n : ℕ) (m : Fin n)
+    {A : MultiConsAnyAdversary w T n β} {q : ℕ}
+    (hA : ∀ pp pks, (A pp pks).IsQueryBounded q) (pp : T.PP) (pk : T.PK) :
+    (trackForgeAdv (fun pp => multiReductionAny n (forgeAnyGame S pp) (·.sk) m (A pp))
+      pp pk).IsQueryBounded q :=
+  isQueryBounded_trackForgeAdv
+    (fun pp' => isQueryBounded_multiReductionAny n (forgeAnyGame S pp') (·.sk) m (hA pp')) pp pk
+
+/-- The single-Moderator `consGame` reduction in `s4_binary_any` and `s4_binary_blocked_only` makes
+at most `q` queries whenever `A` makes at most `q` queries. -/
+theorem isQueryBounded_s4BinAnyReduction {β : Type} (S : ActScheme 16 T) (n : ℕ) (m : Fin n)
+    {A : MultiBinAnyAdversary T n β} {q : ℕ}
+    (hA : ∀ pp pks, (A pp pks).IsQueryBounded q) (pp : T.PP) (pk : T.PK) :
+    ((trackBinAdv (fun pp => multiReductionAny n (binAnyGame S pp) (·.sk) m (A pp))).toCons
+      pp pk).IsQueryBounded q :=
+  isQueryBounded_toCons
+    (isQueryBounded_trackBinAdv
+      (fun pp' => isQueryBounded_multiReductionAny n (binAnyGame S pp') (·.sk) m (hA pp'))) pp pk
+
 /-- **Simultaneous `S4` (all uncorrupted Moderators, all contexts).** -/
 theorem s4_credit_conservation_any {β : Type} (S : ActScheme w T) (n : ℕ)
     (A : MultiConsAnyAdversary w T n β) :

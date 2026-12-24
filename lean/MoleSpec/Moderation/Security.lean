@@ -1336,6 +1336,7 @@ variable [DecidableEq I] (D : Deployment I M R) (s : State M R Nf T) (a : AState
 the same full `Spent` receipt payload. -/
 def GlobalReceiptReuse : Prop := ¬(s.sessions.map fun q => q.receipt.spent).Nodup
 
+/-- Decidability of `GlobalReceiptReuse`. -/
 instance : Decidable (GlobalReceiptReuse s) := inferInstanceAs (Decidable (¬_))
 
 /-- A single Relying Party opened two sessions carrying the same `(spend_context, nullifier)` pair
@@ -1343,6 +1344,7 @@ instance : Decidable (GlobalReceiptReuse s) := inferInstanceAs (Decidable (¬_))
 def CtxNfReuse : Prop :=
   ¬(s.sessions.map fun q => (q.rp, q.receipt.spent.ctx, q.receipt.spent.nf)).Nodup
 
+/-- Decidability of `CtxNfReuse`. -/
 instance : Decidable (CtxNfReuse s) := inferInstanceAs (Decidable (¬_))
 
 /-- Two sessions anywhere in the deployment (even at distinct Relying Parties) carry the same
@@ -1350,6 +1352,7 @@ instance : Decidable (CtxNfReuse s) := inferInstanceAs (Decidable (¬_))
 def GlobalCtxNfReuse : Prop :=
   ¬(s.sessions.map fun q => (q.receipt.spent.ctx, q.receipt.spent.nf)).Nodup
 
+/-- Decidability of `GlobalCtxNfReuse`. -/
 instance : Decidable (GlobalCtxNfReuse s) := inferInstanceAs (Decidable (¬_))
 
 /-- Cross-Relying-Party strict revocation violation (additive `State.credited`): for some
@@ -1361,6 +1364,7 @@ def StrictRevocationAnyRP : Prop :=
     ∃ g ∈ s.grants, (D.fixes.origin = true ∨ D.keyOf g.rp ∉ a.corrupted) ∧
       g.receipt = pr.receipt ∧ g.amount.val < s.credited pr
 
+/-- Decidability of `StrictRevocationAnyRP`. -/
 instance : Decidable (StrictRevocationAnyRP D s a) :=
   inferInstanceAs (Decidable (∃ pr ∈ s.presented, _))
 
@@ -1496,30 +1500,37 @@ theorem pr_exp_le_collAdv_of_inv {bad : State M R Nf T → AState I K M R Nf T �
       (by simpa using hc) (of_decide_eq_true hbad)
 
 /-- **S8 (global, full `Spent` payload).** Under `FIX_SPEND_NONCE` and `FIX_ORIGIN`, no two sessions
-anywhere in the deployment share a `Spent` receipt payload, with probability zero. -/
+anywhere in the deployment share a `Spent` receipt payload (violation probability zero). -/
 theorem S8_global_game_eq_zero (hn : D.fixes.spendNonce = true) (ho : D.fixes.origin = true) :
     Pr[S8_global_game D auth A] = 0 :=
   pr_exp_eq_zero_of_inv D auth A fun _ _ h => h.not_globalReceiptReuse hn ho
 
-/-- **S8 (per-Relying-Party, `(ctx, nf)`-keyed).** Under `FIX_SPEND_NONCE`, no Relying Party opens
-two sessions with the same `(spend_context, nullifier)` pair, except with the probability of an
-authenticator tag collision (`collAdv`). -/
+/-- **S8 (per-Relying-Party, `(ctx, nf)`-keyed).** Under `FIX_SPEND_NONCE`, no Relying Party
+(including a corrupted one) opens two sessions with the same `(spend_context, nullifier)` pair,
+except with probability at most `auth.collAdv (D.reduction A)`. Note that `collAdv` is an
+**undischarged, known-key** collision-resistance assumption (includes corrupted-key `issue` /
+`forge` queries after `corrupt` reveals `K`; not implied by PRF security or SUF-CMA; trivially
+broken on CBC-MAC, CMAC, or GMAC once any single key is corrupted; see `AuthScheme.collAdv`). -/
 theorem S8_ctx_game_le (hn : D.fixes.spendNonce = true) :
     Pr[S8_ctx_game D auth A] ≤ auth.collAdv (D.reduction A) :=
   pr_exp_le_collAdv_of_inv D auth A fun _ _ h hcl hc => h.not_ctxNfReuse hcl hc hn
 
 /-- **S8 (global, `(ctx, nf)`-keyed).** Under `FIX_SPEND_NONCE` and origin binding (`FIX_ORIGIN` or
-injective `keyOf`), no two sessions anywhere in the deployment share `(spend_context, nullifier)`,
-except with the probability of an authenticator tag collision (`collAdv`). -/
+injective `keyOf`), no two sessions anywhere in the deployment (including at corrupted Relying
+Parties) share `(spend_context, nullifier)`, except with probability at most
+`auth.collAdv (D.reduction A)`. Note that `collAdv` is an **undischarged, known-key**
+collision-resistance assumption (includes corrupted-key `issue` / `forge` queries after `corrupt`
+reveals `K`; not implied by PRF security or SUF-CMA; trivially broken on CBC-MAC, CMAC, or GMAC once
+any single key is corrupted; see `AuthScheme.collAdv`). -/
 theorem S8_global_ctx_game_le (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
     Pr[S8_global_ctx_game D auth A] ≤ auth.collAdv (D.reduction A) :=
   pr_exp_le_collAdv_of_inv D auth A fun _ _ h hcl hc => h.not_globalCtxNfReuse hcl hc hn hfix
 
 /-- **Cross-Relying-Party strict revocation.** Under `FIX_ZERO_DEFAULT`, `FIX_SPEND_NONCE`, and
-origin binding, `State.credited pr` never exceeds a grant for `pr.receipt` issued by *any* Relying
-Party (whose key is uncorrupted when `FIX_ORIGIN` is off), except with the probability of a strong
-forgery. -/
+origin binding, for any presentation `pr` under an uncorrupted key, `State.credited pr` never
+exceeds a grant for `pr.receipt` issued by *any* Relying Party (whose key is uncorrupted when
+`FIX_ORIGIN` is off), except with the probability of a strong forgery. -/
 theorem strict_revocation_any_rp_game_le (hz : D.fixes.zeroDefault = true)
     (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
