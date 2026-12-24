@@ -19,11 +19,19 @@ lake env lean scripts/CheckAxioms.lean
 The command prints a one-line summary and exits with status 0 when the audit passes. Otherwise
 it lists each offending declaration with the axioms it depends on and exits with status 1.
 
-The audit covers every declaration stored in a `MoleSpec` module, including instances and
-generated declarations, except the modules of the book under `MoleSpec.Book`, which hold prose
-and examples. It also checks that the headline results listed below still exist and are
-theorems, so that renaming or deleting one cannot pass unnoticed. The audit reads compiled
-modules and trusts them: it is not a second kernel.
+The audit covers every declaration stored in a `MoleSpec` module, including instances, private
+helpers and generated declarations, except the modules of the book under `MoleSpec.Book`, which
+hold prose and examples. In addition to axiom dependencies, it checks that:
+
+* every non-book `.lean` file under `MoleSpec/` on disk is imported by `MoleSpec.lean`;
+* no audited declaration is an `axiom`, `opaque`, `partial`, `unsafe`, `@[implemented_by]` or
+  `@[extern]` constant, except the `T.ctorIdx` / `T.ctorIdx._impl` pair Lean generates for a safe
+  multi-constructor inductive type `T` and the `f._unsafe_rec` companion Lean generates when
+  compiling a safe recursive definition `f`; and
+* the headline results listed below contain no duplicates, still exist, and are theorems, so that
+  renaming or deleting one cannot pass unnoticed.
+
+The audit reads compiled modules and trusts them: it is not a second kernel.
 -/
 
 open Lean Elab Command
@@ -230,7 +238,106 @@ def headlineTheorems : List Name := [
   `MoleSpec.Moderation.Witness.confusingLookup_ufRoleAdv_and_bindAdv,
   `MoleSpec.Moderation.Witness.role_confusion_eq_one,
   `MoleSpec.Moderation.Witness.role_confusion_S10_eq_one,
-  `MoleSpec.Moderation.Witness.malleable_sig_eq_one
+  `MoleSpec.Moderation.Witness.malleable_sig_eq_one,
+  -- MoleSpec.Composed: invariants and corruption tracking
+  `MoleSpec.Composed.Config.corruptModerator_leaks_all,
+  `MoleSpec.Composed.CorruptLink.key_corrupted_iff,
+  `MoleSpec.Composed.CorruptLink.key_not_corrupted_of_honest,
+  `MoleSpec.Composed.jinv_of_mem_support,
+  `MoleSpec.Composed.JInv.honest_rp_spend_le,
+  `MoleSpec.Composed.JInv.rp_spend_le_of_all_rps_honest,
+  `MoleSpec.Composed.JInv.revoked_replacement_balance_zero,
+  `MoleSpec.Composed.revInv_of_mem_support,
+  `MoleSpec.Composed.honestSpend_revoke_zero,
+  -- MoleSpec.Composed: explicit single-primitive reductions and query bounds
+  `MoleSpec.Composed.eval_run_multiGame_at_le,
+  `MoleSpec.Composed.Config.eval_ihatRate_eq,
+  `MoleSpec.Composed.Config.eval_ihatOmuf_eq,
+  `MoleSpec.Composed.Config.pr_ihatOmuf_eq,
+  `MoleSpec.Composed.Config.isQueryBounded_ihatAdv,
+  `MoleSpec.Composed.Config.eval_actBad_eq_multiCons,
+  `MoleSpec.Composed.Config.pr_actBad_le_actConservationAdv,
+  `MoleSpec.Composed.Config.isQueryBounded_actAdv,
+  `MoleSpec.Composed.Config.eval_auth_eq,
+  `MoleSpec.Composed.Config.pr_authForged_eq_ufAdv,
+  `MoleSpec.Composed.Config.isQueryBounded_authAdv,
+  `MoleSpec.Composed.Config.eval_bindingExp_eq,
+  `MoleSpec.Composed.Config.eval_revActBad_eq_multiHonest,
+  `MoleSpec.Composed.Config.pr_revActBad_le_zeroForge,
+  `MoleSpec.Composed.Config.isQueryBounded_revActAdv,
+  `MoleSpec.Composed.Config.eval_revAuth_eq,
+  `MoleSpec.Composed.Config.pr_revAuthForged_eq_ufAdv,
+  `MoleSpec.Composed.Config.isQueryBounded_revAuthAdv,
+  -- MoleSpec.Composed: end-to-end security
+  `MoleSpec.Composed.e2e_S1,
+  `MoleSpec.Composed.e2e_S2,
+  `MoleSpec.Composed.e2e_S4,
+  `MoleSpec.Composed.e2e_rate_limit_u16,
+  `MoleSpec.Composed.e2e_rate_limit_u16_of_policy,
+  `MoleSpec.Composed.e2e_rate_limit_u16_all_honest_rps,
+  `MoleSpec.Composed.e2e_rate_limit_u16_any,
+  `MoleSpec.Composed.e2e_rate_limit_u16_no_refunds,
+  `MoleSpec.Composed.e2e_rate_limit_binary,
+  `MoleSpec.Composed.e2e_rate_limit_u16_role_split,
+  `MoleSpec.Composed.e2e_S3a,
+  `MoleSpec.Composed.e2e_S3b,
+  `MoleSpec.Composed.e2e_S3a_ideal,
+  `MoleSpec.Composed.e2e_S3b_ideal,
+  `MoleSpec.Composed.e2e_spend_context,
+  `MoleSpec.Composed.e2e_S7,
+  `MoleSpec.Composed.e2e_S7_cred,
+  `MoleSpec.Composed.e2e_S7_origin,
+  `MoleSpec.Composed.e2e_S9,
+  `MoleSpec.Composed.e2e_S9_eq_zero,
+  `MoleSpec.Composed.e2e_S5,
+  `MoleSpec.Composed.e2e_S8,
+  `MoleSpec.Composed.e2e_S10,
+  `MoleSpec.Composed.e2e_S10_nonce,
+  `MoleSpec.Composed.e2e_S10_revoke,
+  `MoleSpec.Composed.e2e_S10_revoke_all_zero,
+  `MoleSpec.Composed.e2e_S10b,
+  `MoleSpec.Composed.e2e_S6_mod,
+  `MoleSpec.Composed.e2e_S6,
+  `MoleSpec.Composed.e2e_S6_any,
+  `MoleSpec.Composed.e2e_S6_cover,
+  -- MoleSpec.Composed: end-to-end unlinkability
+  `MoleSpec.Composed.isQueryBounded_issueBatch,
+  `MoleSpec.Composed.isQueryBounded_e2eActLrAdv,
+  `MoleSpec.Composed.isQueryBounded_seqActLrAdv,
+  `MoleSpec.Composed.e2ePrivGame_eq_pCredExperiment,
+  `MoleSpec.Composed.eval_e2ePrivGame_seq_eq_unlinkGame,
+  `MoleSpec.Composed.e2e_ihat_hop,
+  `MoleSpec.Composed.e2e_act_hop,
+  `MoleSpec.Composed.e2e_P_CRED,
+  `MoleSpec.Composed.e2e_unlinkability_dynamic,
+  `MoleSpec.Composed.e2e_unlinkability_bits,
+  `MoleSpec.Composed.e2e_unlinkability_le_two_mul,
+  `MoleSpec.Composed.e2e_unlinkability_add,
+  `MoleSpec.Composed.e2e_unlinkability,
+  `MoleSpec.Composed.e2e_P_GRANT,
+  `MoleSpec.Composed.e2e_P_CROSS,
+  `MoleSpec.Composed.e2e_P_MULTI,
+  `MoleSpec.Composed.e2e_selective_failure_links,
+  -- MoleSpec.Composed: consistency witnesses and non-degeneracy
+  `MoleSpec.Composed.Witness.toyIhatPriv_simAdv_eq_zero,
+  `MoleSpec.Composed.Witness.soundBind_injective,
+  `MoleSpec.Composed.Witness.sound_policyHonest,
+  `MoleSpec.Composed.Witness.sound_rate_limit_u16,
+  `MoleSpec.Composed.Witness.sound_rate_limit_binary,
+  `MoleSpec.Composed.Witness.sound_S3a_ideal,
+  `MoleSpec.Composed.Witness.sound_S3b_ideal,
+  `MoleSpec.Composed.Witness.sound_moderation_games_eq_zero,
+  `MoleSpec.Composed.Witness.sound_S9_injective_eq_zero,
+  `MoleSpec.Composed.Witness.shared_S10_nonce_eq_zero,
+  `MoleSpec.Composed.Witness.sound_S6_le_sigUfAdv,
+  `MoleSpec.Composed.Witness.isQueryBounded_honestRunAdv,
+  `MoleSpec.Composed.Witness.honest_run_succeeds,
+  `MoleSpec.Composed.Witness.honest_revoke_run_succeeds,
+  `MoleSpec.Composed.Witness.priv_e2e_unlinkability_eq_zero,
+  `MoleSpec.Composed.Witness.priv_P_GRANT_eq_zero,
+  `MoleSpec.Composed.Witness.priv_P_CROSS_eq_zero,
+  `MoleSpec.Composed.Witness.priv_P_MULTI_eq_zero,
+  `MoleSpec.Composed.Witness.priv_e2e_selective_failure_eq_one
 ]
 
 /-- Whether a module is audited: every module of the library except those of the book. -/
@@ -249,6 +356,88 @@ def auditedDeclarations (env : Environment) : Array Name :=
 def auditedModules (env : Environment) : Array Name :=
   env.header.moduleNames.filter isAudited
 
+/-- Convert a `.lean` path relative to `lean/` into a module name. -/
+def moduleNameOfRelPath (path : System.FilePath) : Name :=
+  (path.withExtension "").components.foldl (init := Name.anonymous) fun acc part =>
+    if part == "." || part.isEmpty then acc else .str acc part
+
+/-- Every non-book `MoleSpec` module on disk under `lean/`. -/
+def diskModules : IO (Array Name) := do
+  let root : System.FilePath := "MoleSpec"
+  let entry : System.FilePath := "MoleSpec.lean"
+  unless (← root.isDir) && (← entry.pathExists) do
+    throw <| IO.userError
+      "axiom audit: expected MoleSpec.lean and MoleSpec/ in cwd; run from lean/"
+  let bookDir := root / "Book"
+  let entries ← root.walkDir fun dir => pure (dir != bookDir)
+  let mut mods : Array Name := #[`MoleSpec]
+  for path in entries do
+    if path.extension == some "lean" && !(← path.isDir) then
+      let mod := moduleNameOfRelPath path
+      if isAudited mod then
+        mods := mods.push mod
+  return mods.qsort Name.lt
+
+/-- Whether `name` is the compiler-generated `T.ctorIdx` of a safe inductive type `T` with
+other than one constructor (the only case where Lean attaches a `._impl` via
+`@[implemented_by]`). -/
+def isGeneratedCtorIdx (env : Environment) (name : Name) : Bool :=
+  match isCtorIdxCore? env name with
+  | some info => !info.isUnsafe && info.numCtors != 1
+  | none => false
+
+/-- Whether `name` is the compiler-generated `T.ctorIdx._impl` for a safe inductive type `T`. -/
+def isGeneratedCtorIdxImpl (env : Environment) (name : Name) : Bool :=
+  match name with
+  | .str parent "_impl" => isGeneratedCtorIdx env parent
+  | _ => false
+
+/-- Whether `name` is the compiler-generated `f._unsafe_rec` companion of a safe recursive
+definition `f`. A user-written `partial def f` is itself `opaque` (or `partial`), so both `f` and
+its companion remain rejected; only a `partial` `defnInfo` matching a safe `defnInfo` of the same
+type is allowed. -/
+def isGeneratedUnsafeRec (env : Environment) (name : Name) (val : DefinitionVal) : Bool :=
+  match Compiler.isUnsafeRecName? name with
+  | some base =>
+    match env.find? base with
+    | some (.defnInfo baseVal) =>
+      baseVal.safety == .safe && baseVal.type == val.type && !isExtern env base
+    | _ => false
+  | none => false
+
+/-- Check a single constant for disallowed kinds, safety levels or compiler attributes. -/
+def checkConstantSafety (env : Environment) (name : Name) : Array MessageData := Id.run do
+  let mut errs : Array MessageData := #[]
+  match env.find? name with
+  | some (.axiomInfo _) =>
+    errs := errs.push m!"{name} is an axiom declaration"
+  | some (.opaqueInfo _) =>
+    errs := errs.push m!"{name} is an opaque (or partial) declaration"
+  | some (.defnInfo val) =>
+    match val.safety with
+    | .safe => pure ()
+    | .partial =>
+      unless isGeneratedUnsafeRec env name val do
+        errs := errs.push m!"{name} is a partial definition"
+    | .unsafe =>
+      unless isGeneratedCtorIdxImpl env name do
+        errs := errs.push m!"{name} is an unsafe definition"
+  | some (.inductInfo val) =>
+    if val.isUnsafe then errs := errs.push m!"{name} is an unsafe inductive"
+  | some (.ctorInfo val) =>
+    if val.isUnsafe then errs := errs.push m!"{name} is an unsafe constructor"
+  | some (.recInfo val) =>
+    if val.isUnsafe then errs := errs.push m!"{name} is an unsafe recursor"
+  | some (.quotInfo _) =>
+    errs := errs.push m!"{name} is a quotient primitive"
+  | some (.thmInfo _) | none => pure ()
+  if let some impl := Compiler.getImplementedBy? env name then
+    unless isGeneratedCtorIdx env name && impl == .str name "_impl" do
+      errs := errs.push m!"{name} has @[implemented_by {impl}]"
+  if isExtern env name then
+    errs := errs.push m!"{name} has @[extern]"
+  return errs
+
 /-- Run the audit, failing with a report if it does not pass. -/
 def audit : CommandElabM Unit := do
   let env ← getEnv
@@ -256,28 +445,46 @@ def audit : CommandElabM Unit := do
   let declarations := auditedDeclarations env
   if modules.isEmpty || declarations.isEmpty then
     throwError "axiom audit: found no declarations of `MoleSpec`; build the library first"
-  -- Headline results must exist and be theorems.
+  -- Every non-book module on disk must be imported by `MoleSpec`.
+  let loadedSet : NameSet := modules.foldl (init := {}) fun acc m => acc.insert m
+  let onDisk ← liftIO diskModules
+  let mut unimported : Array MessageData := #[]
+  for mod in onDisk do
+    unless loadedSet.contains mod do
+      unimported := unimported.push m!"{mod} exists on disk but is not imported by MoleSpec"
+  -- Headline results must be distinct, exist, and be theorems.
+  let mut seen : NameSet := {}
+  let mut duplicates : Array MessageData := #[]
   let mut missing : Array MessageData := #[]
   for name in headlineTheorems do
-    match env.find? name with
-    | some (.thmInfo _) => pure ()
-    | some _ => missing := missing.push m!"{name} is not a theorem"
-    | none => missing := missing.push m!"{name} does not exist"
-  -- Every declaration may depend on the allowed axioms only.
+    if seen.contains name then
+      duplicates := duplicates.push m!"{name} is duplicated in headlineTheorems"
+    else
+      seen := seen.insert name
+      match env.find? name with
+      | some (.thmInfo _) => pure ()
+      | some _ => missing := missing.push m!"{name} is not a theorem"
+      | none => missing := missing.push m!"{name} does not exist"
+  -- Every declaration must be safe and depend on the allowed axioms only.
+  let mut unsafeConsts : Array MessageData := #[]
   let mut offending : Array MessageData := #[]
   let mut used : NameSet := {}
   for name in declarations do
+    unsafeConsts := unsafeConsts ++ checkConstantSafety env name
     let axioms ← liftCoreM <| collectAxioms name
     used := axioms.foldl (init := used) fun acc ax => acc.insert ax
     let disallowed := axioms.filter fun ax => !allowedAxioms.contains ax
     unless disallowed.isEmpty do
       offending := offending.push m!"{name} depends on {disallowed.qsort Name.lt |>.toList}"
-  unless missing.isEmpty && offending.isEmpty do
-    let report := (missing ++ offending).foldl (init := m!"") fun acc line => acc ++ m!"\n  {line}"
-    throwError "axiom audit failed ({missing.size} headline results missing, \
+  let allErrors := unimported ++ duplicates ++ missing ++ unsafeConsts ++ offending
+  unless allErrors.isEmpty do
+    let report := allErrors.foldl (init := m!"") fun acc line => acc ++ m!"\n  {line}"
+    throwError "axiom audit failed ({unimported.size} unimported modules, \
+      {duplicates.size} duplicate headlines, {missing.size} missing headlines, \
+      {unsafeConsts.size} disallowed constants, \
       {offending.size} declarations with disallowed axioms):{report}"
-  logInfo m!"axiom audit passed: {declarations.size} declarations in {modules.size} modules, \
-    {headlineTheorems.length} headline theorems; axioms used: \
+  logInfo m!"axiom audit passed: {declarations.size} declarations in {modules.size} modules \
+    ({onDisk.size} on disk), {headlineTheorems.length} unique headline theorems; axioms used: \
     {used.toArray.qsort Name.lt |>.toList}"
 
 end MoleSpec.CheckAxioms

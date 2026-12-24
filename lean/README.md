@@ -2,25 +2,36 @@
 
 A specification of MOLE in [Lean 4](https://lean-lang.org), with machine-checked proofs about
 it, and a book that presents both. It follows the drafts in the parent directory section by
-section.
+section, except where the scheme variants noted below are ahead of the current draft text.
 
-This is a work in progress. So far it contains the shared vocabulary, the framework for security
-games, and all three individual protocol layers: Endorsements, Credentials, and the
-authenticator, deployment and moderation protocol layers. The composed three-layer protocol and
-the matching book chapters are still to come.
+This is a work in progress. It contains the shared vocabulary, the framework for security games,
+all three individual protocol layers (Endorsements, Credentials, and the authenticator, deployment
+and moderation protocol layers), and the composed three-layer protocol. The Verso book covers the
+shared chapters, all three individual layers, the assumption ledger and the counterexample catalog;
+the chapter for the composed protocol is still to come.
+
+**Scheme variants vs. current draft text:** `MoleSpec/Endorsement/` models the salted, proof-free,
+late-binding variant of VOLE-IHAT, whereas `draft-authors-mole-vole-ihat.md` (and the layout check
+`IhatParams.draft_commitment_state` in `Architecture.lean`) still describes the early-binding,
+proof-bearing, unsalted construction, and `draft-authors-mole-anchor-protocol.md` is late-binding
+and proof-bearing. Likewise, `MoleSpec/Credential/` models the salted, proof-free variant of
+VOLE-ACT (signing `(com, salt, is_init, ctx_cred, amount)`), whereas
+`draft-authors-mole-vole-act.md` still describes unsalted, proof-bearing issuance.
 
 | Path | Contents |
 | --- | --- |
-| `MoleSpec/Architecture.lean` | Parties, messages, corruption, credit balances, Moderator configuration |
-| `MoleSpec/Games.lean` | Games with oracles, adversaries, and the hops between games |
-| `MoleSpec/Endorsement.lean`, `Endorsement/` | Endorsement (VOLE-IHAT) security, batch privacy, key secrecy and necessity results |
-| `MoleSpec/Credential.lean`, `Credential/` | Credential (VOLE-ACT) conservation, revocation, binary specialization, privacy, discharges and ablations |
-| `MoleSpec/Auth.lean`, `Auth/` | Abstract authenticated-value scheme and multi-key unforgeability split |
-| `MoleSpec/Deploy.lean`, `Deploy/` | Encodings (`draftEnc`, `taggedEnc`) and MAC, signature and lookup deployments |
-| `MoleSpec/Moderation.lean`, `Moderation/` | Moderation protocol, security bounds, 16-bit refund caps and necessity counterexamples |
-| `MoleSpec/Composed.lean` | Entry point for the composed three-layer protocol, empty so far |
-| `MoleSpec/Book/` | The book, written with [Verso](https://github.com/leanprover/verso) |
-| `scripts/CheckAxioms.lean` | Audit of the axioms every declaration depends on |
+| `MoleSpec/Architecture.lean` | Parties, messages, corruption, balances, configuration |
+| `MoleSpec/Games.lean` | Oracle games, adversaries, and hops between games |
+| `MoleSpec/Endorsement/` | Salted, proof-free, late-binding VOLE-IHAT and necessity proofs |
+| `MoleSpec/Credential/` | Salted, proof-free VOLE-ACT, discharges, binary case, ablations |
+| `MoleSpec/Auth/` | Abstract authenticator and multi-key unforgeability split |
+| `MoleSpec/Deploy/` | Encodings and MAC, signature, and lookup deployments |
+| `MoleSpec/Moderation/` | Moderation protocol, security bounds, refund caps, ablations |
+| `MoleSpec/Composed/` | Three-layer composed games, reductions, security, and privacy |
+| `MoleSpec/Book/` | The book, written with [Verso][verso] |
+| `scripts/CheckAxioms.lean` | Axiom, constant-safety, reachability, and headline audit |
+
+Each layer directory has a matching entry-point module `MoleSpec/<Layer>.lean`.
 
 ## Quick start
 
@@ -52,13 +63,18 @@ and Lake compiles what it needs from source.
 
 ## What the checks establish
 
-`lake build --wfail` builds the specification, the proofs and the book, and fails on any error
-or warning. A proof left unfinished with `sorry` is a warning, so it fails the build.
+`lake build --wfail --iofail` builds the specification, the proofs and the book, and fails on any
+error, warning, or stray info output (such as `#check` or `#print`). A proof left unfinished with
+`sorry` is a warning, so it fails the build.
 
 `scripts/CheckAxioms.lean` then inspects every declaration of the library and fails if one
 depends on an axiom other than `propext`, `Classical.choice` and `Quot.sound`. This catches
 `sorry`, axioms declared by the library, and `native_decide`, including behind private helper
-lemmas. It also checks that the theorems the book points to still exist under their names.
+lemmas. It also checks that every non-book `.lean` file under `MoleSpec/` is imported by
+`MoleSpec.lean`, rejects `opaque`, `axiom`, `partial`, `@[extern]`, and user-written `unsafe` or
+`@[implemented_by]` constants (allowing only Lean-generated `*.ctorIdx` / `*.ctorIdx._impl` on
+safe inductive types and `*._unsafe_rec` on safe recursive definitions), and verifies that the
+registered headline theorems exist without duplicates.
 
 `lake exe mole-spec-book` reads each definition and theorem it displays from the compiled
 library, and checks each example, so the book cannot show a statement that Lean has not
@@ -77,9 +93,13 @@ All versions are pinned, in `lean-toolchain`, `lakefile.toml` and `lake-manifest
 | Dependency | Version | Used for |
 | --- | --- | --- |
 | Lean | 4.37.0 | |
-| [cslib-frontier](https://github.com/cslib-community/cslib-frontier) | `061333a4d0af` | Probabilistic programs with oracles, games, advantage |
-| [Mathlib](https://github.com/leanprover-community/mathlib4) | as pinned by cslib | Mathematics |
-| [Verso](https://github.com/leanprover/verso) | `v4.37.0` | The book |
+| [cslib-frontier][cslib] | `061333a4d0af` | Probabilistic programs, oracles, games, advantage |
+| [Mathlib][mathlib] | as pinned by cslib | Mathematics |
+| [Verso][verso] | `v4.37.0` | The book |
+
+[cslib]: https://github.com/cslib-community/cslib-frontier
+[mathlib]: https://github.com/leanprover-community/mathlib4
+[verso]: https://github.com/leanprover/verso
 
 The revision of cslib-frontier is the last one on its main branch that uses Lean 4.37.0. To
 move to a newer one, change `lean-toolchain` to the Lean version it uses, set `rev` for
@@ -88,8 +108,9 @@ and download the prebuilt dependencies again.
 
 ## Conventions
 
-Files of the specification are Lean modules: they begin with `module`, import with
-`public import`, and put their contents in `@[expose] public section`. Files of the book and
+Files of the specification are Lean modules: they begin with `module`, import dependencies needed
+in their interface with `public import` (plain `import` is allowed for proof-only dependencies
+such as tactics), and put their contents in `@[expose] public section`. Files of the book and
 scripts are ordinary Lean files.
 
 Every definition and theorem has a documentation comment, since the book displays them. A

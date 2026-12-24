@@ -169,7 +169,8 @@ This is not a second protocol. It is the 16-bit Credential used with balances ze
 {docstring MoleSpec.Standing.map_toBalance_update}
 
 So a statement proved for all 16-bit balances applies to the two-valued Credential. In
-particular, a blocked Client cannot present again, whatever refund it is offered:
+particular, a blocked Client cannot present again with a positive spend, whatever refund it is
+offered:
 
 {docstring MoleSpec.Standing.update_toBalance_blocked}
 

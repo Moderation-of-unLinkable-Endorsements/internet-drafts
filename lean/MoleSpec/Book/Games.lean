@@ -71,7 +71,7 @@ tag := "oracle-games"
 
 An adversary against a game is a function of type `Pub → ProbOracleComp spec Out`. Given its
 input, it is a program that may flip its own coins, call the oracle procedures of the interface
-`spec` in any order and any number of times, choosing each query after seeing the earlier
+`spec` in any order and any finite number of times, choosing each query after seeing the earlier
 answers, and that returns an `Out`.
 
 {docstring MoleSpec.OracleGame.run}

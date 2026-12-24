@@ -50,8 +50,8 @@ running time.
   with probability at most `ε`, an adversary making `n` queries sets it with probability at most
   `n * ε`.
 * `MoleSpec.OracleGame.eval_run_comap`, `MoleSpec.OracleGame.isQueryBounded_simulate`: an
-  adversary against a wrapped game is, with the same success probability and query budget, an
-  adversary against the game underneath.
+  adversary against a wrapped game is, with the same success probability (and the same query
+  budget when each handler makes at most one query), an adversary against the game underneath.
 
 ## References
 
@@ -194,7 +194,7 @@ theorem law_map_of_represent (G₀ : OracleGame spec σ₀ Pub Out) (G₁ : Orac
 /-- **A perfect hop.** Two games whose states are related by a function `represent` that
 commutes with initialization, with every oracle procedure and with `Finalize` have the same
 outcome distribution against every adversary. Typical uses are dropping state the game never
-reads, replacing eager sampling by a table, and renaming. -/
+reads, changing a list to a map with the same entries, and renaming. -/
 theorem eval_run_eq_of_represent (G₀ : OracleGame spec σ₀ Pub Out)
     (G₁ : OracleGame spec σ₁ Pub Out) (represent : σ₀ → σ₁)
     (hinit : (ProbComp.eval G₀.init).map (Prod.map id represent) = ProbComp.eval G₁.init)
@@ -326,10 +326,12 @@ def comap (P : OracleGame spec' σ Pub Out)
   oracle q := (handler q).runState P.oracle
   finish := P.finish
 
+/-- Wrapping a game keeps its initialization. -/
 @[simp] theorem init_comap (P : OracleGame spec' σ Pub Out)
     (handler : (q : Query) → ProbOracleComp spec' (spec q)) :
     (P.comap handler).init = P.init := rfl
 
+/-- Wrapping a game keeps its `Finalize` procedure. -/
 @[simp] theorem finish_comap (P : OracleGame spec' σ Pub Out)
     (handler : (q : Query) → ProbOracleComp spec' (spec q)) :
     (P.comap handler).finish = P.finish := rfl

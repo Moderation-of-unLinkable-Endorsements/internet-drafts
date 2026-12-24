@@ -306,10 +306,13 @@ variable {A M R : Type}
 /-- Nobody is corrupted at the start of a game. -/
 instance : EmptyCollection (Corruption A M R) := ⟨{}⟩
 
+/-- The empty corruption record has no corrupted Anchors. -/
 @[simp] theorem anchors_empty : (∅ : Corruption A M R).anchors = ∅ := rfl
 
+/-- The empty corruption record has no corrupted Moderators. -/
 @[simp] theorem moderators_empty : (∅ : Corruption A M R).moderators = ∅ := rfl
 
+/-- The empty corruption record has no corrupted Relying Parties. -/
 @[simp] theorem relyingParties_empty : (∅ : Corruption A M R).relyingParties = ∅ := rfl
 
 /-- One corruption record is below another when it corrupts no more parties. -/
@@ -321,6 +324,7 @@ instance : PartialOrder (Corruption A M R) where
   le_antisymm _ _ h₁ h₂ := Corruption.ext (subset_antisymm h₁.1 h₂.1)
     (subset_antisymm h₁.2.1 h₂.2.1) (subset_antisymm h₁.2.2 h₂.2.2)
 
+/-- One corruption record is below another exactly when each role's corrupted set is a subset. -/
 theorem le_def {c d : Corruption A M R} :
     c ≤ d ↔ c.anchors ⊆ d.anchors ∧ c.moderators ⊆ d.moderators ∧
       c.relyingParties ⊆ d.relyingParties := Iff.rfl
@@ -338,6 +342,7 @@ theorem AnchorsHonest.anti {c d : Corruption A M R} {anchors : List A} (h : c �
     (hd : d.AnchorsHonest anchors) : c.AnchorsHonest anchors :=
   fun a ha hc => hd a ha (h.1 hc)
 
+/-- Every Anchor Set is honest when nobody is corrupted. -/
 @[simp] theorem anchorsHonest_empty (anchors : List A) :
     (∅ : Corruption A M R).AnchorsHonest anchors := fun _ _ => Finset.notMem_empty _
 
@@ -352,12 +357,15 @@ def corrupt (c : Corruption A M R) : CorruptQuery A M R → Corruption A M R
   | .moderator m => { c with moderators := insert m c.moderators }
   | .relyingParty r => { c with relyingParties := insert r c.relyingParties }
 
+/-- Corrupting an Anchor inserts it into the corrupted Anchors. -/
 @[simp] theorem mem_anchors_corrupt_anchor {c : Corruption A M R} {a b : A} :
     b ∈ (c.corrupt (.anchor a)).anchors ↔ b = a ∨ b ∈ c.anchors := Finset.mem_insert
 
+/-- Corrupting a Moderator inserts it into the corrupted Moderators. -/
 @[simp] theorem mem_moderators_corrupt_moderator {c : Corruption A M R} {m n : M} :
     n ∈ (c.corrupt (.moderator m)).moderators ↔ n = m ∨ n ∈ c.moderators := Finset.mem_insert
 
+/-- Corrupting a Relying Party inserts it into the corrupted Relying Parties. -/
 @[simp] theorem mem_relyingParties_corrupt_relyingParty {c : Corruption A M R} {r s : R} :
     s ∈ (c.corrupt (.relyingParty r)).relyingParties ↔ s = r ∨ s ∈ c.relyingParties :=
   Finset.mem_insert
@@ -422,8 +430,11 @@ variable {w : ℕ}
 `c - s + r`. The update is defined when the balance covers the spend, `s ≤ c`, and the result
 fits the width, `c - s + r < 2 ^ w`; otherwise the spend is refused.
 
-In VOLE-ACT (`{#spending}`) the Client proves the first two steps in zero knowledge and the
-Issuer chooses the refund when it signs the updated state. -/
+In VOLE-ACT (`{#spending}`) the refund is deferred in the signed tag: given a committed balance `t`
+and a previous refund `x` (so `c = t + x`), the Client proves `s ≤ t + x` and `t + x - s < 2 ^ w`
+in zero knowledge, and the Issuer then chooses the new refund `r` when it signs the updated state.
+The spend proof therefore checks the previous refund `x`, not `c - s + r < 2 ^ w` for the new
+refund `r`, which the draft defers to the next spend. -/
 def update (c : Balance w) (s r : ℕ) : Option (Balance w) :=
   if h : s ≤ c.val ∧ c.val - s + r < 2 ^ w then some ⟨c.val - s + r, h.2⟩ else none
 
@@ -491,8 +502,10 @@ def toBalance : Standing → U16
   | blocked => 0
   | ok => 1
 
+/-- A blocked standing encodes as balance `0`. -/
 @[simp] theorem val_toBalance_blocked : (toBalance blocked).val = 0 := rfl
 
+/-- A standing of `ok` encodes as balance `1`. -/
 @[simp] theorem val_toBalance_ok : (toBalance ok).val = 1 := rfl
 
 /-- Distinct standings are distinct balances. -/
@@ -562,7 +575,12 @@ variable {PK Ctx : Type}
 them, so their number bounds the anonymity the policy offers. -/
 def anchorSet (p : EndorsementPolicy PK Ctx) : List PK := p.anchors.map (·.publicKey)
 
-/-- The requirements the Moderator Protocol places on a policy. -/
+/-- The structural requirements the Moderator Protocol places on a policy
+(`{#moderator-configuration-format}`). Registry, encoding, scheme-specific and URL checks are
+omitted here: that `type` is registered with `Issuer-Hiding: Y`, that `issuanceContext`,
+`presentationLimit` and the Anchor Set size meet the selected type's bounds (such as
+`IhatParams.maxAnchors`), that keys and contexts are valid unpadded base64url, and that each
+`grantUrl` is an HTTPS URL without userinfo, query string or fragment. -/
 structure WellFormed (p : EndorsementPolicy PK Ctx) : Prop where
   /-- An Endorsement can be shown at least once. -/
   one_le_presentationLimit : 1 ≤ p.presentationLimit
@@ -614,7 +632,11 @@ namespace CredentialKey
 
 variable {PK Ctx : Type}
 
-/-- The requirements the Moderator Protocol places on a credential key. -/
+/-- The balance requirements the Moderator Protocol places on a credential key
+(`{#moderator-configuration-format}`). Registry, encoding and scheme-specific checks are omitted
+here: that `credentialType` and `ciphersuite` are supported, that `publicKey` and
+`credentialContext` are valid unpadded base64url, and that `credentialContext` fits the maximum
+length allowed by the credential specification. -/
 structure WellFormed (k : CredentialKey PK Ctx) : Prop where
   /-- The balance width is at least one bit. -/
   one_le_balanceWidth : 1 ≤ k.balanceWidth
@@ -627,6 +649,7 @@ structure WellFormed (k : CredentialKey PK Ctx) : Prop where
 def initial (k : CredentialKey PK Ctx) (h : k.WellFormed) : Balance k.balanceWidth :=
   ⟨k.initialBalance, h.initialBalance_lt⟩
 
+/-- The underlying natural number of `CredentialKey.initial` is `initialBalance`. -/
 @[simp] theorem val_initial (k : CredentialKey PK Ctx) (h : k.WellFormed) :
     (k.initial h).val = k.initialBalance := rfl
 
@@ -652,8 +675,12 @@ structure ModeratorConfig (APK ICtx MPK CCtx : Type) where
   /-- The accepted Endorsement policies. -/
   endorsements : List (EndorsementPolicy APK ICtx)
 
-/-- The requirements the Moderator Protocol places on a configuration. Clients must reject a
-configuration that violates them. -/
+/-- The structural requirements the Moderator Protocol places on a configuration
+(`{#moderator-configuration-format}`). Clients must reject a configuration that violates them.
+Endpoint URL checks are omitted here: `issueUrl`, `presentUrl` and `finalizeUrl` must be HTTPS URLs
+without userinfo, query strings or fragments, and the registry, encoding, scheme-specific and
+`grantUrl` checks noted on `EndorsementPolicy.WellFormed` and `CredentialKey.WellFormed` are
+likewise omitted. -/
 structure ModeratorConfig.WellFormed {APK ICtx MPK CCtx : Type}
     (cfg : ModeratorConfig APK ICtx MPK CCtx) : Prop where
   /-- There is at least one credential key. -/
@@ -703,10 +730,11 @@ def IhatParams.draft : IhatParams where
 
 /-- The commitment of VOLE-IHAT (`{#commitment}`) fills one 100-octet permutation state: a
 7-octet domain separation tag, the opening padded to 25 octets, both contexts, the nullifier,
-and zero padding. -/
+and zero padding. This records the current draft's early-binding, unsalted layout;
+`MoleSpec.Endorsement` models the salted, proof-free, late-binding variant. -/
 theorem IhatParams.draft_commitment_state :
     let p := IhatParams.draft
-    7 + 25 + p.contextLen + p.contextLen + p.nullifierLen +
+    7 + (p.openingLen + (25 - p.openingLen)) + p.contextLen + p.contextLen + p.nullifierLen +
       (68 - p.nullifierLen - 2 * p.contextLen) = 100 := by decide
 
 /-- The contexts of VOLE-IHAT have the length the MOLE layer requires of a redemption
@@ -743,7 +771,7 @@ def ActParams.draft : ActParams where
 /-- The commitment of VOLE-ACT (`{#commitment}`) fills one 100-octet permutation state. -/
 theorem ActParams.draft_commitment_state :
     let p := ActParams.draft
-    7 + 25 + p.contextLen + p.creditLen + p.nullifierLen +
+    7 + (p.openingLen + (25 - p.openingLen)) + p.contextLen + p.creditLen + p.nullifierLen +
       (68 - p.nullifierLen - p.contextLen - p.creditLen) = 100 := by decide
 
 /-- The tag of VOLE-ACT (`{#tag}`) fills one 100-octet permutation state. -/
