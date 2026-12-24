@@ -54,8 +54,9 @@ and current status:
 *
   * {ref "endorsement"}[Endorsements]
   * `draft-authors-mole-anchor-protocol`, `draft-authors-mole-vole-ihat`
-  * Salted proof-free VOLE-IHAT: `S1`, `S2`, `S3a`/`S3b`, `P_GRANT`/`P_CROSS`/`P_MULTI`, `H1`,
-    discharges, and necessity
+  * Salted, proof-free, late-binding VOLE-IHAT (cf.
+    {name MoleSpec.IhatParams.draft_commitment_state}`IhatParams.draft_commitment_state`):
+    `S1`, `S2`, `S3a`/`S3b`, `P_GRANT`/`P_CROSS`/`P_MULTI`, `H1`, discharges, and necessity
   * {badge "proved"}[Checked]
 *
   * {ref "credential"}[Credentials]
@@ -66,12 +67,14 @@ and current status:
 *
   * {ref "auth-deploy"}[Authenticators and Deployments]
   * `draft-authors-mole-moderator-protocol`
-  * Abstract `AuthScheme`, `draftEnc` collision vs. `taggedEnc`, MAC, signature, and lookup
+  * Abstract `AuthScheme` (`ufAdv`/`eufAdv`), `draftEnc`/`draftEnc4` vs. `taggedEnc`, MAC,
+    `sigTagged`/`sigAsym`, lookup, and single-key `Fin N` reductions
   * {badge "proved"}[Checked]
 *
   * {ref "moderation"}[The Moderation Protocol]
   * `draft-authors-mole-moderator-protocol`
-  * Multi-RP/Moderator protocol, `Fixes`, `S5`, `S7`–`S10b`, 16-bit refund caps, and necessity
+  * Multi-RP/Moderator protocol, `Fixes`, `S5`, `S7`–`S10b`, exact-origin & revocation bounds,
+    16-bit refund caps, necessity, and `WireCodec` bridge
   * {badge "proved"}[Checked]
 *
   * Three-layer composition

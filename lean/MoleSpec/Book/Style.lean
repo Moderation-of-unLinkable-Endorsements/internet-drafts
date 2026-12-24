@@ -632,6 +632,7 @@ main :not(pre) > code:not(.hl):not(.math) {
   border-radius: 0.25rem;
   padding: 0.06rem 0.28rem;
   font-size: 0.87em;
+  overflow-wrap: break-word;
 }
 
 main code.math.display {

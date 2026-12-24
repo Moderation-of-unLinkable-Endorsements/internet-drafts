@@ -61,16 +61,19 @@ tag := "attacks-endorsement"
   * Fixed `ctx_red` (or `deriveNf` ignores it)
   * `P_CROSS`
   * {badge "sharp"}[1 − Pr(col)]
-    {name Endorsement.fixedCtxRed_breaks_P_CROSS}`fixedCtxRed_breaks_P_CROSS`
+    {name Endorsement.fixedCtxRed_breaks_P_CROSS}`fixedCtxRed_breaks_P_CROSS`,
+    {name Endorsement.fixedCtxRed_planAdv_ge}`fixedCtxRed_planAdv_ge`
     ({badge "attack"}[Pr = 1] {name Endorsement.crossModLink_prob_one}`crossModLink_prob_one`)
   * Distinct `ctx_red` per origin →
     {name Endorsement.separatedCtxRed_P_CROSS}`separatedCtxRed_P_CROSS`
 *
   * `tag` omits `ctx_iss`
-  * Tag CR / `rel`
+  * `S1`, `S2`, Tag CR
   * {badge "attack"}[Pr = 1]
-    {name Endorsement.ctxFreeTag_collision_prob_one}`ctxFreeTag_collision_prob_one`;
-    {name Endorsement.ctxFreeTag_grant_transfer}`ctxFreeTag_grant_transfer`
+    {name Endorsement.ctxFreeTag_breaks_S1}`ctxFreeTag_breaks_S1`,
+    {name Endorsement.ctxFreeTag_breaks_S2}`ctxFreeTag_breaks_S2`,
+    {name Endorsement.ctxFreeTag_collision_prob_one}`ctxFreeTag_collision_prob_one`
+    (1 query; {name Endorsement.ctxFreeTag_grant_transfer}`ctxFreeTag_grant_transfer`)
   * Include `ctx_iss` in `tag(c, ctx_iss)` → {name Endorsement.ihatOneMoreAdv_le}`ihatOneMoreAdv_le`
 *
   * Signature verifier ignores `salt`
@@ -78,7 +81,7 @@ tag := "attacks-endorsement"
   * {badge "sharp"}[∃ sig' ≠ sig]
     {name Endorsement.unboundSalt_response_malleable}`unboundSalt_response_malleable`
   * Verify `salt` inside `verifyBody` (see
-    {name Endorsement.unsaltedTag_collision_ablation}`unsaltedTag_collision_ablation`)
+    {name Endorsement.tag_and_salt_ablation}`tag_and_salt_ablation`)
 :::
 ::::
 
@@ -99,8 +102,9 @@ tag := "attacks-credential"
   * `P_CRED`
   * {badge "attack"}[Adv = 1]
     {name Credential.selective_failure_links}`selective_failure_links`,
+    {name Credential.selective_failure_links_spend}`selective_failure_links_spend`,
     {name Credential.selective_failure_links_voleAct}`selective_failure_links_voleAct`
-    (7 queries)
+    (7 queries; any `s ≤ c`)
   * `.joint` (with `sameRefund`) or `.retire` →
     {name Credential.pCredAdv_voleAct_le}`pCredAdv_voleAct_le`
 *
@@ -129,14 +133,14 @@ tag := "attacks-credential"
   * `S6`
   * {badge "attack"}[Pr = 1]
     {name Credential.noRange_breaks_revocation}`noRange_breaks_revocation`,
-    {name Credential.noRange_breaks_s6}`noRange_breaks_s6` (3 queries)
-  * Integer `t + x = t' + s ∧ t' < 2^w` → {name Credential.s6_voleAct}`s6_voleAct`
+    {name Credential.noRange_breaks_s6}`noRange_breaks_s6` (3 queries; keeps `< 2^w`)
+  * Integer `t + x = t' + s` (+ `< 2^w`) → {name Credential.s6_voleAct}`s6_voleAct`
 *
   * Modular balance check (`noRange`)
   * `S4`
   * {badge "attack"}[Pr = 1]
     {name Credential.noRange_breaks_conservation}`noRange_breaks_conservation` (2 queries)
-  * Integer `t + x = t' + s ∧ t' < 2^w` → {name Credential.s4_voleAct}`s4_voleAct`
+  * Integer `t + x = t' + s` (+ `< 2^w`) → {name Credential.s4_voleAct}`s4_voleAct`
 :::
 ::::
 
@@ -163,24 +167,35 @@ tag := "attacks-deploy"
   * {badge "attack"}[Adv = 1] {name AuthScheme.bindAdv_comap_eq_one}`bindAdv_comap_eq_one`
   * Length-prefix fields → {name Deploy.draftEnc_injective_of_role}`draftEnc_injective_of_role`
 *
-  * Untagged `draftEnc` (12-octet clash)
+  * Untagged `draftEnc` (`U32` clash)
   * Injectivity
   * {badge "attack"}[Collision] {name Deploy.draftEnc_collision}`draftEnc_collision`,
+    {name Deploy.draftEnc_realistic_collision}`draftEnc_realistic_collision`,
     {name Deploy.roleSepAdv_comap_draftEnc}`roleSepAdv_comap_draftEnc`
+  * Prepend `roleOctet ‖ 0x00` → {name Deploy.taggedEnc_injective}`taggedEnc_injective`
+    (cf. {name Deploy.draftEnc_injective_of_u16}`draftEnc_injective_of_u16`)
+*
+  * Empty `spendContext` / 4-octet `len`
+  * `U16` injectivity
+  * {badge "attack"}[Collision]
+    {name Deploy.draftEnc_empty_ctx_collision}`draftEnc_empty_ctx_collision`,
+    {name Deploy.draftEnc4_u16_collision}`draftEnc4_u16_collision`
   * Prepend `roleOctet ‖ 0x00` → {name Deploy.taggedEnc_injective}`taggedEnc_injective`
 *
   * Shared-key MAC over `draftEnc`
   * `roleSepAdv`, `ufAdv`
   * {badge "attack"}[Adv = 1] {name Deploy.macDraft_roleSepAdv}`macDraft_roleSepAdv`,
+    {name Deploy.macDraft_roleSepAdv_realistic}`macDraft_roleSepAdv_realistic`,
     {name Deploy.macDraft_ufAdv}`macDraft_ufAdv`
   * {name Deploy.macTagged_ufAdv}`macTagged_ufAdv` or
     {name Deploy.macPerRole_ufAdv_eq_sufAdv}`macPerRole_ufAdv_eq_sufAdv`
 *
   * EUF-CMA-only signature (`Sig.pad`)
-  * `ufAdv`
+  * `ufAdv` (tag-exact)
   * {badge "attack"}[Adv = 1] {name Deploy.sig_malleable_ufAdv}`sig_malleable_ufAdv`,
     {name Deploy.sigTagged_malleable_ufAdv}`sigTagged_malleable_ufAdv`
-  * Require SUF-CMA → {name Deploy.sig_suf_ufAdv}`sig_suf_ufAdv`
+  * SUF-CMA → {name Deploy.sig_suf_ufAdv}`sig_suf_ufAdv` (payload:
+    {name Deploy.sig_euf_eufAdv}`sig_euf_eufAdv`)
 *
   * Shared untagged lookup table
   * `roleSepAdv`
@@ -207,9 +222,10 @@ tag := "attacks-moderation"
   * {badge "attack"}[Pr = 1] {name Moderation.replay_game_eq_one}`replay_game_eq_one`
   * `FIX_SPEND_NONCE` → {name Moderation.S8_game_eq_zero}`S8_game_eq_zero` (`= 0`)
 *
-  * `origin = false` + shared `keyOf`
+  * `origin = false` + shared `keyOf` (+ det if nonce)
   * `S9`
-  * {badge "attack"}[Pr = 1] {name Moderation.crossRP_game_eq_one}`crossRP_game_eq_one`
+  * {badge "attack"}[Pr = 1] {name Moderation.crossRP_game_eq_one}`crossRP_game_eq_one`,
+    {name Moderation.WireCodec.crossRP_macTagged_eq_one}`crossRP_macTagged_eq_one`
   * `FIX_ORIGIN` ({name Moderation.S9_game_eq_zero}`S9_game_eq_zero`) or inj `keyOf`
     ({name Moderation.S9_game_le}`S9_game_le`)
 *
@@ -219,10 +235,29 @@ tag := "attacks-moderation"
   * `FIX_ZERO_DEFAULT` + `oneUpdate` → {name Moderation.S10_game_le}`S10_game_le`
 *
   * `spendNonce = false`, `oneUpdate = false`
-  * `S10`, caps, sum
+  * `S10`, caps, sum, 1-upd, revoc.
   * {badge "attack"}[Pr = 1] {name Moderation.double_refund_game_eq_one}`double_refund_game_eq_one`,
-    {name Moderation.double_refund_credited_cap_eq_one}`double_refund_credited_cap_eq_one`,
-    {name Moderation.double_refund_conservation_eq_one}`double_refund_conservation_eq_one`
+    {name Moderation.double_refund_credited_cap_eq_one}`…_credited_cap_eq_one`,
+    {name Moderation.double_refund_conservation_eq_one}`…_conservation_eq_one`,
+    {name Moderation.double_refund_multiple_updates_eq_one}`…_multiple_updates_eq_one`,
+    {name Moderation.upgrade_revocation_game_eq_one}`upgrade_revocation_game_eq_one`
+  * `FIX_ONE_UPDATE` → {name Moderation.credited_cap_game_eq_zero}`credited_cap_game_eq_zero`,
+    {name Moderation.refund_conservation_game_eq_zero}`refund_conservation_game_eq_zero`;
+    `FIX_SPEND_NONCE` → {name Moderation.max_revocation_game_le}`max_revocation_game_le`
+*
+  * `oneUpdate = false` (`zeroDefault = true`, 0 corrupt)
+  * 1-update
+  * {badge "attack"}[Pr = 1]
+    {name Moderation.multiple_updates_necessity_game_eq_one}`multiple_updates_necessity_game_eq_one`
+  * `FIX_ONE_UPDATE` →
+    {name Moderation.multiple_updates_game_eq_zero}`multiple_updates_game_eq_zero`
+*
+  * `oneUpdate = false` (1 corrupt RP)
+  * Caps, sum, 1-upd
+  * {badge "attack"}[Pr = 1]
+    {name Moderation.corruptRP_double_refund_eq_one}`corruptRP_double_refund_eq_one`,
+    {name Moderation.corruptRP_double_refund_conservation_eq_one}`…_conservation_eq_one`,
+    {name Moderation.corruptRP_double_refund_multiple_updates_eq_one}`…_multiple_updates_eq_one`
   * `FIX_ONE_UPDATE` → {name Moderation.credited_cap_game_eq_zero}`credited_cap_game_eq_zero`,
     {name Moderation.refund_conservation_game_eq_zero}`refund_conservation_game_eq_zero`
 *
@@ -241,9 +276,10 @@ tag := "attacks-moderation"
   * Role-separated `AuthScheme` → {name Moderation.S10b_game_le}`S10b_game_le`
 *
   * Malleable receipt signature
-  * `S7`
+  * `S7` (tag-exact)
   * {badge "attack"}[Pr = 1] {name Moderation.malleable_sig_game_eq_one}`malleable_sig_game_eq_one`
-  * SUF-CMA signature → {name Moderation.S7_game_le}`S7_game_le`
+  * SUF-CMA → {name Moderation.S7_game_le}`S7_game_le` (payload:
+    {name Moderation.S7_payload_game_le}`S7_payload_game_le`)
 :::
 ::::
 
@@ -252,8 +288,9 @@ tag := "attacks-moderation"
 tag := "attacks-sharpness"
 %%%
 
-Four results go beyond exhibiting a broken variant: they show that individual terms in the
-positive inequalities are attained, and that the `PairRule` and `Fixes` boundaries have no slack.
+Five results go beyond exhibiting a broken variant: they show that individual terms in the
+positive inequalities are attained, and that the `Binding`, `PairRule`, and `Fixes` boundaries have
+no slack.
 
 * *Both terms of `S3a`/`S3b` are needed:*
   {name Endorsement.bindingGame_le_sharp}`bindingGame_le_sharp`
@@ -264,16 +301,27 @@ positive inequalities are attained, and that the `PairRule` and `Fixes` boundari
 * *The simulation term of `P_CROSS` is needed:*
   {name Endorsement.P_CROSS_simAdv_ge}`P_CROSS_simAdv_ge` proves
   `1 - Pr[collision] ≤ 2 * ihatSimAdv` for any genuine `CrossChallenge` whose reuse side reveals
-  one nullifier twice (for instance, when `deriveNf` ignores `ctx_red`).
+  one nullifier twice (for instance, when `deriveNf` ignores `ctx_red`). On the `Fin 4` witness,
+  {name Endorsement.Witness.fixed_advantage_eq}`fixed_advantage_eq` attains `3 / 4` with fixed
+  `ctx_red` while {name Endorsement.Witness.separated_planAdv_eq_zero}`separated_planAdv_eq_zero`
+  gives `0` once `ctx_red` separates origins.
 * *Exact `PairRule` boundary for `P_CRED`:* on the single 16-bit instance
   {name Credential.Witness.privPrims}`Credential.Witness.privPrims`,
   {name Credential.Witness.priv_pCredAdv_eq_zero}`priv_pCredAdv_eq_zero` gives `pCredAdv = 0` for
   both `.joint` and `.retire` against every adversary, while
   {name Credential.Witness.priv_selective_failure_eq_one}`priv_selective_failure_eq_one` gives
   `pCredAdv = 1` for `.individual` in 7 queries—even though `actSimAdv = 0` under all three rules.
+* *Paired `1`-vs-`0` `Binding` checks on `echoSig`:* over the message-binding witness
+  {name Credential.Witness.echoSig}`Credential.Witness.echoSig`, each of `noInitAttack`,
+  `noCtxAttack`, and `noRangeAttack` wins with probability `1` on its ablated `Binding` and
+  probability `0` on `Binding.full`
+  ({name Credential.Witness.noInit_full_eq_zero}`noInit_full_eq_zero`,
+  {name Credential.Witness.noCtx_full_eq_zero}`noCtx_full_eq_zero`,
+  {name Credential.Witness.noRange_full_eq_zero}`noRange_full_eq_zero`).
 * *Exact `S10` truth table:* every assignment to `(zeroDefault, oneUpdate, spendNonce,
   originBound)`—where `originBound` means `origin = true ∨ Function.Injective keyOf`—is completely
-  classified as either `≤ ufAdv` or `Pr = 1`.
+  classified as either `≤ ufAdv` or `Pr = 1` (assuming `auth.Deterministic` in the
+  `spendNonce = true`, `originBound = false` row).
 
 ::::scroll
 :::table +header (align := left)
@@ -317,14 +365,24 @@ positive inequalities are attained, and that the `PairRule` and `Fixes` boundari
 :::
 ::::
 
+Even in the last row (`oneUpdate = false`), `FIX_ONE_UPDATE` is still required to stop two
+recorded updates with zero corruptions
+({name Moderation.multiple_updates_necessity_game_eq_one}`multiple_updates_necessity_game_eq_one`)
+and double-refunds by a corrupted Relying Party
+({name Moderation.corruptRP_double_refund_eq_one}`corruptRP_double_refund_eq_one`). Conversely, in
+the second row (`oneUpdate = true`), strict revocation against an explicit `0` grant
+({name Moderation.strict_revocation_game_le}`strict_revocation_game_le`) also requires `spendNonce`
+and `originBound`.
+
 # Live zero-hypothesis witnesses
 %%%
 tag := "attacks-witnesses"
 %%%
 
 The snippets below are checked directly by Lean with *no* open cryptographic or structural
-hypotheses. They pair the concrete broken configurations (`= 1`) with their repaired counterparts
-(`= 0`) on the exact same finite carrier types.
+hypotheses. They pair the concrete broken configurations (`= 1`, or `3 / 4` for `Fin 4`
+cross-Moderator linking) with their repaired counterparts (`= 0`) on the exact same finite carrier
+types.
 
 ```lean
 open Moderation in
@@ -332,10 +390,10 @@ example :
     Pr[replay_game
       (Witness.single
         { Fixes.all with spendNonce := false })
-      Witness.singleLookup () 1 1 ()] = 1 ∧
+      Witness.singleLookup () 1 0 ()] = 1 ∧
     Pr[S8_game (Witness.single Fixes.all)
       Witness.singleLookup
-      (replayAdversary () 1 1 ())] = 0 :=
+      (replayAdversary () 1 0 ())] = 0 :=
   ⟨Witness.replay_eq_one,
    S8_game_eq_zero _ _ _ rfl⟩
 ```
@@ -346,10 +404,10 @@ example :
     Pr[finalize_game
       (Witness.single
         { Fixes.all with zeroDefault := false })
-      Witness.singleLookup () 1 1 ()] = 1 ∧
+      Witness.singleLookup () 1 0 ()] = 1 ∧
     Pr[S10_game (Witness.single Fixes.all)
       Witness.singleLookup
-      (finalizeAdversary () 1 1 ())] = 0 :=
+      (finalizeAdversary () 1 0 ())] = 0 :=
   ⟨Witness.finalize_eq_one,
    Witness.all_fixes_S10_eq_zero _⟩
 ```
@@ -389,9 +447,20 @@ example :
 ```
 
 ```lean
+open Endorsement in
+example :
+    planAdv (Witness.cross Witness.fixed).plan
+      (Witness.issuers Witness.fixed) linker = 3 / 4 ∧
+    planAdv (Witness.cross Witness.separated).plan
+      (Witness.issuers Witness.separated) linker = 0 :=
+  ⟨Witness.fixed_advantage_eq,
+   Witness.separated_planAdv_eq_zero linker⟩
+```
+
+```lean
 open Credential in
 example (c : U16) :
-    let S := voleAct 16 .full Witness.privPrims
+    let S := voleAct 16 .full (Witness.privPrims 16)
     let A := selectiveFailureAdv S.toActScheme false () c 0
     pCredAdv S .individual 2 A = 1 ∧
     pCredAdv S .joint 2 A = 0 ∧
@@ -407,14 +476,37 @@ example :
     actConservationAdv
       (voleAct 16 noInit
         (Witness.soundPrims 16 noInit)).toActScheme
-      (noInitAttack 16
-        (Witness.soundPrims 16 noInit) false ()) = 1 ∧
+      (noInitAttack 16 (Witness.soundPrims 16 noInit)
+        (by decide) false ()) = 1 ∧
+    actConservationAdv
+      (voleAct 16 .full
+        (Witness.soundPrims 16 .full)).toActScheme
+      (noInitAttack 16 (Witness.soundPrims 16 .full)
+        (by decide) false ()) = 0 ∧
+    actConservationAdv
+      (voleAct 16 noCtx
+        (Witness.soundPrims 16 noCtx)).toActScheme
+      (noCtxAttack 16 (Witness.soundPrims 16 noCtx)
+        (by decide) false true ()) = 1 ∧
+    actConservationAdv
+      (voleAct 16 .full
+        (Witness.soundPrims 16 .full)).toActScheme
+      (noCtxAttack 16 (Witness.soundPrims 16 .full)
+        (by decide) false true ()) = 0 ∧
     actHonestZeroForgeAdv
       (voleAct 16 noRange
         (Witness.soundPrims 16 noRange)).toActScheme
-      (noRangeAttack 16
-        (Witness.soundPrims 16 noRange) false ()) = 1 :=
-  ⟨Witness.noInit_eq_one, Witness.noRange_eq_one⟩
+      (noRangeAttack 16 (Witness.soundPrims 16 noRange)
+        (by decide) false ()) = 1 ∧
+    actHonestZeroForgeAdv
+      (voleAct 16 .full
+        (Witness.soundPrims 16 .full)).toActScheme
+      (noRangeAttack 16 (Witness.soundPrims 16 .full)
+        (by decide) false ()) = 0 :=
+  ⟨Witness.noInit_eq_one, Witness.noInit_full_eq_zero,
+   Witness.noCtx_eq_one,
+   Witness.noCtx_full_eq_zero false true Bool.false_ne_true,
+   Witness.noRange_eq_one, Witness.noRange_full_eq_zero⟩
 ```
 
 # How to read these counterexamples carefully
@@ -425,56 +517,75 @@ tag := "attacks-caveats"
 Each negative result should be cited for exactly what it proves, and no more:
 
 1. *Cross-Moderator advantage is `1 - Pr[collision]`, not unconditionally `1`.*
-   {name Endorsement.fixedCtxRed_breaks_P_CROSS}`fixedCtxRed_breaks_P_CROSS` subtracts the
-   probability that two independent grants happen to emit equal nullifiers (at least
-   `1 / |NfKey|` when both use the same `ctx_red` and `show_index`).
-   {name Endorsement.Witness.fixed_advantage_eq_one}`Witness.fixed_advantage_eq_one` attains `1`
-   by assigning show indices `0` and `1` on the two-grant side of a toy scheme.
-2. *Tag and salt ablations stop below `rateGame`.*
-   {name Endorsement.ctxFreeTag_grant_transfer}`ctxFreeTag_grant_transfer` proves transfer at the
-   redemption-relation level (alongside `ihatTagCollisionExperiment = 1`), rather than wrapping
-   it in a `GrantAdversary` with `rateGame = 1`.
+   {name Endorsement.fixedCtxRed_breaks_P_CROSS}`fixedCtxRed_breaks_P_CROSS` assumes completing
+   issuers (`Completes`; `linkTest` returns `false` on `none`) and subtracts the probability that
+   two independent grants emit equal nullifiers.
+   {name Endorsement.fixedCtxRed_planAdv_ge}`fixedCtxRed_planAdv_ge` lower-bounds it by
+   `1 - 1 / |Nullifier| - PRF.advantage`. On `Fin 4` with a zero-advantage PRF and show indices
+   `(0, 0)` on both sides, {name Endorsement.Witness.fixed_advantage_eq}`Witness.fixed_advantage_eq`
+   attains `3 / 4 = 1 - 1 / 4`.
+2. *Context-free tags break `rateGame`; unbound salt stops at malleability.*
+   {name Endorsement.ctxFreeTag_breaks_S1}`ctxFreeTag_breaks_S1` and
+   {name Endorsement.ctxFreeTag_breaks_S2}`ctxFreeTag_breaks_S2` lift
+   {name Endorsement.ctxFreeTag_grant_transfer}`ctxFreeTag_grant_transfer` to a 1-query
+   `GrantAdversary` winning `rateGame` with probability `1` (requesting a grant in `x ≠ ctx_iss`
+   and redeeming under `ctx_iss`). By contrast,
    {name Endorsement.unboundSalt_response_malleable}`unboundSalt_response_malleable` shows
    signature malleability alone, not a break of `S1` or `S2`.
-3. *`U32` versus `U16` in role confusion.*
-   {name Deploy.draftEnc_collision}`draftEnc_collision` uses `maxTopUp = 393216` (`U32`) to align
-   `00 06` with `len(receipt)`. Because `Moderation.SpendParams.maxTopUp` is `U16`,
-   {name Moderation.Witness.role_confusion_eq_one}`Witness.role_confusion_eq_one` uses a separate
-   within-role-injective encoding {name Moderation.Witness.confusingEnc}`confusingEnc` over
-   `Deploy.lookup` rather than `draftEnc` directly.
-4. *Per-RP counter nonces in cross-RP attacks.*
+3. *`U32`, 4-octet `len`, and abstract role confusion.*
+   {name Deploy.draftEnc_collision}`draftEnc_collision` (`maxTopUp = 393216`) and
+   {name Deploy.draftEnc_realistic_collision}`draftEnc_realistic_collision` (`maxTopUp = 7471104`)
+   use `U32` amounts and crafted receipt bytes; under 2-octet `len`, `U16` amounts, and non-empty
+   `spendContext`, {name Deploy.draftEnc_injective_of_u16}`draftEnc_injective_of_u16` holds, while
+   4-octet `len` collides inside `U16` at `maxTopUp = 116`
+   ({name Deploy.draftEnc4_u16_collision}`draftEnc4_u16_collision`).
+   {name Moderation.ConfusesSpendWithRefund}`ConfusesSpendWithRefund` is strictly an abstract
+   `AuthScheme` separation (not satisfiable by `draftEnc` over a key-dependent MAC);
+   {name Moderation.Witness.role_confusion_eq_one}`Witness.role_confusion_eq_one` uses
+   {name Moderation.Witness.confusingEnc}`confusingEnc` over `Deploy.lookup`.
+4. *Per-RP counter nonces and determinism in cross-RP attacks.*
+   Because `State.Issued` checks `c.ctx = ctx` as well as `c.params = p`,
    {name Moderation.crossRP_game_eq_one}`crossRP_game_eq_one` and
-   {name Moderation.crossRP_double_refund_game_eq_one}`crossRP_double_refund_game_eq_one` trigger
-   even with `spendNonce = true` because each Relying Party's counter starts at `0` and
-   `State.Issued` compares `params` rather than `ctx`. Globally unpredictable random nonces block
-   that coincidence except on a nonce collision.
-5. *Distinct amounts in double-refund attacks.*
+   {name Moderation.crossRP_double_refund_game_eq_one}`crossRP_double_refund_game_eq_one` assume
+   `auth.Deterministic` when `spendNonce = true` (satisfied by `Mac.ofDet` and
+   `Witness.sharedDetLookup`), exploiting per-RP counter nonces in `Nonce = Fin (2 ^ 256)` starting
+   at `0`. Under `random(32)`, two Relying Parties collide with probability `2 ^ (-256)` for one
+   challenge each (at most `q ^ 2 * 2 ^ (-256)` for `q` challenges each).
+5. *Distinct amounts and `credited` vs. `maxCredited`.*
    {name Moderation.double_refund_game_eq_one}`double_refund_game_eq_one` needs `amt₁ ≠ amt₂`
-   (such as `1` and `2` against `spend = 2`) because `Deployment.applyUpdate` deduplicates
-   repeated updates for the same `(presentation, amount)`.
+   (such as `1` and `2` against `spend = 2, maxTopUp = 0`) because `Deployment.applyUpdate`
+   deduplicates repeated `(presentation, amount)` pairs, and sums them under additive
+   `State.credited`. Single-nullifier ACT schemes yield `State.maxCredited`, where
+   {name Moderation.upgrade_revocation_game_eq_one}`upgrade_revocation_game_eq_one` still upgrades
+   a finalized `0` revocation to `amt > 0` (and discarding the `0` grant would not even need
+   `oneUpdate = false`).
 6. *Receipt tag versus body in signature malleability.*
    {name Moderation.malleable_sig_game_eq_one}`malleable_sig_game_eq_one` alters the receipt's
-   `tag`, not its `spent` body. And {name Moderation.Witness.trivialSig}`Witness.trivialSig` only
-   witnesses completeness; the separation from EUF-CMA is
-   {name Deploy.Sig.pad_eufAdv}`Sig.pad_eufAdv` applied to an arbitrary signature scheme.
-7. *`Credential.Witness.soundPrims` is not an unforgeable signature.*
-   Its commitment is perfectly binding and its proof system is perfectly knowledge-sound
-   (`crsAdvantage = ksAdv = bindAdv = 0`), so it eliminates three of the four terms in
+   `tag`, not its `spent` body, breaking tag-exact `S7_game` while payload-level
+   {name Moderation.S7_payload_game_le}`S7_payload_game_le` holds under `eufAdv`.
+   {name Moderation.Witness.trivialSig}`Witness.trivialSig` only witnesses completeness; the
+   separation from EUF-CMA is {name Deploy.Sig.pad_eufAdv}`Sig.pad_eufAdv` on an arbitrary `sig`.
+7. *`Credential.Witness.echoSig` is message-binding, not EUF-CMA-secure.*
+   {name Credential.Witness.soundPrimsOf}`soundPrimsOf` wraps any signature scheme with a
+   perfectly binding commitment and perfectly knowledge-sound proof system
+   (`distAdvantage = ksAdv = bindAdv = 0`), collapsing
    {name Credential.Witness.sound_conservation_le_sigUfAdv}`sound_conservation_le_sigUfAdv` and
-   {name Credential.Witness.sound_revocation_le_sigUfAdv}`sound_revocation_le_sigUfAdv`, while its
-   always-accepting signature only witnesses correctness and inhabitation. The general ablation
-   theorems ({name Credential.noInit_breaks_conservation}`noInit_breaks_conservation`,
-   {name Credential.noCtx_breaks_conservation}`noCtx_breaks_conservation`,
-   {name Credential.noRange_breaks_revocation}`noRange_breaks_revocation`) hold for _every_ correct
-   signature scheme and complete proof system, including EUF-CMA-secure ones.
+   {name Credential.Witness.sound_revocation_le_sigUfAdv}`sound_revocation_le_sigUfAdv` to
+   `sigUfAdv`. Instantiating it with `echoSig` (`sign _ m = some m`) is not EUF-CMA-secure (its
+   `sigUfAdv = 0` lemmas cover only the zero-query adversary), yet it rejects mismatched tags and
+   gives the `*_full_eq_zero` controls above. The general ablation theorems hold for _every_
+   correct signature scheme and complete proof system, including EUF-CMA-secure ones.
 8. *Exact scope of `noRange`, `noCtx`, and zero-balance issuance.*
-   {name Credential.noRange}`noRange` replaces integer `t + x = t' + s ∧ t' < 2 ^ w` with equality
-   modulo `2 ^ w`; at `w = 16`, the attack sets `t' = 65535` (which is itself `< 2 ^ 16`) and
-   exploits modular wraparound `0 ≡ 65535 + 1 (mod 2 ^ 16)`. {name Credential.noCtx}`noCtx` removes
-   `ctx_cred` from _both_ `comMsg` and `tagMsg` at once rather than from one alone. The `noInit`
-   and `noRange` adversaries start from an initial issuance of balance `0`, which `voleAct` permits.
-9. *Selective failure uses a zero-credit probe.*
-   {name Credential.selectiveFailureAdv}`selectiveFailureAdv` calls `presentPair` and `present`
-   with `s = 0` and `r = 0` (so it applies to every `c : Balance w`, in at most 7 queries). A
-   deployment that rejects zero-credit spends would still face the same tagging mechanism with
-   `s = 1` once `c ≥ 1`, though that variant is not separately formalized.
+   {name Credential.noRange}`noRange` keeps all four `< 2 ^ w` width bounds and replaces only
+   integer `t + x = t' + s` with equality modulo `2 ^ w`; at `w = 16`, the attack sets `t' = 65535`
+   and exploits `0 ≡ 65535 + 1 (mod 2 ^ 16)`. {name Credential.noCtx}`noCtx` removes `ctx_cred`
+   from _both_ `comMsg` and `tagMsg` at once rather than from one alone. The `noInit` and `noRange`
+   adversaries require `1 < 2 ^ w` and start from an initial issuance of balance `0`, which
+   `voleAct` permits.
+9. *Selective failure works for any spend `s ≤ c`.*
+   {name Credential.selectiveFailureAdv}`selectiveFailureAdv` uses `s = 0` (so it applies to every
+   `c : Balance w`), and
+   {name Credential.selective_failure_links_spend}`selective_failure_links_spend` generalizes it
+   to any `s ≤ c.val` (refunding `s` to the first slot and `none` to the second, then probing with
+   `s`, still in 7 queries), so rejecting zero-credit spends does not stop the attack once
+   `c ≥ 1`.

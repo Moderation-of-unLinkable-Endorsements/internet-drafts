@@ -35,9 +35,10 @@ The model follows the late-binding presentation interface of the Endorsement Pro
 with the salted-signature option discussed in VOLE-IHAT (`draft-authors-mole-vole-ihat`,
 `{#security}`). It commits only to a per-Endorsement key and `issuance_context`, sends *no
 issuance proof*, and lets the Anchor sample a fresh signing salt. It does _not_ transcribe the
-older fixed-context `IssueRelation` in `draft-authors-mole-vole-ihat` or the proof-bearing
-6,909-octet `blinded_request` and unsalted 119-octet `encoded_response` currently shown in
-`{#vole-ihat-request}` and `{#vole-ihat-response}`.
+older fixed-context `IssueRelation` in `draft-authors-mole-vole-ihat` (whose early-binding
+100-octet commitment layout is recorded separately in {name}`IhatParams.draft_commitment_state`)
+or the proof-bearing 6,909-octet `blinded_request` and unsalted 119-octet `encoded_response`
+currently shown in `{#vole-ihat-request}` and `{#vole-ihat-response}`.
 :::
 
 ::::scroll
@@ -48,12 +49,12 @@ older fixed-context `IssueRelation` in `draft-authors-mole-vole-ihat` or the pro
   * Main Lean result
   * Bound
 *
-  * Proof-free salted issuance
+  * Proof-free salted issuance & bridge
   * Anchor `{#vole-ihat}`, VOLE-IHAT `{#security}`
-  * {name}`IhatScheme.issueResp`
-  * {badge "proved"}[exact]
+  * {name}`IhatScheme.issueReq_eval`, {name}`IhatScheme.issueResp`, {name}`IhatScheme.redeemReq_eq`
+  * {badge "proved"}[exact / +later]
 *
-  * S1: grant traceability
+  * S1: zero-grant unforgeability
   * Anchor `{#presentation-verification}`
   * {name}`S1`
   * {badge "proved"}[≤ OMUF]
@@ -76,12 +77,12 @@ older fixed-context `IssueRelation` in `draft-authors-mole-vole-ihat` or the pro
   * H1: endorsement key secrecy
   * Anchor `{#privacy-considerations}`
   * {name}`H1`, {name}`H1_discharge`
-  * {badge "proved"}[≤ 1/|K| + sim]
+  * {badge "proved"}[≤ 1/|Nf| + sim]
 *
   * Necessity of bound inputs
   * Anchor `{#security-considerations}`, VOLE-IHAT `{#security}`
-  * {name}`unboundDigest_S3a_prob_one`, {name}`fixedCtxRed_breaks_P_CROSS`,
-    {name}`ctxFreeTag_grant_transfer`
+  * {name}`unboundDigest_S3a_prob_one`, {name}`fixedCtxRed_planAdv_ge`,
+    {name}`ctxFreeTag_breaks_S1`, {name}`ctxFreeTag_breaks_S2`
   * {badge "sharp"}[sharp]
 :::
 ::::
@@ -96,7 +97,7 @@ The underlying commit-and-prove template comes from `cslib-frontier`'s
 configuration {name}`IhatConfig`. {name}`IhatScheme` specializes that template to proof-free
 issuance and packages each Anchor signature as a salt paired with a signature body.
 
-{docstring MoleSpec.Endorsement.IhatScheme +hideFields}
+{docstring MoleSpec.Endorsement.IhatScheme}
 
 ::::scroll
 :::table +header (align := left)
@@ -108,8 +109,8 @@ issuance and packages each Anchor signature as a salt paired with a signature bo
   * Proof-free issuance
   * {name IhatScheme.cfg}`cfg`, {name IhatScheme.proofFree}`proofFree`,
     {name IhatScheme.emptyProof}`emptyProof`, {name IhatScheme.acceptIssue}`acceptIssue`
-  * Sets `proofFreeIssue = true`, makes `IssueProof` a subsingleton, and forces the issuance
-    verifier to accept every request.
+  * Sets `proofFreeIssue = true`, makes `IssueProof` a subsingleton (so `req.proof` cannot leak
+    `(nfKey, r)` to a malicious Anchor), and forces the issuance verifier to accept every request.
 *
   * Salted response layout
   * {name IhatScheme.Salt}`Salt`, {name IhatScheme.Body}`Body`, {name IhatScheme.pack}`pack`
@@ -120,16 +121,37 @@ issuance and packages each Anchor signature as a salt paired with a signature bo
   * {name IhatScheme.saltGen}`saltGen`, {name IhatScheme.saltUniform}`saltUniform`,
     {name IhatScheme.signBody}`signBody`, {name IhatScheme.verifyBody}`verifyBody`,
     {name IhatScheme.sign_eq}`sign_eq`, {name IhatScheme.verify_eq}`verify_eq`
-  * Draws a fresh uniform salt from a finite space of size at least 2 on every call to `sign`, and
-    passes that salt to `verifyBody`.
+  * Draws a fresh uniform salt from a finite space of size at least 2 on every call to `sign` (as
+    `ProbComp.eval` equalities), and passes that salt to `verifyBody`.
 :::
 ::::
 
-Because the issuance proof is trivial, the Anchor's response algorithm reduces to sampling a salt
-and signing the *unsalted* tag `tag(c, ctx_iss)`. The Client never chooses the salt, and the
-Anchor never asks for a commitment opening.
+Because {name IhatScheme.emptyProof}`emptyProof` collapses `C.IssueProof` to at most one value,
+{name}`IhatScheme.issueReq_eval` shows that `S.scheme.issueReq` outputs a fixed proof `pf₀`
+(inhabited whenever `C.Context` is nonempty, via {name}`IhatScheme.issueProof_nonempty`) without
+consulting `issueProof.prove`. On the Anchor side, {name}`IhatScheme.issueResp` shows that the
+response is distributed as a fresh salt plus a signature on the *unsalted* tag `tag(c, ctx_iss)`.
+The Client never chooses the salt, and the Anchor never asks for a commitment opening.
+
+{docstring MoleSpec.Endorsement.IhatScheme.issueReq_eval}
 
 {docstring MoleSpec.Endorsement.IhatScheme.issueResp}
+
+On the redemption side, `cslib-frontier`'s `commitProveIHAT.redeemReq` scans `anchorSet` with
+`findLastMatchIdx?` to pick the *last* key that verifies the stored signature, whereas the
+Endorsement Protocol (`{#vole-ihat-finalization}`) stores the issuing Anchor's public key `pk`
+directly. {name}`IhatScheme.redeemReq_eq` proves the two agree under the exact per-signature
+condition {name}`IhatScheme.NoLaterVerifier` (no strictly later key `j > i` also verifies that
+`(tag, sig)`). Universal {name}`IhatScheme.UniqueVerifier` is kept only for optional corollaries:
+for VOLE-IHAT's `uov-Ip` parameters (`n = 119`, `m = 45`, `q = 2^8`, `{#preliminaries}`), it
+*fails* whenever `|anchors| ≥ 2`, even on honest keys, because matching two keys is an
+underdetermined system of `2m = 90` quadratic equations in `n = 119` variables over `F_256`.
+
+{docstring MoleSpec.Endorsement.IhatScheme.NoLaterVerifier}
+
+{docstring MoleSpec.Endorsement.IhatScheme.UniqueVerifier}
+
+{docstring MoleSpec.Endorsement.IhatScheme.redeemReq_eq}
 
 :::callout (kind := "note") (title := "How the salt enters the security proofs")
 In VOLE-IHAT `{#security}`, adding an Anchor-chosen salt turns raw UOV preimage inversion into a
@@ -145,14 +167,15 @@ security theorems.
 Privacy and target-preimage reductions additionally require a uniform per-Endorsement nullifier
 key and a fixed dummy commitment message (used once proofs are simulated).
 
-{docstring MoleSpec.Endorsement.IhatPrivScheme +hideFields}
+{docstring MoleSpec.Endorsement.IhatPrivScheme}
 
-Its two extra fields are {name IhatPrivScheme.uniformKeys}`uniformKeys` (stating
-`cfg.nfKeyGen = ProbComp.uniform C.NfKey`) and {name IhatPrivScheme.dummy}`dummy`. In the
-binding discharge ({ref "endorsement-malleability"}[Discharging non-malleability]),
-`uniformKeys` rewrites the Client's key draw directly; in the batch privacy game
-({ref "endorsement-hybrid"}[The three-hop simulation]), {name}`viewProgram` samples
-`ProbComp.uniform (Fin u → C.NfKey)` directly, matching `uniformKeys` for each of the `u` slots.
+Its two extra fields are {name IhatPrivScheme.uniformKeys}`uniformKeys` (a `ProbComp.eval`
+equality stating that `cfg.nfKeyGen` is uniform on `C.NfKey`) and
+{name IhatPrivScheme.dummy}`dummy`. Both the binding game and the batch privacy game
+({name}`Plan.viewProgram` / {name}`viewProgram`) sample keys directly from `S.cfg.nfKeyGen` (via
+`OracleComp.replicateFin` for `u` slots), bridged to the uniform distribution on
+`Fin u → C.NfKey` by {name}`IhatPrivScheme.eval_replicateFin_nfKeyGen` during the hiding hop and
+collision bound.
 
 ## Policy and late-bound inputs
 %%%
@@ -181,15 +204,19 @@ At redemption time, a Client picks a published {name}`EndorsementPolicy` (from
 {name Binding.digest}`digest` without assuming either is injective, because `red` truncates to
 16 octets and `digest` compresses arbitrary-length request bytes to 32 octets.
 
-{docstring MoleSpec.Endorsement.Binding +hideFields}
+{docstring MoleSpec.Endorsement.Binding}
 
 {docstring MoleSpec.Endorsement.Binding.bind}
 
 {docstring MoleSpec.Endorsement.Binding.params}
 
-The proof system's statement, witness, and straight-line extractor are abbreviated for
-readability, and zero-knowledge is measured by a single multi-theorem distinguishing game over
-valid statement-witness pairs ({name}`ProofInput`).
+The proof system's statement, witness, and plain-model stateless straight-line extractor are
+abbreviated for readability, and zero-knowledge is measured by a single multi-theorem
+distinguishing game over valid statement-witness pairs ({name}`ProofInput`). Because the model has
+no common reference string, programmable random oracle, or running-time bound, {name}`Extractor`
+abstracts away VOLEitH's Fiat–Shamir extraction and must be instantiated with an *efficient*
+extractor (an unbounded function such as `Classical.choice` would make downstream reductions
+computationally vacuous).
 
 {docstring MoleSpec.Endorsement.Statement}
 
@@ -211,7 +238,7 @@ example : IhatParams.draft.challengeDigestLen = 32 := rfl
 example : IhatParams.draft.maxAnchors = 64 := rfl
 ```
 
-# Grant traceability and bounded multishow (S1 and S2)
+# Zero-grant unforgeability and bounded multishow (S1 and S2)
 %%%
 tag := "endorsement-rate"
 %%%
@@ -232,7 +259,7 @@ enters the spent set, so an unauthenticated request cannot poison an honest Clie
 nullifiers ({name Ledger.spent}`spent`), and {name}`replay` folds a reverse-chronological list of
 attempts from oldest to newest.
 
-{docstring MoleSpec.Endorsement.Ledger +hideFields}
+{docstring MoleSpec.Endorsement.Ledger}
 
 {docstring MoleSpec.Endorsement.record}
 
@@ -245,6 +272,8 @@ experiment, and {name}`oneMore_of_overflow` proves that exceeding $`L \cdot g` o
 all-honest Anchor Set directly wins that experiment.
 
 {docstring MoleSpec.Endorsement.oneMore_of_overflow}
+
+{docstring MoleSpec.Endorsement.evidence_length_le}
 
 ## The rate game, S1, and S2
 %%%
@@ -271,6 +300,8 @@ Both S1 and S2 are terminal predicates ({name}`rateEvent`) on the same issuance 
 policy to be well formed and *every* key in its Anchor Set to belong to the `N` honest Anchors;
 grants from other issuance contexts do not increment the budget.
 
+{docstring MoleSpec.Endorsement.GrantTrace}
+
 {docstring MoleSpec.Endorsement.rateGame}
 
 {docstring MoleSpec.Endorsement.rateGame_le}
@@ -280,10 +311,11 @@ grants from other issuance contexts do not increment the budget.
 {docstring MoleSpec.Endorsement.S2}
 
 :::callout (kind := "scope") (title := "Per-Moderator, per-policy scope")
-Both {name}`S1` and {name}`S2` fix one Moderator origin `m` and one policy selector `policy`
-(which may depend on the honest Anchor public keys `pks`). The budget $`L \cdot g` is per
-redemption context, not shared across Moderators, and the bound is for each fixed Moderator
-rather than a simultaneous union bound over all Moderators.
+Both {name}`S1` (zero-grant unforgeability) and {name}`S2` (bounded multishow) fix one Moderator
+origin `m` and one policy selector `policy` (which may depend on the honest Anchor public keys
+`pks`), with no adaptive Anchor corruption (every key in `anchorSet` must be among the `N` honest
+Anchors). The budget $`L \cdot g` is per redemption context, not shared across Moderators, and the
+bound is for each fixed Moderator rather than a simultaneous union bound over all Moderators.
 :::
 
 ## Discharging one-more unforgeability
@@ -327,6 +359,8 @@ no issuance-extraction term; the entire advantage splits into four concrete prim
 ::::
 
 {docstring MoleSpec.Endorsement.signing_queries}
+
+{docstring MoleSpec.Endorsement.redeemExtract_length_le}
 
 {docstring MoleSpec.Endorsement.ihatOneMoreAdv_le}
 
@@ -376,29 +410,49 @@ network—from hijacking an honest Client's presentation, swapping in its own Cr
 `IssuanceRequest` (*S3a*), or forwarding the presentation to a different Moderator origin
 (*S3b*).
 
-The binding game fixes one honest {name}`Target` presentation (with fields
-{name Target.intent}`intent`, {name Target.policy}`policy`, {name Target.issuer}`issuer`,
-{name Target.index}`index`, {name Target.valid}`valid`, {name Target.showCap}`showCap`, and
-{name Target.anchorCap}`anchorCap`). Notice that the Anchor public keys in `policy` are already
-fixed; the game samples a fresh Client key and commitment opening in {name}`prepare`. The
-adversary {name}`Binder` plays *both* the issuing Anchor ({name Binder.issue}`issue`, which sees
-the blinded commitment and returns a verifying signature plus arbitrary state `σ`) and the
-network ({name Binder.finish}`finish`, which sees `σ`, the honest nullifier `nf`, and the proof,
-and outputs a {name}`Submission` of a new `intent`, `policy`, and `proof`).
+The binding game fixes one honest {name}`Target` presentation (with {name Target.valid}`valid`
+requiring `policy.WellFormed`). Notice that the Anchor public keys in `policy` are already fixed;
+the game samples a fresh Client key and commitment opening in {name}`prepare`. The adversary
+{name}`Binder` plays *both* the issuing Anchor ({name Binder.issue}`issue`, which sees the blinded
+commitment and returns retained state `σ` plus an `Option` carrying either a verifying signature
+or `none` to abort—so `Binder` is inhabited even for non-surjective or always-rejecting keys) and
+the network ({name Binder.finish}`finish`, which sees `σ`, the honest nullifier `nf`, and the
+proof, and outputs a {name}`Submission` of a new `intent`, `policy`, and `proof`). An aborted
+issuance propagates `none` to `false` in {name}`bindingGame` (and to `(T.intent, T.intent)` in
+{name}`collisionFinder`), leaving {name}`S3a`, {name}`S3b`, and {name}`malleability_discharge`
+unconditional.
 
-{docstring MoleSpec.Endorsement.Target +hideFields}
+{docstring MoleSpec.Endorsement.Target}
 
-{docstring MoleSpec.Endorsement.Submission +hideFields}
+{docstring MoleSpec.Endorsement.Submission}
 
-{docstring MoleSpec.Endorsement.Binder +hideFields}
+{docstring MoleSpec.Endorsement.Binder}
 
-The receiving Moderator recomputes `H.bind` on the submitted `(origin, request)` and checks the
-candidate proof against the *same* target nullifier `nf` ({name}`accepts`). Other nullifiers are
-outside this single-target event.
+The receiving Moderator recomputes `H.bind` on the submitted `(origin, request)`, checks that the
+submitted policy is well formed, and checks the candidate proof against the *same* target nullifier
+`nf` ({name}`accepts`). Other nullifiers and multi-show interactions are outside this
+single-target event.
 
 {docstring MoleSpec.Endorsement.bindingTrace}
 
 {docstring MoleSpec.Endorsement.ihatMalleateAdv}
+
+To confirm that {name}`bindingTrace` (which follows the draft's stored-`pk` rule) matches
+`S.scheme.{issueReq, finalizeIssue, redeemReq}` when the malicious Anchor receives the *full*
+`IhatIssueRequest` (including `req.proof`), {name}`SchemeBinder` and {name}`schemeBindingTrace`
+provide both an exact equality under per-run {name}`IhatScheme.NoLaterVerifier` and an
+unconditional advantage bound in terms of {name}`bindingLaterVerify` (avoiding universal
+`UniqueVerifier`).
+
+{docstring MoleSpec.Endorsement.SchemeBinder}
+
+{docstring MoleSpec.Endorsement.schemeBindingTrace}
+
+{docstring MoleSpec.Endorsement.bindingLaterVerify}
+
+{docstring MoleSpec.Endorsement.bindingTrace_eval_eq_scheme}
+
+{docstring MoleSpec.Endorsement.bindingTrace_scheme_advantage_le}
 
 ## The concrete collision-resistance split
 %%%
@@ -418,10 +472,10 @@ two-stage binding pair `H.bind = (ctx_red, challenge_digest)` changed—which co
 
 {name}`crAdv_le` separates the two hash domains cleanly: a collision in the 16-octet truncated
 origin hash `H.red` (128 bits, so 64-bit generic birthday resistance against finding two
-colliding origins) versus a collision in the 32-octet `H.digest` (256 bits) on distinct request
-bytes. In the proof of `crAdv_le`, the second branch is only entered when `m = m'`, though the
-stated event keeps the slightly looser condition `x.1.2 ≠ x.2.2` (still a valid collision of the
-two-argument function `H.digest`).
+colliding origins) versus a collision in the 32-octet `H.digest` (256 bits) at the *same* origin
+(`x.1.1 = x.2.1`) on distinct request bytes (`x.1.2 ≠ x.2.2`). Note that `H` is fixed and unkeyed,
+so {name}`crAdv` is meaningful for the explicit, constructive {name}`collisionFinder` rather than
+against arbitrary non-uniform functions.
 
 {docstring MoleSpec.Endorsement.bindingGame}
 
@@ -457,7 +511,10 @@ Because `H.bind` changed, the submitted statement differs from the single simula
 even if the adversary copied the proof bytes verbatim. By {name}`changed_cases`, either the
 straight-line extractor fails ({name}`extractReduction`, 1 query via
 {name}`extractReduction_queries`), or it returns a witness whose `(nfKey, ctxRed, showIndex)`
-maps under `deriveNf` to the target nullifier `nf` ({name}`committedTarget`).
+satisfies `showIndex < 65535`, stays within `maxShowsCap`, and maps under `deriveNf` to the target
+nullifier `nf` ({name}`committedTarget`). Extraction stays before Steps 3–4 so
+{name}`extractReduction` queries only valid statements; as a result, {name}`targetHider`,
+{name}`targetPRF`, and {name}`uniformReduction` all invoke `simProve` and `ext`.
 :::
 :::hop (step := "Step 3 · Hide the issuance commitment") (cost := "targetHideCost (1 challenge)")
 Because the proof is now simulated, the commitment opening is unused. {name}`targetHider` swaps
@@ -466,8 +523,10 @@ for the terminal preimage check.
 :::
 :::hop (step := "Step 4 · Replace the nullifier with uniform") (cost := "PRF.advantage (1 query)")
 The key `k` now appears only in `deriveNf k (H.red m) idx`. Using `S.uniformKeys`,
-{name}`targetPRF` replaces that single evaluation with a uniform random function on `Unit`
-({name}`targetPRF_queries`, {name}`targetPRF_ideal`), leaving {name}`uniformTarget`: finding _any_
+{name}`targetPRF` queries the unified PRF {name}`deriveAt` on
+{name Endorsement.Domain}`Domain` at the single
+coordinate {name}`Target.coord` ({name}`targetPRF_queries`, {name}`targetPRF_ideal`), replacing
+that evaluation with a uniform nullifier and leaving {name}`uniformTarget`: finding _any_ in-range
 preimage of a uniformly random nullifier.
 :::
 ::::
@@ -502,7 +561,8 @@ game:
 ```lean
 example {C : IhatCarriers} {M R σ : Type}
     [DecidableEq C.PK] [DecidableEq C.Nullifier]
-    [DecidableEq C.Context] [DecidableEq C.Challenge]
+    [DecidableEq C.Context] [Fintype C.Context]
+    [DecidableEq C.Challenge]
     [DecidableEq C.Com] [DecidableEq M] [DecidableEq R]
     [Fintype C.NfKey] [Nonempty C.NfKey]
     [Fintype C.Nullifier] [Nonempty C.Nullifier]
@@ -519,8 +579,8 @@ example {C : IhatCarriers} {M R σ : Type}
       (Experiment.succProbability
         (uniformTarget S (uniformReduction S I)) +
         (targetHideCost S H T I +
-          PRF.advantage (targetFunction S H T)
-            (targetPRF S I))) +
+          PRF.advantage (deriveAt S.toIhatScheme)
+            (targetPRF S H T I))) +
       zkAdv S.toIhatScheme
         (bindingZK S.toIhatScheme H T A)) +
       crAdv H (collisionFinder S.toIhatScheme H T A) :=
@@ -551,7 +611,9 @@ show indices differ between the two sides.
 
 {docstring MoleSpec.Endorsement.Domain}
 
-{docstring MoleSpec.Endorsement.Schedule +hideFields}
+{docstring MoleSpec.Endorsement.Plan}
+
+{docstring MoleSpec.Endorsement.Schedule}
 
 ::::scroll
 :::table +header (align := left)
@@ -561,20 +623,20 @@ show indices differ between the two sides.
   * Meaning
 *
   * Public (shared)
-  * {name Schedule.pk}`pk`, {name Schedule.epoch}`epoch`, {name Schedule.policy}`policy`,
-    {name Schedule.intent}`intent`
+  * {name Plan.pk}`pk`, {name Plan.epoch}`epoch`, {name Plan.policy}`policy`,
+    {name Plan.intent}`intent`
   * Fixed across both sides `b`: `u` issuance keys/epochs and `v` redemption policies and
     `(origin, request)` pairs.
 *
   * Private (per side `b`)
-  * {name Schedule.slot}`slot`, {name Schedule.issuer}`issuer`, {name Schedule.index}`index`
+  * {name Plan.slot}`slot`, {name Plan.issuer}`issuer`, {name Plan.index}`index`
   * Which of the `u` grants backs presentation `i`, where its Anchor sits in `anchorSet`, and
     which 16-bit `show_index` is used.
 *
   * Validity
-  * {name Schedule.valid}`valid`, {name Schedule.showCap}`showCap`,
-    {name Schedule.anchorCap}`anchorCap`, {name Schedule.member}`member`,
-    {name Schedule.sameEpoch}`sameEpoch`, {name Schedule.inRange}`inRange`
+  * {name Plan.valid}`valid`, {name Plan.showCap}`showCap`,
+    {name Plan.anchorCap}`anchorCap`, {name Plan.member}`member`,
+    {name Plan.sameEpoch}`sameEpoch`, {name Plan.inRange}`inRange`
   * Well-formed policies within scheme caps, matching Anchor key and epoch, and
     `index < presentationLimit`.
 *
@@ -590,7 +652,7 @@ A {name}`Layout` (fields {name Layout.query}`query`, {name Layout.visible}`visib
 shown to the adversary. Unlinkability uses {name}`Schedule.direct` (`w = v`); key secrecy adds
 one hidden check coordinate (`w = v + 1`).
 
-{docstring MoleSpec.Endorsement.Layout +hideFields}
+{docstring MoleSpec.Endorsement.Layout}
 
 {docstring MoleSpec.Endorsement.Issuers}
 
@@ -616,9 +678,10 @@ the keys can the nullifier evaluations be swapped for a random function.
 
 ::::hops
 :::hop (step := "Game 0 · Real world") (cost := "start")
-{name}`game0` runs {name}`realView`: sample `u` uniform keys and openings, send `P.blind k r` to
-the colluding Anchors, and (if they do not abort) generate `v` real redemption proofs using the
-true witnesses.
+{name}`game0` runs {name}`realView`: sample `u` keys via `OracleComp.replicateFin u
+S.cfg.nfKeyGen` and `u` openings, send `P.blind k r` to the colluding Anchors, and (if they do not
+abort) generate `v` real redemption proofs using the true witnesses
+({name}`viewProgram_queries`).
 :::
 :::hop (step := "Hop 1 · Game 0 → Game 1 (proof_hop)") (cost := "= zkAdv (≤ v queries)")
 {name}`game1` replaces each `prove` call with `simProve` on the public statement alone.
@@ -641,6 +704,18 @@ single-key PRF reductions makes at most `w` queries ({name}`rfCost_queries`).
 
 {docstring MoleSpec.Endorsement.game0}
 
+{docstring MoleSpec.Endorsement.viewProgram_queries}
+
+{docstring MoleSpec.Endorsement.SchemeIssuers}
+
+{docstring MoleSpec.Endorsement.schemeRealView}
+
+{docstring MoleSpec.Endorsement.realViewLaterVerify}
+
+{docstring MoleSpec.Endorsement.realView_eval_eq_scheme}
+
+{docstring MoleSpec.Endorsement.realView_scheme_advantage_le}
+
 {docstring MoleSpec.Endorsement.game1}
 
 {docstring MoleSpec.Endorsement.proof_hop}
@@ -660,6 +735,8 @@ single-key PRF reductions makes at most `w` queries ({name}`rfCost_queries`).
 {docstring MoleSpec.Endorsement.rf_ideal}
 
 {docstring MoleSpec.Endorsement.rfCost}
+
+{docstring MoleSpec.Endorsement.rfReduction_queries}
 
 {docstring MoleSpec.Endorsement.rfCost_queries}
 
@@ -729,11 +806,11 @@ cover the architecture draft's Endorsement privacy goals ({name}`PrivacyGoal`):
 
 {docstring MoleSpec.Endorsement.P_GRANT}
 
-{docstring MoleSpec.Endorsement.CrossChallenge +hideFields}
+{docstring MoleSpec.Endorsement.CrossChallenge}
 
 {docstring MoleSpec.Endorsement.P_CROSS}
 
-{docstring MoleSpec.Endorsement.MultiChallenge +hideFields}
+{docstring MoleSpec.Endorsement.MultiChallenge}
 
 {docstring MoleSpec.Endorsement.P_MULTI}
 
@@ -808,17 +885,24 @@ by {name}`uniform_head` the check passes with probability at most $`1 / |\text{N
 
 {docstring MoleSpec.Endorsement.H1}
 
+{docstring MoleSpec.Endorsement.H1_of_card_le}
+
 {docstring MoleSpec.Endorsement.H1_discharge}
 
-:::callout (kind := "caution") (title := "The key-size hypothesis and query cost")
-{name}`H1` and {name}`H1_discharge` convert $`1 / |\text{Nullifier}|` into the guessing baseline
-$`1 / |\text{NfKey}|` using `size : Fintype.card C.NfKey ≤ Fintype.card C.Nullifier`. In
-{name}`IhatParams.draft`, `nullifierLen` is 24 octets (192 bits), so `size` holds for any
-nullifier key of at most 24 octets (for example 16 or 24 octets, or 32 octets if `nf_len` is
-raised to 32). If a 32-octet key were paired with a 24-octet nullifier, `size` would not hold,
-though {name}`keyTest_ideal` plus {name}`simGap_le` still bounds `keyGame` by
-$`2^{-192} + \text{primitiveCost}`. The reserved check adds *one* PRF query per single-key hybrid
-(`w = v + 1`), and zero extra proof queries or commitment slots.
+{docstring MoleSpec.Endorsement.H1_discharge_of_card_le}
+
+:::callout (kind := "caution") (title := "Baseline, PRF domain, and query cost")
+{name}`H1` and {name}`H1_discharge` give the *unconditional* baseline $`1 / |\text{Nullifier}|`
+with no key-size assumption (so for a 24-octet nullifier in {name}`IhatParams.draft`, the baseline
+is $`2^{-192}` even if paired with a 32-octet key). When
+`Fintype.card C.NfKey ≤ Fintype.card C.Nullifier`, {name}`H1_of_card_le` and
+{name}`H1_discharge_of_card_le` weaken that baseline to $`1 / |\text{NfKey}|`. Note that the
+reduction assumes {name}`deriveAt` is a PRF on the *entire* `C.Context × Fin 65536` domain,
+including the reserved index `65535` (even when `maxShowsCap = some c` with `c ≤ 65535`, so
+`65535` is not `< c`; `none` is unbounded) and `P.epoch j` placed in the `ctx_red` slot. The
+reserved check adds *one* PRF query per single-key hybrid (`w = v + 1`) and zero extra proof
+queries or commitment slots; reusing {name}`primitiveCost` retains a factor-`u` hybrid over all
+`u` slots rather than isolating slot `j` alone.
 :::
 
 # Necessity and sharpness
@@ -828,7 +912,8 @@ tag := "endorsement-necessity"
 
 {module}`MoleSpec.Endorsement.Necessity` removes each bound input one at a time and exhibits an
 explicit counterexample. Every attack on binding uses only perfect completeness of the redemption
-proof system (`S.cfg.redeemSys.Complete`) and makes no assumption about how the Anchor signs.
+proof system (`S.cfg.redeemSys.Complete`) and a non-aborting issuer ({name}`Binder.Completes`),
+making no assumption about how the Anchor signs.
 
 ## Challenge digest and origin (S3a and S3b)
 %%%
@@ -839,6 +924,8 @@ tag := "endorsement-necessity-s3"
 unchanged, relabelled with a different `(origin, request)` pair `x`. Whenever `x` is
 {name}`Replayable`—either because `H.bind x = H.bind T.intent` or because verification is
 {name}`ChallengeFree` and `H.red` matches—the replay wins with probability 1.
+
+{docstring MoleSpec.Endorsement.Binder.Completes}
 
 {docstring MoleSpec.Endorsement.Binder.replay}
 
@@ -871,11 +958,11 @@ breaks is the *per-Moderator allowance*: a Client that uses `show_index = 0` ind
 each Moderator obeys {name}`Plan.Reserved` (injective on `(token, origin, show_index)`), yet
 violates {name}`Plan.Fresh` when two origins share `ctx_red`.
 
-To state this without weakening {name}`Schedule`, {name}`Plan` drops `fresh` and
+To state this without weakening {name}`Schedule`, the counterexamples work over its parent
+{name}`Plan` (which omits `fresh`, introduced in
+{ref "endorsement-schedule"}[Admissible batch schedules]), and
 {name}`planGame_eq` proves that {name}`planGame` coincides with {name}`unlinkGame` on every
 {name}`Schedule`. {name}`CrossPlan` is the matching relaxation of {name}`CrossChallenge`.
-
-{docstring MoleSpec.Endorsement.Plan +hideFields}
 
 {docstring MoleSpec.Endorsement.Plan.Fresh}
 
@@ -885,38 +972,51 @@ To state this without weakening {name}`Schedule`, {name}`Plan` drops `fresh` and
 
 {docstring MoleSpec.Endorsement.planGame_eq}
 
-{docstring MoleSpec.Endorsement.CrossPlan +hideFields}
+{docstring MoleSpec.Endorsement.CrossPlan}
 
 {docstring MoleSpec.Endorsement.CrossPlan.not_fresh_of_fixed}
 
 The deterministic observer {name}`linker` ignores proofs and Anchor state and simply checks
-whether the two nullifiers are equal (returning `true` on abort, via {name}`linkTest`). When the
-reuse side is {name}`CrossPlan.Linked`—either from a shared `ctx_red` and equal show index
-({name}`CrossPlan.linked_of_fixed`) or from a `deriveNf` that ignores `ctx_red`
-({name}`CrossPlan.linked_of_ctxFree`)—the observer accepts with probability `1` on the reuse
-side. Against Anchors that do not abort ({name}`Completes`), its distinguishing advantage is
-*exactly* `1 - Pr[collision]`.
+whether the two nullifiers are equal (returning `false` on abort, via {name}`linkTest`). Against
+non-aborting Anchors ({name}`Completes`), when the reuse side is {name}`CrossPlan.Linked`—either
+from a shared `ctx_red` and equal show index ({name}`CrossPlan.linked_of_fixed`) or from a
+`deriveNf` that ignores `ctx_red` ({name}`CrossPlan.linked_of_ctxFree`)—the observer accepts with
+probability `1` on the reuse side ({name}`crossModLink_prob_one`, a one-sided detection
+probability), and its distinguishing advantage is *exactly* `1 - Pr[collision]`. A 1-query PRF
+distinguisher {name}`CrossPlan.collisionPRF` then bounds `Pr[collision]` by
+`1 / |Nullifier| + PRF.advantage`, giving a concrete lower bound even for equal show indices
+`(0, 0)` and `presentationLimit = 1`.
 
 {docstring MoleSpec.Endorsement.linker}
 
 {docstring MoleSpec.Endorsement.CrossPlan.collision}
 
+{docstring MoleSpec.Endorsement.CrossPlan.collisionPRF}
+
+{docstring MoleSpec.Endorsement.CrossPlan.collisionPRF_queries}
+
+{docstring MoleSpec.Endorsement.CrossPlan.collision_le}
+
 {docstring MoleSpec.Endorsement.crossModLink_prob_one}
 
 {docstring MoleSpec.Endorsement.fixedCtxRed_breaks_P_CROSS}
 
-{docstring MoleSpec.Endorsement.fixedCtxRed_advantage_eq_one}
+{docstring MoleSpec.Endorsement.fixedCtxRed_breaks_P_CROSS_of_eq}
+
+{docstring MoleSpec.Endorsement.fixedCtxRed_planAdv_ge}
+
+{docstring MoleSpec.Endorsement.fixedCtxRed_planAdv_ge_of_eq}
 
 :::callout (kind := "caution") (title := "Why the advantage is 1 − Pr[collision], not 1")
 On the two-grant side, if both Moderators share `ctx_red` and both grants are shown at the same
-`show_index`, two independent uniform keys coincide with probability $`1 / |\text{NfKey}|` and
-then emit equal nullifiers. So `planAdv = 1` cannot hold unconditionally.
-{name}`fixedCtxRed_breaks_P_CROSS` gives the exact formula, while
-{name}`fixedCtxRed_advantage_eq_one` adds the non-collision hypothesis (realized below in
-`Witness` using distinct show indices `0` and `1` on the two-grant side). Note also that
-{name}`crossModLink_prob_one` holds even for aborting Anchors only because {name}`linkTest`
-returns `true` on `none`; {name}`fixedCtxRed_breaks_P_CROSS` needs {name}`Completes` so the
-two-grant side actually produces presentations.
+`show_index`, two independent keys can emit equal nullifiers (with probability
+$`1 / |\text{Nullifier}|` for a random function, or at least $`1 / |\text{NfKey}|` when keys
+collide). So `planAdv = 1` cannot hold for equal show indices. {name}`fixedCtxRed_breaks_P_CROSS`
+gives the exact formula `1 - Pr[collision]`, and {name}`fixedCtxRed_planAdv_ge` lowers it to
+`1 - 1 / |Nullifier| - PRF.advantage` (in `ℝ≥0`, whose truncated subtraction on the left of `≤`
+against a non-negative right-hand side is equivalent to the ordinary `ℝ` inequality). Both
+{name}`crossModLink_prob_one` and {name}`fixedCtxRed_breaks_P_CROSS` require {name}`Completes`
+because {name}`linkTest` returns `false` on `none`.
 :::
 
 As soon as `H.red` separates the two origins, the very same {name}`CrossPlan` lifts to a
@@ -937,10 +1037,13 @@ tag := "endorsement-necessity-tag"
 %%%
 
 Dropping `ctx_iss` from `tag` ({name}`ContextFreeTag`) lets a Client commit to epoch `st.ctxIss`,
-obtain an Anchor signature in a different epoch `x` (where the grant is billed), and hold a valid
-redemption witness for `st.ctxIss`. It also wins the library's tag-collision game with
-probability `1`. Dropping the salt from signature verification ({name}`SaltFree`) lets anyone
-swap the salt for a distinct one and obtain a second valid signature on the same tag.
+obtain an Anchor signature in a different epoch `x ≠ st.ctxIss` (where the grant is billed), and
+hold a valid redemption witness for `st.ctxIss`. Beyond winning the tag-collision game with
+probability `1`, the 1-query {name}`ctxFreeAdversary` lifts this transfer directly into
+{name}`rateGame`, breaking both {name}`S1` and {name}`S2` with probability `1` (assuming
+`∀ pks, (policy pks).WellFormed`, which holds for singleton or deduplicated multi-Anchor
+policies). Dropping the salt from signature verification ({name}`SaltFree`) lets anyone swap the
+salt for a distinct one and obtain a second valid signature on the same tag.
 
 {docstring MoleSpec.Endorsement.ContextFreeTag}
 
@@ -950,15 +1053,22 @@ swap the salt for a distinct one and obtain a second valid signature on the same
 
 {docstring MoleSpec.Endorsement.ctxFreeTag_grant_transfer}
 
+{docstring MoleSpec.Endorsement.ctxFreeAdversary}
+
+{docstring MoleSpec.Endorsement.ctxFreeAdversary_queries}
+
+{docstring MoleSpec.Endorsement.ctxFreeTag_breaks_S1}
+
+{docstring MoleSpec.Endorsement.ctxFreeTag_breaks_S2}
+
 {docstring MoleSpec.Endorsement.unboundSalt_response_malleable}
 
-{docstring MoleSpec.Endorsement.unsaltedTag_collision_ablation}
+{docstring MoleSpec.Endorsement.tag_and_salt_ablation}
 
-Two scope limits are worth keeping in view: {name}`ctxFreeTag_grant_transfer` proves transfer of
-the *redemption relation* (paired with the tag-collision experiment, not yet an explicit
-{name}`GrantAdversary` winning `rateGame` with probability `1`), and
-{name}`unboundSalt_response_malleable` is a statement about the signature alone, not a break of
-{name}`S1` or {name}`S2`.
+Keep the salt caveat sharp: {name}`SaltFree` (with `|Salt| > 1`) in
+{name}`unboundSalt_response_malleable` and {name}`tag_and_salt_ablation` shows *signature
+malleability* alone—it is not `Salt = Unit`, does not formalize the one-more-UOV motivation from
+VOLE-IHAT `{#security}`, and is not an attack on {name}`S1` or {name}`S2`.
 
 ## Consistency model (`Witness`)
 %%%
@@ -966,35 +1076,70 @@ tag := "endorsement-witness"
 %%%
 
 A theorem whose hypotheses are contradictory proves nothing. The namespace
-`MoleSpec.Endorsement.Witness` builds a tiny, intentionally insecure model—`Bool` keys and
-contexts, `Bool × Bool` nullifiers revealing `(ctx_red, decide (i = 0))`, a `Bool` salt, and
-always-accepting signatures and proofs—showing that {name}`IhatScheme`, {name}`IhatPrivScheme`,
-{name}`Target`, {name}`Binder`, {name}`CrossChallenge`, and every ablation hypothesis are jointly
-inhabited, and that {name}`P_CROSS` applies once `ctx_red` separates the two origins.
+`MoleSpec.Endorsement.Witness` uses a full random-function table
+`NfKey := Bool × Fin 65536 → Fin 4` with `Nullifier := Fin 4`, `Bool` contexts, challenges, and
+salts, `presentationLimit = 1`, and *equal* show indices `(0, 0)` on both sides, paired with
+constant commitments and always-accepting signatures and proofs. On this model,
+{name}`Witness.prf_advantage_eq_zero` holds unconditionally over the entire
+{name Endorsement.Domain}`Domain`, giving
+an exact privacy separation between `fixed` (`planAdv = 3 / 4 = 1 - 1 / 4`) and `separated`
+(`⟨id, fun _ r => r⟩`, whose digest is injective in the request so `separated.bind = id`, giving
+`ihatSimAdv = 0` and `planAdv = 0`). A sibling `ctxFreePriv` ignores `ctx_red` in `deriveNf` to
+witness `linked_unlinkAdv_eq` (`= 3 / 4`) and `linked_simAdv_ge`. Because signatures and proofs
+always accept on `Witness.scheme`, the replay, `S1`/`S2`, tag, and salt witnesses below are
+*inhabitation* witnesses showing the general necessity theorems' hypotheses are satisfiable (the
+general theorems themselves hold for any correct/complete primitives).
+
+{docstring MoleSpec.Endorsement.Witness.prf_advantage_eq_zero}
 
 {docstring MoleSpec.Endorsement.Witness.ablated}
 
-{docstring MoleSpec.Endorsement.Witness.fixed_advantage_eq_one}
+{docstring MoleSpec.Endorsement.Witness.fixed_crossModLink_eq_one}
+
+{docstring MoleSpec.Endorsement.Witness.fixed_advantage_eq}
 
 {docstring MoleSpec.Endorsement.Witness.separated_bound}
+
+{docstring MoleSpec.Endorsement.Witness.separated_simAdv_eq_zero}
+
+{docstring MoleSpec.Endorsement.Witness.separated_planAdv_eq_zero}
+
+{docstring MoleSpec.Endorsement.Witness.linked_unlinkAdv_eq}
+
+{docstring MoleSpec.Endorsement.Witness.linked_simAdv_ge}
 
 {docstring MoleSpec.Endorsement.Witness.request_replay_eq_one}
 
 {docstring MoleSpec.Endorsement.Witness.origin_replay_eq_one}
 
-In the same model, the key-size hypothesis of {name}`H1` also holds (`2 ≤ 4`), and the two-grant
-side of {name}`Witness.plan` separates its nullifiers cleanly by using show indices `0` and `1`:
+{docstring MoleSpec.Endorsement.Witness.unbound_challenge_eq_one}
+
+{docstring MoleSpec.Endorsement.Witness.challengeFree_malleate_eq_one}
+
+{docstring MoleSpec.Endorsement.Witness.binding_sharp}
+
+{docstring MoleSpec.Endorsement.Witness.ctxFreeTag_collision_eq_one}
+
+{docstring MoleSpec.Endorsement.Witness.ctxFreeTag_transfer}
+
+{docstring MoleSpec.Endorsement.Witness.ctxFreeTag_S1_eq_one}
+
+{docstring MoleSpec.Endorsement.Witness.ctxFreeTag_S2_eq_one}
+
+{docstring MoleSpec.Endorsement.Witness.tag_and_salt}
+
+Notice that `|NfKey| > |Nullifier| = 4` in this full-table witness, so the unconditional
+`1 / |Nullifier|` form of {name}`H1` applies directly (giving baseline `1 / 4`), and the `3 / 4`
+versus `0` separation holds with equal show indices `(0, 0)` and `presentationLimit = 1`:
 
 ```lean
 example :
-    Fintype.card Witness.carriers.NfKey ≤
-      Fintype.card Witness.carriers.Nullifier := by
-  decide
-
-example :
     planAdv (Witness.cross Witness.fixed).plan
-      (Witness.issuers Witness.fixed) linker = 1 :=
-  Witness.fixed_advantage_eq_one
+      (Witness.issuers Witness.fixed) linker = 3 / 4 ∧
+    planAdv (Witness.cross Witness.separated).plan
+      (Witness.issuers Witness.separated) linker = 0 :=
+  ⟨Witness.fixed_advantage_eq,
+   Witness.separated_planAdv_eq_zero linker⟩
 
 example : Witness.policy.WellFormed :=
   Witness.policy_wf
