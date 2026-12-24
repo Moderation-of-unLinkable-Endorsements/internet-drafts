@@ -25,14 +25,15 @@ construction to the deployment and names three options: a MAC under a shared key
 signature, or an identifier looked up out of band.
 
 This chapter presents {module}`MoleSpec.Auth` and {module}`MoleSpec.Deploy`. First it captures
-all three options in one abstract interface, {name}`AuthScheme`, defining both strong and
-existential unforgeability, splitting strong unforgeability into non-cross-role-replay
-unforgeability and role separation, and defining tag binding as a separate advantage. Next it
-checks the Moderator Protocol's byte-level encodings,
-exhibits cross-role collisions in the untagged format (minimal, realistic, empty-context, and
-four-octet-length `U16`) alongside its fragile `U16` injectivity zone and domain-separated repair.
-Finally it instantiates MACs (including deterministic MACs such as HMAC), shared-key and
-asymmetric digital signatures, and out-of-band lookups, and reduces i.i.d. multi-key MACs and
+all three options in one abstract interface, {name}`AuthScheme`, defining strong and existential
+unforgeability, two-way and three-way forgery splits (same-key and cross-key), and known-key
+issued-tag collision resistance ({name}`AuthScheme.collAdv`). Next it checks the Moderator
+Protocol's byte-level encodings, exhibits cross-role collisions in the untagged format (minimal,
+realistic, empty-context, and four-octet-length `U16`) alongside its fragile `U16` injectivity zone
+and domain-separated repairs (single-octet {name}`taggedEnc` and proposed, non-normative ASCII
+{name}`asciiTaggedEnc`). Finally it instantiates MACs (including deterministic MACs such as HMAC),
+shared-key, asymmetric, and per-role digital signatures (plus general signature mauling), and
+counter-based and generator-based out-of-band lookups, and reduces i.i.d. multi-key MACs and
 signatures to single-key `cslib-frontier` forgery experiments.
 
 ::::scroll
@@ -98,7 +99,7 @@ signatures, and the entire mechanism of an out-of-band lookup.
 
 {docstring MoleSpec.AuthScheme.Deterministic}
 
-# One game, five security advantages
+# One game, shared security advantages
 %%%
 tag := "auth-security"
 %%%
@@ -147,6 +148,39 @@ Two design choices shape the game for protocol composition:
 {docstring MoleSpec.AuthScheme.eufAdv}
 
 {docstring MoleSpec.AuthScheme.eufAdv_le_ufAdv}
+
+## Known-key tag collisions (`collAdv`)
+%%%
+tag := "auth-coll"
+%%%
+
+Besides forgery at verification time, {name}`Auth.State.collided` checks whether any two entries in
+the issuance log `a.log` share a tag while differing in key index or authenticated value. The
+resulting advantage {name}`AuthScheme.collAdv` underpins `(ctx, nf)`-keyed replay bounds
+(`S8_ctx_game_le`, `S8_global_ctx_game_le`) and the opaque-receipt bridge
+(`WireCodec.opaque_ufAdv_le`) in {ref "moderation"}[The Moderation Protocol].
+
+{docstring MoleSpec.Auth.State.collided}
+
+{docstring MoleSpec.Auth.State.eq_of_collided_eq_false}
+
+{docstring MoleSpec.Auth.State.collided_issued_eq_false}
+
+{docstring MoleSpec.AuthScheme.collAdv}
+
+{docstring MoleSpec.AuthScheme.collAdv_nonneg}
+
+:::callout (kind := "caution") (title := "collAdv is a known-key collision assumption")
+{name}`Auth.State.collided` scans _all_ of `a.log`, including records appended by `issue` (and
+`Moderation.Query.forge`) under a _corrupted_ key after `corrupt` reveals `K`. Thus
+{name}`AuthScheme.collAdv` is an undischarged *known-key* collision-resistance assumption, not
+implied by PRF security or SUF-CMA. Once even a single key is corrupted, it is trivially broken
+(`collAdv = 1`) for any _deterministic_ MAC lacking known-key collision resistance—such as CBC-MAC,
+CMAC, polynomial MACs, or fixed-nonce GMAC (randomized MACs draw fresh randomness per `issue`, so
+they do not fall to a deterministic collision alone). Even for HMAC-SHA-256, `collAdv` relies on
+collision resistance of the full-width tag rather than PRF security, and truncating tags sharply
+weakens it.
+:::
 
 ## Splitting unforgeability by role and binding
 %%%
@@ -215,6 +249,57 @@ and a tag issued for both another role and another value of the same role is cou
 `roleSepAdv` and `bindAdv`.
 :::
 
+To separate genuinely _fresh_ tags from replayed tags cleanly, {module}`MoleSpec.Auth` also defines
+two three-way splits of {name}`AuthScheme.ufAdv` on the same run (with zero extra queries): a
+same-key split over {name}`AuthRole` ({name}`AuthScheme.ufAdv_le_split_sameKey`, using
+{name}`AuthScheme.freshKeyAdv`, `roleSepAdv`, and `bindAdv`) and a cross-key split over an
+arbitrary decidable role type `ρ` ({name}`AuthScheme.ufAdv_le_split`, using
+{name}`AuthScheme.freshAdv`, {name}`AuthScheme.crossRoleAdv`, and {name}`AuthScheme.rebindAdv`).
+In the cross-key split, `rebindsAny` checks `role y.value = role f.record.value` across all prior
+log entries; because a forgery satisfies `f.record ∉ f.before`,
+{name}`Auth.Forgery.exists_ne_of_rebindsAny` guarantees
+`y.key ≠ f.record.key ∨ y.value ≠ f.record.value`.
+
+{docstring MoleSpec.Auth.Forgery.isFresh}
+
+{docstring MoleSpec.Auth.Forgery.isFreshForKey}
+
+{docstring MoleSpec.Auth.Forgery.crossesRolesAny}
+
+{docstring MoleSpec.Auth.Forgery.rebindsAny}
+
+{docstring MoleSpec.Auth.Forgery.split_cases}
+
+{docstring MoleSpec.Auth.Forgery.split_cases_sameKey}
+
+{docstring MoleSpec.Auth.Forgery.exists_ne_of_rebindsAny}
+
+{docstring MoleSpec.AuthScheme.freshAdv}
+
+{docstring MoleSpec.AuthScheme.freshKeyAdv}
+
+{docstring MoleSpec.AuthScheme.crossRoleAdv}
+
+{docstring MoleSpec.AuthScheme.rebindAdv}
+
+{docstring MoleSpec.AuthScheme.ufAdv_le_split}
+
+{docstring MoleSpec.AuthScheme.ufAdv_le_split_sameKey}
+
+{docstring MoleSpec.AuthScheme.freshAdv_le_ufAdv}
+
+{docstring MoleSpec.AuthScheme.freshKeyAdv_le_ufAdv}
+
+{docstring MoleSpec.AuthScheme.crossRoleAdv_le_ufAdv}
+
+{docstring MoleSpec.AuthScheme.rebindAdv_le_ufAdv}
+
+{docstring MoleSpec.AuthScheme.freshAdv_le_freshKeyAdv}
+
+{docstring MoleSpec.AuthScheme.roleSepAdv_le_crossRoleAdv}
+
+{docstring MoleSpec.AuthScheme.bindAdv_le_rebindAdv}
+
 # Pulling back along an encoding
 %%%
 tag := "auth-comap"
@@ -233,16 +318,34 @@ encoding `enc : V → W`, mapping the recorded log through `Issued.map enc` as w
 When `enc` is injective, a record was issued if and only if its encoding was
 ({name}`Auth.State.map_verified`). A two-step perfect hop—representing the challenger's state by
 `State.map enc` via {name}`OracleGame.eval_run_eq_of_represent`, then shifting `enc` into the
-adversary via {name}`OracleGame.eval_run_comap`—preserves both `ufAdv` and `eufAdv` *with
-equality* and preserves the query budget `n` unchanged.
+adversary via {name}`OracleGame.eval_run_comap`—preserves `ufAdv`, `eufAdv`, `collAdv`, and
+`freshAdv` *with equality* and preserves the query budget `n` unchanged.
 
 {docstring MoleSpec.AuthScheme.ufAdv_comap}
 
 {docstring MoleSpec.AuthScheme.eufAdv_comap}
 
+{docstring MoleSpec.AuthScheme.collAdv_comap}
+
+{docstring MoleSpec.AuthScheme.freshAdv_comap}
+
+Even when `enc` is _not_ injective, two exact pullback equalities still relate the encoded run to
+the underlying `S`: {name}`AuthScheme.pr_forgedUnder_comap` measures forgeries whose _encoded_
+value was never paired with that tag ({name}`Auth.State.forgedUnder`), and
+{name}`AuthScheme.pr_collided_map_comap` measures collisions in `a.map enc`. Both are used by the
+opaque-receipt bridge in {ref "moderation-bridge-opaque"}[Moderation], where receipts omit
+plaintext `SpendParams`.
+
+{docstring MoleSpec.Auth.State.forgedUnder}
+
+{docstring MoleSpec.AuthScheme.pr_forgedUnder_comap}
+
+{docstring MoleSpec.AuthScheme.pr_collided_map_comap}
+
 When `enc` is _not_ injective, the two-query adversary {name}`Auth.transplant` asks for a tag on
 `x` and immediately verifies `y` against it. Against *any* complete underlying authenticator—even
-an information-theoretically unforgeable one—it wins with probability `1`.
+an information-theoretically unforgeable one—it wins with probability `1` for both the same-key
+(`roleSepAdv`, `bindAdv`) and cross-key (`crossRoleAdv`, `rebindAdv`) advantages.
 
 {docstring MoleSpec.Auth.transplant}
 
@@ -251,6 +354,10 @@ an information-theoretically unforgeable one—it wins with probability `1`.
 {docstring MoleSpec.AuthScheme.roleSepAdv_comap_eq_one}
 
 {docstring MoleSpec.AuthScheme.bindAdv_comap_eq_one}
+
+{docstring MoleSpec.AuthScheme.crossRoleAdv_comap_eq_one}
+
+{docstring MoleSpec.AuthScheme.rebindAdv_comap_eq_one}
 
 # Byte-level encodings and the 12-octet collision
 %%%
@@ -359,6 +466,10 @@ with two leading zero octets.
 
 {docstring MoleSpec.Deploy.roleSepAdv_comap_draftEnc_realistic}
 
+{docstring MoleSpec.Deploy.crossRoleAdv_comap_draftEnc}
+
+{docstring MoleSpec.Deploy.crossRoleAdv_comap_draftEnc_realistic}
+
 ## Repairing the encoding with domain separation
 %%%
 tag := "auth-tagged-enc"
@@ -375,6 +486,25 @@ fixed-width amounts and length-prefixed fields recovers every argument.
 {docstring MoleSpec.Deploy.taggedEnc}
 
 {docstring MoleSpec.Deploy.taggedEnc_injective}
+
+More generally, {name}`labeledEnc` prepends any injective, NUL-free role label followed by `0x00`
+to any per-role-injective body encoding ({name}`labeledEnc_injective`). Instantiating it with the
+*proposed, non-normative* ASCII labels {name}`asciiRoleLabel` (`"MOLE-Spend-Context-v1"`,
+`"MOLE-Receipt-v1"`, `"MOLE-Refund-Context-v1"`) and {name}`draftEnc` yields
+{name}`asciiTaggedEnc`, leaving the draft's per-role body layout intact (without length-prefixing
+the trailing nonce, unlike `taggedEnc`).
+
+{docstring MoleSpec.Deploy.labeledEnc}
+
+{docstring MoleSpec.Deploy.labeledEnc_injective}
+
+{docstring MoleSpec.Deploy.asciiRoleLabel}
+
+{docstring MoleSpec.Deploy.asciiRoleLabel_injective}
+
+{docstring MoleSpec.Deploy.asciiTaggedEnc}
+
+{docstring MoleSpec.Deploy.asciiTaggedEnc_injective}
 
 Lean checks the exact 12 colliding octets and the `taggedEnc` separation directly by computation:
 
@@ -417,8 +547,10 @@ example : taggedEnc collidingSpend ≠
 * *Amount width vs. `balance_width`:* {name}`CredentialKey.WellFormed` allows `balance_width` in
   `1..64`
   bits, whereas the draft's HMAC examples encode amounts with 4-octet `I2OSP(·, 4)` (`U32`).
-* *Label format:* {name}`taggedEnc` uses a single-octet {name}`roleOctet` plus `0x00`; an ASCII
-  label (as in `DeriveRedemptionContext`) works by the same prefix-free argument once finalized.
+* *Label format (proposed, non-normative):* {name}`taggedEnc` uses a single-octet {name}`roleOctet`
+  plus `0x00`, while {name}`asciiTaggedEnc` uses the proposed, non-normative {name}`asciiRoleLabel`
+  strings plus `0x00` (matching `DeriveRedemptionContext`'s convention). Any other injective,
+  NUL-free label assignment is covered by {name}`labeledEnc_injective` once finalized by the draft.
 :::
 
 # Concrete deployments
@@ -452,7 +584,13 @@ forgery experiments without Turing-machine wrappers in the exported interface.
   * {name}`macTagged`
   * 1 MAC key / index
   * {name}`taggedEnc`
-  * {badge "proved"}[= sufAdv] {name}`macTagged_ufAdv`
+  * {badge "proved"}[= sufAdv] {name}`macTagged_ufAdv` (also `collAdv`)
+  * `n`
+*
+  * {name}`macAsciiTagged`
+  * 1 MAC key / index
+  * {name}`asciiTaggedEnc`
+  * {badge "proved"}[= sufAdv] {name}`macAsciiTagged_ufAdv` (also `collAdv`)
   * `n`
 *
   * {name}`macPerRole`
@@ -468,28 +606,47 @@ forgery experiments without Turing-machine wrappers in the exported interface.
     {badge "proved"}[= eufAdv] {name}`sig_euf_eufAdv`
   * `n`
 *
+  * {name}`sigAsciiTagged`
+  * 1 `(SK, VK)` / index
+  * {name}`asciiTaggedEnc`
+  * {badge "proved"}[= sufAdv] {name}`sigAsciiTagged_ufAdv`;
+    {badge "proved"}[= eufAdv] {name}`sigAsciiTagged_eufAdv`
+  * `n`
+*
   * {name}`sigAsym`
   * 2 `(SK, VK)` / index (RP, Mod)
   * {name}`taggedEnc`
   * {badge "proved"}[= sufAdv] {name}`sigAsym_ufAdv_eq_sufAdv`
   * `2 * n`
 *
-  * `sigTagged sig.pad`
+  * {name}`sigPerRole`
+  * 3 `(SK, VK)` / index
+  * {name}`draftEnc`
+  * {badge "proved"}[= sufAdv] {name}`sigPerRole_ufAdv_eq_sufAdv`
+  * `3 * n`
+*
+  * `sigTagged sig.pad` / {name}`maulWith`
   * 1 `(SK, VK)` / index
-  * {name}`taggedEnc`
-  * {badge "attack"}[ufAdv = 1] {name}`sigTagged_malleable_ufAdv`
+  * `taggedEnc` / `asciiTaggedEnc`
+  * {badge "attack"}[ufAdv = 1] {name}`sigTagged_malleable_ufAdv`, {name}`sig_maul_ufAdv`
   * 2 (attack)
 *
   * {name}`lookup`
   * Per-role table / index (no key)
-  * typed `V`
-  * {badge "zero"}[ufAdv = 0] {name}`lookup_ufAdv`
+  * typed `V` (`T = ℕ`)
+  * {badge "zero"}[ufAdv = collAdv = 0] {name}`lookup_ufAdv`, {name}`lookup_collAdv`
   * any
 *
-  * {name}`lookupBytes`
+  * {name}`lookupGen`
+  * Per-role table / index (no key)
+  * typed `V` (any `T`)
+  * {badge "zero"}[ufAdv = 0] {name}`lookupGen_ufAdv`; `collAdv = 0` (`< q` fresh)
+  * any / `≤ q`
+*
+  * {name}`lookupBytes`, {name}`lookupGenBytes`
   * 1 shared byte table / index
   * {name}`draftEnc`
-  * {badge "attack"}[roleSepAdv = 1] (`ufRole = bind = 0`)
+  * {badge "attack"}[roleSepAdv = 1] (`ufRole = bind = 0` for `lookupBytes`)
   * 2 (attack)
 :::
 ::::
@@ -524,7 +681,9 @@ There are two sound ways to deploy a MAC and one broken way:
 * *Shared key, untagged ({name}`macDraft`):* fails role separation—and therefore `ufAdv`—with
   probability `1` for _every_ complete MAC (given any key index `i : I`, on full `U32` `WireMsg`),
   without breaking the MAC at all.
-* *Shared key, tagged ({name}`macTagged`):* exact equality with `mac.sufAdv`, at `1×` query cost.
+* *Shared key, tagged ({name}`macTagged`, {name}`macAsciiTagged`):* exact equality with
+  `mac.sufAdv` (and `collAdv` via {name}`AuthScheme.collAdv_comap`), at `1×` query cost. Note that
+  {name}`macAsciiTagged` uses the proposed, non-normative {name}`asciiTaggedEnc` labels.
 * *Per-role keys, untagged ({name}`macPerRole`):* also safe when `keyGen` samples independent keys
   per `(i, role)`. Because `draftEnc` is injective
   within each role ({name}`role_draftEnc_injective`), giving each role its own key separates the
@@ -536,11 +695,23 @@ There are two sound ways to deploy a MAC and one broken way:
 
 {docstring MoleSpec.Deploy.macTagged_ufAdv}
 
+{docstring MoleSpec.Deploy.macTagged_collAdv}
+
+{docstring MoleSpec.Deploy.macAsciiTagged}
+
+{docstring MoleSpec.Deploy.macAsciiTagged_ufAdv}
+
+{docstring MoleSpec.Deploy.macAsciiTagged_collAdv}
+
 {docstring MoleSpec.Deploy.macDraft}
 
 {docstring MoleSpec.Deploy.macDraft_roleSepAdv}
 
 {docstring MoleSpec.Deploy.macDraft_roleSepAdv_realistic}
+
+{docstring MoleSpec.Deploy.macDraft_crossRoleAdv}
+
+{docstring MoleSpec.Deploy.macDraft_crossRoleAdv_realistic}
 
 {docstring MoleSpec.Deploy.macDraft_ufAdv}
 
@@ -604,6 +775,14 @@ with exact equality.
 
 {docstring MoleSpec.Deploy.sig_euf_eufAdv}
 
+{docstring MoleSpec.Deploy.sigTagged_collAdv}
+
+{docstring MoleSpec.Deploy.sigAsciiTagged}
+
+{docstring MoleSpec.Deploy.sigAsciiTagged_ufAdv}
+
+{docstring MoleSpec.Deploy.sigAsciiTagged_eufAdv}
+
 To see why *existential* unforgeability ({name}`Sig.eufAdv`, EUF-CMA) is not enough for tag-exact
 `ufAdv`, {name}`Sig.pad` appends one trailing `false` bit to every signature and ignores it on
 verification. Stripping that bit via {name}`Sig.unpadAdversary` leaves `eufAdv` and the query
@@ -628,6 +807,24 @@ reduce to `eufAdv` remain unaffected by `Sig.pad`.
 
 {docstring MoleSpec.Deploy.sigTagged_malleable_ufAdv}
 
+More generally, {name}`maulWith` (still `2` queries) applies _any_ tag transformation `f : T → T`
+that preserves validity and satisfies `f t ≠ t` on every signature in the support of `sig.sign`
+(modeling, for example, ECDSA `(r, s) ↦ (r, -s mod n)` directly without `Sig.pad`). It wins both
+`ufAdv` and {name}`AuthScheme.freshAdv` with probability `1`, and breaks both {name}`sigTagged` and
+{name}`sigAsciiTagged`.
+
+{docstring MoleSpec.Deploy.maulWith}
+
+{docstring MoleSpec.Deploy.isQueryBounded_maulWith}
+
+{docstring MoleSpec.Deploy.sig_maul_ufAdv}
+
+{docstring MoleSpec.Deploy.sig_maul_freshAdv}
+
+{docstring MoleSpec.Deploy.sigTagged_maul_ufAdv}
+
+{docstring MoleSpec.Deploy.sigAsciiTagged_maul_ufAdv}
+
 In an asymmetric deployment, the Relying Party and Moderator hold separate signing key pairs.
 {name}`AuthIssuer` indexes those two issuers, {name}`Sig.perIssuerAuth` gives each index `i : I`
 one key pair per issuer, and {name}`sigAsym` routes each {name}`WireMsg` to
@@ -651,14 +848,35 @@ signs _both_ `spendContext` and `refundContext`. Uncurrying turns each `corrupt`
 
 {docstring MoleSpec.Deploy.sigAsym_ufAdv_eq_sufAdv}
 
-:::callout (kind := "note") (title := "Key-sharing and corruption scope in sigTagged and sigAsym")
-In {name}`sigTagged` (via {name}`Sig.auth`), each key index `i : I` holds one `(SK, VK)` pair
-shared across all three roles. {name}`sigAsym` splits the Relying Party and Moderator signing keys
-at each index `i`, but two limits remain: `corrupt i` in {name}`Auth.game` still reveals *both*
-key pairs for `i` (so a corrupted Relying Party is conservatively modeled as learning its index's
-Moderator signing key too), and `sigAsym` assigns a separate Moderator key pair per index `i`
-rather than a single Moderator signing key shared across distinct Relying Party indices `i₁ ≠ i₂`.
-In addition, `sigAsym` does not yet have a dedicated `eufAdv` equality lemma (only `ufAdv`).
+Mirroring {name}`macPerRole`, {name}`Sig.perRoleAuth` and {name}`sigPerRole` assign three separate
+signing key pairs per index `i : I` (one per {name}`AuthRole`), keeping untagged {name}`draftEnc`
+safe at a `3 * n` uncurried query budget (each `corrupt` opens all three role key pairs).
+
+{docstring MoleSpec.Deploy.Sig.perRoleAuth}
+
+{docstring MoleSpec.Deploy.Sig.isQueryBounded_uncurryRoleAdversary}
+
+{docstring MoleSpec.Deploy.Sig.perRoleAuth_ufAdv}
+
+{docstring MoleSpec.Deploy.sigPerRole}
+
+{docstring MoleSpec.Deploy.sigPerRole_complete}
+
+{docstring MoleSpec.Deploy.sigPerRole_ufAdv}
+
+{docstring MoleSpec.Deploy.sigPerRole_ufAdv_eq_sufAdv}
+
+:::callout (kind := "note") (title := "Key-sharing and corruption scope in signature deployments")
+In {name}`sigTagged` and {name}`sigAsciiTagged` (via {name}`Sig.auth`), each key index `i : I`
+holds one `(SK, VK)` pair shared across all three roles. {name}`sigAsym` splits the Relying Party
+and Moderator signing keys at each index `i`, and {name}`sigPerRole` splits all three roles, but
+two limits remain: `corrupt i` in {name}`Auth.game` still reveals *all* key pairs for `i` (both
+issuer pairs in `sigAsym`, all three role pairs in `sigPerRole`, so a corrupted Relying Party is
+conservatively modeled as learning its index's Moderator signing key too), and both assign a
+separate Moderator key pair per index `i` rather than a single Moderator signing key shared across
+distinct Relying Party indices `i₁ ≠ i₂`. In addition, neither `sigAsym` nor `sigPerRole` has a
+dedicated `eufAdv` equality lemma (only `ufAdv`), and `sigAsciiTagged` uses the proposed,
+non-normative {name}`asciiTaggedEnc` labels.
 :::
 
 ## Out-of-band lookups
@@ -679,6 +897,8 @@ issuance volume or link events across sessions.)
 
 {docstring MoleSpec.Deploy.lookup_ufAdv}
 
+{docstring MoleSpec.Deploy.lookup_collAdv}
+
 If instead the deployment stores untagged {name}`draftEnc` octet strings in *one shared table*
 ({name}`lookupBytes`), the same 12-octet collision breaks role separation with probability `1`.
 Remarkably, because {name}`draftEnc` is injective within each role and issued identifiers are
@@ -690,6 +910,10 @@ unforgeability and binding.
 
 {docstring MoleSpec.Deploy.lookupBytes_roleSepAdv}
 
+{docstring MoleSpec.Deploy.lookupBytes_roleSepAdv_realistic}
+
+{docstring MoleSpec.Deploy.lookupBytes_crossRoleAdv}
+
 {docstring MoleSpec.Deploy.lookup_comap_ufRoleAdv}
 
 {docstring MoleSpec.Deploy.lookup_comap_bindAdv}
@@ -697,6 +921,34 @@ unforgeability and binding.
 {docstring MoleSpec.Deploy.lookupBytes_ufRoleAdv}
 
 {docstring MoleSpec.Deploy.lookupBytes_bindAdv}
+
+To model opaque or finite-width lookup identifiers (such as 32-octet tokens in
+{ref "moderation-bridge-inst"}[Moderation]), {name}`lookupGen` replaces the sequential `ℕ` counter
+with an arbitrary randomized generator `gen : List T → ProbComp T` given the list of previously
+issued tags. Completeness and `ufAdv = 0` hold unconditionally for every `gen` and every adversary.
+By contrast, {name}`lookupGen_collAdv` is *query-bounded*: it requires `gen used` to stay outside
+`used` whenever `used.length < q` and `A` to be `q`-query-bounded (so a finite tag type `T` can
+satisfy freshness up to `q ≤ |T|`, whereas {name}`lookup_collAdv` is unbounded on infinite
+`T = ℕ`). Storing untagged {name}`draftEnc` bytes in one shared table ({name}`lookupGenBytes`)
+still gives `roleSepAdv = 1` and `crossRoleAdv = 1` on both the minimal and realistic collisions.
+
+{docstring MoleSpec.Deploy.lookupGen}
+
+{docstring MoleSpec.Deploy.lookupGen_complete}
+
+{docstring MoleSpec.Deploy.lookupGen_ufAdv}
+
+{docstring MoleSpec.Deploy.lookupGen_collAdv}
+
+{docstring MoleSpec.Deploy.lookupGenBytes}
+
+{docstring MoleSpec.Deploy.lookupGenBytes_roleSepAdv}
+
+{docstring MoleSpec.Deploy.lookupGenBytes_roleSepAdv_realistic}
+
+{docstring MoleSpec.Deploy.lookupGenBytes_crossRoleAdv}
+
+{docstring MoleSpec.Deploy.lookupGenBytes_crossRoleAdv_realistic}
 
 ## Single-key reductions to `cslib-frontier`
 %%%
@@ -754,6 +1006,12 @@ its freshness.
   * `N`
   * `≤ q` (via `comap`)
 *
+  * {name}`macAsciiTagged`
+  * {name}`macAsciiTagged_ufAdv_le_vqForge`
+  * `vqForgeExperiment`
+  * `N`
+  * `≤ q` (via `comap`)
+*
   * {name}`macPerRole`
   * {name}`macPerRole_ufAdv_le_vqForge`
   * `vqForgeExperiment`
@@ -766,18 +1024,31 @@ its freshness.
   * `N`
   * `≤ q` (via `comap`)
 *
+  * {name}`sigAsciiTagged`
+  * {name}`sigAsciiTagged_ufAdv_le_sufCma`
+  * `sufCmaExperiment`
+  * `N`
+  * `≤ q` (via `comap`)
+*
   * {name}`sigAsym`
   * {name}`sigAsym_ufAdv_le_sufCma`
   * `sufCmaExperiment`
   * `2 * N`
   * `≤ 2 * q`
+*
+  * {name}`sigPerRole`
+  * {name}`sigPerRole_ufAdv_le_sufCma`
+  * `sufCmaExperiment`
+  * `3 * N`
+  * `≤ 3 * q`
 :::
 ::::
 
 Reindexing lemmas transport `Fin N × AuthRole` and `Fin N × AuthIssuer` to `Fin (3 * N)` and
-`Fin (2 * N)` along equivalences with no loss in advantage or query budget. For `macTagged` and
-`sigTagged`, the `≤ q` bound composes `Auth.Adversary.isQueryBounded_comap` with
-`isQueryBounded_toVqForger` or `isQueryBounded_toSufForger`.
+`Fin (2 * N)` along equivalences with no loss in advantage or query budget. For `macTagged`,
+`macAsciiTagged`, `sigTagged`, and `sigAsciiTagged`, the `≤ q` bound composes
+`Auth.Adversary.isQueryBounded_comap` with `isQueryBounded_toVqForger` or
+`isQueryBounded_toSufForger`.
 
 {docstring MoleSpec.Deploy.Mac.isQueryBounded_reindexAdversary}
 
@@ -818,9 +1089,11 @@ For signatures, {name}`Sig.toScheme` and {name}`Sig.ofScheme` convert between {n
 
 {docstring MoleSpec.Deploy.Sig.ofScheme_sufAdv_le_sufCma}
 
-Combining reindexing with the four concrete deployments yields the end-to-end single-key bounds
-over `WireMsg`, using {name}`iidPerRoleKeyGen` (`3 * N` draws) and {name}`iidPerIssuerKeyGen`
-(`2 * N` draws).
+Combining reindexing with the seven concrete keyed deployments yields the end-to-end single-key
+bounds over `WireMsg`, using {name}`iidPerRoleKeyGen` (`3 * N` draws) and
+{name}`iidPerIssuerKeyGen` (`2 * N` draws). Note that {name}`macAsciiTagged_ufAdv_le_vqForge`
+reduces to `vqForgeExperiment` (not `sufCmaExperiment`), while {name}`sigAsciiTagged` and
+{name}`sigPerRole` reduce to `sufCmaExperiment`.
 
 {docstring MoleSpec.Deploy.iidPerRoleKeyGen}
 
@@ -828,26 +1101,38 @@ over `WireMsg`, using {name}`iidPerRoleKeyGen` (`3 * N` draws) and {name}`iidPer
 
 {docstring MoleSpec.Deploy.macTagged_ufAdv_le_vqForge}
 
+{docstring MoleSpec.Deploy.macAsciiTagged_ufAdv_le_vqForge}
+
 {docstring MoleSpec.Deploy.isQueryBounded_macPerRoleVqForger}
 
 {docstring MoleSpec.Deploy.macPerRole_ufAdv_le_vqForge}
 
 {docstring MoleSpec.Deploy.sigTagged_ufAdv_le_sufCma}
 
+{docstring MoleSpec.Deploy.sigAsciiTagged_ufAdv_le_sufCma}
+
 {docstring MoleSpec.Deploy.isQueryBounded_sigAsymSufForger}
 
 {docstring MoleSpec.Deploy.sigAsym_ufAdv_le_sufCma}
+
+{docstring MoleSpec.Deploy.isQueryBounded_sigPerRoleSufForger}
+
+{docstring MoleSpec.Deploy.sigPerRole_ufAdv_le_sufCma}
 
 :::callout (kind := "note") (title := "Tightness and scope of the single-key bounds")
 * *Total-query `Q_v` in `Mac.sufAdv_le_forge`:* `Q_v` is a bound on `A`'s _total_ queries (`issue`,
   `verify`, and `corrupt`), not verification queries alone, and `MultiKey` does not wrap a
   composed `IsQueryBounded` lemma for the resulting `vqToForger` adversary (in `cslib-frontier`,
   `isQueryBounded_vqToForgerOn` bounds it by the signing-query count).
-* *Loose `3 * q` and `2 * q` bounds:* `isQueryBounded_macPerRoleVqForger` and
-  `isQueryBounded_sigAsymSufForger` are sound, though loose by factors of `3` and `2` because
-  uncurrying counts each `corrupt` as `3` or `2` queries even though `corrupt` makes zero external
-  queries to the single-key challenger.
-* *No single-key `eufCmaExperiment` bridge yet:* `MultiKey` reduces `Sig.sufAdv`, not
-  {name}`Sig.eufAdv`, so payload-level bounds such as `sig_euf_eufAdv` and
-  `WireCodec.S7_payload_sigTagged_le` currently stop at multi-key `Sig.eufAdv`.
+* *Loose `3 * q` and `2 * q` bounds:* `isQueryBounded_macPerRoleVqForger`,
+  `isQueryBounded_sigPerRoleSufForger`, and `isQueryBounded_sigAsymSufForger` are sound, though
+  loose by factors of `3` and `2` because uncurrying counts each `corrupt` as `3` or `2` queries
+  even though `corrupt` makes zero external queries to the single-key challenger.
+* *Single-key `eufCmaExperiment` bridge:* `Deploy.MultiKey` itself reduces only `Sig.sufAdv`, not
+  {name}`Sig.eufAdv`, so `sig_euf_eufAdv` and `sigAsciiTagged_eufAdv` (and
+  `WireCodec.S7_payload_sigTagged_le`) are stated in terms of multi-key `Sig.eufAdv`. For i.i.d.
+  `Fin N` keys, `RequestBinding.Sender.sig_eufAdv_le_eufCma` and `ofScheme_eufAdv_le_eufCma` in
+  {ref "reqbind-instances"}[Request Binding] supply the matching factor-`N`, `q`-query reduction to
+  single-key `eufCmaExperiment` (with adaptive corruption, no verification-query loss, and
+  `[Inhabited W] [Inhabited T]`).
 :::

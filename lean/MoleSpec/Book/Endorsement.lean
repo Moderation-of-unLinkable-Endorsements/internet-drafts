@@ -67,9 +67,9 @@ currently shown in `{#vole-ihat-request}` and `{#vole-ihat-response}` of
   * {name}`S2`, {name}`ihatOneMoreAdv_le`
   * {badge "proved"}[≤ OMUF]
 *
-  * S3a / S3b: request & origin binding
+  * S3a / S3b / joint: request & origin binding
   * Moderator `Issuance`, VOLE-IHAT `{#redemption}`
-  * {name}`S3a`, {name}`S3b`, {name}`malleability_discharge`
+  * {name}`S3a`, {name}`S3b`, {name}`S3_joint`, {name}`malleability_discharge`
   * {badge "proved"}[≤ mal + CR]
 *
   * `P_GRANT`, `P_CROSS`, `P_MULTI`
@@ -81,6 +81,16 @@ currently shown in `{#vole-ihat-request}` and `{#vole-ihat-response}` of
   * Anchor `{#privacy-considerations}`
   * {name}`H1`, {name}`H1_discharge`
   * {badge "proved"}[≤ 1/|Nf| + sim]
+*
+  * Adaptive `S1`/`S2` (all `m : M`)
+  * Anchor `{#presentation-verification}`, `{#vole-ihat-finalization}`
+  * {name}`adaptive_S1_le`, {name}`adaptive_S1S2_le`, {name}`adaptive_S1S2_discharge`
+  * {badge "proved"}[≤ OMUF (1× in M)]
+*
+  * Adaptive `S3`, unlinkability, `H1`
+  * Anchor `{#privacy-considerations}`, VOLE-IHAT `{#redemption}`
+  * {name}`adaptive_S3_le`, {name}`adaptive_unlinkability`, {name}`adaptive_H1`
+  * {badge "assumed"}[named interactive]
 *
   * Necessity of bound inputs
   * Anchor `{#security-considerations}`, VOLE-IHAT `{#security}`
@@ -328,7 +338,9 @@ policy selector `policy` (which may depend on the honest Anchor public keys `pks
 post-issuance adaptive choice of `m` or `policy`), with no adaptive Anchor corruption (every key in
 `anchorSet` must be among the `N` honest Anchors). The budget $`L \cdot g` is per redemption
 context, with no shared nullifier store across policies, and the bound is for each fixed Moderator
-rather than a simultaneous union bound over all Moderators.
+rather than a simultaneous union bound over all Moderators. For the interactive, simultaneous
+`∃ m : M` formulation (with factor `1` in `M`, even when `M` is infinite), see
+{ref "endorsement-adaptive"}[Adaptive, multi-Moderator, and multi-client games].
 :::
 
 ## Discharging one-more unforgeability
@@ -509,6 +521,17 @@ When `H.bind` is idealized as injective, the collision term drops out completely
 
 {docstring MoleSpec.Endorsement.S3b_ideal}
 
+Instantiating {name}`bindingGame` with `id : M × R → M × R` (in
+{module}`MoleSpec.Endorsement.Adaptive`) bounds Moderator-origin and request-bytes binding
+simultaneously in a single `ihatMalleateAdv + crAdv` sum, with ideal corollaries when either
+`H.bind` or `fun x => H.digest (H.red x.1) x.2` is injective:
+
+{docstring MoleSpec.Endorsement.S3_joint}
+
+{docstring MoleSpec.Endorsement.S3_joint_ideal}
+
+{docstring MoleSpec.Endorsement.S3_joint_of_digest_injective}
+
 ## Discharging non-malleability
 %%%
 tag := "endorsement-malleability"
@@ -686,7 +709,10 @@ chooses `policy` or `intent`, reschedules later presentations after inspecting e
 selectively aborts only a subset of slots. Malicious Anchors
 ({name}`Issuers`) see all `u` blinded commitments at once, keep arbitrary state `σ` (including
 all signing keys), and either return valid signatures on all `u` slots or trigger a public abort
-(`none`), which behaves identically on both sides.
+(`none`), which behaves identically on both sides. A complementary interactive game with
+per-client finalization abort and adaptive, repeated pair challenges is presented in
+{ref "endorsement-adaptive"}[Adaptive, multi-Moderator, and multi-client games] (reduced to named,
+undischarged interactive simulation assumptions).
 :::
 
 ## From Game 0 to Game 3
@@ -941,6 +967,196 @@ per-hybrid PRF query bound (`w = v + 1`; only hybrid `j` forwards the reserved c
 externally) and zero extra proof queries or commitment slots; reusing {name}`primitiveCost` retains
 a factor-`u` hybrid over all
 `u` slots rather than isolating slot `j` alone.
+:::
+
+# Adaptive, multi-Moderator, and multi-client games
+%%%
+tag := "endorsement-adaptive"
+%%%
+
+{module}`MoleSpec.Endorsement.Adaptive` complements the fixed-Moderator, single-target, and
+static-batch theorems above with interactive, adaptive games—without modifying any earlier
+declaration. One branch (simultaneous `S1`/`S2`) is *fully discharged* to the same four primitives
+as {name}`ihatOneMoreAdv_le`; the other three (adaptive `S3`, adaptive unlinkability, and adaptive
+`H1`) reduce to *named, undischarged* interactive assumptions.
+
+::::scroll
+:::table +header (align := left)
+*
+  * Goal
+  * Theorem
+  * Bound
+  * Status
+  * Queries
+*
+  * Simultaneous `S1`/`S2`
+  * {name}`adaptive_S1_le`, {name}`adaptive_S1S2_le`, {name}`adaptive_S1S2_discharge`
+  * `≤ ihatOneMoreAdv` (factor `1` in `M`; `N ×` sig on discharge)
+  * {badge "proved"}[Discharged]
+  * `≤ q` (`≤ q` proofs)
+*
+  * Adaptive `S3`
+  * {name}`adaptive_S3_le`, {name}`adaptive_S3_ideal`, {name}`adaptive_S3_of_digest_injective`
+  * `≤ adaptiveMalleateAdv + crAdv`
+  * {badge "assumed"}[Undischarged]
+  * — (trace)
+*
+  * Adaptive unlinkability
+  * {name}`adaptive_unlinkability`
+  * `≤ adaptiveSimAdv(F) + adaptiveSimAdv(T)`
+  * {badge "assumed"}[Undischarged]
+  * `≤ 4 * q` each
+*
+  * Adaptive `H1`
+  * {name}`adaptive_H1` (cf. {name}`adaptive_H1_ideal_uniform_le`)
+  * `≤ adaptiveSimKeyAdv` (exact `=`)
+  * {badge "assumed"}[Undischarged]
+  * `≤ 4 * q + 1` (`≤ 1` `checkKey`)
+:::
+::::
+
+## Simultaneous multi-Moderator `S1`/`S2` and adaptive `S3`
+%%%
+tag := "endorsement-adaptive-sec"
+%%%
+
+{name}`AdaptiveQuery` exposes four interactive actions against `N` honest Anchors: `grant` (raw
+Anchor issuance as a corrupt Client), `enroll` (honest Client issuance from an honest Anchor in
+`Fin N`), `clientRedeem` (honest Client multishow redemption using the stored-`pk` rule of
+`{#vole-ihat-finalization}`), and `redeem` (Moderator verification with per-Moderator nullifier
+deduplication). {name}`AdaptiveInv` tracks that the handler's mirrored issuance log matches the
+`IHAT-OMUF` challenger, every accepted redemption is valid, and `(moderator, nf)` pairs are
+duplicate-free.
+
+Because {name}`adaptiveOmufRed` scans the final local state for an overflowing Moderator `m` (with
+`WellFormed` policy and `allHonestAnchors`) and outputs its accepted batch, {name}`adaptive_S1S2_le`
+and {name}`adaptive_S1_le` quantify over *all* `m : M` simultaneously with *factor `1`*—no union
+bound over `M`, even when `M` is infinite—requiring `[Inhabited C.Context]` only for the fallback
+output. {name}`adaptive_S1S2_discharge` chains {name}`ihatOneMoreAdv_le` (paying factor `N` in the
+honest Anchors, with a stateless `Extractor` and no running-time bound on `ext` or the reductions).
+
+{docstring MoleSpec.Endorsement.AdaptiveQuery}
+
+{docstring MoleSpec.Endorsement.AdaptiveInv}
+
+{docstring MoleSpec.Endorsement.adaptiveInv_of_mem_support}
+
+{docstring MoleSpec.Endorsement.adaptiveOmufRed}
+
+{docstring MoleSpec.Endorsement.isQueryBounded_adaptiveOmufRed}
+
+{docstring MoleSpec.Endorsement.isQueryBounded_ihatSingleKeyForger_adaptiveOmufRed}
+
+{docstring MoleSpec.Endorsement.length_le_adaptiveOmufRed}
+
+{docstring MoleSpec.Endorsement.adaptiveRateGame}
+
+{docstring MoleSpec.Endorsement.adaptive_S1S2_le}
+
+{docstring MoleSpec.Endorsement.adaptive_S1_le}
+
+{docstring MoleSpec.Endorsement.adaptive_S1S2_discharge}
+
+On the same interactive trace, {name}`adaptive_S3_le` (requiring `[Inhabited M] [Inhabited R]` for
+{name}`adaptiveCollisionFinder`'s fallback) bounds simultaneous multi-client, multi-show
+same-nullifier `(m, req)` mismatches by {name}`adaptiveMalleateAdv` plus {name}`crAdv`. When
+`H.bind` is injective, the `adaptiveS3Event` and `adaptiveMalleateEvent` predicates coincide, so
+{name}`adaptive_S3_ideal` (stated with `≤`) is in fact an exact equality.
+
+{docstring MoleSpec.Endorsement.adaptiveS3Game}
+
+{docstring MoleSpec.Endorsement.adaptiveMalleateAdv}
+
+{docstring MoleSpec.Endorsement.adaptiveCollisionFinder}
+
+{docstring MoleSpec.Endorsement.adaptive_S3_le}
+
+{docstring MoleSpec.Endorsement.adaptive_S3_ideal}
+
+{docstring MoleSpec.Endorsement.adaptive_S3_of_digest_injective}
+
+## Adaptive unlinkability and key secrecy (`H1`)
+%%%
+tag := "endorsement-adaptive-priv"
+%%%
+
+{name}`AdaptivePrivQuery` lets a malicious Anchor/Moderator adversary dynamically create Clients
+(`newClient`), deliver a possibly malicious `(apk, sig)` with *per-client* abort (`finalize`
+aborts only the rejected slot, not the batch), trigger `redeem`, and issue repeated left-or-right
+`challenge j₀ j₁ pol m req₁ req₂` queries for any distinct eligible Clients `j₀ ≠ j₁` whose
+per-`H.red m` show counts satisfy `n₀ < L ∧ n₁ < L` (generalizing `n₀ = n₁`, since both Clients
+advance their count by `1` regardless of `b`). In the ideal world,
+{name}`eval_adaptiveIdeal_indep` proves the `b = false` and `b = true` distributions are identical,
+so {name}`adaptive_unlinkability` sums {name}`adaptiveSimAdv` on the `false` and `true` branches of
+{name}`adaptivePrivRed` over the `checkKey`-free oracle {name}`AdaptiveOQ` (at most `4 * q` queries
+each).
+
+For key secrecy, the adversary adaptively outputs `(j, g) : ℕ × C.NfKey` and {name}`adaptiveH1Dist`
+appends one `checkKey j g` query to {name}`AdaptiveKeyOQ`. It makes at most `4 * q + 1` _total_
+queries ({name}`isQueryBounded_adaptiveH1Dist`), and at most `1` `checkKey` query even for an
+_unbounded_ adversary ({name}`isCostBounded_checkKey_adaptiveH1Dist`, measured by
+{name}`checkKeyCost`). Because `adaptiveKeyIdealOracle` always answers `checkKey` with `false`,
+{name}`adaptive_H1_ideal_eq_zero` gives `0`, making {name}`adaptive_H1` (stated with `≤`) an exact
+equality with {name}`adaptiveSimKeyAdv`. Separately, {name}`adaptive_H1_ideal_uniform_le` records
+the standalone `1 / |C.NfKey|` baseline against an independent uniform key in the `checkKey`-free
+ideal game.
+
+{docstring MoleSpec.Endorsement.AdaptiveOQ}
+
+{docstring MoleSpec.Endorsement.AdaptiveKeyOQ}
+
+{docstring MoleSpec.Endorsement.AdaptivePrivQuery}
+
+{docstring MoleSpec.Endorsement.adaptiveSimAdv}
+
+{docstring MoleSpec.Endorsement.adaptivePrivRed}
+
+{docstring MoleSpec.Endorsement.isQueryBounded_adaptivePrivRed}
+
+{docstring MoleSpec.Endorsement.adaptiveUnlinkAdv}
+
+{docstring MoleSpec.Endorsement.eval_adaptiveIdeal_indep}
+
+{docstring MoleSpec.Endorsement.adaptive_unlinkability}
+
+{docstring MoleSpec.Endorsement.adaptiveSimKeyAdv}
+
+{docstring MoleSpec.Endorsement.adaptiveH1Dist}
+
+{docstring MoleSpec.Endorsement.isQueryBounded_adaptiveH1Dist}
+
+{docstring MoleSpec.Endorsement.checkKeyCost}
+
+{docstring MoleSpec.Endorsement.isCostBounded_checkKey_adaptiveH1Dist}
+
+{docstring MoleSpec.Endorsement.adaptiveH1Game}
+
+{docstring MoleSpec.Endorsement.adaptive_H1_ideal_eq_zero}
+
+{docstring MoleSpec.Endorsement.adaptive_H1}
+
+{docstring MoleSpec.Endorsement.adaptive_H1_ideal_uniform_le}
+
+:::callout (kind := "caution") (title := "Scope of the three undischarged adaptive assumptions")
+* *`adaptiveMalleateAdv` vs. `malleability_discharge`:* unlike single-target
+  {name}`ihatMalleateAdv` (discharged by {name}`malleability_discharge` in
+  {module}`MoleSpec.Endorsement.Target` via {name}`ihatMalleateAdv_le` in
+  {module}`MoleSpec.Endorsement.Extraction`), {name}`adaptiveMalleateAdv` is a named, undischarged
+  interactive assumption. It covers same-nullifier mismatches only, uses unkeyed `H.bind`, restricts
+  `.enroll` to honest Anchors in `Fin N`, and absorbs `deriveNf` collision and preimage resistance
+  including `grant`-issued tokens and external keys in `policy m pks` (there is no
+  `allHonestAnchors` filter in `adaptiveS3Event`).
+* *`adaptiveSimAdv` and stored-`pk` rule:* {name}`adaptiveSimAdv` is undischarged (unlike
+  static-batch {name}`ihatSimAdv_le`). `adaptiveRealOracle` selects the issuer index via
+  `pol.anchorSet.idxOf apk` (the stored-`pk` rule), with no `S.scheme.redeemReq` bridge, and counts
+  shows per `H.red m`.
+* *`adaptiveSimKeyAdv` is separate and absorbs guessing:* {name}`adaptiveSimKeyAdv` is distinct
+  from {name}`adaptiveSimAdv` and is undischarged (unlike {name}`H1_discharge`). Because
+  `adaptiveKeyIdealOracle` always returns `false` on `checkKey`, a general distinguisher making
+  `q_ck` `checkKey` queries incurs up to `q_ck / |C.NfKey|` inside `adaptiveSimKeyAdv` (up to `1`
+  once `q_ck ≥ |C.NfKey|`; `1 / |C.NfKey|` for `adaptiveH1Dist`, which has `checkKeyCost ≤ 1`).
+  {name}`adaptive_H1_ideal_uniform_le` is standalone and is _not_ chained to {name}`adaptiveH1Game`
+  or {name}`adaptiveSimAdv`.
 :::
 
 # Necessity and sharpness

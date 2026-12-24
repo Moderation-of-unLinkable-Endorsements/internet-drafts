@@ -95,30 +95,37 @@ attacks, and concrete 16-bit consistency witnesses.
   * {name}`s5_single_use_prob`, {name}`s5_single_use_pr`, {name}`s5_voleAct_prob`
   * {badge "zero"}[Pr = 0]
 *
-  * `S4`: credit conservation
+  * `S4`: credit conservation (+ any)
   * Arch. `Security Goals and Threat Model`, VOLE-ACT `{#proof-status}`
-  * {name}`s4_voleAct`, {name}`s4_voleAct_u16`
+  * {name}`s4_voleAct`, {name}`s4_voleAct_u16`, {name}`s4_credit_conservation_any`,
+    {name}`s4_binary_any`, {name}`s4_binary_blocked_only`
   * {badge "proved"}[≤ ∑ m, prim₄]
 *
   * `H2`: unissued-context unforgeability (incl. `s = 0`)
   * Arch. `Security Goals and Threat Model`, VOLE-ACT `{#proof-status}`
-  * {name}`h2_unforgeability`, {name}`h2_voleAct`
+  * {name}`h2_unforgeability`, {name}`h2_unforgeability_any`, {name}`h2_voleAct`
   * {badge "proved"}[≤ ∑ m, prim₃]
 *
-  * `S6`: revocation sticks
+  * `S6`: revocation sticks (+ any)
   * Arch. `Security Goals and Threat Model`, VOLE-ACT `{#spending}`
-  * {name}`zero_balance_no_witness`, {name}`s6_voleAct_u16`
+  * {name}`zero_balance_no_witness`, {name}`s6_voleAct_u16`, {name}`s6_revocation_sticks_any`
   * {badge "proved"}[≤ ∑ m, prim₄]
+*
+  * Stored-Credential authenticity
+  * VOLE-ACT `{#issuance}`
+  * {name}`voleAct_stored_cred_issued`
+  * {badge "proved"}[≤ sigUfAdv]
 *
   * `P_CRED`: chain unlinkability
   * Arch. `{#privacy-properties}`
   * {name}`pCredAdv_le`, {name}`pCredAdv_voleAct_u16_le`
   * {badge "proved"}[≤ sim₀ + sim₁]
 *
-  * Selective failure & ablations
+  * Selective failure, key check & ablations
   * VOLE-ACT `{#tag}`, `{#spending}` (selective failure: game-level `P_CRED`)
-  * {name}`selective_failure_links_voleAct`, {name}`noInit_breaks_s4`,
-    {name}`noCtx_breaks_s4`, {name}`noRange_breaks_s6`
+  * {name}`selective_failure_links_voleAct`, {name}`selective_failure_links_invalid_voleAct`,
+    {name}`noKeyCheck_links`, {name}`noInit_breaks_s4`, {name}`noCtx_breaks_s4`,
+    {name}`noRange_breaks_s6`
   * {badge "attack"}[Pr / Adv = 1]
 :::
 ::::
@@ -249,6 +256,18 @@ Summing over `m : Fin n` yields {name}`eval_run_multiGame_le`, with no extra ora
 {docstring MoleSpec.Credential.eval_run_multiGame_le}
 
 {docstring MoleSpec.Credential.isQueryBounded_multiReduction}
+
+When the single-Moderator game has `Unit` output, {name}`multiGameAny` drops the requirement that
+the adversary name the winning Moderator `m` at the end: it wins whenever _some_ uncorrupted
+`m : Fin n` wins, with the same `Fin n` sum and `q`-query budget via {name}`multiReductionAny`.
+
+{docstring MoleSpec.Credential.multiGameAny}
+
+{docstring MoleSpec.Credential.multiReductionAny}
+
+{docstring MoleSpec.Credential.eval_run_multiGameAny_le}
+
+{docstring MoleSpec.Credential.isQueryBounded_multiReductionAny}
 
 ## The exact binary specialization
 %%%
@@ -390,6 +409,47 @@ not ruled out by `H2` or `S4`. (When `Cslib.Crypto` is open, qualify
 
 {docstring MoleSpec.Credential.h2_unforgeability}
 
+## Simultaneous bounds across all Moderators and contexts
+%%%
+tag := "credential-simultaneous"
+%%%
+
+To remove the requirement that the adversary output a chosen `(m, ctx)` pair, the simultaneous
+variants quantify over `∃ m : Fin n` and `∃ ctx : T.Ctx` directly. Because any violated context
+must appear in `l.seen` ({name}`consAny_iff_exists_ctx`, {name}`forgeAny_iff_exists_ctx`,
+{name}`binAny_iff_exists_ctx`), stateful ledger-tracking wrappers (`trackConsAdv`,
+`trackForgeAdv`, `trackBinAdv`, requiring `[Inhabited T.Ctx]` for the fallback) locate a violated
+context with zero extra oracle queries and compose with {name}`multiReductionAny` to keep the `q`
+query budget and `Fin n` sum. {name}`s4_binary_blocked_only` shows that issuing only `blocked`
+(balance-`0`) Credentials in a context also reduces through {name}`binAnyGame` to
+`actConservationAdv`.
+
+{docstring MoleSpec.Credential.consAny_iff_exists_ctx}
+
+{docstring MoleSpec.Credential.forgeAny_iff_exists_ctx}
+
+{docstring MoleSpec.Credential.binAny_iff_exists_ctx}
+
+{docstring MoleSpec.Credential.isQueryBounded_trackConsAdv}
+
+{docstring MoleSpec.Credential.isQueryBounded_trackForgeAdv}
+
+{docstring MoleSpec.Credential.isQueryBounded_trackBinAdv}
+
+{docstring MoleSpec.Credential.isQueryBounded_s4AnyReduction}
+
+{docstring MoleSpec.Credential.isQueryBounded_h2AnyReduction}
+
+{docstring MoleSpec.Credential.isQueryBounded_s4BinAnyReduction}
+
+{docstring MoleSpec.Credential.s4_credit_conservation_any}
+
+{docstring MoleSpec.Credential.h2_unforgeability_any}
+
+{docstring MoleSpec.Credential.s4_binary_any}
+
+{docstring MoleSpec.Credential.s4_binary_blocked_only}
+
 ## S6: zero-balance revocation
 %%%
 tag := "credential-s6"
@@ -415,7 +475,9 @@ honest Client's stored Credential, and calls `submit` to send arbitrary presenta
 * *In-range honest updates and named target:* `honestOracle` runs `present i chal s r` only when
   `((S.balance cred).update s r).isSome`. In {name}`multiHonestExperiment`, the adversary names
   the uncorrupted Moderator `m` at the end (it need not call `reveal` to win, though without
-  `reveal` it may not know which `m` triggered `SpendsRevoked`).
+  `reveal` it may not know which `m` triggered `SpendsRevoked`). {name}`s6_revocation_sticks_any`
+  and {name}`s6_honest_credentials_cover_any` below drop that requirement via {name}`multiGameAny`,
+  quantifying over `∃ m : Fin n` with the same `Fin n` sum and `q`-query budget.
 :::
 
 {docstring MoleSpec.Credential.HonestQuery}
@@ -451,6 +513,12 @@ honest Client's stored Credential, and calls `submit` to send arbitrary presenta
 {docstring MoleSpec.Credential.s6_honest_credentials_cover}
 
 {docstring MoleSpec.Credential.isQueryBounded_multiHonestReduction}
+
+{docstring MoleSpec.Credential.isQueryBounded_multiHonestAnyReduction}
+
+{docstring MoleSpec.Credential.s6_revocation_sticks_any}
+
+{docstring MoleSpec.Credential.s6_honest_credentials_cover_any}
 
 # Update-chain unlinkability and selective failure (`P_CRED`)
 %%%
@@ -583,6 +651,27 @@ again—covering deployments that forbid zero-credit spends, such as `s = 1` wit
 {docstring MoleSpec.Credential.isQueryBounded_selectiveFailureAdv}
 
 {docstring MoleSpec.Credential.selective_failure_links}
+
+Two companion attacks sharpen the privacy boundary further. First,
+{name}`selectiveFailureInvalidAdv` (`≤ 7` queries, any `s ≤ c.val`) returns a *malformed* update
+`bad` whose `finalizeUpdate` returns `none` instead of withholding `none`, showing that rejecting
+an invalid update on one side of a pair still links with advantage `1` under `PairRule.individual`.
+Second, {name}`noKeyCheckAdv` (`≤ 5` queries, any `s ≤ c.val`) breaks `P_CRED` with advantage `1`
+under *every* {name}`PairRule`—including `.joint` and `.retire`—whenever a Client accepts a tagged
+alternate issuance response `altResp` under the *same* claimed `pk` whose later presentation is
+distinguished by `test` (stopping before any update step).
+
+{docstring MoleSpec.Credential.selectiveFailureInvalidAdv}
+
+{docstring MoleSpec.Credential.isQueryBounded_selectiveFailureInvalidAdv}
+
+{docstring MoleSpec.Credential.selective_failure_links_invalid}
+
+{docstring MoleSpec.Credential.noKeyCheckAdv}
+
+{docstring MoleSpec.Credential.isQueryBounded_noKeyCheckAdv}
+
+{docstring MoleSpec.Credential.noKeyCheck_links}
 
 # The VOLE-ACT construction and its primitives
 %%%
@@ -995,6 +1084,28 @@ single-Moderator, single-proof `*_ksOne` corollaries with factor `q` (for `actFo
 
 {docstring MoleSpec.Credential.length_le_of_mem_support_s4_binary_ksReduction}
 
+## Stored-Credential authenticity
+%%%
+tag := "credential-stored-cred"
+%%%
+
+{name}`storedCredGame` tests whether an adversary interacting with a single Moderator's
+`ModQuery` oracle ({name}`storedCredOracle_map_modOracle` verifies that `storedCredOracle` projects
+identically to {name}`modOracle`) can cause `finalizeIssue` to accept a Credential whose
+`(com, salt, ctx, c)` tuple was never signed by an initial `issue` query. Because `Binding.full`
+sets `isInit = true` on initial tags and `false` on updates, {name}`voleAct_stored_cred_issued`
+reduces this directly to {name}`sigUfAdv` with at most `q` signing queries. It is single-Moderator,
+covers `finalizeIssue` only (not `finalizeUpdate`), checks `(com, salt, ctx, c)` rather than
+directly covering `(nf, opn)` or `σ`, and lets `P.sig` absorb `Tag` collision resistance.
+
+{docstring MoleSpec.Credential.storedCredGame}
+
+{docstring MoleSpec.Credential.storedCredOracle_map_modOracle}
+
+{docstring MoleSpec.Credential.isQueryBounded_storedCredSigReduction}
+
+{docstring MoleSpec.Credential.voleAct_stored_cred_issued}
+
 ## Revocation discharge (`S6`)
 %%%
 tag := "credential-revocation-discharge"
@@ -1111,6 +1222,20 @@ system is knowledge-sound.
   * `P_CRED` (any `Binding`)
   * {name}`selective_failure_links_voleAct` (`s = 0`, no `1 < 2 ^ w`),
     {name}`selective_failure_links_spend` (abstract, `s ≤ c.val`)
+*
+  * `PairRule.individual` (bad `upd`)
+  * {name selectiveFailureInvalidAdv}`…FailureInvalidAdv`
+  * `≤ 7`
+  * `P_CRED` (any `Binding`, `s ≤ c.val`)
+  * {name}`selective_failure_links_invalid`,
+    {name selective_failure_links_invalid_voleAct}`…_invalid_voleAct`
+*
+  * {name}`voleActNoKeyCheck` (no `sig.verify`)
+  * {name}`noKeyCheckAdv`
+  * `≤ 5`
+  * `P_CRED` (every `PairRule`, `s ≤ c.val`)
+  * {name}`noKeyCheck_links`,
+    {name Witness.twoKey_noKeyCheck_pCredAdv_eq_one}`twoKey_noKeyCheck_…_eq_one`
 :::
 ::::
 
@@ -1208,16 +1333,26 @@ Separately, {name}`selective_failure_links_voleAct` combines {name}`selective_fa
 
 {docstring MoleSpec.Credential.selective_failure_links_voleAct}
 
+{docstring MoleSpec.Credential.selective_failure_links_invalid_voleAct}
+
+To instantiate {name}`noKeyCheck_links` on VOLE-ACT, {name}`voleActNoKeyCheck` drops
+`P.sig.verify pk` in `finalizeIssue`, `present`, and `validIssue` (while `finalizeUpdate` retains
+it; dropping `finalizeIssue` alone is still caught by `credOk` inside `present`). It models
+tagging under *one* claimed `pk`, not two distinct public keys `pk₀ ≠ pk₁`.
+
+{docstring MoleSpec.Credential.voleActNoKeyCheck}
+
 ## Concrete 16-bit consistency witnesses
 %%%
 tag := "credential-witness"
 %%%
 
 To verify that no typeclass, correctness, or completeness hypothesis is vacuously false,
-`MoleSpec.Credential.Witness` builds two concrete width-parametric instantiations of
+`MoleSpec.Credential.Witness` builds two core width-parametric instantiations of
 {name}`VoleActPrims` (specialized to 16-bit {name}`U16` below)—one for the soundness side and one
 for the privacy side, because no
-information-theoretic commitment can be simultaneously perfectly binding and perfectly hiding.
+information-theoretic commitment can be simultaneously perfectly binding and perfectly hiding—plus
+a third, {name}`Witness.twoKeyPrivPrims`, for the key-check privacy separation.
 
 :::callout (kind := "caution") (title := "What soundPrimsOf, echoSig, and privPrims prove")
 {name}`Witness.soundPrimsOf` is parametric in *any* signature scheme `sig`, pairing it with the
@@ -1242,7 +1377,12 @@ drop from `1` to `0` (`noInit_full_eq_zero` and `noCtx_full_eq_zero` via `echoSi
 {name}`Witness.privPrims` sets `Sg := Bool`
 (`verify _ _ σ := σ`) so invalid signatures are rejected
 ({name}`Witness.priv_rejects_invalid_sig`), while giving an exact `0`-versus-`1` separation for
-`P_CRED` on the very same 16-bit scheme.
+`P_CRED` on the very same 16-bit scheme (including malformed update `(s, (), false)` in
+{name}`Witness.priv_selective_failure_invalid_eq_one`). {name}`Witness.twoKeyPrivPrims` is likewise
+a *privacy-separation witness only* (not unforgeable, binding, or sound): its `keyGen` returns
+constant `(true, true)`, so the alternate tag `false` lies outside `keyGen`'s support, and its
+`0`-versus-`1` separation pairs {name}`Witness.twoKey_pCredAdv_eq_zero` (for `rule ≠ .individual`)
+against {name}`Witness.twoKey_noKeyCheck_pCredAdv_eq_one` (for _every_ `PairRule`).
 :::
 
 ```lean
@@ -1310,3 +1450,15 @@ example (c : U16) :
 {docstring MoleSpec.Credential.Witness.priv_pCredAdv_eq_zero}
 
 {docstring MoleSpec.Credential.Witness.priv_selective_failure_eq_one}
+
+{docstring MoleSpec.Credential.Witness.priv_selective_failure_invalid_eq_one}
+
+{docstring MoleSpec.Credential.Witness.twoKeyPrivPrims}
+
+{docstring MoleSpec.Credential.Witness.twoKey_sig_correct}
+
+{docstring MoleSpec.Credential.Witness.twoKey_nizk_complete}
+
+{docstring MoleSpec.Credential.Witness.twoKey_pCredAdv_eq_zero}
+
+{docstring MoleSpec.Credential.Witness.twoKey_noKeyCheck_pCredAdv_eq_one}

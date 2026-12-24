@@ -25,10 +25,12 @@ Client, each handoff relies on an {name}`AuthScheme` from
 
 This chapter presents {module}`MoleSpec.Moderation`: a multi-Moderator, multi-Relying-Party model
 with possibly shared platform keys, adaptive Relying Party corruption, full 16-bit spend and
-refund amounts, and four toggleable protocol rules ({name}`Fixes`). One joint-state invariant
-proves every positive theorem; nine explicit adversaries show that every rule in `Fixes`, role
+refund amounts, and four toggleable protocol rules ({name}`Fixes`). One joint-state invariant (plus
+{name}`ChallengeLogged` for tag-collision bounds and {name}`TraceInv` for strict temporal
+correspondence) proves every positive theorem; eleven explicit attack adversaries (plus an
+honest-trace check, {name}`honestAcceptAdversary`) show that every rule in `Fixes`, role
 separation, and (for tag-exact `S7`) strong unforgeability are needed; and a byte-level codec
-({name}`WireCodec`) connects the protocol directly
+({name}`WireCodec`, including an opaque-receipt variant) connects the protocol directly
 to the deployments and single-key reductions of {module}`MoleSpec.Deploy`.
 
 {moderationFlowFigure}
@@ -106,6 +108,10 @@ needs and does not yet state normatively.
 {docstring MoleSpec.Moderation.Fixes}
 
 {docstring MoleSpec.Moderation.Fixes.all}
+
+{docstring MoleSpec.Moderation.Fixes.draft}
+
+{docstring MoleSpec.Moderation.Fixes.none}
 
 A {name}`Deployment` connects Relying Parties `R` to key indices `I` via `keyOf`, and key indices
 to Moderators `M` via `moderatorOf`. When `Function.Injective D.keyOf` holds, every Relying Party
@@ -251,16 +257,25 @@ challenger, proved from the seven exact step characterizations in
 
 {docstring MoleSpec.Moderation.corrupted_eq_map_of_mem_support}
 
+A small companion invariant, {name}`ChallengeLogged`, records that every issued challenge sits in
+`a.log` as a `.spend` entry under `D.keyOf c.rp`. It is used to derive `(ctx, nf)`-keyed `S8`
+bounds from {name}`AuthScheme.collAdv`.
+
+{docstring MoleSpec.Moderation.ChallengeLogged}
+
+{docstring MoleSpec.Moderation.challengeLogged_of_mem_support}
+
 # Security theorems (S5, S7–S10b)
 %%%
 tag := "moderation-security"
 %%%
 
-Every bound falls into one of three shapes: probability `0` when honest bookkeeping excludes the
+Every bound falls into one of four shapes: probability `0` when honest bookkeeping excludes the
 violation for _every_ authenticator, `≤ auth.eufAdv (D.reduction A)` when violating it requires a
-fresh payload (existential forgery), or `≤ auth.ufAdv (D.reduction A)` when violating it forces a
-strong forgery under an uncorrupted key. Below, `orig` abbreviates
-`origin = true ∨ Function.Injective D.keyOf`.
+fresh payload (existential forgery), `≤ auth.ufAdv (D.reduction A)` when violating it forces a
+strong forgery under an uncorrupted key, or `≤ auth.collAdv (D.reduction A)` when violating it
+forces a known-key tag collision in `a.log` (see {ref "auth-coll"}[Authenticators and
+Deployments]). Below, `orig` abbreviates `origin = true ∨ Function.Injective D.keyOf`.
 
 ::::scroll
 :::table +header (align := left)
@@ -313,6 +328,18 @@ strong forgery under an uncorrupted key. Below, `orig` abbreviates
   * {badge "zero"}[Pr = 0]
   * All allowed
 *
+  * S8 (global body)
+  * {name}`S8_global_game_eq_zero`
+  * `spendNonce` + `origin`
+  * {badge "zero"}[Pr = 0]
+  * All allowed
+*
+  * S8 (`(ctx, nf)` RP / global)
+  * {name}`S8_ctx_game_le`, {name}`S8_global_ctx_game_le`
+  * `spendNonce` (+ `orig` for global)
+  * {badge "proved"}[≤ collAdv]
+  * All allowed (known-key)
+*
   * S8 (same-RP nf)
   * {name}`S8_nullifier_game_le`
   * `spendNonce`
@@ -350,7 +377,8 @@ strong forgery under an uncorrupted key. Below, `orig` abbreviates
   * Uncorrupted key
 *
   * Strict revocation
-  * {name}`strict_revocation_game_le`, {name}`max_revocation_game_le`
+  * {name}`strict_revocation_game_le`, {name}`strict_revocation_any_rp_game_le`,
+    {name}`max_revocation_game_le`
   * `zeroDefault` + `spendNonce` + `orig`
   * {badge "proved"}[≤ ufAdv]
   * Uncorrupted key
@@ -466,6 +494,26 @@ alone ({name}`S8_nullifier_game_le`) links both sessions back to accepted presen
 
 {docstring MoleSpec.Moderation.S8_nullifier_game_le}
 
+Adding `FIX_ORIGIN` upgrades {name}`S8_game_eq_zero` to global uniqueness of the `Spent` body
+across _all_ Relying Parties ({name}`S8_global_game_eq_zero`, probability `0`). Keying sessions by
+the opaque `(ctx, nf)` pair instead of full `Spent` yields {name}`S8_ctx_game_le` (per RP) and
+{name}`S8_global_ctx_game_le` (across all RPs under `orig`), using {name}`ChallengeLogged` to
+reduce to {name}`AuthScheme.collAdv`. Both cover corrupted Relying Parties' sessions too and
+therefore rely on _known-key_ collision resistance (not implied by PRF security or SUF-CMA; see
+{ref "auth-coll"}[Authenticators and Deployments]).
+
+{docstring MoleSpec.Moderation.GlobalReceiptReuse}
+
+{docstring MoleSpec.Moderation.S8_global_game_eq_zero}
+
+{docstring MoleSpec.Moderation.CtxNfReuse}
+
+{docstring MoleSpec.Moderation.S8_ctx_game_le}
+
+{docstring MoleSpec.Moderation.GlobalCtxNfReuse}
+
+{docstring MoleSpec.Moderation.S8_global_ctx_game_le}
+
 Across _two_ Relying Parties, S9 has two proofs. With `FIX_ORIGIN`, each Relying Party directly
 checks `params.origin = some r`, so the probability is `0` ({name}`S9_game_eq_zero`). Without
 `FIX_ORIGIN`, if `keyOf` is injective, {name}`S9_game_le` uses `ufAdv` to link both sessions back
@@ -530,6 +578,14 @@ under `FIX_ONE_UPDATE`, even when every Relying Party is corrupted.
 
 {docstring MoleSpec.Moderation.strict_revocation_game_le}
 
+{name}`strict_revocation_any_rp_game_le` generalizes {name}`strict_revocation_game_le` to any
+presentation `pr` under an uncorrupted key and any grant `g` for `pr.receipt` satisfying
+`origin = true ∨ keyOf g.rp ∉ corrupted` (not only `g.rp = pr.origin`).
+
+{docstring MoleSpec.Moderation.StrictRevocationAnyRP}
+
+{docstring MoleSpec.Moderation.strict_revocation_any_rp_game_le}
+
 {docstring MoleSpec.Moderation.MaxRevocationViolation}
 
 {docstring MoleSpec.Moderation.max_revocation_game_le}
@@ -581,6 +637,105 @@ example {I K P M R Nf T β : Type}
   (S10_game_le D auth A hz ho).trans
     (auth.ufAdv_le_ufRoleAdv_add_roleSepAdv Msg.role _)
 ```
+
+Thirteen `*_game_split` corollaries likewise apply the three-way cross-key split
+{name}`AuthScheme.ufAdv_le_split`, rewriting each `ufAdv` bound as
+`freshAdv + crossRoleAdv + rebindAdv` on the same `D.reduction A`:
+
+{docstring MoleSpec.Moderation.spend_context_game_split}
+
+{docstring MoleSpec.Moderation.spend_context_exact_game_split}
+
+{docstring MoleSpec.Moderation.S7_game_split}
+
+{docstring MoleSpec.Moderation.S7_exact_game_split}
+
+{docstring MoleSpec.Moderation.S9_game_split}
+
+{docstring MoleSpec.Moderation.S10_game_split}
+
+{docstring MoleSpec.Moderation.S10_game_nonce_split}
+
+{docstring MoleSpec.Moderation.S10_exact_game_split}
+
+{docstring MoleSpec.Moderation.strict_revocation_game_split}
+
+{docstring MoleSpec.Moderation.strict_revocation_any_rp_game_split}
+
+{docstring MoleSpec.Moderation.max_revocation_game_split}
+
+{docstring MoleSpec.Moderation.S10b_game_split}
+
+{docstring MoleSpec.Moderation.S10b_exact_game_split}
+
+# Temporal trace properties
+%%%
+tag := "moderation-trace"
+%%%
+
+The theorems above inspect the _final_ lists in `State` and excuse any key index in `a.corrupted`
+at the end of the run. {module}`MoleSpec.Moderation.Trace` adds a purely additive wrapper
+({name}`TraceState`, {name}`Deployment.tracedReduction`) that records every state-changing action
+in a single newest-first `List (Event M R Nf T)` while leaving `State`, `handler`, and `Inv`
+untouched. It adds *zero* extra authenticator queries (`2 * n`,
+{name}`Deployment.isQueryBounded_tracedReduction`), and projecting out `TraceState.mem` recovers
+`D.reduction A` identically ({name}`eval_tracedExp_auth_eq`), so every trace theorem is bounded
+directly by `auth.ufAdv (D.reduction A)` (or `auth.eufAdv (D.reduction A)` for
+{name}`S7_payload_trace_le`).
+
+{name}`AllPrec` checks each event against its _strictly earlier_ suffix `rest`, and
+{name}`KeyLeaked` allows a corruption escape only when a Relying Party sharing that key index was
+corrupted _before_ the event—so corrupting a key afterward never retroactively excuses an earlier
+violation.
+
+:::callout (kind := "note") (title := "Trace-predicate subtleties")
+* *`S9_trace_le` corruption window:* `OriginUniquePrec` checks {name}`KeyLeaked` in the suffix
+  `rest` before the _second_ delivery `q`, so it excuses leaking `q'.rp`'s key _between_ the first
+  delivery `q'` and `q`.
+* *Per-update `S10` and revocation:* {name}`S10_trace_le` (requiring `zeroDefault = true`) and
+  {name}`strict_revocation_trace_le` (requiring `zeroDefault`, `spendNonce`, and `orig`) check each
+  individual `.update u` event, not cumulative `State.credited`.
+* *Idempotency and `immediate = true`:* `emitEvents` emits `.update u` only when
+  {name}`Deployment.applyUpdate` records a _new_ update (not on idempotent retries of an existing
+  `(presentation, amount)` pair). When `present` runs with `immediate = true`, `.present pr` is
+  placed strictly before the accompanying default `.update`.
+:::
+
+{docstring MoleSpec.Moderation.AllPrec}
+
+{docstring MoleSpec.Moderation.Event}
+
+{docstring MoleSpec.Moderation.KeyLeaked}
+
+{docstring MoleSpec.Moderation.TraceState}
+
+{docstring MoleSpec.Moderation.Deployment.isQueryBounded_tracedReduction}
+
+{docstring MoleSpec.Moderation.eval_tracedExp_auth_eq}
+
+{docstring MoleSpec.Moderation.TraceInv}
+
+{docstring MoleSpec.Moderation.traceInv_of_mem_support}
+
+{docstring MoleSpec.Moderation.spend_context_trace_le}
+
+{docstring MoleSpec.Moderation.spend_context_exact_trace_le}
+
+{docstring MoleSpec.Moderation.S7_trace_le}
+
+{docstring MoleSpec.Moderation.S7_exact_trace_le}
+
+{docstring MoleSpec.Moderation.S7_payload_trace_le}
+
+{docstring MoleSpec.Moderation.S9_trace_le}
+
+{docstring MoleSpec.Moderation.S10b_trace_le}
+
+{docstring MoleSpec.Moderation.S10b_exact_trace_le}
+
+{docstring MoleSpec.Moderation.S10_trace_le}
+
+{docstring MoleSpec.Moderation.strict_revocation_trace_le}
 
 # 16-bit refund caps and conservation
 %%%
@@ -653,8 +808,9 @@ tag := "moderation-necessity"
 tests role separation and (for tag-exact `S7`) SUF-CMA over EUF-CMA (it does not prove a
 protocol-level `bindAdv` attack or SUF-CMA necessity for `S9`, `S10`, `S10b`, or
 `spend_context_game`). Every `Fixes` counterexample works against _every_ complete
-authenticator (with {name}`AuthScheme.Deterministic` added for the two cross-RP attacks when
-`spendNonce = true`, and instantiated below with `ufAdv = 0` lookup schemes) and leaves all
+authenticator (with {name}`AuthScheme.Deterministic` added for the two two-challenge cross-RP
+attacks when `spendNonce = true`, while {name}`crossRPOriginAdversary` needs none; all are
+instantiated below with `ufAdv = 0` lookup schemes) and leaves all
 unmentioned flags in {name}`Fixes` arbitrary, so it succeeds with every remaining rule turned on.
 
 ::::scroll
@@ -678,10 +834,22 @@ unmentioned flags in {name}`Fixes` arbitrary, so it succeeds with every remainin
   * 5
   * {badge "attack"}[Pr = 1]
 *
+  * {name}`crossRPOriginAdversary`
+  * `origin = false`, shared key (no det)
+  * `S7_exact`, `spend_context_exact`
+  * `≤ 3`
+  * {badge "attack"}[Pr = 1]
+*
   * {name}`finalize_game`
   * `zeroDefault = false`
   * S10
   * 3
+  * {badge "attack"}[Pr = 1]
+*
+  * {name}`finalizeAfterRevokeAdversary`
+  * `zeroDefault = false` (incl. `Fixes.draft`)
+  * `strict_rev`, `max_rev`, S10
+  * `≤ 5`
   * {badge "attack"}[Pr = 1]
 *
   * {name}`double_refund_game` (+ siblings)
@@ -751,6 +919,20 @@ determinism hypothesis is needed.
 
 {docstring MoleSpec.Moderation.crossRP_game_eq_one}
 
+By contrast, {name}`crossRPOriginAdversary` uses only a _single_ challenge from `r₂`, presents it
+to the Moderator claiming origin `r₁` (sharing `r₂`'s key), and delivers the receipt back to `r₂`.
+Because it never needs two Relying Parties to produce equal tags, it requires *no*
+`auth.Deterministic` assumption and breaks both `S7_exact_game` and `spend_context_exact_game` in
+at most `3` queries (with a checked `IsQueryBounded` proof).
+
+{docstring MoleSpec.Moderation.crossRPOriginAdversary}
+
+{docstring MoleSpec.Moderation.isQueryBounded_crossRPOriginAdversary}
+
+{docstring MoleSpec.Moderation.crossRP_exact_game_eq_one}
+
+{docstring MoleSpec.Moderation.crossRP_spend_context_exact_game_eq_one}
+
 ## Dropping `FIX_ZERO_DEFAULT` or `FIX_ONE_UPDATE`
 %%%
 tag := "moderation-necessity-refund"
@@ -763,6 +945,23 @@ when `maxTopUp = 0`).
 {docstring MoleSpec.Moderation.finalize_game}
 
 {docstring MoleSpec.Moderation.finalize_game_eq_one}
+
+{name}`finalizeAfterRevokeAdversary` (`≤ 5` queries) goes further: it delivers the receipt to `r`,
+lets `r` explicitly authorize a `0` refund (revocation), and then calls `finalize x none` to
+recover `spend > 0` anyway. It breaks `strict_revocation_game`, `max_revocation_game`, and
+`S10_game` whenever `zeroDefault = false`—including directly under {name}`Fixes.draft`.
+
+{docstring MoleSpec.Moderation.finalizeAfterRevokeAdversary}
+
+{docstring MoleSpec.Moderation.isQueryBounded_finalizeAfterRevokeAdversary}
+
+{docstring MoleSpec.Moderation.finalize_after_revoke_strict_eq_one}
+
+{docstring MoleSpec.Moderation.finalize_after_revoke_max_eq_one}
+
+{docstring MoleSpec.Moderation.finalize_after_revoke_S10_eq_one}
+
+{docstring MoleSpec.Moderation.finalize_after_revoke_draft_eq_one}
 
 Without both `FIX_ONE_UPDATE` and `FIX_SPEND_NONCE`, {name}`doubleRefundAdversary` delivers one
 receipt twice, obtains two _distinct_ in-bounds grants `amt₁ ≠ amt₂` (distinct so
@@ -856,6 +1055,16 @@ EUF-CMA—whereas payload-level {name}`S7_payload_game_le` holds under `eufAdv` 
 
 {docstring MoleSpec.Moderation.malleable_sig_game_eq_one}
 
+As a non-vacuity check that the protocol actually accepts honest traffic,
+{name}`honestAcceptAdversary` (`≤ 3` queries) runs `challenge`, `present`, and `deliver` and opens
+a session with probability `1` for _every_ {name}`Fixes` setting and every complete authenticator.
+
+{docstring MoleSpec.Moderation.honestAcceptAdversary}
+
+{docstring MoleSpec.Moderation.isQueryBounded_honestAcceptAdversary}
+
+{docstring MoleSpec.Moderation.exec_receipt_accepted_eq_one}
+
 ## Concrete consistency witnesses
 %%%
 tag := "moderation-witness"
@@ -922,6 +1131,20 @@ arbitrary `sig`).
 
 {docstring MoleSpec.Moderation.Witness.malleable_sig_eq_one}
 
+{docstring MoleSpec.Moderation.Witness.crossRP_exact_eq_one}
+
+{docstring MoleSpec.Moderation.Witness.crossRP_spend_context_exact_eq_one}
+
+{docstring MoleSpec.Moderation.Witness.finalize_after_revoke_eq_one}
+
+{docstring MoleSpec.Moderation.Witness.finalize_after_revoke_draft_eq_one}
+
+{docstring MoleSpec.Moderation.Witness.exec_receipt_accepted_all_eq_one}
+
+{docstring MoleSpec.Moderation.Witness.exec_receipt_accepted_draft_eq_one}
+
+{docstring MoleSpec.Moderation.Witness.exec_receipt_accepted_none_eq_one}
+
 # Wire-encoding bridge and single-key bounds
 %%%
 tag := "moderation-bridge"
@@ -960,7 +1183,9 @@ inside a 2-octet-length {name}`Deploy.Field`.
   (and `encReceipt`
   packs `encSpendCtx`, `nf`, and `tag`) so {name}`WireCodec.toWire` is unconditionally injective.
   Deployments omitting plaintext `params` instead rely on the Relying Party's stored challenge
-  lookup ({name}`State.Issued`) and MAC binding of `ctx` to `params`.
+  lookup ({name}`State.Issued`) and MAC binding of `ctx` to `params`; that case is proved
+  separately in {ref "moderation-bridge-opaque"}[Opaque-receipt bridge] below at an added
+  `base.collAdv` cost.
 * *Do not rely on `draftEnc_comp_toWire_injective`:* composing {name}`Deploy.draftEnc` with
   `toWire` is proved injective because `Moderation` restricts amounts to `U16`, `encSpendCtx` is
   non-empty, and `draftEnc` uses 2-octet lengths. The underlying
@@ -976,10 +1201,12 @@ inside a 2-octet-length {name}`Deploy.Field`.
 tag := "moderation-bridge-inst"
 %%%
 
-Pulling the four sound keyed deployments (excluding `Deploy.lookup`) back along `c.toWire` yields
-exact `ufAdv` (and, for `sigTaggedAuth`, `eufAdv`) equalities, ready-made `S7` (plus
-`S7_payload_sigTagged_le`), `S9`, `oneUpdate`-path `S10`, and `S10b` bounds, and a
-concrete cross-RP replay theorem over any deterministic MAC `Deploy.Mac.ofDet tag`.
+Pulling the seven sound keyed deployments and generator-based {name}`Deploy.lookupGen` back along
+`c.toWire` yields exact `ufAdv` (and, for `sigTaggedAuth`, `eufAdv`) equalities, ready-made `S7`
+(plus `S7_payload_sigTagged_le`), `S9`, `oneUpdate`-path `S10`, and `S10b` bounds (including
+`sigPerRoleAuth` and `lookupGenAuth`), and a concrete cross-RP replay theorem over any
+deterministic MAC `Deploy.Mac.ofDet tag`. Note that `macAsciiTaggedAuth` and `sigAsciiTaggedAuth`
+use the proposed, non-normative {name}`Deploy.asciiTaggedEnc` labels.
 
 ::::scroll
 :::table +header (align := left)
@@ -991,6 +1218,12 @@ concrete cross-RP replay theorem over any deterministic MAC `Deploy.Mac.ofDet ta
   * Queries (`n` reqs)
 *
   * {name}`WireCodec.macTaggedAuth`
+  * `Mac.sufAdv` (`I`)
+  * `vqForgeExperiment`
+  * `N`
+  * `≤ 2 * n`
+*
+  * {name}`WireCodec.macAsciiTaggedAuth`
   * `Mac.sufAdv` (`I`)
   * `vqForgeExperiment`
   * `N`
@@ -1008,11 +1241,29 @@ concrete cross-RP replay theorem over any deterministic MAC `Deploy.Mac.ofDet ta
   * `N`
   * `≤ 2 * n`
 *
+  * {name}`WireCodec.sigAsciiTaggedAuth`
+  * `Sig.sufAdv` (`I`)
+  * `sufCmaExperiment`
+  * `N`
+  * `≤ 2 * n`
+*
   * {name}`WireCodec.sigAsymAuth`
   * `Sig.sufAdv` (`I × AuthIssuer`)
   * `sufCmaExperiment`
   * `2 * N`
   * `≤ 2 * (2 * n)` (loose)
+*
+  * {name}`WireCodec.sigPerRoleAuth`
+  * `Sig.sufAdv` (`I × AuthRole`)
+  * `sufCmaExperiment`
+  * `3 * N`
+  * `≤ 3 * (2 * n)` (loose)
+*
+  * {name}`WireCodec.lookupGenAuth`
+  * `0` (`collAdv = 0` if fresh `< q`)
+  * — (unconditional)
+  * —
+  * any / `≤ 2 * n`
 :::
 ::::
 
@@ -1070,35 +1321,180 @@ concrete cross-RP replay theorem over any deterministic MAC `Deploy.Mac.ofDet ta
 
 {docstring MoleSpec.Moderation.WireCodec.crossRP_macTagged_eq_one}
 
+{docstring MoleSpec.Moderation.WireCodec.macAsciiTaggedAuth}
+
+{docstring MoleSpec.Moderation.WireCodec.sigAsciiTaggedAuth}
+
+{docstring MoleSpec.Moderation.WireCodec.sigPerRoleAuth}
+
+{docstring MoleSpec.Moderation.WireCodec.lookupGenAuth}
+
+{docstring MoleSpec.Moderation.WireCodec.isQueryBounded_asciiTaggedReduction}
+
+{docstring MoleSpec.Moderation.WireCodec.macAsciiTaggedAuth_ufAdv}
+
+{docstring MoleSpec.Moderation.WireCodec.sigAsciiTaggedAuth_ufAdv}
+
+{docstring MoleSpec.Moderation.WireCodec.sigPerRoleAuth_ufAdv}
+
+{docstring MoleSpec.Moderation.WireCodec.S7_sigPerRole_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S9_sigPerRole_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S10_sigPerRole_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S10b_sigPerRole_le}
+
+{docstring MoleSpec.Moderation.WireCodec.lookupGenAuth_ufAdv}
+
+{docstring MoleSpec.Moderation.WireCodec.lookupGenAuth_collAdv}
+
+{docstring MoleSpec.Moderation.WireCodec.S7_lookupGen_eq_zero}
+
+{docstring MoleSpec.Moderation.WireCodec.S10_lookupGen_eq_zero}
+
+{docstring MoleSpec.Moderation.WireCodec.S8_global_ctx_lookupGen_eq_zero}
+
+To show the query-bounded freshness hypothesis of {name}`WireCodec.lookupGenAuth_collAdv` is
+satisfiable on a finite 32-octet tag type, {name}`freshOctets32Gen` is a computable deduplicating
+generator over `Octets 32` staying fresh while `used.length < 2 ^ 256`, instantiating
+{name}`exampleCodec` to `collAdv = 0` (`q ≤ 2 ^ 256`) and `Pr[S8_global_ctx_game] = 0`
+(`2 * n ≤ 2 ^ 256`).
+
+{docstring MoleSpec.Moderation.freshOctets32Gen}
+
+{docstring MoleSpec.Moderation.freshOctets32Gen_fresh}
+
+{docstring MoleSpec.Moderation.exampleCodec_lookupGen_collAdv}
+
+{docstring MoleSpec.Moderation.exampleCodec_S8_global_ctx_lookupGen_eq_zero}
+
+Thirteen generic `*_deployed` theorems lift the core protocol bounds over `base.comap enc` for any
+injective `enc : Msg M R Nf T → W` (except {name}`S8_deployed`, which omits `henc` and holds for an
+arbitrary `enc`):
+
+{docstring MoleSpec.Moderation.spend_context_deployed}
+
+{docstring MoleSpec.Moderation.S7_deployed}
+
+{docstring MoleSpec.Moderation.S7_exact_deployed}
+
+{docstring MoleSpec.Moderation.S7_payload_deployed}
+
+{docstring MoleSpec.Moderation.S8_deployed}
+
+{docstring MoleSpec.Moderation.S8_ctx_deployed}
+
+{docstring MoleSpec.Moderation.S8_global_ctx_deployed}
+
+{docstring MoleSpec.Moderation.S8_nullifier_deployed}
+
+{docstring MoleSpec.Moderation.S9_deployed}
+
+{docstring MoleSpec.Moderation.S10_deployed}
+
+{docstring MoleSpec.Moderation.S10_nonce_deployed}
+
+{docstring MoleSpec.Moderation.strict_revocation_deployed}
+
+{docstring MoleSpec.Moderation.S10b_deployed}
+
+## Opaque-receipt bridge
+%%%
+tag := "moderation-bridge-opaque"
+%%%
+
+To match deployments closer to `{#receipts}` where receipts and refund contexts do _not_ repeat
+plaintext `SpendParams`, {name}`WireCodec.toOpaqueWire` drops `params` from `.receipt` (encoding
+only `ctx` and `nf`) and `.refund` (using {name}`WireCodec.encOpaqueReceipt`). Because
+`toOpaqueWire` is not injective, {name}`WireCodec.opaque_ufAdv_le` uses `spendNonce = true` (so
+every delivered session matches an issued challenge) together with
+{name}`AuthScheme.pr_forgedUnder_comap` and {name}`AuthScheme.pr_collided_map_comap` to bound
+`(base.comap c.toOpaqueWire).ufAdv (D.reduction A)` by `base.ufAdv + base.collAdv`.
+
+:::callout (kind := "caution") (title := "Scope of the opaque-receipt bridge")
+* *Protocol reductions only:* {name}`WireCodec.opaque_ufAdv_le` holds only for `D.reduction A`, not
+  for an arbitrary `Auth.Adversary` (which can win `rebindAdv = 1` for any complete `base` and
+  nonempty `I`, `Nf`, `T` (with `D.moderatorOf` supplying `M`) via
+  {name}`AuthScheme.rebindAdv_comap_eq_one`, since `SpendParams` varies in `spend`).
+* *Known-key `collAdv` and missing `S8_*_ctx_opaque_le`:* although the proof only compares `.spend`
+  challenges under the same currently uncorrupted key, the stated bound uses known-key
+  {name}`AuthScheme.collAdv` (see {ref "auth-coll"}[Authenticators and Deployments]). There is no
+  `S8_*_ctx_opaque_le` wrapper yet.
+* *Trailing length prefix:* {name}`WireCodec.encOpaqueReceipt` puts a 2-octet `lp` prefix on the
+  trailing `tag`, unlike `{#receipts}`'s unprefixed `HMAC(k, input)`.
+:::
+
+{docstring MoleSpec.Moderation.WireCodec.encOpaqueReceipt}
+
+{docstring MoleSpec.Moderation.WireCodec.toOpaqueWire}
+
+{docstring MoleSpec.Moderation.WireCodec.isQueryBounded_opaqueReduction}
+
+{docstring MoleSpec.Moderation.WireCodec.isQueryBounded_opaqueAsciiTaggedReduction}
+
+{docstring MoleSpec.Moderation.WireCodec.opaque_ufAdv_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S7_opaque_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S7_exact_opaque_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S9_opaque_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S10_opaque_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S10_nonce_opaque_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S10b_opaque_le}
+
+{docstring MoleSpec.Moderation.WireCodec.strict_revocation_opaque_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S10_opaque_macAsciiTagged_le}
+
 ## Single-key `Fin N` bounds
 %%%
 tag := "moderation-bridge-singlekey"
 %%%
 
-Over `Fin N` with i.i.d. keys (and `[Inhabited T]`; `sigAsymAuth` draws a separate Moderator key
-pair per `i : Fin N`), the four `ufAdv_*_le_*` theorems compose with _any_ `ufAdv` protocol bound
-(such as `S7_game_le`, `S9_game_le`, `S10_exact_game_le`, or `strict_revocation_game_le`). Named
-end-to-end single-key wrappers are provided for `S10` ({name}`WireCodec.S10_macTagged_le_vqForge`
-and {name}`WireCodec.S10_sigAsym_le_sufCma`); the `S7_*`, `S9_*`, `S10b_*`, `S10_macPerRole_le`,
-and `S10_sigTagged_le` wrappers above stop at multi-key `sufAdv` (and
-{name}`WireCodec.S7_payload_sigTagged_le` stops at multi-key `Sig.eufAdv`, as `Deploy.MultiKey` has
-no `eufCmaExperiment` bridge yet).
+Over `Fin N` with i.i.d. keys (and `[Inhabited T]`; `sigAsymAuth` and `sigPerRoleAuth` draw
+separate Moderator key pairs per `i : Fin N`), the seven `ufAdv_*_le_*` theorems compose with _any_
+`ufAdv` protocol bound (such as `S7_game_le`, `S9_game_le`, `S10_exact_game_le`, or
+`strict_revocation_game_le`). Named end-to-end single-key wrappers are provided for `S10`
+({name}`WireCodec.S10_macTagged_le_vqForge` and {name}`WireCodec.S10_sigAsym_le_sufCma`); the
+`S7_*`, `S9_*`, `S10b_*`, `S10_macPerRole_le`, `S10_sigTagged_le`, and `S10_sigPerRole_le` wrappers
+above stop at multi-key `sufAdv`. {name}`WireCodec.S7_payload_sigTagged_le` is stated in terms of
+multi-key `Sig.eufAdv` because `Deploy.MultiKey` itself has no `eufCmaExperiment` bridge; for
+i.i.d. `Fin N` keys, `RequestBinding.Sender.sig_eufAdv_le_eufCma` (and
+`ofScheme_eufAdv_le_eufCma`) in {ref "reqbind-instances"}[Request Binding] supplies the matching
+factor-`N`, `q`-query reduction to single-key `eufCmaExperiment`.
 
 {docstring MoleSpec.Moderation.WireCodec.ufAdv_macTaggedAuth_le_vqForge}
+
+{docstring MoleSpec.Moderation.WireCodec.ufAdv_macAsciiTaggedAuth_le_vqForge}
 
 {docstring MoleSpec.Moderation.WireCodec.ufAdv_macPerRoleAuth_le_vqForge}
 
 {docstring MoleSpec.Moderation.WireCodec.ufAdv_sigTaggedAuth_le_sufCma}
 
+{docstring MoleSpec.Moderation.WireCodec.ufAdv_sigAsciiTaggedAuth_le_sufCma}
+
 {docstring MoleSpec.Moderation.WireCodec.ufAdv_sigAsymAuth_le_sufCma}
 
+{docstring MoleSpec.Moderation.WireCodec.ufAdv_sigPerRoleAuth_le_sufCma}
+
 {docstring MoleSpec.Moderation.WireCodec.isQueryBounded_macTaggedVqForger}
+
+{docstring MoleSpec.Moderation.WireCodec.isQueryBounded_macAsciiTaggedVqForger}
 
 {docstring MoleSpec.Moderation.WireCodec.isQueryBounded_macPerRoleVqForger}
 
 {docstring MoleSpec.Moderation.WireCodec.isQueryBounded_sigTaggedSufForger}
 
+{docstring MoleSpec.Moderation.WireCodec.isQueryBounded_sigAsciiTaggedSufForger}
+
 {docstring MoleSpec.Moderation.WireCodec.isQueryBounded_sigAsymSufForger}
+
+{docstring MoleSpec.Moderation.WireCodec.isQueryBounded_sigPerRoleSufForger}
 
 {docstring MoleSpec.Moderation.WireCodec.S10_macTagged_le_vqForge}
 

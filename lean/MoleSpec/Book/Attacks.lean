@@ -109,6 +109,25 @@ tag := "attacks-credential"
   * `.joint` (with `sameRefund`) or `.retire` →
     {name Credential.pCredAdv_voleAct_le}`pCredAdv_voleAct_le`
 *
+  * `PairRule.individual` (malformed `upd`)
+  * `P_CRED`
+  * {badge "attack"}[Adv = 1]
+    {name Credential.selective_failure_links_invalid}`selective_failure_links_invalid`,
+    {name Credential.selective_failure_links_invalid_voleAct}`…_invalid_voleAct`
+    (7 queries; any `s ≤ c`, `finalizeUpdate = none`)
+  * `.joint` (with `sameRefund`) or `.retire` →
+    {name Credential.pCredAdv_voleAct_le}`pCredAdv_voleAct_le`
+*
+  * Dropped `sig.verify pk` (`voleActNoKeyCheck`)
+  * `P_CRED`
+  * {badge "attack"}[Adv = 1]
+    {name Credential.noKeyCheck_links}`noKeyCheck_links`,
+    {name Credential.Witness.twoKey_noKeyCheck_pCredAdv_eq_one}`twoKey_noKeyCheck_pCredAdv_eq_one`
+    (5 queries; every `PairRule`, any `s ≤ c`)
+  * Verify `pk` in `finalizeIssue` / `present` →
+    {name Credential.Witness.twoKey_pCredAdv_eq_zero}`twoKey_pCredAdv_eq_zero`
+    (`rule ≠ .individual`)
+*
   * Tag omits `is_init` (`noInit`)
   * `S4`
   * {badge "attack"}[Pr = 1]
@@ -159,21 +178,26 @@ tag := "attacks-deploy"
   * After (repair & bound)
 *
   * Cross-role encoding collision
-  * `roleSepAdv`
-  * {badge "attack"}[Adv = 1] {name AuthScheme.roleSepAdv_comap_eq_one}`roleSepAdv_comap_eq_one`
+  * `roleSepAdv`, `crossRoleAdv`
+  * {badge "attack"}[Adv = 1] {name AuthScheme.roleSepAdv_comap_eq_one}`roleSepAdv_comap_eq_one`,
+    {name AuthScheme.crossRoleAdv_comap_eq_one}`crossRoleAdv_comap_eq_one`
   * Injective encoding → {name AuthScheme.ufAdv_comap}`ufAdv_comap`
 *
   * Same-role encoding collision
-  * `bindAdv`
-  * {badge "attack"}[Adv = 1] {name AuthScheme.bindAdv_comap_eq_one}`bindAdv_comap_eq_one`
+  * `bindAdv`, `rebindAdv`
+  * {badge "attack"}[Adv = 1] {name AuthScheme.bindAdv_comap_eq_one}`bindAdv_comap_eq_one`,
+    {name AuthScheme.rebindAdv_comap_eq_one}`rebindAdv_comap_eq_one`
   * Length-prefix fields → {name Deploy.draftEnc_injective_of_role}`draftEnc_injective_of_role`
 *
   * Untagged `draftEnc` (`U32` clash)
   * Injectivity
   * {badge "attack"}[Collision] {name Deploy.draftEnc_collision}`draftEnc_collision`,
     {name Deploy.draftEnc_realistic_collision}`draftEnc_realistic_collision`,
-    {name Deploy.roleSepAdv_comap_draftEnc}`roleSepAdv_comap_draftEnc`
-  * Prepend `roleOctet ‖ 0x00` → {name Deploy.taggedEnc_injective}`taggedEnc_injective`
+    {name Deploy.roleSepAdv_comap_draftEnc}`roleSepAdv_comap_draftEnc`,
+    {name Deploy.crossRoleAdv_comap_draftEnc}`crossRoleAdv_comap_draftEnc`,
+    {name Deploy.crossRoleAdv_comap_draftEnc_realistic}`…_draftEnc_realistic`
+  * Prepend label `‖ 0x00` → {name Deploy.taggedEnc_injective}`taggedEnc_injective`,
+    {name Deploy.asciiTaggedEnc_injective}`asciiTaggedEnc_injective`
     (cf. {name Deploy.draftEnc_injective_of_u16}`draftEnc_injective_of_u16`)
 *
   * Empty `spendContext` / 4-octet `len`
@@ -184,24 +208,40 @@ tag := "attacks-deploy"
   * Prepend `roleOctet ‖ 0x00` → {name Deploy.taggedEnc_injective}`taggedEnc_injective`
 *
   * Shared-key MAC over `draftEnc`
-  * `roleSepAdv`, `ufAdv`
+  * `roleSepAdv`, `crossRoleAdv`, `ufAdv`
   * {badge "attack"}[Adv = 1] {name Deploy.macDraft_roleSepAdv}`macDraft_roleSepAdv`,
-    {name Deploy.macDraft_roleSepAdv_realistic}`macDraft_roleSepAdv_realistic`,
+    {name Deploy.macDraft_roleSepAdv_realistic}`…_roleSepAdv_realistic`,
+    {name Deploy.macDraft_crossRoleAdv}`macDraft_crossRoleAdv`,
+    {name Deploy.macDraft_crossRoleAdv_realistic}`…_crossRoleAdv_realistic`,
     {name Deploy.macDraft_ufAdv}`macDraft_ufAdv`
-  * {name Deploy.macTagged_ufAdv}`macTagged_ufAdv` or
+  * {name Deploy.macTagged_ufAdv}`macTagged_ufAdv`,
+    {name Deploy.macAsciiTagged_ufAdv}`macAsciiTagged_ufAdv`, or
     {name Deploy.macPerRole_ufAdv_eq_sufAdv}`macPerRole_ufAdv_eq_sufAdv`
 *
-  * EUF-CMA-only signature (`Sig.pad`)
-  * `ufAdv` (tag-exact)
+  * EUF-CMA-only / malleable sig (`Sig.pad`, `maulWith`)
+  * `ufAdv`, `freshAdv`
   * {badge "attack"}[Adv = 1] {name Deploy.sig_malleable_ufAdv}`sig_malleable_ufAdv`,
-    {name Deploy.sigTagged_malleable_ufAdv}`sigTagged_malleable_ufAdv`
-  * SUF-CMA → {name Deploy.sig_suf_ufAdv}`sig_suf_ufAdv` (payload:
+    {name Deploy.sigTagged_malleable_ufAdv}`sigTagged_malleable_ufAdv`,
+    {name Deploy.sig_maul_ufAdv}`sig_maul_ufAdv`,
+    {name Deploy.sig_maul_freshAdv}`sig_maul_freshAdv`,
+    {name Deploy.sigTagged_maul_ufAdv}`sigTagged_maul_ufAdv`,
+    {name Deploy.sigAsciiTagged_maul_ufAdv}`sigAsciiTagged_maul_ufAdv`
+  * SUF-CMA → {name Deploy.sig_suf_ufAdv}`sig_suf_ufAdv`,
+    {name Deploy.sigAsciiTagged_ufAdv}`sigAsciiTagged_ufAdv`,
+    {name Deploy.sigPerRole_ufAdv_eq_sufAdv}`sigPerRole_ufAdv_eq_sufAdv` (payload:
     {name Deploy.sig_euf_eufAdv}`sig_euf_eufAdv`)
 *
   * Shared untagged lookup table
-  * `roleSepAdv`
-  * {badge "attack"}[Adv = 1] {name Deploy.lookupBytes_roleSepAdv}`lookupBytes_roleSepAdv`
-  * Per-role table → {name Deploy.lookup_ufAdv}`lookup_ufAdv` (`= 0`)
+  * `roleSepAdv`, `crossRoleAdv`
+  * {badge "attack"}[Adv = 1] {name Deploy.lookupBytes_roleSepAdv}`lookupBytes_roleSepAdv`,
+    {name Deploy.lookupBytes_roleSepAdv_realistic}`…_realistic`,
+    {name Deploy.lookupBytes_crossRoleAdv}`lookupBytes_crossRoleAdv`,
+    {name Deploy.lookupGenBytes_roleSepAdv}`lookupGenBytes_roleSepAdv`,
+    {name Deploy.lookupGenBytes_roleSepAdv_realistic}`…_roleSepAdv_realistic`,
+    {name Deploy.lookupGenBytes_crossRoleAdv}`lookupGenBytes_crossRoleAdv`,
+    {name Deploy.lookupGenBytes_crossRoleAdv_realistic}`…_crossRoleAdv_realistic`
+  * Per-role table → {name Deploy.lookup_ufAdv}`lookup_ufAdv`,
+    {name Deploy.lookupGen_ufAdv}`lookupGen_ufAdv` (`= 0`)
 :::
 ::::
 
@@ -230,10 +270,30 @@ tag := "attacks-moderation"
   * `FIX_ORIGIN` ({name Moderation.S9_game_eq_zero}`S9_game_eq_zero`) or inj `keyOf`
     ({name Moderation.S9_game_le}`S9_game_le`)
 *
+  * `origin = false` + shared `keyOf` (no det, 1 chal)
+  * `S7_exact`, spend-ctx
+  * {badge "attack"}[Pr = 1]
+    {name Moderation.crossRP_exact_game_eq_one}`crossRP_exact_game_eq_one`,
+    {name Moderation.crossRP_spend_context_exact_game_eq_one}`…_spend_context_exact_…`
+    (`≤ 3` queries)
+  * `FIX_ORIGIN` or inj `keyOf` → {name Moderation.S7_exact_game_le}`S7_exact_game_le`,
+    {name Moderation.spend_context_exact_game_le}`spend_context_exact_game_le`
+*
   * `zeroDefault = false`
   * `S10`
   * {badge "attack"}[Pr = 1] {name Moderation.finalize_game_eq_one}`finalize_game_eq_one`
   * `FIX_ZERO_DEFAULT` + `oneUpdate` → {name Moderation.S10_game_le}`S10_game_le`
+*
+  * `zeroDefault = false` after `0` grant (incl. `Fixes.draft`)
+  * Revoc., `S10`
+  * {badge "attack"}[Pr = 1]
+    {name Moderation.finalize_after_revoke_strict_eq_one}`finalize_after_revoke_strict_eq_one`,
+    {name Moderation.finalize_after_revoke_max_eq_one}`…_max_eq_one`,
+    {name Moderation.finalize_after_revoke_S10_eq_one}`…_S10_eq_one`,
+    {name Moderation.finalize_after_revoke_draft_eq_one}`…_draft_eq_one` (`≤ 5` queries)
+  * `FIX_ZERO_DEFAULT` → {name Moderation.strict_revocation_game_le}`strict_revocation_game_le`,
+    {name Moderation.max_revocation_game_le}`max_revocation_game_le`,
+    {name Moderation.S10_game_le}`S10_game_le`
 *
   * `spendNonce = false`, `oneUpdate = false`
   * `S10`, caps, sum, 1-upd, revoc.
@@ -320,6 +380,103 @@ tag := "attacks-composed"
   * `.joint` or `.retire` →
     {name Composed.e2e_unlinkability_dynamic}`e2e_unlinkability_dynamic`,
     {name Composed.e2e_unlinkability}`e2e_unlinkability`
+:::
+::::
+
+## Request binding (Mode 2: sender authentication)
+%%%
+tag := "attacks-request-binding"
+%%%
+
+All ten primary counterexamples (plus companions) live in `MoleSpec.RequestBinding.Sender` (see
+{ref "reqbind-necessity"}[Request Binding]); byte-level encoding collisions
+({name RequestBinding.Sender.senderCommitInput_collision_varSalt}`senderCommitInput_…_varSalt`,
+{name RequestBinding.Sender.senderCommitInputNoLen_not_prefixFree}`…NoLen_not_prefixFree`,
+{name RequestBinding.Sender.boundSpendContextInput_draftEnc_collision_varNonce}`…_varNonce`,
+{name RequestBinding.Sender.boundSpendContextInput_draftEnc_refund_collision}`…_refund_collision`,
+{name RequestBinding.Sender.unlabeledSenderId_collision}`unlabeledSenderId_collision`) are in
+{ref "reqbind-encoding"}[Byte-level encodings].
+
+::::scroll
+:::table +header (align := left)
+*
+  * Gap / dropped rule
+  * Goal
+  * Before (counterexample)
+  * After (repair & bound)
+*
+  * `Mode.unbound`
+  * Prop. 1 (`Bound`)
+  * {badge "attack"}[Pr = 1] {name RequestBinding.Sender.unbound_resign}`unbound_resign` (`≤ 3` q)
+  * `Mode.keep` ({name RequestBinding.Sender.binding_keep}`binding_keep`) or `Mode.commit`
+    ({name RequestBinding.Sender.binding_std_euf}`binding_std_euf`)
+*
+  * Constant / colliding `com`
+  * Prop. 1 (`commit`)
+  * {badge "attack"}[Pr = 1] {name RequestBinding.Sender.const_commit_resign}`const_commit_resign`,
+    {name RequestBinding.Sender.colliding_commit_resign}`colliding_commit_resign` (`≤ 3` q)
+  * Binding `commit` → {name RequestBinding.Sender.binding_std_sameSalt}`binding_std_sameSalt`,
+    {name RequestBinding.Sender.binding_std_euf}`binding_std_euf`
+*
+  * `Mode.unbound` + `allowUnauth`
+  * `RejectsUnauth`
+  * {badge "attack"}[Pr = 1]
+    {name RequestBinding.Sender.unbound_strip_unauth}`unbound_strip_unauth` (`≤ 3` q)
+  * `Mode.keep` ({name RequestBinding.Sender.unauth_rejected_keep}`unauth_rejected_keep`) or
+    `commit` ({name RequestBinding.Sender.unauth_rejected_commit_euf}`…_commit_euf`)
+*
+  * Colliding `ident`
+  * Prop. 1 (any mode)
+  * {badge "attack"}[Pr = 1] {name RequestBinding.Sender.same_ident_resign}`same_ident_resign`
+    (`≤ 3` q)
+  * `DistinctIds` → {name RequestBinding.Sender.binding_keep}`binding_keep`,
+    {name RequestBinding.Sender.binding_std}`binding_std`
+*
+  * Missing method label
+  * Prop. 1 (any mode)
+  * {badge "attack"}[Pr = 1] {name RequestBinding.Sender.cross_method_resign}`cross_method_resign`
+    (`≤ 3` q)
+  * `0x00`-delimited label →
+    {name RequestBinding.Sender.MethodSeparated.injective_encodeMethodId}`injective_encodeMethodId`
+*
+  * Headers-only (`covers = hdr`)
+  * Prop. 2 (`Vouched`)
+  * {badge "attack"}[Pr = 1] {name RequestBinding.Sender.headers_only_swap}`headers_only_swap`,
+    {name RequestBinding.Sender.headers_only_swap_body}`…_body` (`≤ 6` q)
+  * Cover `Content-Digest` → {name RequestBinding.Sender.vouched_signature}`vouched_signature`
+*
+  * Cookie / bearer token
+  * Prop. 2 (`Vouched`)
+  * {badge "attack"}[Pr = 1] {name RequestBinding.Sender.bearer_swap}`bearer_swap`,
+    {name RequestBinding.Sender.bearer_swap_body}`…_body`,
+    {name RequestBinding.Sender.bearerScheme_swap_body}`bearerScheme_swap_body` (`≤ 6` q)
+  * Request-bound auth → {name RequestBinding.Sender.vouched_connection}`vouched_connection`,
+    {name RequestBinding.Sender.vouched_signature}`vouched_signature`
+*
+  * Unsalted commitment
+  * Prop. 3 (hiding)
+  * {badge "attack"}[Adv = 1]
+    {name RequestBinding.Sender.unsalted_breaks_hiding}`unsalted_breaks_hiding`,
+    {name RequestBinding.Sender.unsalted_breaks_hiding_guess}`…_guess` (`≤ 1` q, `hne`)
+  * Secret per-nonce salt → {name RequestBinding.Sender.hiding_fresh_eq}`hiding_fresh_eq`,
+    {name RequestBinding.Sender.hiding_prf}`hiding_prf`
+*
+  * Shared key `k_rp = k`
+  * Prop. 3 (hiding)
+  * {badge "sharp"}[1 / 1 − bind]
+    {name RequestBinding.Sender.shared_key_breaks_hiding}`shared_key_breaks_hiding` (`hne`),
+    {name RequestBinding.Sender.shared_key_breaks_hiding_guess}`…_guess`,
+    {name RequestBinding.Sender.shared_key_breaks_hiding_eq}`…_eq`,
+    {name RequestBinding.Sender.shared_key_breaks_hiding_ge}`…_ge` (`≤ 1` q)
+  * Independent RP-only `k_rp` → {name RequestBinding.Sender.hiding_prf}`hiding_prf`
+*
+  * Reused salt (`SaltSource.fixed`)
+  * Prop. 3 (hiding)
+  * {badge "sharp"}[1 / 1 − bind]
+    {name RequestBinding.Sender.repeated_salt_breaks_hiding}`repeated_salt_breaks_hiding` (`hne`),
+    {name RequestBinding.Sender.repeated_salt_breaks_hiding_eq}`…_eq`,
+    {name RequestBinding.Sender.repeated_salt_breaks_hiding_ge}`…_ge` (`≤ 2` q)
+  * Fresh / PRF per-nonce salt → {name RequestBinding.Sender.hiding_prf_draft}`hiding_prf_draft`
 :::
 ::::
 
@@ -584,6 +741,47 @@ example (n : ℕ) (c : U16) (s : ℕ) (hs : s ≤ c.val) :
      (by decide) _⟩
 ```
 
+Likewise, the Credential key-check separation and the Mode 2 sender-binding and shared-key hiding
+separations check to exact `0`-versus-`1` pairs:
+
+```lean
+open Credential Credential.Witness in
+example (c : U16) (s : ℕ) (hs : s ≤ c.val) :
+    let S := voleAct 16 .full (twoKeyPrivPrims 16)
+    let S' := voleActNoKeyCheck 16 .full
+      (twoKeyPrivPrims 16)
+    let A := noKeyCheckAdv S'.toActScheme false () c s
+      (fun _ _ _ _ => pure ((), false))
+      (fun pp _ sk pres =>
+        (S.verify pp sk false () pres).isSome) 0
+    pCredAdv S .joint 2 A = 0 ∧
+    pCredAdv S' .joint 2 A = 1 :=
+  ⟨twoKey_pCredAdv_eq_zero .joint (by decide) 2 _,
+   twoKey_noKeyCheck_pCredAdv_eq_one .joint c s hs 0⟩
+
+open RequestBinding.Sender RequestBinding.Sender.Witness in
+example :
+    let F := tablePrf (Fin 4) (Fin 2)
+    let A : HideAdversary Unit Unit (Fin 4 → Fin 2)
+        (Fin 4) (Fin 2) (Fin 2) (Fin 2) :=
+      sharedKeyAttacker xorCommit F id 0 0 1
+    Pr[bindingExp (soundRp .unbound) soundConn
+        (resignAttacker 0 0 false)] = 1 ∧
+    Pr[bindingExp (soundRp .commit) soundConn
+        (resignAttacker 0 0 false)] = 0 ∧
+    sharedKeyHidingAdv xorCommit (tableMac (Fin 4))
+        Prod.mk F id A = 1 ∧
+    senderHidingAdv xorCommit (tableMac (Fin 4)) Prod.mk
+        (SaltSource.prf (ProbComp.uniform (Fin 4 → Fin 2))
+          F id) A = 0 :=
+  ⟨unbound_resign_eq_one,
+   binding_std_eq_zero _,
+   shared_key_breaks_hiding_eq_one,
+   hiding_prf_eq_zero _
+     (isQueryBounded_sharedKeyAttacker
+       xorCommit _ id 0 0 1)⟩
+```
+
 # How to read these counterexamples carefully
 %%%
 tag := "attacks-caveats"
@@ -625,7 +823,9 @@ Each negative result should be cited for exactly what it proves, and no more:
    `auth.Deterministic` when `spendNonce = true` (satisfied by `Mac.ofDet` and
    `Witness.sharedDetLookup`), exploiting per-RP counter nonces in `Nonce = Fin (2 ^ 256)` starting
    at `0`. Under `random(32)`, two Relying Parties collide with probability `2 ^ (-256)` for one
-   challenge each (at most `q ^ 2 * 2 ^ (-256)` for `q` challenges each).
+   challenge each (at most `q ^ 2 * 2 ^ (-256)` for `q` challenges each). By contrast,
+   {name Moderation.crossRPOriginAdversary}`crossRPOriginAdversary` uses only a _single_ challenge
+   and needs no `auth.Deterministic` assumption to break `S7_exact` and `spend_context_exact`.
 5. *Distinct amounts and `credited` vs. `maxCredited`.*
    {name Moderation.double_refund_game_eq_one}`double_refund_game_eq_one` needs `amt₁ ≠ amt₂`
    (such as `1` and `2` against `spend = 2, maxTopUp = 0`) because `Deployment.applyUpdate`
@@ -666,7 +866,9 @@ Each negative result should be cited for exactly what it proves, and no more:
    {name Credential.selective_failure_links_spend}`selective_failure_links_spend` generalizes it
    to any `s ≤ c.val` (refunding `s` to the first slot and `none` to the second, then probing with
    `s`, still in 7 queries), so rejecting zero-credit spends does not stop the attack once
-   `c ≥ 1`.
+   `c ≥ 1`. {name Credential.selective_failure_links_invalid}`selective_failure_links_invalid` shows
+   the same 7-query break when the Moderator returns a malformed update (`finalizeUpdate = none`)
+   instead of `none`.
 10. *Scope of the composed counterexamples.*
     {name Composed.Witness.constBind_replay_S3a_eq_one}`constBind_replay_S3a_eq_one` and
     {name Composed.Witness.constBind_replay_S3b_eq_one}`constBind_replay_S3b_eq_one` are live-key
@@ -680,3 +882,26 @@ Each negative result should be cited for exactly what it proves, and no more:
     the
     Endorsement stage and distinguishes `bCred` alone in stage 3 (for any `(bEnd₀, bEnd₁)`), so it
     proves sharpness of `rule ≠ .individual` rather than an Endorsement-layer link.
+11. *Scope of `voleActNoKeyCheck` and `twoKeyPrivPrims`.*
+    {name Credential.voleActNoKeyCheck}`voleActNoKeyCheck` drops `P.sig.verify pk` in
+    `finalizeIssue`, `present`, and `validIssue` (retaining it in `finalizeUpdate`; dropping
+    `finalizeIssue` alone is caught by `credOk` in `present`) and tags under *one* claimed `pk`,
+    not `pk₀ ≠ pk₁`. {name Credential.Witness.twoKeyPrivPrims}`twoKeyPrivPrims` is a
+    privacy-separation witness only (not unforgeable, binding, or sound;
+    `keyGen = pure (true, true)`, so `false` lies outside `keyGen`'s support); the `0`-versus-`1`
+    separation against
+    {name Credential.Witness.twoKey_pCredAdv_eq_zero}`twoKey_pCredAdv_eq_zero` holds for
+    `rule ≠ .individual`, while `twoKey_noKeyCheck_pCredAdv_eq_one` holds for every `PairRule`.
+12. *Scope of Mode 2 `Sender` counterexamples and witnesses.*
+    The `= 1` hiding attacks assume support-wide non-collision `hne`, which is stronger than
+    computational binding and not guaranteed for compressing SHA-256 over `2 ^ 256` keys or salts;
+    cite {name RequestBinding.Sender.shared_key_breaks_hiding_eq}`shared_key_breaks_hiding_eq` /
+    `_ge` and
+    {name RequestBinding.Sender.repeated_salt_breaks_hiding_eq}`repeated_salt_breaks_hiding_eq` /
+    `_ge` (in `ℝ`, giving `1 - sameSaltBindAdv` and `≥ 1 - Pr[bindingExperiment]`) for compressing
+    hashes. `swapAttacker` submits the intercepted proof `σ` only _once_, so `jti` replay tracking
+    does not stop first-use interception. {name RequestBinding.Sender.Witness.echoSig}`echoSig` is
+    an inhabitation witness only (not EUF-CMA-secure), and
+    {name RequestBinding.Sender.Witness.tableMac}`tableMac` is a 1-bit tag used solely in hiding
+    witnesses where the Moderator holds `k`. Dropping `rp.msch` unforgeability, `enc` injectivity,
+    `SaltSource.const`, or the `used` replay check is not separately modeled in `Sender.Necessity`.

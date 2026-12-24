@@ -78,6 +78,13 @@ scheduled issuances, and `v` is the number of scheduled presentations.
   * {badge "proved"}[Discharged] `≤ ihatMalleateAdv + crAdv`
   * 1 ZK, 1 sim-ext, 1 Com, 1 PRF, 1 CR
 *
+  * `S3` (joint)
+  * {name Endorsement.S3_joint}`S3_joint`, {name Endorsement.S3_joint_ideal}`…_ideal`,
+    {name Endorsement.S3_joint_of_digest_injective}`…_of_digest_injective`
+  * Fixed `Target`; `bindingGame` with `id : M × R → M × R`
+  * {badge "proved"}[Discharged] `≤ ihatMalleateAdv + crAdv`
+  * Same as `S3a`/`S3b`
+*
   * `P_GRANT` (grant & Anchor hiding)
   * {name Endorsement.P_GRANT}`P_GRANT`
   * `IhatPrivScheme`; batch `Schedule` (`v = 1`), shared public metadata
@@ -95,6 +102,35 @@ scheduled issuances, and `v` is the number of scheduled presentations.
   * `IhatPrivScheme`; {name Endorsement.MultiChallenge}`MultiChallenge` (`v ≥ 2`, `fresh`)
   * {badge "proved"}[Discharged] `≤ 2 * ihatSimAdv`
   * `2 ×` max of (`v` ZK, `u` Com, `u` × `≤ v` PRF)
+*
+  * `S1`/`S2` (adaptive, `∃ m`)
+  * {name Endorsement.adaptive_S1_le}`adaptive_S1_le`,
+    {name Endorsement.adaptive_S1S2_le}`adaptive_S1S2_le`,
+    {name Endorsement.adaptive_S1S2_discharge}`…_discharge`
+  * All `m : M` (even infinite); `WellFormed`, `allHonestAnchors`; `[Inhabited C.Context]`
+  * {badge "proved"}[Discharged] `≤ ihatOneMoreAdv` (4 prims)
+  * `1 ×` in `M`, `N ×` sig; `≤ q` q, `≤ q` pfs
+*
+  * `S3` (adaptive)
+  * {name Endorsement.adaptive_S3_le}`adaptive_S3_le`,
+    {name Endorsement.adaptive_S3_ideal}`…_ideal`,
+    {name Endorsement.adaptive_S3_of_digest_injective}`…_of_digest_injective`
+  * Same-nf; honest-Anchor `.enroll`; `[Inhabited M] [Inhabited R]` (`_le`)
+  * {badge "assumed"}[Undischarged] `≤ adaptiveMalleateAdv + crAdv`
+  * Trace; unkeyed `H.bind`
+*
+  * `P_*` (adaptive)
+  * {name Endorsement.adaptive_unlinkability}`adaptive_unlinkability`
+  * `IhatPrivScheme`; per-client abort; `j₀ ≠ j₁`, `n₀, n₁ < L`
+  * {badge "assumed"}[Undischarged] `≤ sim(F) + sim(T)`
+  * `≤ 4 * q` each (`AdaptiveOQ`)
+*
+  * `H1` (adaptive)
+  * {name Endorsement.adaptive_H1}`adaptive_H1` (cf.
+    {name Endorsement.adaptive_H1_ideal_uniform_le}`…_ideal_uniform_le`)
+  * `IhatPrivScheme`; adaptive `(j, g)`; uniform lemma is standalone (`1/|NfKey|`)
+  * {badge "assumed"}[Undischarged] `≤ adaptiveSimKeyAdv` (`=`)
+  * `≤ 4 * q + 1` total, `≤ 1` `checkKey`
 :::
 ::::
 
@@ -172,6 +208,28 @@ Moderator and an extraction setup `extSetup : ProbComp (V.CRS × ExtTrap)`, `pri
   * `rule ≠ .individual` (`.joint` or `.retire`); any `Binding` (`1 < 2 ^ w` for `…_le_hiding`)
   * {badge "proved"}[Discharged] `≤ ∑ b, (zkAdv + hideAdv)`
   * `2 ×` (`≤ 2q` ZK, `2q ×` 1-msg Com)
+*
+  * `H2`/`S4`/bin (`∃ m, ctx`)
+  * {name Credential.h2_unforgeability_any}`h2_unforgeability_any`,
+    {name Credential.s4_credit_conservation_any}`s4_credit_conservation_any`,
+    {name Credential.s4_binary_any}`s4_binary_any`,
+    {name Credential.s4_binary_blocked_only}`s4_binary_blocked_only`
+  * `[Inhabited T.Ctx]`; no target `(m, ctx)` output; `blocked_only` via `binAnyGame`
+  * {badge "proved"}[Discharged] `≤ ∑ m, act*Adv`
+  * `≤ q` / Mod; `n ×` sum
+*
+  * `S6` (`∃ m`)
+  * {name Credential.s6_revocation_sticks_any}`s6_revocation_sticks_any`,
+    {name Credential.s6_honest_credentials_cover_any}`…_credentials_cover_any`
+  * `multiGameAny`; no target `m` output (`zero = true` / `false`)
+  * {badge "proved"}[Discharged] `≤ ∑ m, actHonest*Adv`
+  * `≤ q` / Mod; `n ×` sum
+*
+  * Stored-cred auth
+  * {name Credential.voleAct_stored_cred_issued}`voleAct_stored_cred_issued`
+  * Single Mod; `Binding.full`; `finalizeIssue` only; `(com, salt, ctx, c)`
+  * {badge "proved"}[Discharged] `≤ sigUfAdv`
+  * `≤ q` sig
 :::
 ::::
 
@@ -182,8 +240,8 @@ tag := "catalog-moderation"
 
 All Moderation theorems live in `MoleSpec.Moderation` (see
 {ref "moderation"}[The Moderation Protocol]). Here `n` is the number of protocol requests made by
-the adversary `A`, `ufAdv` and `eufAdv` abbreviate `auth.ufAdv (D.reduction A)` and
-`auth.eufAdv (D.reduction A)`, and `orig` abbreviates
+the adversary `A`, `ufAdv`, `eufAdv`, and `collAdv` abbreviate `auth.ufAdv`, `auth.eufAdv`, and
+`auth.collAdv` applied to `D.reduction A`, and `orig` abbreviates
 `origin = true ∨ Function.Injective D.keyOf`.
 
 ::::scroll
@@ -222,10 +280,18 @@ the adversary `A`, `ufAdv` and `eufAdv` abbreviate `auth.ufAdv (D.reduction A)` 
   * `≤ 2 * n`
 *
   * `S8` (no RP replay)
-  * {name Moderation.S8_game_eq_zero}`S8_game_eq_zero`
-  * `spendNonce = true` (full `Spent` body)
+  * {name Moderation.S8_game_eq_zero}`S8_game_eq_zero`,
+    {name Moderation.S8_global_game_eq_zero}`S8_global_game_eq_zero`
+  * `spendNonce = true` (+ `origin = true` for global; full `Spent`)
   * {badge "zero"}[Pr = 0]
   * Unconditional
+*
+  * `S8` (`(ctx, nf)`)
+  * {name Moderation.S8_ctx_game_le}`S8_ctx_game_le`,
+    {name Moderation.S8_global_ctx_game_le}`S8_global_ctx_game_le`
+  * `spendNonce = true` (+ `orig` for global); any RP corruptions
+  * {badge "proved"}[≤ collAdv] (known-key)
+  * `≤ 2 * n`
 *
   * `S8` (nullifier)
   * {name Moderation.S8_nullifier_game_le}`S8_nullifier_game_le`
@@ -265,8 +331,10 @@ the adversary `A`, `ufAdv` and `eufAdv` abbreviate `auth.ufAdv (D.reduction A)` 
 *
   * Strict revocation
   * {name Moderation.strict_revocation_game_le}`strict_revocation_game_le`,
+    {name Moderation.strict_revocation_any_rp_game_le}`…_any_rp_game_le`,
     {name Moderation.max_revocation_game_le}`max_revocation_game_le`
-  * `zeroDefault`, `spendNonce`, `orig`; explicit grant; uncorrupted key
+  * `zeroDefault`, `spendNonce`, `orig`; explicit grant; uncorrupted key (`origin ∨ g.rp` honest for
+    `_any_rp`)
   * {badge "proved"}[≤ ufAdv]
   * `≤ 2 * n`
 *
@@ -311,7 +379,7 @@ the adversary `A`, `ufAdv` and `eufAdv` abbreviate `auth.ufAdv (D.reduction A)` 
   * Unconditional
 *
   * Per-Mod conservation
-  * {name Moderation.mod_refund_conservation_game_eq_zero}`mod_refund_conservation_game_eq_zero`,
+  * {name Moderation.mod_refund_conservation_game_eq_zero}`mod_refund_conservation_…`,
     {name Moderation.mod_refund_conservation_noTopUp_game_eq_zero}`…_noTopUp_game_eq_zero`
   * `oneUpdate = true` (per Moderator `m`; `ModNoTopUp` conjunct for `≤ modSpent`)
   * {badge "zero"}[Pr = 0]
@@ -323,6 +391,47 @@ the adversary `A`, `ufAdv` and `eufAdv` abbreviate `auth.ufAdv (D.reduction A)` 
   * {name Moderation.WireCodec}`WireCodec`; i.i.d. `Fin N`; `zeroDefault`, `oneUpdate`
   * {badge "proved"}[Discharged] `N ×` / `2N ×`
   * `≤ 2n` / `≤ 2(2n)`
+*
+  * 3-way splits (13)
+  * {name Moderation.S7_game_split}`S7_game_split`,
+    {name Moderation.S10_game_split}`S10_game_split`,
+    + 11 `*_game_split`
+  * Same `Fixes` as each `ufAdv` bound
+  * {badge "proved"}[3-way split]
+  * `≤ 2 * n`
+*
+  * Temporal traces (10)
+  * {name Moderation.S7_trace_le}`S7_trace_le`,
+    {name Moderation.S7_payload_trace_le}`S7_payload_trace_le`,
+    {name Moderation.S9_trace_le}`S9_trace_le`,
+    {name Moderation.S10_trace_le}`S10_trace_le`,
+    {name Moderation.strict_revocation_trace_le}`…_revocation_trace_le`, + 5
+  * Strict `AllPrec`; earlier-only `KeyLeaked`; per-update `S10`/revoc.
+  * {badge "proved"}[≤ ufAdv] (`eufAdv` for payload)
+  * `≤ 2 * n`
+*
+  * Generic `*_deployed` (13)
+  * {name Moderation.S7_deployed}`S7_deployed`, {name Moderation.S8_deployed}`S8_deployed`,
+    {name Moderation.S10_deployed}`S10_deployed`, + 10
+  * `Injective enc` (except `S8_deployed`)
+  * {badge "proved"}[≤ base adv] (`0` for `S8`)
+  * `≤ 2 * n`
+*
+  * Opaque receipts
+  * {name Moderation.WireCodec.opaque_ufAdv_le}`opaque_ufAdv_le`,
+    {name Moderation.WireCodec.S10_opaque_macAsciiTagged_le}`S10_opaque_macAsciiTagged_le`, + 7
+  * `spendNonce = true`; `D.reduction A` only (drops `params`)
+  * {badge "proved"}[≤ uf + coll]
+  * `≤ 2 * n`
+*
+  * `lookupGenAuth`
+  * {name Moderation.WireCodec.S7_lookupGen_eq_zero}`S7_lookupGen_eq_zero`,
+    {name Moderation.WireCodec.S10_lookupGen_eq_zero}`S10_lookupGen_eq_zero`,
+    {name Moderation.WireCodec.S8_global_ctx_lookupGen_eq_zero}`S8_global_ctx_…_eq_zero`,
+    {name Moderation.exampleCodec_S8_global_ctx_lookupGen_eq_zero}`exampleCodec_…_eq_zero`
+  * Fresh `< 2 * n` (for `S8_global_ctx`; `2 * n ≤ 2 ^ 256` on `Octets 32`)
+  * {badge "zero"}[Pr = 0]
+  * any / `≤ 2 * n`
 :::
 ::::
 
@@ -348,24 +457,29 @@ query budget (with `q₁`, `q₂` for `prepare` and `spend` in `e2ePrivGame`), `
   * Queries / loss
 *
   * `S1`, `S2` (joint)
-  * {name Composed.e2e_S1}`e2e_S1`, {name Composed.e2e_S2}`e2e_S2`
+  * {name Composed.e2e_S1}`e2e_S1`, {name Composed.e2e_S2}`e2e_S2`,
+    {name Composed.e2e_S1_any}`e2e_S1_any`, {name Composed.e2e_S2_any}`e2e_S2_any`
   * `jointGame`; `PolicyHonest` conjunct; `g = 0` / `L * g < #red`
-  * {badge "proved"}[Discharged] `≤ ihatOneMoreAdv`
-  * `q` IHAT issue
+  * {badge "proved"}[Discharged] `≤ (∑) ihatOneMoreAdv`
+  * `q` IHAT (`M ×` for `_any`)
 *
   * `S4` (joint)
-  * {name Composed.e2e_S4}`e2e_S4`
-  * `jointGame`; `oneUpdate = true`
-  * {badge "proved"}[Discharged] `≤ actConservationAdv`
-  * `2 * q` ACT
+  * {name Composed.e2e_S4}`e2e_S4`, {name Composed.e2e_S4_any}`…_any`,
+    {name Composed.e2e_S4_presented}`…_presented`,
+    {name Composed.e2e_S4_presented_any}`…_presented_any`,
+    {name Composed.e2e_S4_zero_init}`…_zero_init`
+  * `jointGame`; `oneUpdate = true` (`initBal m = 0` for `_zero_init`)
+  * {badge "proved"}[Discharged] `≤ (∑) actConservationAdv`
+  * `2 * q` ACT (`M ×` for `_any`)
 *
   * `U16` rate limit
   * {name Composed.e2e_rate_limit_u16}`e2e_rate_limit_u16`,
     {name Composed.e2e_rate_limit_u16_of_policy}`…_of_policy`,
     {name Composed.e2e_rate_limit_u16_of_policy_injective}`…_of_policy_injective`,
-    {name Composed.e2e_rate_limit_u16_role_split}`…_role_split`
+    {name Composed.e2e_rate_limit_u16_role_split}`…_role_split`,
+    {name Composed.e2e_rate_limit_u16_split}`…_split`
   * `jointGame`; `all₄`; cap includes `+ corruptPresentedTopUp`
-  * {badge "proved"}[Discharged] `≤ ε₃` (or `ufRole + roleSep`)
+  * {badge "proved"}[Discharged] `≤ ε₃` (or 2-/3-way split)
   * `q` IHAT, `2q` ACT, `R_max * q` Auth
 *
   * `U16` limit (no top-up / variants)
@@ -414,10 +528,13 @@ query budget (with `q₁`, `q₂` for `prepare` and `spend` in `e2ePrivGame`), `
 *
   * Spend ctx, `S7`
   * {name Composed.e2e_spend_context}`e2e_spend_context`,
+    {name Composed.e2e_spend_context_exact}`…_exact`,
     {name Composed.e2e_S7}`e2e_S7`, {name Composed.e2e_S7_cred}`e2e_S7_cred`,
-    {name Composed.e2e_S7_origin}`e2e_S7_origin`
-  * `jointGame`; `OriginBound` for `_origin`
-  * {badge "proved"}[Discharged] `≤ ufAdv`
+    {name Composed.e2e_S7_origin}`e2e_S7_origin`,
+    {name Composed.e2e_S7_split}`…_S7_split`,
+    {name Composed.e2e_S7_origin_split}`…_origin_split`
+  * `jointGame`; `OriginBound` for `_exact`, `_origin*`
+  * {badge "proved"}[Discharged] `≤ ufAdv` (or 3-way)
   * `R_max * q` Auth
 *
   * `S7` (payload)
@@ -426,39 +543,62 @@ query budget (with `q₁`, `q₂` for `prepare` and `spend` in `e2ePrivGame`), `
   * {badge "proved"}[Discharged] `≤ eufAdv`
   * `R_max * q` Auth
 *
-  * `S8` (body / nf)
-  * {name Composed.e2e_S8}`e2e_S8`, {name Composed.e2e_S8_nullifier}`e2e_S8_nullifier`
-  * `jointGame`; `spendNonce = true`
+  * `S8` (body / global / nf)
+  * {name Composed.e2e_S8}`e2e_S8`, {name Composed.e2e_S8_global}`e2e_S8_global`,
+    {name Composed.e2e_S8_nullifier}`e2e_S8_nullifier`
+  * `jointGame`; `spendNonce = true` (+ `origin` for `_global`)
   * {badge "zero"}[Pr = 0] / {badge "proved"}[≤ eufAdv]
   * Uncond. / `R_max * q` Auth
 *
+  * `S8` (`(ctx, nf)`)
+  * {name Composed.e2e_S8_ctx}`e2e_S8_ctx`,
+    {name Composed.e2e_S8_global_ctx}`e2e_S8_global_ctx`
+  * `jointGame`; `spendNonce` (+ `OriginBound` for global)
+  * {badge "proved"}[≤ collAdv] (known-key)
+  * `R_max * q` Auth
+*
   * `S9` (origin)
-  * {name Composed.e2e_S9_eq_zero}`e2e_S9_eq_zero`, {name Composed.e2e_S9}`e2e_S9`
+  * {name Composed.e2e_S9_eq_zero}`e2e_S9_eq_zero`, {name Composed.e2e_S9}`e2e_S9`,
+    {name Composed.e2e_S9_split}`e2e_S9_split`
   * `jointGame`; `origin = true` / `OriginBound`
   * {badge "zero"}[Pr = 0] / {badge "proved"}[≤ ufAdv]
   * Uncond. / `R_max * q` Auth
 *
   * `S10` (refund / revoke)
   * {name Composed.e2e_S10}`e2e_S10`, {name Composed.e2e_S10_nonce}`e2e_S10_nonce`,
+    {name Composed.e2e_S10_exact}`…_exact`,
+    {name Composed.e2e_S10_split}`…_split`, {name Composed.e2e_S10_nonce_split}`…_nonce_split`,
     {name Composed.e2e_S10_revoke}`e2e_S10_revoke`,
     {name Composed.e2e_S10_revoke_all_zero}`…_revoke_all_zero`
   * `jointGame`; `zeroDefault` + `oneUpdate` (`S10`), `spendNonce` + `OriginBound`
-    (`_nonce`, `_revoke`), or alone (`_all_zero`)
-  * {badge "proved"}[Discharged] `≤ ufAdv`
+    (`_nonce`, `_revoke`), `OriginBound` + either (`_exact`), or alone (`_all_zero`)
+  * {badge "proved"}[Discharged] `≤ ufAdv` (or 3-way)
   * `R_max * q` Auth
 *
   * `S10b` (ungranted)
-  * {name Composed.e2e_S10b}`e2e_S10b`
-  * `jointGame`; none (uncorrupted key)
-  * {badge "proved"}[Discharged] `≤ ufAdv`
+  * {name Composed.e2e_S10b}`e2e_S10b`, {name Composed.e2e_S10b_exact}`…_exact`,
+    {name Composed.e2e_S10b_split}`…_split`
+  * `jointGame`; `OriginBound` for `_exact` (uncorrupted key)
+  * {badge "proved"}[Discharged] `≤ ufAdv` (or 3-way)
   * `R_max * q` Auth
 *
   * `S6` (revocation)
-  * {name Composed.e2e_S6_mod}`e2e_S6_mod`, {name Composed.e2e_S6}`e2e_S6`,
-    {name Composed.e2e_S6_any}`e2e_S6_any`, {name Composed.e2e_S6_cover}`e2e_S6_cover`
+  * {name Composed.e2e_S6_mod}`e2e_S6_mod`, {name Composed.e2e_S6_mod_any}`…_mod_any`,
+    {name Composed.e2e_S6}`e2e_S6`, {name Composed.e2e_S6_any}`e2e_S6_any`,
+    {name Composed.e2e_S6_cover}`e2e_S6_cover`, {name Composed.e2e_S6_cover_any}`…_cover_any`
   * `revGame`; `PublicNullifier`; `act.Correct` for RP variants (no `Fixes`)
-  * {badge "proved"}[Discharged] `≤ zeroForge` (`+ ufAdv`, `∑`, or `forge + ufAdv`)
-  * `q` ACT (`M ×` for `_any`), `R_max * q` Auth (`1 ×` for `_any`; `0` for `_mod`)
+  * {badge "proved"}[Discharged] `≤ (∑) zeroForge` / `forge` (`+ ufAdv`)
+  * `q` ACT (`M ×` for `_any`), `R_max * q` Auth (`0` for `_mod*`)
+*
+  * `revGame` HTTP (9)
+  * {name Composed.e2e_rev_S5}`e2e_rev_S5`, {name Composed.e2e_rev_S7}`…_S7`,
+    {name Composed.e2e_rev_S7_origin}`…_S7_origin`, {name Composed.e2e_rev_S8}`…_S8`,
+    {name Composed.e2e_rev_S8_global_ctx}`…_S8_global_ctx`, {name Composed.e2e_rev_S9}`…_S9`,
+    {name Composed.e2e_rev_S10}`…_S10`, {name Composed.e2e_rev_S10_nonce}`…_S10_nonce`,
+    {name Composed.e2e_rev_S10b}`…_S10b`
+  * `revGame`; `act.Correct`, `PublicNullifier`, matching `Fixes` (`mod.updates` log)
+  * {badge "zero"}[0] / {badge "proved"}[≤ uf / coll]
+  * Uncond. / `R_max * q` Auth
 *
   * `S6` (VOLE-ACT)
   * {name Composed.e2e_S6_voleAct}`e2e_S6_voleAct`
@@ -501,6 +641,115 @@ query budget (with `q₁`, `q₂` for `prepare` and `spend` in `e2ePrivGame`), `
 :::
 ::::
 
+## Request binding (Mode 2: sender authentication)
+%%%
+tag := "catalog-request-binding"
+%%%
+
+All Mode 2 theorems live in `MoleSpec.RequestBinding.Sender` (see
+{ref "request-binding"}[Request Binding]). Here `q` is the adversary's query budget and `N` is the
+number of honest signers in `signatureAuth`.
+
+::::scroll
+:::table +header (align := left)
+*
+  * Goal
+  * Lean theorem
+  * Key hypotheses
+  * Bound & status
+  * Queries / loss
+*
+  * P1 (`Mode.keep`)
+  * {name RequestBinding.Sender.binding_keep_id}`binding_keep_id`,
+    {name RequestBinding.Sender.binding_keep}`binding_keep`
+  * `mode = .keep` (+ `DistinctIds` for `binding_keep`)
+  * {badge "zero"}[Pr = 0]
+  * Unconditional
+*
+  * P1 (`Mode.commit`)
+  * {name RequestBinding.Sender.binding_std_sameSalt}`binding_std_sameSalt`,
+    {name RequestBinding.Sender.binding_std_euf}`…_euf`,
+    {name RequestBinding.Sender.binding_std}`binding_std`,
+    {name RequestBinding.Sender.binding_std_id}`…_id`
+  * `mode = .commit`; `Consistent` (`_sameSalt`); `DistinctIds` (except `_id`); `hId`, `defaultId`
+  * {badge "proved"}[Discharged] `≤ euf/uf + bind`
+  * `≤ 2q` `msch`; 0-q `bindRed`
+*
+  * Unauth rejection
+  * {name RequestBinding.Sender.unauth_rejected_keep}`…_keep`,
+    {name RequestBinding.Sender.unauth_rejected_of_not_allowUnauth}`…_not_allowUnauth`,
+    {name RequestBinding.Sender.no_unauth_accepted_of_not_allowUnauth}`no_unauth_…`,
+    {name RequestBinding.Sender.unauth_rejected_bound_context}`…_bound_context`,
+    {name RequestBinding.Sender.unauth_rejected_commit_euf}`…_commit_euf`,
+    {name RequestBinding.Sender.unauth_rejected_commit}`…_commit`
+  * `keep` / `¬allowUnauth` / `com = some _` / `commit` (no `DistinctIds` or binding)
+  * {badge "zero"}[0] / {badge "proved"}[≤ euf/uf]
+  * Uncond. / `≤ 2q` `msch`
+*
+  * Replay & receipt
+  * {name RequestBinding.Sender.onceEach_game}`onceEach_game`,
+    {name RequestBinding.Sender.receipt_backed_le}`receipt_backed_le`
+  * Any mode (payload `(nonce, com, sc)`, not `rc`)
+  * {badge "zero"}[0] / {badge "proved"}[≤ eufAdv]
+  * Uncond. / `≤ 2q` `msch`
+*
+  * P2 (vouching)
+  * {name RequestBinding.Sender.vouched_std}`vouched_std`,
+    {name RequestBinding.Sender.vouched_std_uf}`…_uf`,
+    {name RequestBinding.Sender.vouched_of_coversRequest}`…_coversRequest`,
+    {name RequestBinding.Sender.vouched_of_coversRequestDigest}`…_Digest`,
+    {name RequestBinding.Sender.vouchedBody_std}`vouchedBody_std`,
+    {name RequestBinding.Sender.vouchedBody_of_coversBody}`…_coversBody`,
+    {name RequestBinding.Sender.vouchedBody_of_coversBodyDigest}`…_BodyDigest`
+  * Any mode; coverage predicate for specialized bounds
+  * {badge "proved"}[Discharged] `≤ euf + cover/dg`
+  * `≤ q` `sa.scheme`
+*
+  * Joint P1 + P2
+  * {name RequestBinding.Sender.vouched_keep}`vouched_keep`,
+    {name RequestBinding.Sender.vouched_and_bound_std_euf}`…_std_euf`,
+    {name RequestBinding.Sender.vouched_and_bound_std}`vouched_and_bound_std`
+  * `DistinctIds`; `keep` or `commit` (`hId`, `defaultId`)
+  * {badge "proved"}[Discharged] P2 (+ P1)
+  * `≤ q` `sa` (+ `≤ 2q` `msch`)
+*
+  * P3 (`Mode.keep`)
+  * {name RequestBinding.Sender.hiding_keep}`hiding_keep`,
+    {name RequestBinding.Sender.hiding_keep_computeCom}`…_computeCom`
+  * `mode = .keep` (incl. `some _` vs. `none` in `_computeCom`)
+  * {badge "zero"}[Adv = 0]
+  * Unconditional
+*
+  * P3 (`fresh` / `prf`)
+  * {name RequestBinding.Sender.hiding_fresh_eq}`hiding_fresh_eq`,
+    {name RequestBinding.Sender.hiding_fresh}`hiding_fresh`,
+    {name RequestBinding.Sender.hiding_prf}`hiding_prf`,
+    {name RequestBinding.Sender.hiding_prf_finite}`…_finite`,
+    {name RequestBinding.Sender.hiding_prf_draft}`…_draft`,
+    {name RequestBinding.Sender.hiding_prf_draft_fixed}`…_draft_fixed`
+  * Distinct nonces; `k_rp` indep. of `k`, inj. `enc`, uniform `openGen` (`prf*`)
+  * {badge "proved"}[Discharged] `PRF₀ + q·hide + PRF₁`
+  * `2 × ≤ q` PRF, `q ×` 1-msg Com
+*
+  * Instances (4)
+  * {name RequestBinding.Sender.vouched_signature}`vouched_signature`,
+    {name RequestBinding.Sender.vouched_connection}`vouched_connection`,
+    {name RequestBinding.Sender.binding_headersOnly_std}`binding_headersOnly_std`,
+    {name RequestBinding.Sender.binding_bearer_std}`binding_bearer_std`
+  * `Injective ident` for `binding_*` / `bound_and_vouched_*`
+  * {badge "proved"}[Discharged] (P2: sig/conn only)
+  * `N ×` `eufCma` (`≤ q`) / `≤ q`
+*
+  * Honest traces
+  * {name RequestBinding.Sender.honest_spend_keep}`honest_spend_keep`,
+    {name RequestBinding.Sender.honest_spend_commit}`…_commit`,
+    {name RequestBinding.Sender.honest_unauth_succeeds}`honest_unauth_succeeds`
+  * `Complete` (`Consistent` for `_commit`; `allowUnauth` for unauth)
+  * {badge "proved"}[Pr = 1]
+  * `≤ 4` / `≤ 4` / `≤ 3`
+:::
+::::
+
 # Discharged versus assumed
 %%%
 tag := "primitive-ledger"
@@ -523,9 +772,10 @@ tag := "discharged-notions"
   * Discharged by
   * Reduced to
 *
-  * {name Endorsement.ihatOneMoreAdv}`ihatOneMoreAdv`
-  * {name Endorsement.ihatOneMoreAdv_le}`ihatOneMoreAdv_le`
-  * `N ×` sig EUF-CMA + tag collision + com binding + redeem extraction
+  * {name Endorsement.ihatOneMoreAdv}`ihatOneMoreAdv` (+ adaptive `S1`/`S2`)
+  * {name Endorsement.ihatOneMoreAdv_le}`ihatOneMoreAdv_le`,
+    {name Endorsement.adaptive_S1S2_discharge}`adaptive_S1S2_discharge`
+  * `N ×` sig EUF-CMA + tag collision + com binding + redeem extraction (factor `1` in `M`)
 *
   * {name Endorsement.ihatMalleateAdv}`ihatMalleateAdv`
   * {name Endorsement.malleability_discharge}`malleability_discharge`
@@ -584,62 +834,91 @@ tag := "discharged-notions"
     {name Credential.pCredAdv_le_two_mul_of_class}`…_of_class`
   * `actSimAdv (lrAdv false A) + actSimAdv (lrAdv true A)` (`rule ≠ .individual`)
 *
-  * {name AuthScheme.ufAdv}`ufAdv` (role split), {name AuthScheme.eufAdv}`eufAdv`
+  * {name AuthScheme.ufAdv}`ufAdv` (2-/3-way splits), {name AuthScheme.eufAdv}`eufAdv`
   * {name AuthScheme.ufAdv_le_ufRoleAdv_add_roleSepAdv}`ufAdv_le_ufRoleAdv_add_roleSepAdv`,
+    {name AuthScheme.ufAdv_le_split}`ufAdv_le_split`,
+    {name AuthScheme.ufAdv_le_split_sameKey}`ufAdv_le_split_sameKey`,
     {name AuthScheme.eufAdv_le_ufAdv}`eufAdv_le_ufAdv`
-  * `ufRoleAdv + roleSepAdv`; `eufAdv ≤ ufAdv` (same adversary, same run)
+  * `ufRoleAdv + roleSepAdv`; `fresh + crossRole + rebind`; `freshKey + roleSep + bind`;
+    `eufAdv ≤ ufAdv`
 *
-  * `ufAdv` of {name Deploy.macTagged}`macTagged`, {name Deploy.macPerRole}`macPerRole`
+  * `ufAdv` of {name Deploy.macTagged}`macTagged`, {name Deploy.macAsciiTagged}`macAsciiTagged`,
+    {name Deploy.macPerRole}`macPerRole`
   * {name Deploy.macTagged_ufAdv}`macTagged_ufAdv`,
+    {name Deploy.macAsciiTagged_ufAdv}`macAsciiTagged_ufAdv`,
     {name Deploy.macPerRole_ufAdv_eq_sufAdv}`macPerRole_ufAdv_eq_sufAdv`
   * {name Deploy.Mac.sufAdv}`Mac.sufAdv` over `I` or `I × AuthRole` (exact equality; `= eufAdv` for
     `Mac.ofDet`)
 *
-  * `ufAdv` / `eufAdv` of {name Deploy.sigTagged}`sigTagged`, {name Deploy.sigAsym}`sigAsym`
+  * `ufAdv` / `eufAdv` of {name Deploy.sigTagged}`sigTagged`,
+    {name Deploy.sigAsciiTagged}`sigAsciiTagged`, {name Deploy.sigAsym}`sigAsym`,
+    {name Deploy.sigPerRole}`sigPerRole`
   * {name Deploy.sig_suf_ufAdv}`sig_suf_ufAdv`, {name Deploy.sig_euf_eufAdv}`sig_euf_eufAdv`,
-    {name Deploy.sigAsym_ufAdv_eq_sufAdv}`sigAsym_ufAdv_eq_sufAdv`
-  * {name Deploy.Sig.sufAdv}`Sig.sufAdv` (`I` or `I × AuthIssuer`),
-    {name Deploy.Sig.eufAdv}`Sig.eufAdv` (`I`, `sigTagged` only)
+    {name Deploy.sigAsciiTagged_ufAdv}`sigAsciiTagged_ufAdv`,
+    {name Deploy.sigAsciiTagged_eufAdv}`sigAsciiTagged_eufAdv`,
+    {name Deploy.sigAsym_ufAdv_eq_sufAdv}`sigAsym_ufAdv_eq_sufAdv`,
+    {name Deploy.sigPerRole_ufAdv_eq_sufAdv}`sigPerRole_ufAdv_eq_sufAdv`
+  * {name Deploy.Sig.sufAdv}`Sig.sufAdv` (`I`, `I × AuthIssuer`, or `I × AuthRole`),
+    {name Deploy.Sig.eufAdv}`Sig.eufAdv` (`I`, `sigTagged` and `sigAsciiTagged`)
 *
   * {name Deploy.Mac.sufAdv}`Mac.sufAdv` (i.i.d. `Fin N`)
   * {name Deploy.Mac.sufAdv_le_vqForge}`sufAdv_le_vqForge`,
-    {name Deploy.Mac.sufAdv_le_forge}`sufAdv_le_forge`
+    {name Deploy.Mac.sufAdv_le_forge}`sufAdv_le_forge`,
+    {name Deploy.macAsciiTagged_ufAdv_le_vqForge}`macAsciiTagged_ufAdv_le_vqForge`
   * `N × vqForgeExperiment` (or `N * Q_v × forgeExperiment`, where `Q_v` bounds _total_
     `issue` + `verify` + `corrupt` queries); `3N ×` for `macPerRole`
 *
   * {name Deploy.Sig.sufAdv}`Sig.sufAdv` (i.i.d. `Fin N`)
   * {name Deploy.Sig.sufAdv_le_sufCma}`sufAdv_le_sufCma`,
-    {name Deploy.Sig.ofScheme_sufAdv_le_sufCma}`ofScheme_sufAdv_le_sufCma`
-  * `N × sufCmaExperiment`; `2N ×` for `sigAsym`
+    {name Deploy.Sig.ofScheme_sufAdv_le_sufCma}`ofScheme_sufAdv_le_sufCma`,
+    {name Deploy.sigAsciiTagged_ufAdv_le_sufCma}`sigAsciiTagged_ufAdv_le_sufCma`,
+    {name Deploy.sigPerRole_ufAdv_le_sufCma}`sigPerRole_ufAdv_le_sufCma`
+  * `N × sufCmaExperiment`; `2N ×` for `sigAsym`; `3N ×` for `sigPerRole`
 *
-  * {name Moderation.WireCodec}`WireCodec` pullbacks
+  * {name Deploy.Sig.eufAdv}`Sig.eufAdv` (i.i.d. `Fin N`)
+  * {name RequestBinding.Sender.sig_eufAdv_le_eufCma}`Sender.sig_eufAdv_le_eufCma`,
+    {name RequestBinding.Sender.ofScheme_eufAdv_le_eufCma}`…_ofScheme_eufAdv_le_eufCma`
+  * `N × eufCmaExperiment` (adaptive corrupt, no verify-query loss, `[Inhabited W] [Inhabited T]`)
+*
+  * {name Moderation.WireCodec}`WireCodec` pullbacks & opaque
   * {name Moderation.WireCodec.ufAdv_macTaggedAuth_le_vqForge}`ufAdv_macTaggedAuth_le_vqForge`,
+    {name Moderation.WireCodec.ufAdv_macAsciiTaggedAuth_le_vqForge}`…_macAsciiTaggedAuth_…`,
     {name Moderation.WireCodec.ufAdv_macPerRoleAuth_le_vqForge}`…_macPerRoleAuth_…`,
     {name Moderation.WireCodec.ufAdv_sigTaggedAuth_le_sufCma}`…_sigTaggedAuth_…`,
-    {name Moderation.WireCodec.ufAdv_sigAsymAuth_le_sufCma}`…_sigAsymAuth_…`
-  * Single-key `vqForgeExperiment` / `sufCmaExperiment` from `Moderation.Msg`
+    {name Moderation.WireCodec.ufAdv_sigAsciiTaggedAuth_le_sufCma}`…_sigAsciiTaggedAuth_…`,
+    {name Moderation.WireCodec.ufAdv_sigAsymAuth_le_sufCma}`…_sigAsymAuth_…`,
+    {name Moderation.WireCodec.ufAdv_sigPerRoleAuth_le_sufCma}`…_sigPerRoleAuth_…`,
+    {name Moderation.WireCodec.opaque_ufAdv_le}`opaque_ufAdv_le`
+  * Single-key `vqForgeExperiment` / `sufCmaExperiment` (opaque: `base.ufAdv + base.collAdv` for
+    `D.reduction A`)
 *
-  * `ufAdv` of {name Deploy.lookup}`lookup`
-  * {name Deploy.lookup_ufAdv}`lookup_ufAdv`
-  * `0` (no cryptographic assumption)
+  * `ufAdv` / `collAdv` of {name Deploy.lookup}`lookup`, {name Deploy.lookupGen}`lookupGen`
+  * {name Deploy.lookup_ufAdv}`lookup_ufAdv`, {name Deploy.lookup_collAdv}`lookup_collAdv`,
+    {name Deploy.lookupGen_ufAdv}`lookupGen_ufAdv`,
+    {name Deploy.lookupGen_collAdv}`lookupGen_collAdv`
+  * `0` (`lookupGen_collAdv` requires freshness for `used.length < q` and `q`-bounded `A`)
 *
   * `jointGame` layer events
   * {name Composed.Config.pr_ihatOverflow_le}`pr_ihatOverflow_le`,
     {name Composed.Config.pr_actBad_eq_multiCons}`pr_actBad_eq_multiCons`,
     {name Composed.Config.pr_authForged_eq_ufAdv}`pr_authForged_eq_ufAdv`,
-    {name Composed.Config.pr_authEufForged_eq_eufAdv}`pr_authEufForged_eq_eufAdv`
+    {name Composed.Config.pr_authEufForged_eq_eufAdv}`pr_authEufForged_eq_eufAdv`,
+    {name Composed.Config.pr_authCollided_eq_collAdv}`pr_authCollided_eq_collAdv`
   * `ihatOneMoreAdv`, `actConservationAdv` (via
-    {name Composed.eval_run_multiGame_at_le}`eval_run_multiGame_at_le`), `ufAdv`, `eufAdv`
+    {name Composed.eval_run_multiGame_at_le}`eval_run_multiGame_at_le`), `ufAdv`, `eufAdv`,
+    `collAdv`
 *
   * `Config.bindingExpAt`
   * {name Composed.Config.eval_bindingExpAt_eq}`eval_bindingExpAt_eq`
   * `Endorsement.bindingGame` (exact equality per post-stage-0 snapshot satisfying `JInv cfg st₀`)
 *
   * `revGame` layer events
-  * {name Composed.Config.pr_revActBad_le_zeroForge}`pr_revActBad_le_zeroForge`,
+  * {name Composed.Config.pr_revActBad_eq_multiHonest}`pr_revActBad_eq_multiHonest`,
+    {name Composed.Config.pr_revActBad_le_zeroForge}`pr_revActBad_le_zeroForge`,
     {name Composed.Config.pr_revActBad_le_forge}`pr_revActBad_le_forge`,
-    {name Composed.Config.pr_revAuthForged_eq_ufAdv}`pr_revAuthForged_eq_ufAdv`
-  * `actHonestZeroForgeAdv` / `actHonestForgeAdv`, `ufAdv`
+    {name Composed.Config.pr_revAuthForged_eq_ufAdv}`pr_revAuthForged_eq_ufAdv`,
+    {name Composed.Config.pr_revAuthCollided_eq_collAdv}`pr_revAuthCollided_eq_collAdv`
+  * `actHonestZeroForgeAdv` / `actHonestForgeAdv`, `ufAdv`, `collAdv`
 *
   * {name Composed.rateLimitGame}`rateLimitGame`, {name Composed.S6_game}`S6_game` (VOLE)
   * {name Composed.e2e_rate_limit_u16_vole}`e2e_rate_limit_u16_vole`,
@@ -652,6 +931,20 @@ tag := "discharged-notions"
     {name Composed.e2e_unlinkability}`e2e_unlinkability`
   * `2 · E[ihatSimAdv] + 2 · actSimAdvMax` (dynamic) or `2 · ihatSimAdv + 2 · actSimAdvMax`
     (static)
+*
+  * `Sender` binding & `draftHashCommitment`
+  * {name RequestBinding.Sender.sameSaltBindAdv_le_bindingExperiment}`sameSaltBindAdv_le_…`,
+    {name RequestBinding.Sender.draftHashCommitment_binding_le_hashColl}`draftHashCommitment_…`,
+    {name RequestBinding.Sender.binding_std_euf}`binding_std_euf`,
+    {name RequestBinding.Sender.vouched_std}`vouched_std`
+  * `bindingExperiment` → `hashCollExp` (fixed-length salt, `Field` ID); `msch.eufAdv`;
+    `sa.scheme.eufAdv + coverAdv`
+*
+  * {name RequestBinding.Sender.senderHidingAdv}`senderHidingAdv`
+  * {name RequestBinding.Sender.hiding_fresh_eq}`hiding_fresh_eq`,
+    {name RequestBinding.Sender.hiding_prf}`hiding_prf`,
+    {name RequestBinding.Sender.hiding_prf_finite}`hiding_prf_finite`
+  * Two `q`-query `PRF.prfAdvantage` / `PRF.advantage` terms + `q × hidingExperiment`
 :::
 ::::
 
@@ -727,6 +1020,22 @@ assumptions of the layers they reduce to.
   * Wire-level `S3*`, `P_*`, `H1`
   * {badge "assumed"}[Assumed]
 *
+  * Adaptive Endorsement malleability
+  * {name Endorsement.adaptiveMalleateAdv}`adaptiveMalleateAdv` (interactive; absorbs `deriveNf`
+    collisions incl. `grant` & external keys)
+  * Adaptive `S3`
+  * {badge "assumed"}[Assumed]
+*
+  * Adaptive Endorsement simulation
+  * {name Endorsement.adaptiveSimAdv}`adaptiveSimAdv` (`AdaptiveOQ`, no `checkKey`)
+  * Adaptive `P_*`
+  * {badge "assumed"}[Assumed]
+*
+  * Adaptive Endorsement key-sim
+  * {name Endorsement.adaptiveSimKeyAdv}`adaptiveSimKeyAdv` (absorbs up to `q_ck / |NfKey|`)
+  * Adaptive `H1`
+  * {badge "assumed"}[Assumed]
+*
   * Moderator tag signature
   * {name Credential.sigUfAdv}`sigUfAdv` = `eufCmaExperiment` on `TagMsg` (incl. `Salt`)
   * `H2`, `S4`, `S6`
@@ -770,9 +1079,42 @@ assumptions of the layers they reduce to.
   * `S7`, `S9`, `S10`, `S10b`, spend-ctx
   * {badge "assumed"}[Assumed]
 *
-  * Deployment signature (existential)
-  * {name Deploy.Sig.eufAdv}`Sig.eufAdv` (multi-key, adaptive corrupt; no single-key bridge yet)
-  * `S7_payload`, `S8_nullifier`
+  * Deployment / sender sig (existential)
+  * Single-key `eufCmaExperiment` (i.i.d. `Fin N`, via `Sender.sig_eufAdv_le_eufCma`; else
+    {name Deploy.Sig.eufAdv}`Sig.eufAdv`)
+  * `S7_payload`, `S8_nullifier`, `Sender` P1/P2
+  * {badge "assumed"}[Assumed]
+*
+  * Known-key tag collision
+  * {name AuthScheme.collAdv}`AuthScheme.collAdv` (scans all of `a.log` incl. corrupted keys; not
+    implied by PRF or SUF-CMA)
+  * `S8_*_ctx`, `opaque_ufAdv_le`, `e2e_*_ctx`
+  * {badge "assumed"}[Assumed]
+*
+  * RP-only sender-salt PRF
+  * `PRF.prfAdvantage` / `PRF.advantage` (independent `k_rp`, two `q`-query terms)
+  * `Sender` P3 (`hiding_prf*`)
+  * {badge "assumed"}[Assumed]
+*
+  * Sender commitment (hiding)
+  * Single-message `Commitment.Scheme.hidingExperiment` (no SHA-256 ROM proof)
+  * `Sender` P3 (`Mode.commit`)
+  * {badge "assumed"}[Assumed]
+*
+  * Sender commitment (binding)
+  * {name RequestBinding.Sender.hashCollExp}`hashCollExp` / `bindingExperiment` /
+    {name RequestBinding.Sender.sameSaltBindAdv}`sameSaltBindAdv` (when not lifted)
+  * `Sender` P1 (`Mode.commit`)
+  * {badge "assumed"}[Assumed]
+*
+  * Request body digest
+  * {name RequestBinding.Sender.digestAdv}`digestAdv` (unkeyed, e.g. RFC 9530 `Content-Digest`)
+  * `Sender` P2 (`signatureAuth`)
+  * {badge "assumed"}[Assumed]
+*
+  * Connection authenticator (TLS)
+  * `conn.eufAdv` / `conn.ufAdv` over full `Request` (TLS internals outside model)
+  * `Sender` P2 (`connectionAuth`)
   * {badge "assumed"}[Assumed]
 :::
 ::::
@@ -808,6 +1150,11 @@ tag := "modeling-boundaries"
   `bindingLaterVerify` / `realViewLaterVerify`; colluding malicious Anchors controlling `i` and some
   `j > i` can drive either probability to `1`, whereas core `S1`–`S3b`, `P_*`, and `H1*` follow a
   Client storing its issuer's `pk` directly and avoid scanning.
+  {module}`MoleSpec.Endorsement.Adaptive`
+  adds interactive, simultaneous `S1`/`S2` (discharged, factor `1` in `M`) plus adaptive `S3`,
+  unlinkability, and `H1` reduced to the three undischarged assumptions `adaptiveMalleateAdv`,
+  `adaptiveSimAdv`, and `adaptiveSimKeyAdv` (stored-`pk` rule via `idxOf`, no `S.scheme.redeemReq`
+  bridge; `adaptive_H1_ideal_uniform_le` is standalone and not chained to `adaptiveH1Game`).
 * *Credential-layer simplifications:* {name Credential.hideAdv}`hideAdv` and
   {name Credential.ksAdv}`ksAdv` reduce to single-message hiding and single-proof `ksOneAdv`,
   whereas {name Credential.zkAdv}`zkAdv` remains multi-query (`zkAdv_twoStageToZkAdv` is a
@@ -820,7 +1167,11 @@ tag := "modeling-boundaries"
   `Fin n`, including `distAdvantage` on the shared CRS. `P_CRED` allows one pending pair at a time
   with shared `chal` and `s`, and `PairRule.joint` is a game-level synchronization rule. `chal`
   sits in `SpendStmt` unconstrained by `spendRel`, without a standalone `S3`-style malleability
-  theorem in `Credential`.
+  theorem in `Credential`. Simultaneous `*_any` theorems quantify over `∃ m` (and `∃ ctx` given
+  `[Inhabited T.Ctx]`) with the same `Fin n` sum;
+  {name Credential.voleAct_stored_cred_issued}`voleAct_stored_cred_issued`
+  is single-Moderator, covers `finalizeIssue` only, checks `(com, salt, ctx, c)` (not `(nf, opn)` or
+  `σ`), and lets `P.sig` absorb `Tag` collisions.
 * *Transport, timing, and configuration consistency:* HTTPS, network-level anonymity, timing
   correlation between issuance and redemption, holdbacks, and globally consistent retrieval of
   {name}`ModeratorConfig` are assumed outside the games.
@@ -831,10 +1182,21 @@ tag := "modeling-boundaries"
   HMAC examples use `I2OSP(·, 4)`). `CapOk` allows `amount ≤ spend + maxTopUp` (net-positive
   top-ups up to `maxTopUp`); `State.NoTopUp` and `State.ModNoTopUp` are conjuncts of the winning
   event, not `PresentOk` gates. {name Moderation.WireCodec}`WireCodec` packs `params` with `ctx`
-  inside `WireMsg.receipt.spendContext`, unlike `{#receipts}`'s `spend_context`-only input. In
-  {name Deploy.sigAsym}`sigAsym`, each index `i` gets its own Moderator key pair and `corrupt i`
-  reveals both key pairs (and `Query.forge` includes `.receipt`). {name Deploy.lookup}`lookup`
-  issues a global sequential counter (`log.length`) and models unforgeability only, not privacy.
+  inside `WireMsg.receipt.spendContext`, unlike `{#receipts}`'s `spend_context`-only input. The
+  opaque-receipt bridge (`WireCodec.toOpaqueWire`) drops `params` from `.receipt` and `.refund` at
+  an added known-key `collAdv` cost, holds only for `D.reduction A` (under `spendNonce = true`),
+  puts a 2-octet `lp` prefix on the trailing `tag` in `encOpaqueReceipt`, and has no
+  `S8_*_ctx_opaque_le` wrapper yet. {name AuthScheme.collAdv}`collAdv` is known-key (broken for
+  deterministic MACs without known-key collision resistance once any key is corrupted).
+  {name Deploy.asciiRoleLabel}`asciiRoleLabel` and `asciiTaggedEnc` are proposed and non-normative.
+  In {name Deploy.sigAsym}`sigAsym` and {name Deploy.sigPerRole}`sigPerRole`, each index `i` gets
+  its own Moderator key pair and `corrupt i` reveals all key pairs for `i` (and `Query.forge`
+  includes `.receipt`). {name Deploy.lookup}`lookup` issues a global sequential counter
+  (`log.length`) and models unforgeability only, not privacy; {name Deploy.lookupGen}`lookupGen`
+  accepts any generator and proves `collAdv = 0` only for `q`-bounded adversaries when fresh below
+  `q`. In {module}`MoleSpec.Moderation.Trace`, `S9_trace_le` checks `KeyLeaked` before the second
+  delivery `q` (excusing leaks of `q'.rp`'s key between `q'` and `q`), and `S10_trace_le` /
+  `strict_revocation_trace_le` are per-update rather than cumulative `State.credited`.
 * *Three-layer composition simplifications:* `jointGame` and `revGame` are separate, uncomposed
   games because upstream {name Credential.honestGame}`honestGame` settles `present` atomically.
   `e2e_S6*` need no `Moderation.Fixes` (the adversary supplies `refund` to `honestSpend`),
@@ -854,7 +1216,25 @@ tag := "modeling-boundaries"
   unconstrained `Config.spendChal`, and oracle-enforced ledgers even after `corruptModerator` or
   `corruptRP`. {module}`MoleSpec.Composed.Discharge` leaves `cfg.auth.ufAdv` abstract (chain via
   `Moderation.WireCodec.ufAdv_*` at the deployment site) and places no runtime bound on `ext`,
-  `E`, or `extSetup`; see {ref "composed"}[Three-Layer Composition].
+  `E`, or `extSetup`; `e2e_S1_any`/`e2e_S2_any` pay a factor-`M` sum over `Fin M` (unlike
+  `Endorsement.adaptive_S1S2_le`), `e2e_S4_zero_init` bounds presented spend by recorded updates
+  (zero only without positive updates), `e2e_rev_*` carry `act.Correct` to reuse
+  `revInv_of_mem_support` and bound `mod.updates` rather than `honestSpend`'s `refund`, and
+  `e2e_*_ctx` inherit known-key `collAdv`; see {ref "composed"}[Three-Layer Composition].
+* *Request-binding (Mode 2) simplifications:* Mode 1 (MOLE-only) is outside
+  {module}`MoleSpec.RequestBinding.Sender`. Mode 2 does not prove who paid, uses a static `J`/`E`
+  sender partition and static key-independent `SenderAuth.ident` (no `keyGen`/thumbprint/hash
+  collision term), models a single RP with abstract `Msg` (no `AuthScheme.comap` bridge to
+  `Encoding.lean`), assumes an honest Moderator (uncorrupted `Unit`-indexed `rp.msch`) in
+  `Mode.commit` (unlike `Mode.keep`), returns `Ev` directly from `Query.authn`, permits whole-POST
+  forwarding, checks `Vouched`/`VouchedBody` on final `s.sent`, and uses unbounded `ℕ` counter
+  nonces (no session continuation or TLS internals). `senderHidingGame` enforces distinct nonces
+  (omitting the `q * (q - 1) / 2 ^ 257` birthday term for random 32-octet nonces), omits the 1-bit
+  authenticated-vs.-unauthenticated leakage on mixed `Mode.commit` endpoints, assumes an honest RP,
+  gives no `post` oracle or sender collusion, and proves no ROM hiding for SHA-256 (`CK = Unit`
+  carries the unkeyed-hash caveat). `signatureCover` assumes the RP verifies `Content-Digest`,
+  injective signature-base serialization, and covered-only `Hdr`; `AuthMethod` labels are
+  illustrative and non-standardized; see {ref "request-binding"}[Request Binding].
 
 # Concrete query-overhead index
 %%%
@@ -862,13 +1242,15 @@ tag := "query-overhead"
 %%%
 
 Oracle-querying reductions, explicit attack adversaries, and proof-list extraction reductions in
-`MoleSpec` ship with machine-checked `IsQueryBounded` or list-length theorems (except the composed
-`vqToForger` wrapper in {name Deploy.Mac.sufAdv_le_forge}`Mac.sufAdv_le_forge`, which relies on
-`cslib-frontier`'s `isQueryBounded_vqToForgerOn`, the nine explicit attack adversaries in
-{module}`MoleSpec.Moderation.Necessity`, and `Composed.Witness.soundBinder` and
-`Composed.Witness.constBindReplayBinder`; `macTagged` and `sigTagged` compose
-`isQueryBounded_comap` with `isQueryBounded_toVqForger` / `isQueryBounded_toSufForger` rather than
-adding standalone wrappers). The table below indexes the main theorems:
+`MoleSpec` ship with machine-checked `IsQueryBounded`, `IsCostBounded`, or list-length theorems
+(except the composed `vqToForger` wrapper in {name Deploy.Mac.sufAdv_le_forge}`Mac.sufAdv_le_forge`,
+which relies on `cslib-frontier`'s `isQueryBounded_vqToForgerOn`, the nine earlier attack
+adversaries in {module}`MoleSpec.Moderation.Necessity`—the three newer ones do carry
+`IsQueryBounded` proofs—and `Composed.Witness.soundBinder` and
+`Composed.Witness.constBindReplayBinder`; `macTagged`, `macAsciiTagged`, `sigTagged`, and
+`sigAsciiTagged` compose `isQueryBounded_comap` with `isQueryBounded_toVqForger` /
+`isQueryBounded_toSufForger` rather than adding standalone wrappers). The table below indexes the
+main theorems:
 
 ::::scroll
 :::table +header (align := left)
@@ -936,16 +1318,46 @@ adding standalone wrappers). The table below indexes the main theorems:
   * `1`
   * `rateGame` issuance (attack)
 *
+  * {name Endorsement.isQueryBounded_adaptiveOmufRed}`…_adaptiveOmufRed`,
+    {name Endorsement.isQueryBounded_ihatSingleKeyForger_adaptiveOmufRed}`…_ihatSingleKeyForger_…`,
+    {name Endorsement.length_le_adaptiveOmufRed}`length_le_adaptiveOmufRed`
+  * `q`
+  * `q` / `q` / `≤ q` pfs
+  * `IHAT-OMUF` / 1-key sig / output len
+*
+  * {name Endorsement.isQueryBounded_adaptivePrivRed}`…_adaptivePrivRed`
+  * `q`
+  * `4 * q`
+  * `AdaptiveOQ` (`checkKey`-free)
+*
+  * {name Endorsement.isQueryBounded_adaptiveH1Dist}`…_adaptiveH1Dist`,
+    {name Endorsement.isCostBounded_checkKey_adaptiveH1Dist}`isCostBounded_checkKey_…`
+  * `q` / any
+  * `4 * q + 1` / `≤ 1`
+  * `AdaptiveKeyOQ` total / `checkKeyCost`
+*
   * {name Credential.Reduction.isQueryBounded_adv}`Reduction.isQueryBounded_adv`
   * `n` (`k`/step)
   * `k * n`
   * Generic stateful reduction
 *
   * {name Credential.isQueryBounded_multiReduction}`isQueryBounded_multiReduction`,
+    {name Credential.isQueryBounded_multiReductionAny}`…_multiReductionAny`,
+    {name Credential.isQueryBounded_multiHonestAnyReduction}`…_multiHonestAnyReduction`,
     {name Credential.isQueryBounded_multiBinReduction}`…_multiBinReduction`
   * `q`
   * `q`
   * Single planted Moderator (`n ×` sum)
+*
+  * {name Credential.isQueryBounded_trackConsAdv}`…_trackConsAdv`,
+    {name Credential.isQueryBounded_trackForgeAdv}`…_trackForgeAdv`,
+    {name Credential.isQueryBounded_trackBinAdv}`…_trackBinAdv`,
+    {name Credential.isQueryBounded_s4AnyReduction}`…_s4AnyReduction`,
+    {name Credential.isQueryBounded_h2AnyReduction}`…_h2AnyReduction`,
+    {name Credential.isQueryBounded_s4BinAnyReduction}`…_s4BinAnyReduction`
+  * `q`
+  * `q`
+  * `consGame` / `forgeGame` / `binGame`
 *
   * {name Credential.isQueryBounded_liftToMulti}`isQueryBounded_liftToMulti`
   * `q`
@@ -962,10 +1374,12 @@ adding standalone wrappers). The table below indexes the main theorems:
   * `q`
   * `privRealGame` / `privIdealGame`
 *
-  * {name Credential.isQueryBounded_selectiveFailureSpendAdv}`…_selectiveFailureSpendAdv`
+  * {name Credential.isQueryBounded_selectiveFailureSpendAdv}`…_selectiveFailureSpendAdv`,
+    {name Credential.isQueryBounded_selectiveFailureInvalidAdv}`…_selectiveFailureInvalidAdv`,
+    {name Credential.isQueryBounded_noKeyCheckAdv}`…_noKeyCheckAdv`
   * —
-  * `7`
-  * `P_CRED` `.individual` (attack)
+  * `7` / `7` / `5`
+  * `P_CRED` (attacks)
 *
   * {name Credential.isQueryBounded_noInitAttack}`…_noInitAttack`,
     {name Credential.isQueryBounded_noCtxAttack}`…_noCtxAttack`,
@@ -1007,10 +1421,11 @@ adding standalone wrappers). The table below indexes the main theorems:
   * `sigGame` / `eufCmaExperiment` (`S4`)
 *
   * {name Credential.isQueryBounded_revSigReduction}`isQueryBounded_revSigReduction`,
-    {name Credential.isQueryBounded_s6_sigReduction}`…_s6_sigReduction`
+    {name Credential.isQueryBounded_s6_sigReduction}`…_s6_sigReduction`,
+    {name Credential.isQueryBounded_storedCredSigReduction}`…_storedCredSigReduction`
   * `q`
   * `q`
-  * `sigGame` / `eufCmaExperiment` (`S6`)
+  * `sigGame` / `eufCmaExperiment` (`S6`, stored)
 *
   * {name Credential.length_le_of_mem_support_consKsReduction}`…_consKsReduction`,
     {name Credential.length_le_of_mem_support_s4_ksReduction}`…_s4_ksReduction`,
@@ -1027,15 +1442,17 @@ adding standalone wrappers). The table below indexes the main theorems:
   * Encoded `Auth.game`
 *
   * {name Auth.isQueryBounded_transplant}`Auth.isQueryBounded_transplant`,
-    {name Deploy.isQueryBounded_maul}`Deploy.isQueryBounded_maul`
+    {name Deploy.isQueryBounded_maul}`Deploy.isQueryBounded_maul`,
+    {name Deploy.isQueryBounded_maulWith}`Deploy.isQueryBounded_maulWith`
   * —
   * `2`
   * `Auth.game` (attacks)
 *
-  * {name Deploy.Mac.isQueryBounded_uncurryAdversary}`Mac.isQueryBounded_uncurryAdversary`
+  * {name Deploy.Mac.isQueryBounded_uncurryAdversary}`Mac.isQueryBounded_uncurryAdversary`,
+    {name Deploy.Sig.isQueryBounded_uncurryRoleAdversary}`Sig.…_uncurryRoleAdversary`
   * `n`
   * `3 * n`
-  * `Mac` over `I × AuthRole`
+  * `Mac` / `Sig` over `I × AuthRole`
 *
   * {name Deploy.Sig.isQueryBounded_uncurryIssuerAdversary}`Sig.…_uncurryIssuerAdversary`
   * `n`
@@ -1055,9 +1472,10 @@ adding standalone wrappers). The table below indexes the main theorems:
   * Single-key `vqForge` / `sufCma`
 *
   * {name Deploy.isQueryBounded_macPerRoleVqForger}`…_macPerRoleVqForger`,
+    {name Deploy.isQueryBounded_sigPerRoleSufForger}`…_sigPerRoleSufForger`,
     {name Deploy.isQueryBounded_sigAsymSufForger}`…_sigAsymSufForger`
   * `q`
-  * `3 * q` / `2 * q`
+  * `3*q` / `3*q` / `2*q`
   * Single-key `vqForge` / `sufCma` (loose)
 *
   * {name Deploy.Sig.isQueryBounded_unpadAdversary}`Sig.isQueryBounded_unpadAdversary`
@@ -1065,21 +1483,35 @@ adding standalone wrappers). The table below indexes the main theorems:
   * `n`
   * Unpadded `Sig`
 *
-  * {name Moderation.Deployment.isQueryBounded_reduction}`Deployment.isQueryBounded_reduction`
+  * {name Moderation.Deployment.isQueryBounded_reduction}`Deployment.isQueryBounded_reduction`,
+    {name Moderation.Deployment.isQueryBounded_tracedReduction}`…_tracedReduction`
   * `n`
   * `2 * n`
   * `Auth.game` on `Moderation.Msg`
 *
+  * {name Moderation.isQueryBounded_crossRPOriginAdversary}`…_crossRPOriginAdversary`,
+    {name Moderation.isQueryBounded_finalizeAfterRevokeAdversary}`…_finalizeAfterRevokeAdversary`,
+    {name Moderation.isQueryBounded_honestAcceptAdversary}`…_honestAcceptAdversary`
+  * —
+  * `3` / `5` / `3`
+  * `Moderation` (2 attacks, 1 honest)
+*
   * {name Moderation.WireCodec.isQueryBounded_macTaggedVqForger}`WireCodec.…_macTaggedVqForger`,
-    {name Moderation.WireCodec.isQueryBounded_sigTaggedSufForger}`…_sigTaggedSufForger`
+    {name Moderation.WireCodec.isQueryBounded_macAsciiTaggedVqForger}`…_macAsciiTaggedVqForger`,
+    {name Moderation.WireCodec.isQueryBounded_sigTaggedSufForger}`…_sigTaggedSufForger`,
+    {name Moderation.WireCodec.isQueryBounded_sigAsciiTaggedSufForger}`…_sigAsciiTaggedSufForger`,
+    {name Moderation.WireCodec.isQueryBounded_asciiTaggedReduction}`…_asciiTaggedReduction`,
+    {name Moderation.WireCodec.isQueryBounded_opaqueReduction}`…_opaqueReduction`,
+    {name Moderation.WireCodec.isQueryBounded_opaqueAsciiTaggedReduction}`…_opaqueAsciiTagged…`
   * `n`
   * `2 * n`
-  * Single-key `vqForge` / `sufCma`
+  * `vqForge` / `sufCma` / encoded `Auth`
 *
   * {name Moderation.WireCodec.isQueryBounded_macPerRoleVqForger}`WireCodec.…_macPerRoleVqForger`,
+    {name Moderation.WireCodec.isQueryBounded_sigPerRoleSufForger}`…_sigPerRoleSufForger`,
     {name Moderation.WireCodec.isQueryBounded_sigAsymSufForger}`…_sigAsymSufForger`
   * `n`
-  * `3*(2*n)` / `2*(2*n)`
+  * `3*(2*n)` / `3*(2*n)` / `2*(2*n)`
   * Single-key `vqForge` / `sufCma` (loose)
 *
   * {name Composed.isQueryBounded_corruptRPList}`Composed.isQueryBounded_corruptRPList`
@@ -1166,12 +1598,61 @@ adding standalone wrappers). The table below indexes the main theorems:
   * `q` / —
   * `2 * q` / `8` / `7` / `2` / `2`
   * `Composed.Witness` runs
+*
+  * {name RequestBinding.Sender.isQueryBounded_authAdv}`Sender.…_authAdv`
+  * `q`
+  * `2 * q`
+  * `Auth.game rp.msch`
+*
+  * {name RequestBinding.Sender.length_log_le}`Sender.length_log_le`,
+    {name RequestBinding.Sender.length_sent_le}`…_sent_le`,
+    {name RequestBinding.Sender.length_coll_le}`…_coll_le`
+  * `q`
+  * `≤ q`
+  * `RpState` log lengths
+*
+  * {name RequestBinding.Sender.isQueryBounded_senderAdv}`Sender.…_senderAdv`,
+    {name RequestBinding.Sender.isQueryBounded_toEufForger}`…_toEufForger`,
+    {name RequestBinding.Sender.isQueryBounded_signatureForger}`…_signatureForger`
+  * `q`
+  * `q`
+  * `sa.scheme` / 1-key `eufCma` (`N ×`)
+*
+  * {name RequestBinding.Sender.isQueryBounded_hideAdvRed}`Sender.…_hideAdvRed`,
+    {name RequestBinding.Sender.isQueryBounded_prfDist}`…_prfDist`
+  * `q`
+  * `q`
+  * `hideGame` / `PRF` (`2 ×` terms)
+*
+  * {name RequestBinding.Sender.isQueryBounded_postAsAttacker}`Sender.…_postAsAttacker`,
+    {name RequestBinding.Sender.isQueryBounded_resignAttacker}`…_resignAttacker`,
+    {name RequestBinding.Sender.isQueryBounded_stripAttacker}`…_stripAttacker`,
+    {name RequestBinding.Sender.isQueryBounded_swapAttacker}`…_swapAttacker`
+  * —
+  * `3` / `3` / `3` / `6`
+  * `Sender.game` (attacks)
+*
+  * {name RequestBinding.Sender.isQueryBounded_unsaltedAttacker}`Sender.…_unsaltedAttacker`,
+    {name RequestBinding.Sender.isQueryBounded_sharedKeyAttacker}`…_sharedKeyAttacker`,
+    {name RequestBinding.Sender.isQueryBounded_repeatedSaltAttacker}`…_repeatedSaltAttacker`
+  * —
+  * `1` / `1` / `2`
+  * `senderHidingGame` (attacks)
+*
+  * {name RequestBinding.Sender.isQueryBounded_honestSpendAdv}`Sender.…_honestSpendAdv`,
+    {name RequestBinding.Sender.isQueryBounded_honestUnauthAdv}`…_honestUnauthAdv`
+  * —
+  * `4` / `3`
+  * `Sender.game` (honest traces)
 :::
 ::::
 
 The live-key binding reduction `Config.bindingRedAt` is an `Endorsement.Binder` whose two
 oracle-free `ProbComp` callbacks (`issue` and `finish`) resume phases 2 and 3 (`A.issue` and
 `A.run`) locally from the embedded snapshot `snap`, so it needs no `IsQueryBounded` theorem.
+Likewise, `Endorsement.adaptiveCollisionFinder` and the seven `RequestBinding.Sender` collision
+reductions (`bindRed`, `sameSaltRed`, `coverRed`, `bodyCoverRed`, `digestRed`, `sharedKeyCollRed`,
+`repeatedSaltCollRed`) are oracle-free `ProbComp` programs.
 
 Query bounds compose cleanly. For example, running an `n`-request moderation adversary over an
 encoded per-role MAC makes at most `3 * (2 * n)` queries to the underlying multi-key MAC:
@@ -1213,10 +1694,10 @@ A separate lightweight workflow (`.github/workflows/lean-refs.yml`) runs
 edits are checked without rebuilding Lean.
 
 The axiom audit inspects *every* declaration stored in every compiled `MoleSpec.*` module—currently
-8,663 declarations across 68 modules (68 on disk), including instances, generated declarations, and
-private helper lemmas—excluding only the prose and examples under `MoleSpec.Book.*`. All protocol
-layers and their three-layer composition are included; no placeholder modules remain. It enforces
-four invariants:
+11,799 declarations across 80 modules (80 on disk), including instances, generated declarations,
+and private helper lemmas—excluding only the prose and examples under `MoleSpec.Book.*` (which
+render to 14 HTML pages in `_site`). All protocol layers, their three-layer composition, and Mode 2
+request binding are included; no placeholder modules remain. It enforces four invariants:
 
 1. *Standard axioms only:* every declaration's transitive axiom set is a subset of
    {lean}`propext`, {lean}`Classical.choice`, and {lean}`Quot.sound`. Any unfinished proof
@@ -1228,13 +1709,14 @@ four invariants:
    `T.ctorIdx` and `T.ctorIdx._impl` on safe inductives with `numCtors ≠ 1`, and `f._unsafe_rec`
    matching a safe, non-extern recursive definition `f` of the same type.
 3. *Complete module coverage:* every non-book `.lean` module on disk (`MoleSpec.lean` and
-   `MoleSpec/` excluding `MoleSpec/Book/`) must be imported by {module}`MoleSpec` (68 loaded, 68 on
+   `MoleSpec/` excluding `MoleSpec/Book/`) must be imported by {module}`MoleSpec` (80 loaded, 80 on
    disk), so an unimported file cannot bypass the audit.
 4. *Duplicate-free headline registry:* across the scaffold (11), the five base-layer barrel modules
-   (384), and the composition suite (158), 553 unique headline theorems are registered in
-   `scripts/CheckAxioms.lean` and checked to be distinct, present, and theorems in the compiled
-   environment (`Architecture`: 5, `Games`: 6, `Endorsement`: 77, `Credential`: 125, `Auth`: 8,
-   `Deploy`: 61, `Moderation`: 113, `Composed`: 158; the `Credential` group includes
+   (588), the composition suite (193), and the Mode 2 sender-binding suite (187), 979 unique
+   headline theorems are registered in `scripts/CheckAxioms.lean` and checked to be distinct,
+   present, and theorems in the compiled environment (`Architecture`: 5, `Games`: 6,
+   `Endorsement`: 98, `Credential`: 156, `Auth`: 23, `Deploy`: 104, `Moderation`: 207,
+   `Composed`: 193, `RequestBinding.Sender`: 187; the `Credential` group includes
    {name OracleGame.run_of_readOnly}`OracleGame.run_of_readOnly`,
    {name OracleGame.toOuterMeasure_bad_eq_of_identicalUntilBad}`…_identicalUntilBad`, and
    {name OracleGame.eval_run_eq_of_kernel}`OracleGame.eval_run_eq_of_kernel`, and the `Deploy`
@@ -1248,6 +1730,7 @@ or that a theorem's hypotheses are satisfiable. Draft alignment is checked by re
 definition beside its cited section; satisfiability is checked by the concrete `Witness`
 namespaces in {ref "endorsement-witness"}[Endorsements],
 {ref "credential-witness"}[Credentials],
-{ref "moderation-witness"}[The Moderation Protocol], and
-{ref "composed-witness"}[Three-Layer Composition].
+{ref "moderation-witness"}[The Moderation Protocol],
+{ref "composed-witness"}[Three-Layer Composition], and
+{ref "reqbind-witness"}[Request Binding].
 :::

@@ -7,6 +7,7 @@ import MoleSpec.Book.Credential
 import MoleSpec.Book.AuthDeploy
 import MoleSpec.Book.Moderation
 import MoleSpec.Book.Composed
+import MoleSpec.Book.RequestBinding
 import MoleSpec.Book.Assumptions
 import MoleSpec.Book.Attacks
 
@@ -33,10 +34,10 @@ the drafts state a security or privacy goal the book states a theorem. Hover ove
 Lean identifier to inspect its type and documentation, or click any documented name to jump to its
 definition.
 
-Every layer of the VOLE-based MOLE stack—and their three-layer composition—is checked in this
-revision (the repository's other four drafts—EC-IHAT, EC-ACT, HTTP transport, and
-`draft-jms-mole-protocols`—are outside `lean/`). The table below maps each chapter to its primary
-drafts and current status:
+Every layer of the VOLE-based MOLE stack, their three-layer composition, and Mode 2 request
+binding (tying a spend to an external sender authenticator) are checked in this revision (the
+repository's other four drafts—EC-IHAT, EC-ACT, HTTP transport, and `draft-jms-mole-protocols`—are
+outside `lean/`). The table below maps each chapter to its primary drafts and current status:
 
 ::::scroll
 :::table +header (align := left)
@@ -60,31 +61,39 @@ drafts and current status:
   * `draft-authors-mole-anchor-protocol`, `draft-authors-mole-vole-ihat`
   * Salted, proof-free, late-binding VOLE-IHAT (cf.
     {name MoleSpec.IhatParams.draft_commitment_state}`IhatParams.draft_commitment_state`):
-    `S1`, `S2`, `S3a`/`S3b`, `P_GRANT`/`P_CROSS`/`P_MULTI`, `H1`, discharges, and necessity
+    `S1`, `S2`, `S3a`/`S3b`/joint, `P_GRANT`/`P_CROSS`/`P_MULTI`, `H1`, adaptive interactive
+    games, discharges, and necessity
   * {badge "proved"}[Checked]
 *
   * {ref "credential"}[Credentials]
   * `draft-authors-mole-vole-act`, `draft-authors-mole-moderator-protocol`
-  * Salted proof-free VOLE-ACT (`U16` & binary): `H2`, `S4`, `S5`, `S6`, `P_CRED`, discharges,
-    and ablations
+  * Salted proof-free VOLE-ACT (`U16` & binary): `H2`, `S4`, `S5`, `S6`, simultaneous bounds,
+    stored-Credential authenticity, `P_CRED`, discharges, and ablations
   * {badge "proved"}[Checked]
 *
   * {ref "auth-deploy"}[Authenticators and Deployments]
   * `draft-authors-mole-moderator-protocol`
-  * Abstract `AuthScheme` (`ufAdv`/`eufAdv`), `draftEnc`/`draftEnc4` vs. `taggedEnc`, MAC,
-    `sigTagged`/`sigAsym`, lookup, and single-key `Fin N` reductions
+  * Abstract `AuthScheme` (`ufAdv`/`eufAdv`/`collAdv`, 3-way splits), `draftEnc`/`draftEnc4` vs.
+    `taggedEnc`/`asciiTaggedEnc`, MAC, `sigTagged`/`sigAsym`/`sigPerRole`, `lookup`/`lookupGen`,
+    and single-key `Fin N` reductions
   * {badge "proved"}[Checked]
 *
   * {ref "moderation"}[The Moderation Protocol]
   * `draft-authors-mole-moderator-protocol`
-  * Multi-RP/Moderator protocol, `Fixes`, `S5`, `S7`–`S10b`, exact-origin & revocation bounds,
-    16-bit refund caps, necessity, and `WireCodec` bridge
+  * Multi-RP/Moderator protocol, `Fixes`, `S5`, `S7`–`S10b`, global/`(ctx, nf)` `S8`, 3-way
+    splits, temporal traces, 16-bit caps, necessity, and `WireCodec` (incl. opaque receipts)
   * {badge "proved"}[Checked]
 *
   * {ref "composed"}[Three-Layer Composition]
   * All five modeled drafts
-  * `jointGame`, `bindingExp`, `revGame`, `e2ePrivGame`: rate limits, `S1`–`S10b`, VOLE discharge,
-    unlinkability, and witnesses
+  * `jointGame`, `bindingExp`, `revGame`, `e2ePrivGame`: rate limits, `S1`–`S10b`, simultaneous
+    and `revGame` HTTP bounds, VOLE discharge, unlinkability, and witnesses
+  * {badge "proved"}[Checked]
+*
+  * {ref "request-binding"}[Request Binding]
+  * Proposed `sender-binding` (extending `draft-authors-mole-moderator-protocol`)
+  * Mode 2 (`RequestBinding.Sender`): encodings, `Mode.keep`/`Mode.commit`, binding, vouching,
+    Moderator hiding, instances (incl. `Sig.eufAdv` bridge), necessity, and witnesses
   * {badge "proved"}[Checked]
 *
   * {ref "assumptions"}[Assumptions and Axiom Ledger]
@@ -137,6 +146,8 @@ diverges from the current draft text.
 {include 0 MoleSpec.Book.Moderation}
 
 {include 0 MoleSpec.Book.Composed}
+
+{include 0 MoleSpec.Book.RequestBinding}
 
 {include 0 MoleSpec.Book.Assumptions}
 

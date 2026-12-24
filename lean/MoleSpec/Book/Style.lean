@@ -4,9 +4,9 @@ import VersoManual
 # Visual components and stylesheet for the MOLE book
 
 Small, script-free Verso extensions and CSS rules shared by the chapters of `MoleSpecBook`:
-editorial callouts, scrollable table wrappers, game-hop chains, compact status badges, and five
+editorial callouts, scrollable table wrappers, game-hop chains, compact status badges, and six
 static figures (the Endorsement flow, the Credential flow, the 12-octet `draftEnc` collision, the
-Moderation flow, and the three-layer composition diagram).
+Moderation flow, the three-layer composition diagram, and the request-binding flow).
 All HTML and SVG are self-contained, with no inline scripts or external assets.
 -/
 
@@ -616,7 +616,7 @@ private def composedFlowSvg : String := r##"
     <rect x="488" y="168" width="176" height="54" rx="6" fill="#fcf3e3" stroke="#d4b170"/>
     <text x="576" y="185" text-anchor="middle" class="svg-msg-sm"
           font-weight="600">authAdv A</text>
-    <text x="576" y="199" text-anchor="middle" class="svg-note">→ auth.ufAdv / eufAdv</text>
+    <text x="576" y="199" text-anchor="middle" class="svg-note">→ ufAdv / eufAdv / collAdv</text>
     <text x="576" y="213" text-anchor="middle" class="svg-note">≤ max(2, maxRps)·q queries</text>
 
     <!-- Panel 2: Two-bit privacy hop -->
@@ -664,6 +664,160 @@ private def composedFlowSvg : String := r##"
 </figure>
 "##
 
+private def requestBindingFlowSvg : String := r##"
+<figure class="mole-figure">
+  <svg viewBox="0 0 680 364" role="img"
+       aria-label="Request-binding modes, Mode 2 sender-binding flow, and key separation"
+       class="mole-svg">
+    <defs>
+      <marker id="mole-arr-r" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#355568"/>
+      </marker>
+      <marker id="mole-arr-r-ok" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#145a3d"/>
+      </marker>
+    </defs>
+
+    <!-- Panel 1: Two request-binding modes -->
+    <text x="16" y="21" class="svg-phase">
+      1. TWO REQUEST-BINDING MODES
+    </text>
+
+    <rect x="16" y="29" width="298" height="62" rx="6" fill="#f4f7f9" stroke="#9fb5c2"
+          stroke-dasharray="4 3"/>
+    <text x="165" y="48" text-anchor="middle" class="svg-role">Mode 1: MOLE-only</text>
+    <text x="165" y="64" text-anchor="middle" class="svg-note">
+      Single proof binds request &amp; proves quota
+    </text>
+    <text x="165" y="79" text-anchor="middle" class="svg-note">
+      No separate sender credential (outside Sender)
+    </text>
+
+    <rect x="330" y="29" width="334" height="62" rx="6" fill="#e6f0f5" stroke="#355568"
+          stroke-width="1.3"/>
+    <text x="497" y="48" text-anchor="middle" class="svg-role">Mode 2: MOLE + sender auth</text>
+    <text x="497" y="64" text-anchor="middle" class="svg-note">
+      Receipt + external proof (RFC 9421, TLS, DPoP, cookie)
+    </text>
+    <text x="497" y="79" text-anchor="middle" class="svg-msg-sm svg-ok">
+      MoleSpec.RequestBinding.Sender (checked here)
+    </text>
+
+    <!-- Panel 2: Mode 2 message flow -->
+    <text x="16" y="113" class="svg-phase">
+      2. MODE 2 FLOW (challenge → moderate → authn / post)
+    </text>
+
+    <rect x="16" y="123" width="150" height="36" rx="5" fill="#eef4f7" stroke="#6f90a2"/>
+    <text x="91" y="139" text-anchor="middle" class="svg-role">Moderator</text>
+    <text x="91" y="152" text-anchor="middle" class="svg-note">holds k (never k_rp)</text>
+
+    <rect x="265" y="123" width="150" height="36" rx="5" fill="#eef4f7" stroke="#6f90a2"/>
+    <text x="340" y="139" text-anchor="middle" class="svg-role">Sender / Client</text>
+    <text x="340" y="152" text-anchor="middle" class="svg-note">honest j · corrupt e · none</text>
+
+    <rect x="514" y="123" width="150" height="36" rx="5" fill="#e6f0f5" stroke="#355568"
+          stroke-width="1.2"/>
+    <text x="589" y="139" text-anchor="middle" class="svg-role">Relying Party</text>
+    <text x="589" y="152" text-anchor="middle" class="svg-note">holds k, k_rp · used</text>
+
+    <line x1="91" y1="159" x2="91" y2="254" stroke="#b8cad4" stroke-dasharray="3 3"/>
+    <line x1="340" y1="159" x2="340" y2="254" stroke="#b8cad4" stroke-dasharray="3 3"/>
+    <line x1="589" y1="159" x2="589" y2="254" stroke="#b8cad4" stroke-dasharray="3 3"/>
+
+    <!-- Step 1: challenge -->
+    <line x1="586" y1="182" x2="343" y2="182" stroke="#355568" stroke-width="1.4"
+          marker-end="url(#mole-arr-r)"/>
+    <text x="465" y="175" text-anchor="middle" class="svg-msg-sm">
+      1. challenge who → (n, com?, sc)
+    </text>
+    <text x="465" y="195" text-anchor="middle" class="svg-note">
+      sc tags Msg.spend n com? under k
+    </text>
+
+    <!-- Step 2: moderate -->
+    <line x1="337" y1="200" x2="94" y2="200" stroke="#355568" stroke-width="1.4"
+          marker-end="url(#mole-arr-r)"/>
+    <text x="215" y="193" text-anchor="middle" class="svg-msg-sm">
+      2. moderate (n, com?, sc)
+    </text>
+    <line x1="94" y1="220" x2="337" y2="220" stroke="#355568" stroke-width="1.4"
+          marker-end="url(#mole-arr-r)"/>
+    <text x="215" y="233" text-anchor="middle" class="svg-msg-sm">
+      rc = tag(Msg.receipt n com? sc)
+    </text>
+    <text x="215" y="246" text-anchor="middle" class="svg-note">
+      any payer allowed · sees com? and k
+    </text>
+
+    <!-- Step 3: post -->
+    <line x1="343" y1="234" x2="586" y2="234" stroke="#145a3d" stroke-width="1.4"
+          marker-end="url(#mole-arr-r-ok)"/>
+    <text x="465" y="227" text-anchor="middle" class="svg-msg-sm svg-ok">
+      3. post who (hdr, body) ev?
+    </text>
+    <text x="465" y="247" text-anchor="middle" class="svg-note">
+      body = (n, com?, sc, rc) · check used &amp; ev
+    </text>
+
+    <!-- Panel 3: Binding modes and key separation -->
+    <text x="16" y="274" class="svg-phase">
+      3. SENDER-BINDING MODES &amp; KEY SEPARATION
+    </text>
+
+    <rect x="16" y="282" width="206" height="70" rx="6" fill="#e6f4ee" stroke="#9bcab3"/>
+    <text x="119" y="299" text-anchor="middle" class="svg-msg-sm svg-ok"
+          font-weight="600">Mode.keep (stateful)</text>
+    <text x="119" y="315" text-anchor="middle" class="svg-note">
+      com? = none · stores chal[n]
+    </text>
+    <text x="119" y="329" text-anchor="middle" class="svg-note">
+      P1: Pr = 0 (even bad Mod)
+    </text>
+    <text x="119" y="343" text-anchor="middle" class="svg-note">
+      P3: Adv = 0 (incl. none vs some)
+    </text>
+
+    <rect x="237" y="282" width="206" height="70" rx="6" fill="#eef4f7" stroke="#6f90a2"/>
+    <text x="340" y="299" text-anchor="middle" class="svg-msg-sm"
+          font-weight="600">Mode.commit (stateless)</text>
+    <text x="340" y="315" text-anchor="middle" class="svg-note">
+      salt = F(k_rp, enc n) · k_rp ⊥ k
+    </text>
+    <text x="340" y="329" text-anchor="middle" class="svg-note">
+      P1: ≤ eufAdv + bind (honest Mod)
+    </text>
+    <text x="340" y="343" text-anchor="middle" class="svg-note">
+      P3: ≤ PRF₀ + q·hide + PRF₁
+    </text>
+
+    <rect x="458" y="282" width="206" height="70" rx="6" fill="#fbeaea" stroke="#d29a9a"/>
+    <text x="561" y="299" text-anchor="middle" class="svg-msg-sm svg-warn"
+          font-weight="600">Broken variants</text>
+    <text x="561" y="315" text-anchor="middle" class="svg-note">
+      Mode.unbound: resign Pr = 1
+    </text>
+    <text x="561" y="329" text-anchor="middle" class="svg-note">
+      k_rp = k: Adv = 1 − sameSaltBind
+    </text>
+    <text x="561" y="343" text-anchor="middle" class="svg-note">
+      no body cover: swap Pr = 1
+    </text>
+  </svg>
+  <figcaption>
+    Top: Mode 1 uses one MOLE proof to bind a request; Mode 2 ties a MOLE Receipt to a separate
+    sender credential. Middle: in Mode 2, the Relying Party issues <code>(n, com?, sc)</code>, any
+    Credential holder may obtain <code>rc</code> from the Moderator, and <code>post</code> delivers
+    <code>body</code> with optional sender evidence <code>ev</code>. Bottom: <code>Mode.keep</code>
+    stores <code>chal[n]</code> locally and sends no commitment; <code>Mode.commit</code> commits
+    with a salt derived under an independent RP-only key <code>k_rp</code> (emitting
+    <code>some c</code> vs. <code>none</code>, a 1-bit presence signal on mixed endpoints).
+  </figcaption>
+</figure>
+"##
+
 block_extension Block.staticFigure (which : String) where
   data := Json.str which
   traverse _ _ _ := pure none
@@ -677,6 +831,7 @@ block_extension Block.staticFigure (which : String) where
       | .str "credentialFlow" => pure (Html.raw credentialFlowSvg)
       | .str "moderationFlow" => pure (Html.raw moderationFlowSvg)
       | .str "composedFlow" => pure (Html.raw composedFlowSvg)
+      | .str "requestBindingFlow" => pure (Html.raw requestBindingFlowSvg)
       | _ => reportError s!"Unknown static figure: {data.compress}"; pure .empty
 
 /-- Render the 12-octet `draftEnc` collision figure. -/
@@ -703,6 +858,11 @@ def moderationFlowFigure : BlockCommandOf Unit
 @[block_command]
 def composedFlowFigure : BlockCommandOf Unit
   | () => ``(Verso.Doc.Block.other (Block.staticFigure "composedFlow") #[])
+
+/-- Render the request-binding modes and Mode 2 sender-binding flow figure. -/
+@[block_command]
+def requestBindingFlowFigure : BlockCommandOf Unit
+  | () => ``(Verso.Doc.Block.other (Block.staticFigure "requestBindingFlow") #[])
 
 /-! ## Book-wide stylesheet -/
 

@@ -1,5 +1,6 @@
 import VersoManual
 import MoleSpec.Composed
+import MoleSpec.Endorsement.Adaptive
 import MoleSpec.Moderation.Bridge
 import MoleSpec.Book.Style
 
@@ -51,7 +52,7 @@ Because MOLE's security and privacy goals live in different threat models, the 1
 *
   * {name Composed.Config.revGame}`Config.revGame`
   * Honest-Client `honestGame` + `reveal` + adaptive RP & Moderator corruption
-  * `S6` (revocation sticks, coverage)
+  * `S6` (revocation sticks, coverage), `e2e_rev_*` (`S5`, `S7`–`S10b`)
   * `Defs`, `RevInvariant`, `Reductions.Revocation`, `Security`, `Discharge`
 *
   * {name}`e2ePrivGame`
@@ -288,6 +289,8 @@ never added to `auth.corrupted`.
 
 {docstring MoleSpec.Composed.jinv_of_mem_support}
 
+{docstring MoleSpec.Composed.challengeLogged_of_mem_support_joint}
+
 {docstring MoleSpec.Composed.JInv.corruption_honest_of_key_not_corrupted}
 
 {docstring MoleSpec.Composed.JInv.session_backed_by_verified_pres}
@@ -344,6 +347,8 @@ stores a balance-`0` replacement Credential (whose `Valid` predicate follows fro
 {docstring MoleSpec.Composed.RevInv}
 
 {docstring MoleSpec.Composed.revInv_of_mem_support}
+
+{docstring MoleSpec.Composed.challengeLogged_of_mem_support_rev}
 
 {docstring MoleSpec.Composed.honestSpend_revoke_zero}
 
@@ -489,8 +494,9 @@ tag := "composed-red-auth"
 {module}`MoleSpec.Composed.Reductions.Auth` simulates `ihat` and `act` internally and forwards
 every authenticator call to `Auth.game`. Because
 {name Composed.Config.eval_auth_eq}`Config.eval_auth_eq` holds for *every* terminal predicate
-`win` on `AuthState`, it transfers `ufAdv`, `eufAdv`, `ufRoleAdv`, `roleSepAdv`, and `bindAdv`
-alike. Each `spend` makes at most `2` authenticator queries and each `corruptModerator` makes at
+`win` on `AuthState`, it transfers `ufAdv`, `eufAdv`, `collAdv`, `ufRoleAdv`, `roleSepAdv`,
+`bindAdv`, and the three-way split advantages alike. Each `spend` makes at most `2` authenticator
+queries and each `corruptModerator` makes at
 most `cfg.maxRps` `corrupt` queries (without caching repeated `corruptModerator` calls, and
 counting `issue`, `verify`, and `corrupt` together), giving `max 2 cfg.maxRps * q`.
 
@@ -501,6 +507,8 @@ counting `issue`, `verify`, and `corrupt` together), giving `max 2 cfg.maxRps * 
 {docstring MoleSpec.Composed.Config.pr_authForged_eq_ufAdv}
 
 {docstring MoleSpec.Composed.Config.pr_authEufForged_eq_eufAdv}
+
+{docstring MoleSpec.Composed.Config.pr_authCollided_eq_collAdv}
 
 {docstring MoleSpec.Composed.Config.isQueryBounded_authAdv}
 
@@ -522,6 +530,8 @@ tag := "composed-red-rev"
 
 {docstring MoleSpec.Composed.Config.eval_revActBad_eq_multiHonest}
 
+{docstring MoleSpec.Composed.Config.pr_revActBad_eq_multiHonest}
+
 {docstring MoleSpec.Composed.Config.pr_revActBad_le_zeroForge}
 
 {docstring MoleSpec.Composed.Config.pr_revActBad_le_forge}
@@ -535,6 +545,8 @@ tag := "composed-red-rev"
 {docstring MoleSpec.Composed.Config.eval_revAuth_eq}
 
 {docstring MoleSpec.Composed.Config.pr_revAuthForged_eq_ufAdv}
+
+{docstring MoleSpec.Composed.Config.pr_revAuthCollided_eq_collAdv}
 
 {docstring MoleSpec.Composed.Config.isQueryBounded_revAuthAdv}
 
@@ -556,15 +568,16 @@ abbreviates `ihatOneMoreAdv + actConservationAdv + auth.ufAdv` at a fixed Modera
   * Key rules / game
   * Bound
 *
-  * `S1`, `S2`
-  * {name}`e2e_S1`, {name}`e2e_S2`
-  * `jointGame`; `PolicyHonest`
-  * {badge "proved"}[≤ ihatOneMoreAdv]
+  * `S1`, `S2` (+ any-Mod)
+  * {name}`e2e_S1`, {name}`e2e_S2`, {name}`e2e_S1_any`, {name}`e2e_S2_any`
+  * `jointGame`; `PolicyHonest` (`∑` over `Fin M` for `_any`)
+  * {badge "proved"}[≤ (∑) ihatOneMoreAdv]
 *
-  * `S4`
-  * {name}`e2e_S4`
-  * `jointGame`; `oneUpdate`
-  * {badge "proved"}[≤ actConservationAdv]
+  * `S4` (+ any / pres / 0-init)
+  * {name}`e2e_S4`, {name}`e2e_S4_any`, {name}`e2e_S4_presented`, {name}`e2e_S4_presented_any`,
+    {name}`e2e_S4_zero_init`
+  * `jointGame`; `oneUpdate` (`initBal m = 0` for `_zero_init`)
+  * {badge "proved"}[≤ (∑) actConservationAdv]
 *
   * `U16` rate limit
   * {name}`e2e_rate_limit_u16`, {name}`e2e_rate_limit_u16_noTopUp`
@@ -594,8 +607,9 @@ abbreviates `ihatOneMoreAdv + actConservationAdv + auth.ufAdv` at a fixed Modera
   * {badge "zero"}[Pr = 0]
 *
   * Spend ctx, `S7`
-  * {name}`e2e_spend_context`, {name}`e2e_S7`, {name}`e2e_S7_cred`, {name}`e2e_S7_origin`
-  * `jointGame` (`OriginBound` for `_origin`)
+  * {name}`e2e_spend_context`, {name}`e2e_spend_context_exact`, {name}`e2e_S7`,
+    {name}`e2e_S7_cred`, {name}`e2e_S7_origin`
+  * `jointGame` (`OriginBound` for `_exact`, `_origin`)
   * {badge "proved"}[≤ ufAdv]
 *
   * `S7` (payload)
@@ -603,10 +617,15 @@ abbreviates `ihatOneMoreAdv + actConservationAdv + auth.ufAdv` at a fixed Modera
   * `jointGame`; `spent` body only
   * {badge "proved"}[≤ eufAdv]
 *
-  * `S8` (body / nf)
-  * {name}`e2e_S8`, {name}`e2e_S8_nullifier`
-  * `jointGame`; `spendNonce`
+  * `S8` (body / global / nf)
+  * {name}`e2e_S8`, {name}`e2e_S8_global`, {name}`e2e_S8_nullifier`
+  * `jointGame`; `spendNonce` (+ `origin` for `_global`)
   * {badge "zero"}[0] / {badge "proved"}[≤ eufAdv]
+*
+  * `S8` (`(ctx, nf)`-keyed)
+  * {name}`e2e_S8_ctx`, {name}`e2e_S8_global_ctx`
+  * `jointGame`; `spendNonce` (+ `OriginBound` for `_global_ctx`)
+  * {badge "proved"}[≤ collAdv]
 *
   * `S9` (origin)
   * {name}`e2e_S9_eq_zero`, {name}`e2e_S9`
@@ -614,21 +633,34 @@ abbreviates `ihatOneMoreAdv + actConservationAdv + auth.ufAdv` at a fixed Modera
   * {badge "zero"}[0] / {badge "proved"}[≤ ufAdv]
 *
   * `S10`, `S10b`
-  * {name}`e2e_S10`, {name}`e2e_S10_nonce`, {name}`e2e_S10_revoke`,
-    {name}`e2e_S10_revoke_all_zero`, {name}`e2e_S10b`
-  * `jointGame`; `zeroDefault` + `oneUpdate` (`S10`), `zeroDefault` + `spendNonce` + `OriginBound`
-    (`_nonce`, `_revoke`), `zeroDefault` alone (`_revoke_all_zero`), none for `S10b`
+  * {name}`e2e_S10`, {name}`e2e_S10_nonce`, {name}`e2e_S10_exact`, {name}`e2e_S10_revoke`,
+    {name}`e2e_S10_revoke_all_zero`, {name}`e2e_S10b`, {name}`e2e_S10b_exact`
+  * `jointGame`; `zeroDefault` + `oneUpdate` (`S10`), `spendNonce` + `OriginBound` (`_nonce`,
+    `_revoke`), `OriginBound` + (`oneUpdate` ∨ `spendNonce`) (`_exact`), `zeroDefault` alone
+    (`_all_zero`); `OriginBound` for `S10b_exact`
   * {badge "proved"}[≤ ufAdv]
 *
+  * 3-way `ufAdv` splits (7)
+  * {name}`e2e_rate_limit_u16_split`, `e2e_S7*_split`, `e2e_S9_split`, `e2e_S10*_split`
+  * `jointGame`; same rules as base bound
+  * {badge "proved"}[fresh+cross+rebind]
+*
   * `S6` (Mod / RP)
-  * {name}`e2e_S6_mod`, {name}`e2e_S6`
+  * {name}`e2e_S6_mod`, {name}`e2e_S6_mod_any`, {name}`e2e_S6`
   * `revGame`; `PublicNullifier` (`Correct` for `S6`)
-  * {badge "proved"}[≤ zeroForge (+ ufAdv)]
+  * {badge "proved"}[≤ (∑) zeroForge (+ ufAdv)]
 *
   * `S6` (any / cover)
-  * {name}`e2e_S6_any`, {name}`e2e_S6_cover`
+  * {name}`e2e_S6_any`, {name}`e2e_S6_cover`, {name}`e2e_S6_cover_any`
   * `revGame`; `act.Correct`, `PublicNullifier`
-  * {badge "proved"}[≤ ∑ / forge + ufAdv]
+  * {badge "proved"}[≤ (∑) forge + ufAdv]
+*
+  * `revGame` HTTP (`S5`–`S10b`)
+  * {name}`e2e_rev_S5`, {name}`e2e_rev_S7`, {name}`e2e_rev_S7_origin`, {name}`e2e_rev_S8`,
+    {name}`e2e_rev_S8_global_ctx`, {name}`e2e_rev_S9`, {name}`e2e_rev_S10`,
+    {name}`e2e_rev_S10_nonce`, {name}`e2e_rev_S10b`
+  * `revGame`; `act.Correct`, `PublicNullifier`, matching `Fixes`
+  * {badge "zero"}[0] / {badge "proved"}[≤ ufAdv / collAdv]
 :::
 ::::
 
@@ -670,9 +702,17 @@ every honest-key grant `≤ 1`), and split `ufAdv` into `ufRoleAdv + roleSepAdv`
   ({name}`e2e_rate_limit_u16_no_refunds_noTopUp`).
 * *Role split:* in {name}`e2e_rate_limit_u16_role_split`, `ufRoleAdv` excludes only exact-tag
   cross-role replays while keeping `issue` and `verify` access to all roles under the same key.
-* *Oracle-enforced `S1`/`S2`:* {name}`e2e_S1` and {name}`e2e_S2` do not assume
+* *Oracle-enforced `S1`/`S2` and factor-`M` sums:* {name}`e2e_S1` and {name}`e2e_S2` do not assume
   `m ∉ st.cred.corrupted`, because `jointOracle` still checks `redeemIssue` after
-  `corruptModerator m`.
+  `corruptModerator m`. The simultaneous variants {name}`e2e_S1_any` and {name}`e2e_S2_any` take a
+  factor-`M` union bound over `Fin M` (unlike standalone
+  {name Endorsement.adaptive_S1S2_le}`Endorsement.adaptive_S1S2_le`, which avoids the `M` factor by
+  picking an overflowing Moderator inside the reduction).
+* *Presented-spend `S4` and zero initial balance:* {name}`e2e_S4_presented` and
+  {name}`e2e_S4_presented_any` restate conservation directly in terms of `redemptionsAt`,
+  `updatesAt`, and `presentedAt` ({name}`PresentedSpendViolation`). {name}`e2e_S4_zero_init`
+  specializes to `cfg.initBal m = 0` (otherwise unconstrained in `Config`), bounding total presented
+  spend by total recorded updates—so it forces zero spend only when no positive updates occur.
 :::
 
 {docstring MoleSpec.Composed.RateLimitViolation}
@@ -689,9 +729,23 @@ every honest-key grant `≤ 1`), and split `ufAdv` into `ufRoleAdv + roleSepAdv`
 
 {docstring MoleSpec.Composed.e2e_S1}
 
+{docstring MoleSpec.Composed.e2e_S1_any}
+
 {docstring MoleSpec.Composed.e2e_S2}
 
+{docstring MoleSpec.Composed.e2e_S2_any}
+
 {docstring MoleSpec.Composed.e2e_S4}
+
+{docstring MoleSpec.Composed.e2e_S4_any}
+
+{docstring MoleSpec.Composed.PresentedSpendViolation}
+
+{docstring MoleSpec.Composed.e2e_S4_presented}
+
+{docstring MoleSpec.Composed.e2e_S4_presented_any}
+
+{docstring MoleSpec.Composed.e2e_S4_zero_init}
 
 {docstring MoleSpec.Composed.e2e_rate_limit_u16}
 
@@ -716,6 +770,8 @@ every honest-key grant `≤ 1`), and split `ufAdv` into `ufRoleAdv + roleSepAdv`
 {docstring MoleSpec.Composed.e2e_rate_limit_binary_noTopUp}
 
 {docstring MoleSpec.Composed.e2e_rate_limit_u16_role_split}
+
+{docstring MoleSpec.Composed.e2e_rate_limit_u16_split}
 
 ## Live-key issuance and origin binding (S3a and S3b)
 %%%
@@ -771,6 +827,8 @@ constant).
 
 {docstring MoleSpec.Composed.e2e_spend_context}
 
+{docstring MoleSpec.Composed.e2e_spend_context_exact}
+
 {docstring MoleSpec.Composed.e2e_S7}
 
 {docstring MoleSpec.Composed.e2e_S7_payload}
@@ -788,6 +846,25 @@ constant).
 {docstring MoleSpec.Composed.e2e_S8}
 
 {docstring MoleSpec.Composed.e2e_S8_nullifier}
+
+Combining `JInv` with {name}`challengeLogged_of_mem_support_joint` also lifts the global and
+`(ctx, nf)`-keyed `S8` bounds into `jointGame`. Because `Query` exposes `corruptRP`, `forge`, and
+`corruptModerator`, `cfg.auth.collAdv` in {name}`e2e_S8_ctx` and {name}`e2e_S8_global_ctx` carries
+the full *known-key* collision-resistance caveat from {ref "auth-coll"}[Authenticators and
+Deployments] (not implied by PRF security or SUF-CMA). Alongside them, three-way split corollaries
+expand `ufAdv` into `freshAdv + crossRoleAdv + rebindAdv`.
+
+{docstring MoleSpec.Composed.e2e_S8_global}
+
+{docstring MoleSpec.Composed.e2e_S8_ctx}
+
+{docstring MoleSpec.Composed.e2e_S8_global_ctx}
+
+{docstring MoleSpec.Composed.e2e_S7_split}
+
+{docstring MoleSpec.Composed.e2e_S7_origin_split}
+
+{docstring MoleSpec.Composed.e2e_S9_split}
 
 ## Refund enforcement and revocation (S10, S10b, and S6)
 %%%
@@ -830,11 +907,21 @@ a revoked nullifier (or, for `e2e_S6_cover`, an uncovered spend).
 
 {docstring MoleSpec.Composed.e2e_S10_nonce}
 
+{docstring MoleSpec.Composed.e2e_S10_exact}
+
 {docstring MoleSpec.Composed.e2e_S10_revoke}
 
 {docstring MoleSpec.Composed.e2e_S10_revoke_all_zero}
 
 {docstring MoleSpec.Composed.e2e_S10b}
+
+{docstring MoleSpec.Composed.e2e_S10b_exact}
+
+{docstring MoleSpec.Composed.e2e_S10_split}
+
+{docstring MoleSpec.Composed.e2e_S10_nonce_split}
+
+{docstring MoleSpec.Composed.e2e_S10b_split}
 
 {docstring MoleSpec.Composed.RevokedRpSpend}
 
@@ -844,11 +931,47 @@ a revoked nullifier (or, for `e2e_S6_cover`, an uncovered spend).
 
 {docstring MoleSpec.Composed.e2e_S6_mod}
 
+{docstring MoleSpec.Composed.e2e_S6_mod_any}
+
 {docstring MoleSpec.Composed.e2e_S6}
 
 {docstring MoleSpec.Composed.e2e_S6_any}
 
 {docstring MoleSpec.Composed.e2e_S6_cover}
+
+{docstring MoleSpec.Composed.e2e_S6_cover_any}
+
+Note that {name}`e2e_S6_mod_any` requires neither `act.Correct` nor `auth.ufAdv` (summing
+`actHonestZeroForgeAdv` over `Fin M`), while {name}`e2e_S6_cover_any` requires `act.Correct` and
+pays `auth.ufAdv` once alongside the sum of `actHonestForgeAdv`.
+
+Finally, nine `e2e_rev_*` theorems lift the Moderation-layer invariants (`S5`, `S7`, `S7_origin`,
+`S8`, `S8_global_ctx`, `S9`, `S10`, `S10_nonce`, `S10b`) directly into `revGame`. All nine carry
+`hact : cfg.act.Correct Valid` (used solely to invoke {name}`revInv_of_mem_support`) and
+`pnf : PublicNullifier cfg.act`. Because `RevQuery.finalize` updates `mod.updates` without calling
+`act.update`, {name}`e2e_rev_S10`, {name}`e2e_rev_S10_nonce`, and {name}`e2e_rev_S10b` bound
+Moderation's recorded update log rather than the adversary-chosen `refund` argument passed to
+`RevQuery.honestSpend`. In {name}`e2e_rev_S8_global_ctx`, `cfg.auth.collAdv` is again the
+known-key collision-resistance assumption (since `RevQuery` also permits `corruptRP`, `forge`, and
+`corruptModerator`).
+
+{docstring MoleSpec.Composed.e2e_rev_S5}
+
+{docstring MoleSpec.Composed.e2e_rev_S7}
+
+{docstring MoleSpec.Composed.e2e_rev_S7_origin}
+
+{docstring MoleSpec.Composed.e2e_rev_S8}
+
+{docstring MoleSpec.Composed.e2e_rev_S8_global_ctx}
+
+{docstring MoleSpec.Composed.e2e_rev_S9}
+
+{docstring MoleSpec.Composed.e2e_rev_S10}
+
+{docstring MoleSpec.Composed.e2e_rev_S10_nonce}
+
+{docstring MoleSpec.Composed.e2e_rev_S10b}
 
 # Primitive discharge for VOLE-IHAT and VOLE-ACT
 %%%
