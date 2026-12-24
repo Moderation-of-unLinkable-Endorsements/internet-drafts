@@ -742,6 +742,31 @@ proofs. See {{VOLE-ACT}} for discussion. Likewise, `Com()` reserves at least
 `128` bits of the initial state as constants in order to prevent the inversion
 attack described in {{VOLE-ACT}}.
 
+## Formal Verification Summary (Non-Normative) {#formal-verification-summary}
+
+This subsection is non-normative and indexes the work-in-progress,
+machine-checked Lean 4 (Verso) specification and concrete, query-bounded
+game-based proof suite under `lean/`. It currently formalizes the salted,
+proof-free, late-binding variant of VOLE-IHAT (rather than this document's
+early-binding, proof-bearing, unsalted construction), alongside exact
+draft-parameter layout checks (`IhatParams.draft_commitment_state` and
+`IhatParams.draft_contextLen` in `lean/MoleSpec/Architecture.lean`); proofs use
+a plain-model stateless extractor and simulator and do not yet bridge to
+Fiat-Shamir VOLEitH in the random oracle model or UOV hash-and-sign.
+
+| Property | Lean Theorem(s) | Module and Book Page |
+|:---------|:----------------|:---------------------|
+| Scheme-level request semantics | `MoleSpec.Endorsement.IhatScheme.issueReq_eval`, `MoleSpec.Endorsement.IhatScheme.redeemReq_eq` | `lean/MoleSpec/Endorsement/Defs.lean`, `Endorsements/index.html` |
+| Zero-grant unforgeability and bounded multishow | `MoleSpec.Endorsement.S1`, `MoleSpec.Endorsement.S2` | `lean/MoleSpec/Endorsement/Security.lean`, `Endorsements/index.html` |
+| One-more unforgeability discharge | `MoleSpec.Endorsement.ihatOneMoreAdv_le`, `MoleSpec.Endorsement.ihatOneMoreAdv_le_of_sound` | `lean/MoleSpec/Endorsement/Discharge.lean`, `Endorsements/index.html` |
+| Request and origin binding (single target) | `MoleSpec.Endorsement.S3a`, `MoleSpec.Endorsement.S3b`, `MoleSpec.Endorsement.crAdv_le` | `lean/MoleSpec/Endorsement/Binding.lean`, `Endorsements/index.html` |
+| Malleability discharge | `MoleSpec.Endorsement.malleability_discharge` | `lean/MoleSpec/Endorsement/Target.lean`, `Endorsements/index.html` |
+| Grant, cross-Moderator, and multishow unlinkability | `MoleSpec.Endorsement.P_GRANT`, `MoleSpec.Endorsement.P_CROSS`, `MoleSpec.Endorsement.P_MULTI`, `MoleSpec.Endorsement.ihatSimAdv_le` | `lean/MoleSpec/Endorsement/Privacy.lean`, `Endorsements/index.html` |
+| Nullifier-key secrecy | `MoleSpec.Endorsement.H1`, `MoleSpec.Endorsement.H1_discharge` | `lean/MoleSpec/Endorsement/KeySecrecy.lean`, `Endorsements/index.html` |
+| Context-separation, binding, and tag/salt ablations | `MoleSpec.Endorsement.CrossPlan.collision_le`, `MoleSpec.Endorsement.fixedCtxRed_planAdv_ge`, `MoleSpec.Endorsement.unboundChallengeDigest_breaks_S3`, `MoleSpec.Endorsement.ctxFreeTag_breaks_S1`, `MoleSpec.Endorsement.tag_and_salt_ablation` | `lean/MoleSpec/Endorsement/Necessity.lean`, `Endorsements/index.html`, `Counterexamples-and-Sharpness/index.html` |
+| Composed 16-bit VOLE rate limit | `MoleSpec.Composed.e2e_rate_limit_u16_vole` | `lean/MoleSpec/Composed/Discharge.lean`, `Three-Layer-Composition/index.html` |
+{: #tab-formal-verification title="Formal Verification Cross-References"}
+
 # IANA Considerations
 
 This document has no IANA actions.

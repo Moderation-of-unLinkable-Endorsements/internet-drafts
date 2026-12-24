@@ -1068,6 +1068,37 @@ treatment.
 
 All exchanges defined in this document MUST be carried over HTTPS.
 
+## Formal Verification Summary (Non-Normative) {#formal-verification-summary}
+
+This subsection is non-normative and indexes the work-in-progress,
+machine-checked Lean 4 (Verso) specification and concrete, query-bounded
+game-based proof suite under `lean/`. The model uses 16-bit amounts with a
+net-increase refund cap (`amount <= spend + maxTopUp`, enforced at update time
+though not yet stated for finalization), parameterizes four `Fixes` flags
+(`spendNonce`, `origin`, `zeroDefault`, and `oneUpdate`, where the last two
+cover update-flow rules not yet stated in this document), and documents
+`draftEnc` cross-role wire-encoding collisions under untagged 2-octet lengths
+(with 32-bit `max_top_up` or empty `spend_context`) and 4-octet lengths (even
+for 16-bit amounts), contrasted with 2-octet-length 16-bit non-empty
+injectivity and domain-separated `taggedEnc`.
+
+| Property | Lean Theorem(s) | Module and Book Page |
+|:---------|:----------------|:---------------------|
+| Authenticator unforgeability split | `MoleSpec.AuthScheme.ufAdv_le_ufRoleAdv_add_roleSepAdv`, `MoleSpec.AuthScheme.eufAdv_le_ufAdv` | `lean/MoleSpec/Auth/Adv.lean`, `Authenticators-and-Deployments/index.html` |
+| Untagged and tagged wire encodings | `MoleSpec.Deploy.draftEnc_collision`, `MoleSpec.Deploy.draftEnc_realistic_collision`, `MoleSpec.Deploy.draftEnc_empty_ctx_collision`, `MoleSpec.Deploy.draftEnc4_u16_collision`, `MoleSpec.Deploy.draftEnc_injective_of_u16`, `MoleSpec.Deploy.taggedEnc_injective` | `lean/MoleSpec/Deploy/Encoding.lean`, `Authenticators-and-Deployments/index.html`, `Counterexamples-and-Sharpness/index.html` |
+| MAC and signature multi-key bounds | `MoleSpec.Deploy.macTagged_ufAdv_le_vqForge`, `MoleSpec.Deploy.macPerRole_ufAdv_le_vqForge`, `MoleSpec.Deploy.sigAsym_ufAdv_le_sufCma` | `lean/MoleSpec/Deploy/MultiKey.lean`, `Authenticators-and-Deployments/index.html` |
+| Malleable signatures and lookup tables | `MoleSpec.Deploy.sigTagged_malleable_ufAdv`, `MoleSpec.Deploy.lookup_ufAdv`, `MoleSpec.Deploy.lookupBytes_roleSepAdv` | `lean/MoleSpec/Deploy/Instances.lean`, `Authenticators-and-Deployments/index.html` |
+| Nullifier single-use and spend-context authenticity | `MoleSpec.Moderation.S5_game_eq_zero`, `MoleSpec.Moderation.spend_context_game_le`, `MoleSpec.Moderation.spend_context_exact_game_le` | `lean/MoleSpec/Moderation/Security.lean`, `The-Moderation-Protocol/index.html` |
+| Receipt authenticity (tag-exact and payload) | `MoleSpec.Moderation.S7_game_le`, `MoleSpec.Moderation.S7_payload_game_le`, `MoleSpec.Moderation.S7_exact_game_le` | `lean/MoleSpec/Moderation/Security.lean`, `The-Moderation-Protocol/index.html` |
+| Receipt replay and origin binding | `MoleSpec.Moderation.S8_game_eq_zero`, `MoleSpec.Moderation.S8_nullifier_game_le`, `MoleSpec.Moderation.S9_game_le`, `MoleSpec.Moderation.S9_game_eq_zero` | `lean/MoleSpec/Moderation/Security.lean`, `The-Moderation-Protocol/index.html` |
+| Refund authenticity and revocation | `MoleSpec.Moderation.S10_game_le`, `MoleSpec.Moderation.S10_game_nonce_le`, `MoleSpec.Moderation.S10_exact_game_le`, `MoleSpec.Moderation.S10b_game_le`, `MoleSpec.Moderation.strict_revocation_game_le`, `MoleSpec.Moderation.max_revocation_game_le` | `lean/MoleSpec/Moderation/Security.lean`, `The-Moderation-Protocol/index.html` |
+| Single update and refund conservation | `MoleSpec.Moderation.multiple_updates_game_eq_zero`, `MoleSpec.Moderation.refund_conservation_game_eq_zero`, `MoleSpec.Moderation.refund_conservation_noTopUp_game_eq_zero`, `MoleSpec.Moderation.mod_refund_conservation_game_eq_zero` | `lean/MoleSpec/Moderation/Security.lean`, `The-Moderation-Protocol/index.html` |
+| Wire-codec deployment bridge | `MoleSpec.Moderation.WireCodec.toWire_injective`, `MoleSpec.Moderation.WireCodec.S10_macTagged_le_vqForge`, `MoleSpec.Moderation.WireCodec.S10_sigAsym_le_sufCma` | `lean/MoleSpec/Moderation/Bridge.lean`, `The-Moderation-Protocol/index.html` |
+| Replay, cross-RP, and default-refund necessity | `MoleSpec.Moderation.replay_game_eq_one`, `MoleSpec.Moderation.crossRP_game_eq_one`, `MoleSpec.Moderation.finalize_game_eq_one` | `lean/MoleSpec/Moderation/Necessity.lean`, `The-Moderation-Protocol/index.html`, `Counterexamples-and-Sharpness/index.html` |
+| Single-update, role-separation, and malleability necessity | `MoleSpec.Moderation.double_refund_game_eq_one`, `MoleSpec.Moderation.crossRP_double_refund_game_eq_one`, `MoleSpec.Moderation.corruptRP_double_refund_eq_one`, `MoleSpec.Moderation.upgrade_revocation_game_eq_one`, `MoleSpec.Moderation.role_confusion_game_eq_one`, `MoleSpec.Moderation.malleable_sig_game_eq_one` | `lean/MoleSpec/Moderation/Necessity.lean`, `The-Moderation-Protocol/index.html`, `Counterexamples-and-Sharpness/index.html` |
+| Composed rate limit and revocation | `MoleSpec.Composed.e2e_rate_limit_u16`, `MoleSpec.Composed.e2e_S10_revoke`, `MoleSpec.Composed.e2e_S6` | `lean/MoleSpec/Composed/Security.lean`, `Three-Layer-Composition/index.html` |
+{: #tab-formal-verification title="Formal Verification Cross-References"}
+
 # IANA Considerations {#iana-considerations}
 
 ## Media Types {#iana-media-types}

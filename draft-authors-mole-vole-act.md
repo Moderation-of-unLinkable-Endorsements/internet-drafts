@@ -920,6 +920,35 @@ document does not provide either reduction.
 > 2. If we add a randomizer to `Tag()`, then we might even be able to reduce to
 >    standard UOV rather than one-more-UOV.
 
+## Formal Verification Summary (Non-Normative) {#formal-verification-summary}
+
+This subsection is non-normative and indexes the work-in-progress,
+machine-checked Lean 4 (Verso) specification and concrete, query-bounded
+game-based proof suite under `lean/`. It currently formalizes the salted,
+proof-free variant of VOLE-ACT (signing `(com, salt, is_init, ctx_cred, amount)`
+over generic balance width `w`, with 16-bit and binary specializations, rather
+than this document's unsalted, proof-bearing issuance), alongside exact
+draft-parameter layout checks (`ActParams.draft_commitment_state`,
+`ActParams.draft_tag_state`, and `ActParams.draft_credit_bits` in
+`lean/MoleSpec/Architecture.lean`); proofs use straight-line common reference
+string (CRS) extraction and multi-theorem zero-knowledge without a Fiat-Shamir
+VOLEitH random-oracle or UOV hash-and-sign bridge.
+
+| Property | Lean Theorem(s) | Module and Book Page |
+|:---------|:----------------|:---------------------|
+| Spend-relation bounds and correctness | `MoleSpec.Credential.spendRel_bounds`, `MoleSpec.Credential.voleAct_correct` | `lean/MoleSpec/Credential/VoleAct.lean`, `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
+| Credit conservation and binary specialization | `MoleSpec.Credential.s4_credit_conservation`, `MoleSpec.Credential.s4_voleAct`, `MoleSpec.Credential.s4_voleAct_u16`, `MoleSpec.Credential.s4_binary_voleAct` | `lean/MoleSpec/Credential/Security.lean`, `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
+| Binary game equivalence | `MoleSpec.Credential.eval_run_binGame` | `lean/MoleSpec/Credential/Defs.lean`, `Credentials/index.html` |
+| Zero-issuance unforgeability | `MoleSpec.Credential.h2_unforgeability`, `MoleSpec.Credential.h2_voleAct`, `MoleSpec.Credential.actForgeAdv_voleAct_le` | `lean/MoleSpec/Credential/Security.lean`, `lean/MoleSpec/Credential/Discharge.lean`, `lean/MoleSpec/Credential/Discharge/Conservation.lean`, `Credentials/index.html` |
+| Conservation and revocation primitive reductions | `MoleSpec.Credential.actConservationAdv_voleAct_le_eufCma`, `MoleSpec.Credential.actConservationAdv_voleAct_le_ksOne`, `MoleSpec.Credential.actHonestZeroForgeAdv_voleAct_le_eufCma` | `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
+| Single-use per context | `MoleSpec.Credential.s5_single_use_pr`, `MoleSpec.Credential.s5_voleAct_prob` | `lean/MoleSpec/Credential/Invariant.lean`, `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
+| Zero-balance revocation and coverage | `MoleSpec.Credential.s6_revocation_sticks`, `MoleSpec.Credential.s6_voleAct_u16`, `MoleSpec.Credential.s6_cover_voleAct` | `lean/MoleSpec/Credential/Security.lean`, `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
+| Credential unlinkability | `MoleSpec.Credential.actSimAdv_voleAct_le_hiding`, `MoleSpec.Credential.pCredAdv_voleAct_le_hiding`, `MoleSpec.Credential.pCredAdv_voleAct_u16_le` | `lean/MoleSpec/Credential/Discharge.lean`, `Credentials/index.html` |
+| Selective-failure linking (individual rule) | `MoleSpec.Credential.selective_failure_links_spend`, `MoleSpec.Credential.selective_failure_links_voleAct` | `lean/MoleSpec/Credential/Privacy.lean`, `lean/MoleSpec/Credential/Attacks.lean`, `Credentials/index.html`, `Counterexamples-and-Sharpness/index.html` |
+| Binding and range-check ablations | `MoleSpec.Credential.noInit_breaks_s4`, `MoleSpec.Credential.noCtx_breaks_s4`, `MoleSpec.Credential.noCtx_double_spend`, `MoleSpec.Credential.noRange_breaks_s6`, `MoleSpec.Credential.noRange_breaks_conservation` | `lean/MoleSpec/Credential/Attacks.lean`, `Credentials/index.html`, `Counterexamples-and-Sharpness/index.html` |
+| Composed VOLE rate limit and revocation | `MoleSpec.Composed.e2e_rate_limit_u16_vole`, `MoleSpec.Composed.e2e_S6_voleAct` | `lean/MoleSpec/Composed/Discharge.lean`, `Three-Layer-Composition/index.html` |
+{: #tab-formal-verification title="Formal Verification Cross-References"}
+
 # IANA Considerations
 
 This document has no IANA actions.

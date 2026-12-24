@@ -547,6 +547,30 @@ proof and nullifier verification.
   `show_index` before transmitting a `VOLE-IHAT` presentation so retries or
   crash recovery never reuse a `(redemption_context, show_index)` pair.
 
+## Formal Verification Summary (Non-Normative) {#formal-verification-summary}
+
+This subsection is non-normative and indexes the work-in-progress,
+machine-checked Lean 4 (Verso) specification and concrete, query-bounded
+game-based proof suite under `lean/`. It currently formalizes the salted,
+proof-free, late-binding variant of `VOLE-IHAT` (whereas this document
+describes proof-bearing, late-binding issuance, and `VOLE-AT` is not modeled
+there), using a plain-model extractor and simulator without a Fiat-Shamir
+VOLEitH random-oracle or UOV hash-and-sign bridge.
+
+| Property | Lean Theorem(s) | Module and Book Page |
+| :--- | :--- | :--- |
+| Zero-grant unforgeability and bounded multishow | `MoleSpec.Endorsement.S1`, `MoleSpec.Endorsement.S2` | `lean/MoleSpec/Endorsement/Security.lean`, `Endorsements/index.html` |
+| One-more unforgeability reduction | `MoleSpec.Endorsement.ihatOneMoreAdv_le` | `lean/MoleSpec/Endorsement/Discharge.lean`, `Endorsements/index.html` |
+| Request and origin binding (single target) | `MoleSpec.Endorsement.S3a`, `MoleSpec.Endorsement.S3b`, `MoleSpec.Endorsement.bindingTrace_scheme_advantage_le` | `lean/MoleSpec/Endorsement/Binding.lean`, `Endorsements/index.html` |
+| Binding malleability discharge | `MoleSpec.Endorsement.malleability_discharge` | `lean/MoleSpec/Endorsement/Target.lean`, `Endorsements/index.html` |
+| Grant, cross-Moderator, and multishow unlinkability | `MoleSpec.Endorsement.P_GRANT`, `MoleSpec.Endorsement.P_CROSS`, `MoleSpec.Endorsement.P_MULTI`, `MoleSpec.Endorsement.ihatSimAdv_le` | `lean/MoleSpec/Endorsement/Privacy.lean`, `Endorsements/index.html` |
+| Scheme-level request and view bridges | `MoleSpec.Endorsement.IhatScheme.issueReq_eval`, `MoleSpec.Endorsement.IhatScheme.redeemReq_eq`, `MoleSpec.Endorsement.realView_scheme_advantage_le` | `lean/MoleSpec/Endorsement/Defs.lean`, `lean/MoleSpec/Endorsement/Hybrid.lean`, `Endorsements/index.html` |
+| Nullifier-key secrecy | `MoleSpec.Endorsement.H1`, `MoleSpec.Endorsement.H1_discharge` | `lean/MoleSpec/Endorsement/KeySecrecy.lean`, `Endorsements/index.html` |
+| Cross-Moderator linking without distinct context | `MoleSpec.Endorsement.fixedCtxRed_breaks_P_CROSS`, `MoleSpec.Endorsement.fixedCtxRed_planAdv_ge`, `MoleSpec.Endorsement.CrossPlan.collision_le` | `lean/MoleSpec/Endorsement/Necessity.lean`, `Endorsements/index.html`, `Counterexamples-and-Sharpness/index.html` |
+| Replay and binding necessity | `MoleSpec.Endorsement.unboundDigest_S3a_prob_one`, `MoleSpec.Endorsement.fixedCtxRed_S3b_prob_one`, `MoleSpec.Endorsement.unboundChallengeDigest_breaks_S3` | `lean/MoleSpec/Endorsement/Necessity.lean`, `Endorsements/index.html`, `Counterexamples-and-Sharpness/index.html` |
+| Issuance-context tag and salt ablations | `MoleSpec.Endorsement.ctxFreeTag_breaks_S1`, `MoleSpec.Endorsement.ctxFreeTag_breaks_S2`, `MoleSpec.Endorsement.tag_and_salt_ablation` | `lean/MoleSpec/Endorsement/Necessity.lean`, `Endorsements/index.html`, `Counterexamples-and-Sharpness/index.html` |
+{: #tab-formal-verification title="Formal Verification Cross-References"}
+
 # IANA Considerations {#iana-considerations}
 
 Rather than establishing a separate MOLE Endorsement registry, this document

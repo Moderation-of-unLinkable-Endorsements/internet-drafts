@@ -566,6 +566,32 @@ The Redeem & Issue flow is particularly susceptible to DDOS as it is the only fl
 
 As the Endorsement flow is triggered by the Anchor in a context where it already trusts the user, it is less vulnerable to DDOS.
 
+## Formal Verification Summary (Non-Normative) {#formal-verification-summary}
+
+This subsection is non-normative and indexes the work-in-progress,
+machine-checked Lean 4 (Verso) specification and concrete, query-bounded
+game-based proof suite under `lean/` (see `Assumptions-and-Axiom-Ledger/index.html`
+for the assumption and axiom ledger; independent human cryptographic review has
+not yet occurred). The suite models the salted, proof-free variants of
+VOLE-IHAT (with late binding) and VOLE-ACT rather than the unsalted,
+proof-bearing draft text, and leaves out machine-model running time and
+transport-level denial-of-service considerations.
+
+| Property | Lean Theorem(s) | Module and Book Page |
+|:---------|:----------------|:---------------------|
+| Client-mediated topology and monotone corruption | `MoleSpec.Message.client_is_endpoint`, `MoleSpec.Corruption.le_corrupt` | `lean/MoleSpec/Architecture.lean`, `Architecture/index.html` |
+| Balance updates and binary standing | `MoleSpec.Balance.update_eq_some_iff`, `MoleSpec.Balance.val_add_of_update_eq_some`, `MoleSpec.Standing.map_toBalance_update` | `lean/MoleSpec/Architecture.lean`, `Architecture/index.html` |
+| End-to-end rate limits (16-bit and binary) | `MoleSpec.Composed.e2e_rate_limit_u16`, `MoleSpec.Composed.e2e_rate_limit_u16_noTopUp`, `MoleSpec.Composed.e2e_rate_limit_binary` | `lean/MoleSpec/Composed/Security.lean`, `Three-Layer-Composition/index.html` |
+| End-to-end VOLE primitive discharges | `MoleSpec.Composed.e2e_rate_limit_u16_vole`, `MoleSpec.Composed.e2e_S6_voleAct` | `lean/MoleSpec/Composed/Discharge.lean`, `Three-Layer-Composition/index.html` |
+| End-to-end unforgeability and conservation | `MoleSpec.Composed.e2e_S1`, `MoleSpec.Composed.e2e_S2`, `MoleSpec.Composed.e2e_S4` | `lean/MoleSpec/Composed/Security.lean`, `Three-Layer-Composition/index.html` |
+| End-to-end request, receipt, and origin binding | `MoleSpec.Composed.e2e_S3a`, `MoleSpec.Composed.e2e_S3b`, `MoleSpec.Composed.e2e_S7`, `MoleSpec.Composed.e2e_S9` | `lean/MoleSpec/Composed/Security.lean`, `Three-Layer-Composition/index.html` |
+| End-to-end single-use and replay checks | `MoleSpec.Composed.e2e_S5`, `MoleSpec.Composed.e2e_S8`, `MoleSpec.Composed.e2e_S8_nullifier` | `lean/MoleSpec/Composed/Security.lean`, `Three-Layer-Composition/index.html` |
+| End-to-end revocation and refund binding | `MoleSpec.Composed.e2e_S6`, `MoleSpec.Composed.e2e_S10`, `MoleSpec.Composed.e2e_S10_revoke` | `lean/MoleSpec/Composed/Security.lean`, `Three-Layer-Composition/index.html` |
+| End-to-end unlinkability | `MoleSpec.Composed.e2e_unlinkability_dynamic`, `MoleSpec.Composed.e2e_P_GRANT_dynamic`, `MoleSpec.Composed.e2e_P_CROSS_dynamic`, `MoleSpec.Composed.e2e_P_MULTI_dynamic`, `MoleSpec.Composed.e2e_P_CRED` | `lean/MoleSpec/Composed/Privacy.lean`, `Three-Layer-Composition/index.html` |
+| Selective-failure linking (individual rule) | `MoleSpec.Composed.e2e_selective_failure_links_spend` | `lean/MoleSpec/Composed/Privacy.lean`, `Three-Layer-Composition/index.html`, `Counterexamples-and-Sharpness/index.html` |
+| Moderator corruption key leakage | `MoleSpec.Composed.Config.corruptModerator_leaks_all` | `lean/MoleSpec/Composed/Defs.lean`, `Three-Layer-Composition/index.html` |
+{: #tab-formal-verification title="Formal Verification Cross-References"}
+
 # Privacy Considerations
 
 ## Anonymity Sets and Minimum Thresholds

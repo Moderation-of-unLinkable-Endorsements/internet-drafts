@@ -74,6 +74,10 @@ jobs:
       - name: Render the book
         run: lake exe mole-spec-book
 
+      - name: Check draft cross-references
+        working-directory: .
+        run: python3 lean/scripts/check_draft_refs.py --site lean/_site
+
       - name: Upload the book
         uses: actions/upload-artifact@v6
         with:

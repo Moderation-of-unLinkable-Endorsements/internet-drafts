@@ -4,11 +4,19 @@ A specification of MOLE in [Lean 4](https://lean-lang.org), with machine-checked
 it, and a book that presents both. It follows the drafts in the parent directory section by
 section, except where the scheme variants noted below are ahead of the current draft text.
 
-This is a work in progress. It contains the shared vocabulary, the framework for security games,
-all three individual protocol layers (Endorsements, Credentials, and the authenticator, deployment
-and moderation protocol layers), and the composed three-layer protocol. The Verso book covers the
-shared chapters, all three individual layers, the assumption ledger and the counterexample catalog;
-the chapter for the composed protocol is still to come.
+This is a work in progress (and has not yet received independent human cryptographic review). It
+contains the shared vocabulary, the framework for security games, all three individual protocol
+layers (Endorsements, Credentials, and the authenticator, deployment and moderation protocol
+layers), and the composed three-layer protocol: 68 non-book modules, 8,663 audited declarations, and
+553 unique registered headline theorems. The interactive Verso book renders all 13 HTML pages with
+0 pending chapters, covering the shared chapters, all three individual layers, the three-layer
+composition chapter, the assumption and axiom ledger, and the counterexample catalog (plus landing,
+summary, find, and search pages), with 1,077 unique docstring embeds and 5 script-free figures. Each
+of the five core MOLE drafts in the parent directory (`draft-jms-mole-architecture.md`,
+`draft-authors-mole-anchor-protocol.md`, `draft-authors-mole-moderator-protocol.md`,
+`draft-authors-mole-vole-ihat.md`, and `draft-authors-mole-vole-act.md`) includes a non-normative
+`{#formal-verification-summary}` cross-reference table at the end of its Security Considerations
+section linking its properties to verified headline theorems, Lean modules, and book pages.
 
 **Scheme variants vs. current draft text:** `MoleSpec/Endorsement/` models the salted, proof-free,
 late-binding variant of VOLE-IHAT, whereas `draft-authors-mole-vole-ihat.md` (and the layout check
@@ -30,6 +38,7 @@ VOLE-ACT (signing `(com, salt, is_init, ctx_cred, amount)`), whereas
 | `MoleSpec/Composed/` | Three-layer composed games, reductions, security, and privacy |
 | `MoleSpec/Book/` | The book, written with [Verso][verso] |
 | `scripts/CheckAxioms.lean` | Axiom, constant-safety, reachability, and headline audit |
+| `scripts/check_draft_refs.py` | Draft anchor, headline, module-path, and book-page check |
 
 Each layer directory has a matching entry-point module `MoleSpec/<Layer>.lean`.
 
@@ -44,14 +53,18 @@ lake exe cache get
 lake cache get --service=cslib-frontier --package=cslib-frontier \
   --repo=cslib-community/complexitylib --mappings-only
 
-# Check the specification and every proof.
-lake build MoleSpec
+# Build the specification, every proof, and the book (fail on warnings or stray output).
+lake build --wfail --iofail
 
 # Check that no proof depends on an axiom beyond Lean's standard three.
 lake env lean scripts/CheckAxioms.lean
 
 # Typecheck every Lean snippet in the book and render it to _site/.
 lake exe mole-spec-book
+
+# Verify draft anchors, headline theorems, module paths, and rendered book pages.
+python3 scripts/check_draft_refs.py --site _site
+
 python3 -m http.server --directory _site 8000   # then open http://localhost:8000
 ```
 
@@ -80,10 +93,18 @@ registered headline theorems exist without duplicates.
 library, and checks each example, so the book cannot show a statement that Lean has not
 accepted.
 
+`scripts/check_draft_refs.py` (run from the repository root as
+`python3 lean/scripts/check_draft_refs.py --site lean/_site`) verifies that every `{#anchor}` cited
+in the Lean sources exists as an explicit anchor in `draft-*.md`, that every `SectionRef` literal
+resolves in its target draft, that every `MoleSpec.*` theorem and `lean/MoleSpec/...` module path
+cited in the five core drafts' `{#formal-verification-summary}` subsections matches
+`CheckAxioms.lean` and the files on disk (with no uppercase BCP 14 keywords), and that every cited
+Verso book page exists under `_site/`.
+
 None of this checks that a Lean definition says what the corresponding draft says. That is
 checked by reading: each definition names the draft section it transcribes.
 
-Continuous integration runs the same three commands and uploads the rendered book as the
+Continuous integration runs the same four commands and uploads the rendered book as the
 `mole-spec-book` artifact of each run.
 
 ## Dependencies
