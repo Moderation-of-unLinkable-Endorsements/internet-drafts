@@ -92,7 +92,8 @@ tag := "goals"
 %%%
 
 The architecture draft states three privacy goals for Clients and two security goals for
-Moderators. Later chapters prove theorems under these names.
+Moderators. Later chapters formalize them as concrete theorems labeled `S1`–`S10b`, `H1`–`H2`, and
+`P_GRANT` / `P_CROSS` / `P_MULTI` / `P_CRED` (rather than reusing these constructor names).
 
 {docstring MoleSpec.PrivacyGoal}
 
@@ -169,8 +170,8 @@ This is not a second protocol. It is the 16-bit Credential used with balances ze
 {docstring MoleSpec.Standing.map_toBalance_update}
 
 So a statement proved for all 16-bit balances applies to the two-valued Credential. In
-particular, a blocked Client cannot present again with a positive spend, whatever refund it is
-offered:
+particular, a blocked Client cannot present again with spend `1`, whatever refund it is offered
+(and {name}`Balance.update_eq_none_of_val_eq_zero` covers any positive spend `s > 0`):
 
 {docstring MoleSpec.Standing.update_toBalance_blocked}
 
@@ -201,7 +202,7 @@ The credential key of the example configuration in the Moderator Protocol has a 
 and gives each new Credential 100 credits. It is well formed:
 
 ```lean
-def exampleKey : CredentialKey String String where
+private def exampleKey : CredentialKey String String where
   credentialType := 1
   ciphersuite := "P256-SHA256"
   publicKey := "AjRx..."

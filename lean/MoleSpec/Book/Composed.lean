@@ -81,8 +81,8 @@ Because MOLE's security and privacy goals live in different threat models, the 1
   `updCache` while ignoring `byRP` on cache hits), and adds both amounts to `ledger.refunded`.
   The reduction to `Credential.consGame` requires `oneUpdate = true`. Because
   {name}`Moderation.Deployment.CapOk` permits `amount ≤ spend + maxTopUp`,
-  `Config.maxAllowedTopUp` adds a Moderator-side per-origin cap on `p.maxTopUp` (set to `65535` to
-  disable).
+  `Config.maxAllowedTopUp` adds a local Moderator-side per-origin, _per-presentation_ cap on
+  `p.maxTopUp` (not a cumulative cap and not a named draft wire field; set to `65535` to disable).
 * *Unconstrained `spendChal`:* `Config.spendChal` derives the Credential presentation challenge
   from `(origin, p, spendCtx)` with no injectivity or collision-resistance assumption; no
   Credential-level `S3`-style presentation non-malleability theorem is proved here.
@@ -203,8 +203,9 @@ tag := "composed-aux-games"
 To state `S3a` and `S3b` without fixing the target Endorsement *before* deployment keys exist,
 {name}`ComposedBinder` runs in three phases against `jointOracle`. First,
 {name Composed.Config.bindingPrep}`Config.bindingPrep` runs `jointInit` and lets `A.choose` query
-`jointOracle` and pick a live {name}`Endorsement.Target` (matching `cfg.policy m pub.anchorPKs`
-and a freshly generated `act.issueReq`, or `none` to abort). Second,
+`jointOracle` and pick any {name}`Endorsement.Target` (e.g., matching `cfg.policy m pub.anchorPKs`
+and a freshly generated `act.issueReq`, though `ComposedBinder` does not enforce this; or `none`
+to abort). Second,
 {name Composed.Config.bindingExpAt}`Config.bindingExpAt` samples the honest Client's `nfKey` and
 opening, hands the blinded commitment to `A.issue` (which may invoke `Query.endorse` and may return
 `none` to abort), and proves the honest redemption. Third, `A.run` continues interacting with
@@ -224,7 +225,9 @@ for `S3a`, `Prod.fst` for `S3b`).
 
 For `S6`, {name Composed.Config.revGame}`Config.revGame` replaces `Credential.consGame` with
 `Credential.honestGame` so honest Clients' Credentials and `notes` are tracked explicitly.
-{name}`RevQuery` adds `honestIssue`, `honestSpend`, `reveal`, `submitSpend`, and `finalize`.
+{name}`RevQuery` (12 constructors, versus 10 in `Query`) replaces `redeemIssue` and `spend` with
+`honestIssue`, `honestSpend`, `reveal`, and `submitSpend`, and retains a Moderation-only
+`finalize`.
 Notably, `honestSpend` returns `Option (K.cred.Pres × Option (Receipt K M × K.cred.Upd))`, so when
 `honestOracle` produces a presentation without an update (for example on a nullifier collision)
 the adversary still sees `some (pres, none)` rather than having `pres` silently dropped.
@@ -289,10 +292,11 @@ never added to `auth.corrupted`.
 
 {docstring MoleSpec.Composed.JInv.session_backed_by_verified_pres}
 
-The cross-layer spend cap follows from a short cancellation once three bad events are excluded
-(`|accepted| ≤ B`, `ledger.Conserved`, and `auth.forged = false`). Writing $`S_h, S_c` for
-`honestRpSpend` and `corruptPresentedSpend`, $`R_h, R_c` for `honestRpRefunds` and
-`corruptUpdatedRefund`, and $`T_c` for `corruptPresentedTopUp`:
+The cross-layer spend cap follows from a short cancellation under `zeroDefault`, `oneUpdate`,
+`spendNonce`, and `OriginBound` once three bad events are excluded (`|accepted| ≤ B`,
+`ledger.Conserved`, and `auth.forged = false`). Writing $`S_h, S_c` for `honestRpSpend` and
+`corruptPresentedSpend`, $`R_h, R_c` for `honestRpRefunds` and `corruptUpdatedRefund`, and $`T_c`
+for `corruptPresentedTopUp`:
 
 $$`\begin{aligned}
 S_h + S_c &\le \mathrm{spent} \le \mathrm{granted} + \mathrm{refunded}
@@ -302,10 +306,12 @@ R_c &\le S_c + T_c \quad (\text{under } \mathsf{oneUpdate} \text{ and } \mathsf{
 \end{aligned}`
 
 Subtracting $`S_c` from both sides is why corrupted Relying Parties of the _same_ Moderator `m`
-cannot inflate an honest Relying Party's spend budget beyond their allowed net top-ups $`T_c`.
-Setting `maxAllowedTopUp m r = 0` for every `r` forces $`T_c = 0`. When no Relying Party of `m`
-is directly corrupted, {name}`JInv.rp_spend_le_of_all_rps_honest` avoids `CapOk` altogether and
-bounds unfiltered `rpSpend`.
+cannot inflate an honest Relying Party's spend budget beyond $`T_c`—the _cumulative sum_ of
+`maxTopUp` across all accepted corrupted-key presentations at `m` (so `Config.maxAllowedTopUp` caps
+each presentation individually, not the total). Setting `maxAllowedTopUp m r = 0` for every `r`
+forces $`T_c = 0`. When `m ∉ st.cred.corrupted` and no Relying Party of `m` is directly corrupted,
+{name}`JInv.rp_spend_le_of_all_rps_honest` avoids `CapOk` altogether and bounds unfiltered
+`rpSpend`.
 
 {docstring MoleSpec.Composed.JInv.corrupt_refund_le_spend_add_topUp}
 
@@ -330,8 +336,10 @@ In `revGame`, {name}`RevInv` keeps every active honest Client slot valid and rec
 preserves `Moderation.Inv` and `CorruptLink`, and asserts (`presented_origin_kind`) that every
 accepted presentation at `m` is either covered by an honest note in `credCtx m` (from
 `honestSpend`) or recorded in `m`'s `accepted` list (from `submitSpend`).
-{name}`honestSpend_revoke_zero` confirms that a full-balance `honestSpend` settled with effective
-refund `0` stores a valid balance-`0` replacement Credential and appends a balance-`0` note.
+Under `cfg.act.Correct Valid`, {name}`honestSpend_revoke_zero` confirms that a full-balance
+`honestSpend` settled with effective refund `0` and returning `some (pres, some (rcpt, upd))`
+stores a balance-`0` replacement Credential (whose `Valid` predicate follows from
+`RevInv.clients_valid` preservation) and leaves a matching balance-`0` note in `notes` (`∈`).
 
 {docstring MoleSpec.Composed.RevInv}
 
@@ -514,6 +522,8 @@ tag := "composed-red-rev"
 
 {docstring MoleSpec.Composed.Config.eval_revActBad_eq_multiHonest}
 
+{docstring MoleSpec.Composed.Config.pr_revActBad_le_zeroForge}
+
 {docstring MoleSpec.Composed.Config.pr_revActBad_le_forge}
 
 {docstring MoleSpec.Composed.Config.isQueryBounded_revActMultiAdv}
@@ -558,7 +568,8 @@ abbreviates `ihatOneMoreAdv + actConservationAdv + auth.ufAdv` at a fixed Modera
 *
   * `U16` rate limit
   * {name}`e2e_rate_limit_u16`, {name}`e2e_rate_limit_u16_noTopUp`
-  * `jointGame`; `all₄` (`maxAllowedTopUp = 0`)
+  * `jointGame`; `all₄` (`maxAllowedTopUp = 0` for `_noTopUp`; `PolicyHonest`, `m ∉ corrupted`
+    in event)
   * {badge "proved"}[≤ ε₃]
 *
   * Any-Mod limit
@@ -568,7 +579,8 @@ abbreviates `ihatOneMoreAdv + actConservationAdv + auth.ufAdv` at a fixed Modera
 *
   * Binary limit
   * {name}`e2e_rate_limit_binary`, {name}`e2e_rate_limit_binary_noTopUp`
-  * `jointGame`; `all₄`; `initBal = 1`, `g ≤ 1`
+  * `jointGame`; `all₄`; `initBal = 1`, honest-key `g ≤ 1` (`maxAllowedTopUp = 0` for `_noTopUp`;
+    `PolicyHonest`, `m ∉ corrupted` in event)
   * {badge "proved"}[≤ ε₃]
 *
   * `S3a`, `S3b`
@@ -602,8 +614,10 @@ abbreviates `ihatOneMoreAdv + actConservationAdv + auth.ufAdv` at a fixed Modera
   * {badge "zero"}[0] / {badge "proved"}[≤ ufAdv]
 *
   * `S10`, `S10b`
-  * {name}`e2e_S10`, {name}`e2e_S10_nonce`, {name}`e2e_S10_revoke`, {name}`e2e_S10b`
-  * `jointGame`; `zeroDefault` (`S10*`; none for `S10b`)
+  * {name}`e2e_S10`, {name}`e2e_S10_nonce`, {name}`e2e_S10_revoke`,
+    {name}`e2e_S10_revoke_all_zero`, {name}`e2e_S10b`
+  * `jointGame`; `zeroDefault` + `oneUpdate` (`S10`), `zeroDefault` + `spendNonce` + `OriginBound`
+    (`_nonce`, `_revoke`), `zeroDefault` alone (`_revoke_all_zero`), none for `S10b`
   * {badge "proved"}[≤ ufAdv]
 *
   * `S6` (Mod / RP)
@@ -626,7 +640,9 @@ tag := "composed-rate-limit"
 At any uncorrupted Moderator `m` with an honest, well-formed Endorsement policy—even while other
 Moderators and *other* Relying Parties of `m` are adaptively corrupted—{name}`e2e_rate_limit_u16`
 bounds the probability that uncorrupted-key Relying Parties of `m` accept more than
-`initBal * L * anchorGrants + honestRpRefunds + corruptPresentedTopUp` total credits:
+`initBal * L * anchorGrants + honestRpRefunds + corruptPresentedTopUp` total credits (where
+`corruptPresentedTopUp` is the cumulative sum across accepted corrupted-key presentations, each
+capped individually by `Config.maxAllowedTopUp`):
 
 $$`\begin{aligned}
 \Pr[\mathsf{rateLimitGame}\; cfg\; m\; A]
@@ -637,8 +653,11 @@ $$`\begin{aligned}
 
 Specialized variants drop `corruptPresentedTopUp` either via the Moderator-enforced gate
 `∀ r, cfg.maxAllowedTopUp m r = 0` ({name}`e2e_rate_limit_u16_noTopUp`) or as an event conjunct
-`st.mod.ModNoTopUp m` ({name}`e2e_rate_limit_u16_of_modNoTopUp`), discharge `PolicyHonest` on all
-`keyGen`-supported (or injective `keyGen`-supported) Anchor key vectors, handle all-honest RPs,
+`st.mod.ModNoTopUp m` ({name}`e2e_rate_limit_u16_of_modNoTopUp`, which a corrupted-key RP can
+falsify whenever `maxAllowedTopUp m r > 0`), discharge `PolicyHonest` on all `keyGen`-supported
+Anchor key vectors (or injective ones in {name}`e2e_rate_limit_u16_of_policy_injective`, which
+guards `Function.Injective st.anchorPKs` as an event conjunct rather than adding
+`Pr[¬Injective]`), handle all-honest RPs,
 take a union bound across all `m : Fin M` (paying `auth.ufAdv` only *once* in
 {name}`e2e_rate_limit_u16_any`), specialize to zero-refund and binary `Standing` (`initBal = 1`,
 every honest-key grant `≤ 1`), and split `ufAdv` into `ufRoleAdv + roleSepAdv`.
@@ -647,7 +666,7 @@ every honest-key grant `≤ 1`), and split `ufAdv` into `ufRoleAdv + roleSepAdv`
 * *No-refund and `all_honest_rps` details:* {name}`e2e_rate_limit_u16_all_honest_rps` omits
   `corruptPresentedTopUp` without invoking `CapOk`, though it still requires `oneUpdate = true` for
   the `actAdv` reduction. {name}`e2e_rate_limit_u16_no_refunds` still includes
-  `corruptPresentedTopUp` unless `maxAllowedTopUp m = 0`
+  `corruptPresentedTopUp` unless `∀ r, maxAllowedTopUp m r = 0`
   ({name}`e2e_rate_limit_u16_no_refunds_noTopUp`).
 * *Role split:* in {name}`e2e_rate_limit_u16_role_split`, `ufRoleAdv` excludes only exact-tag
   cross-role replays while keeping `issue` and `verify` access to all roles under the same key.
@@ -711,8 +730,10 @@ bounded in `[0, 2]` or `[0, 1]`). Each snapshot `snap` is embedded as *non-unifo
 adding a stage-0 randomized target phase to `Endorsement.bindingGame`. Both theorems inherit
 `Endorsement.Binding`'s single-target, single-show, same-nullifier, stored-issuer-index scope.
 In {ref "composed-witness-security"}[Witnesses], `constBind_replay_S3a_eq_one` and
-`constBind_replay_S3b_eq_one` verify that a constant binding hits probability `1` over uniform
-live Anchor keys `Fin (n + 1)` for every `n`.
+`constBind_replay_S3b_eq_one` verify live-key non-degeneracy by hitting probability `1` over
+uniform Anchor keys `Fin (n + 1)` for every `n`—note that `pkIhat n` also sets `Challenge := Unit`
+and ignores `ctxRed` and `chal` (so the replay does not isolate `constBind` alone), and
+`constBindReplayBinder` flips both Moderator and `IssueReq` simultaneously.
 
 {docstring MoleSpec.Composed.summable_binding_bound}
 
@@ -775,8 +796,9 @@ tag := "composed-revocation"
 
 Revocation is proved in two halves. In `jointGame`, {name}`e2e_S10_revoke` (under `zeroDefault`,
 `spendNonce`, and `OriginBound`) and {name}`e2e_S10_revoke_all_zero` (under `zeroDefault` alone,
-when every grant is `0`) prove that every cached Credential update in `updCache` for a revoked
-receipt carries refund `0`; on a full-balance spend,
+when every grant under `origin`'s key for that receipt is `0`, or none exists) prove that, for
+every presentation with `keyOf origin ∉ st.auth.corrupted`, any cached Credential update in
+`updCache` for a revoked receipt carries refund `0`; on a full-balance spend,
 {name}`JInv.revoked_replacement_balance_zero` turns that into a balance-`0` replacement
 Credential. In `revGame`, {name}`e2e_S6` (and {name}`e2e_S6_mod`, {name}`e2e_S6_any`,
 {name}`e2e_S6_cover`) proves that even after calling `reveal` on every honest Client's Credential,
@@ -817,6 +839,8 @@ a revoked nullifier (or, for `e2e_S6_cover`, an uncovered spend).
 {docstring MoleSpec.Composed.RevokedRpSpend}
 
 {docstring MoleSpec.Composed.UncoveredRpSpend}
+
+{docstring MoleSpec.Composed.S6_game}
 
 {docstring MoleSpec.Composed.e2e_S6_mod}
 
@@ -918,10 +942,11 @@ every authenticator key itself, it constructs and inspects all `spend_context`s,
 
 {name}`e2ePrivGame` takes two hidden bits—`bEnd` (left or right Endorsement schedule) and `bCred`
 (pair order in every `PrivQuery.presentPair`)—and runs in three stages: (1) sample `pp ← Sc.setup`
-and run `A.prepare` against `k` honest Clients (for instance via {name}`issueBatch`) to obtain `v`
-fresh `IssueReq`s (or `none` to abort); (2) run `Endorsement.realView` on `withReqs P reqs` under
-`bEnd` against malicious Anchors `A.issuers`; and (3) run `A.spend` on the *same* `k` honest
-Clients under `rule : PairRule` and `bCred`.
+and run `A.prepare` against `k` honest Clients under `rule : PairRule` and `bCred` (for instance
+via {name}`issueBatch`) to obtain `v` fresh `IssueReq`s (or `none` to skip stage 2 while still
+calling `A.spend snap.pp snap.aux none` in stage 3); (2) when `some reqs` is returned, run
+`Endorsement.realView` on `withReqs P reqs` under `bEnd` against malicious Anchors `A.issuers`;
+and (3) run `A.spend` on the _same_ `k` honest Clients under `rule` and `bCred`.
 
 ::::hops
 :::hop (step := "Game (false, false) · Left schedule, left pair order") (cost := "start")
@@ -1000,8 +1025,8 @@ tag := "composed-privacy-dynamic"
 When `reqs` are freshly generated by honest Clients in stage 1, {name}`e2e_ihat_hop` and
 {name}`e2e_unlinkability_dynamic` bound the Endorsement hop by twice the *expectation* (`tsum` in
 `ℝ`) of {name}`e2eSnapIhatSimAdv` over `e2ePrep` (returning `0` when `snap.reqs = none`). Unlike a
-worst-case supremum over support, a rare bad `IssueReq` (such as a low-probability digest
-collision) contributes only in proportion to its probability. {name}`e2e_ihat_hop_of_forall` and
+worst-case supremum over support, a rare `IssueReq` yielding a larger Endorsement simulation gap
+contributes only in proportion to its probability. {name}`e2e_ihat_hop_of_forall` and
 {name}`e2e_unlinkability_dynamic_of_forall` are kept as strictly weaker worst-case-over-support
 corollaries in `ℝ≥0`, and {name}`e2e_unlinkability_bits` covers arbitrary bit pairs
 `(bEnd₀, bCred₀)` and `(bEnd₁, bCred₁)`.
@@ -1064,8 +1089,10 @@ in {name}`e2e_unlinkability_add`).
 
 {docstring MoleSpec.Composed.e2e_P_MULTI}
 
-Conversely, dropping `rule ≠ .individual` breaks `e2ePrivGame` with advantage `1` in at most `7`
-queries for *any* spend `s ≤ c.val` and *any* pair of Endorsement bits `(bEnd₀, bEnd₁)`:
+Conversely, for any `Sc` satisfying `Sc.toActScheme.Correct Valid`, `k + 2` (at least two) honest
+Clients, and any `ctx` and `chal`, dropping `rule ≠ .individual` breaks `e2ePrivGame` with
+advantage `1` in at most `7` queries for _any_ spend `s ≤ c.val` and _any_ pair of Endorsement
+bits `(bEnd₀, bEnd₁)`:
 {name}`e2eSelectiveFailureSpendAdv` aborts the Endorsement stage and distinguishes `bCred` in
 stage 3 via {name}`Credential.selectiveFailureSpendAdv`.
 
@@ -1123,9 +1150,13 @@ Moderator's two Relying Parties.
 
 :::callout (kind := "caution") (title := "Inhabitation witnesses vs. cryptographic security")
 `toyIhat` uses an always-accepting signature and redemption verifier, and `echoSig 16` is
-message-binding but *not* EUF-CMA-secure (its `sigUfAdv = 0` theorems below apply only to the
-zero-query adversary). Accordingly, `sound_rate_limit_*`, `sound_S3*`, and `sound_S6_le_sigUfAdv`
-are *hypothesis-inhabitation* checks (not cryptographic security claims); by contrast,
+message-binding but _not_ EUF-CMA-secure: its `sigUfAdv = 0` theorems below apply only to the
+trivial zero-query protocol adversary `fun _ => pure ()` (whose reduction falls back to
+`dummyForgery` with `default = none`), not to arbitrary zero-query `sigGame` forgers or a
+1-`spend` adversary. Note that `sound_rate_limit_u16_of` and `sound_S6_le_sigUfAdv_of` are
+parametric in `sig` (though `sound_rate_limit_u16_of` still carries `toyIhat`'s `ihatOneMoreAdv`);
+the `echoSig 16` instantiations `sound_rate_limit_*`, `sound_S3*`, and `sound_S6_le_sigUfAdv` are
+*hypothesis-inhabitation* checks (not cryptographic security claims). By contrast,
 {name Composed.Witness.sound_moderation_games_eq_zero}`sound_moderation_games_eq_zero` (13
 conjuncts), `sound_S9_injective_eq_zero`, and `shared_S10_nonce_eq_zero` prove literal `Pr = 0`
 for every adversary because `Deploy.lookup` has `ufAdv = 0`. Note also that `twoAnchorPolicy`
@@ -1175,9 +1206,15 @@ deduplicates two uniform `Bool` Anchor keys, so it collapses to 1 Anchor with pr
 
 To verify that `Config.bindingExp` truly lets the adversary target the *live* sampled Anchor key
 (rather than suffering a `1 / (n + 1)` guessing penalty from fixing `T` before `jointInit`),
-`pkCfg n` draws a uniform Anchor key in `Fin (n + 1)` whose redemption verifier checks
-`pf = stmt.anchors`, and pairs it with the constant binding `constBind n`. For *every* `n : ℕ`,
-`constBindReplayBinder n` wins both `S3a` and `S3b` with probability `1`.
+`pkCfg n` draws a uniform Anchor key in `Fin (n + 1)` via `pkIhat n`—which sets
+`Challenge := Unit` and whose redemption verifier checks only `pf = stmt.anchors`, ignoring both
+`ctxRed` and `chal`—and pairs it with the constant binding `constBind n`. For _every_ `n : ℕ`,
+`constBindReplayBinder n` wins both `S3a` and `S3b` with probability `1`. Because `pkIhat n`
+ignores `ctxRed` and `chal`, the shared proof `constBind_replay_eq_one` never unfolds `constBind`
+and does not isolate `constBind` alone (stopping the replay also requires a `ctxRed`/`chal`-binding
+`redeemSys`); moreover, `constBindReplayBinder` flips both the Moderator (`0 → 1`) and `IssueReq`
+(`(!req.1, req.2)`) simultaneously, so `constBind_replay_S3a_eq_one` does not separately isolate
+same-Moderator request substitution.
 
 {docstring MoleSpec.Composed.Witness.pkIhat}
 
@@ -1231,7 +1268,9 @@ yields `e2ePrivAdv = 0` under `rule ≠ .individual` (including concrete `P_GRAN
 `IssueReq = Unit` makes `withReqs` a no-op there, `dynPrivPrims` sets `Com = Opn = Bool` with
 `com _ _ o = o` and uniform `Bool` openings, paired with injective `dynPrivBind`: `withReqs` is
 provably nontrivial, `actSimAdv = 0`, and `dynIssueBatchAdv` calls {name}`issueBatch` on two
-honest Clients to instantiate `e2e_P_CROSS_dynamic` at advantage `0`.
+honest Clients to instantiate `e2e_P_CROSS_dynamic` at advantage `0` (note `dynPrivIhat` sets
+`RedeemProof = Unit` and `dynIssueBatchAdv` does not call `presentPair`; adversaries calling
+`presentPair` are covered by the universal `dynPriv_e2e_unlinkability_eq_zero`).
 
 {docstring MoleSpec.Composed.Witness.toyIhatPriv}
 

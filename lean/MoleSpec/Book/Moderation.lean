@@ -26,8 +26,9 @@ Client, each handoff relies on an {name}`AuthScheme` from
 This chapter presents {module}`MoleSpec.Moderation`: a multi-Moderator, multi-Relying-Party model
 with possibly shared platform keys, adaptive Relying Party corruption, full 16-bit spend and
 refund amounts, and four toggleable protocol rules ({name}`Fixes`). One joint-state invariant
-proves every positive theorem; nine explicit adversaries prove that every rule and authenticator
-requirement is needed; and a byte-level codec ({name}`WireCodec`) connects the protocol directly
+proves every positive theorem; nine explicit adversaries show that every rule in `Fixes`, role
+separation, and (for tag-exact `S7`) strong unforgeability are needed; and a byte-level codec
+({name}`WireCodec`) connects the protocol directly
 to the deployments and single-key reductions of {module}`MoleSpec.Deploy`.
 
 {moderationFlowFigure}
@@ -97,7 +98,8 @@ needs and does not yet state normatively.
   * `oneUpdate`
   * `FIX_ONE_UPDATE`
   * Missing (`Update`)
-  * A Moderator records at most one update per presentation (apart from exact-amount retries).
+  * A Moderator records at most one update per presentation (exact-amount retries return the
+    existing amount without adding a record).
 :::
 ::::
 
@@ -198,7 +200,8 @@ Rather than defining a brand-new probability game, {name}`Deployment.reduction` 
 {name}`handler` around the protocol adversary `A` using stateful oracle simulation
 (`ProbOracleComp.simulateState`), yielding an adversary against {name}`Auth.game`. A protocol
 experiment {name}`exp` is simply {name}`Auth.exp` played by `D.reduction A`. Because `present`
-makes two authenticator calls (verify `.spend`, then issue `.receipt`) and every other query makes
+makes at most two authenticator calls (`0`, `1`, or `2`: verify `.spend`, then issue `.receipt`)
+and every other query makes
 at most one, the query budget at most doubles.
 
 {docstring MoleSpec.Moderation.Deployment.reduction}
@@ -232,7 +235,7 @@ challenger, proved from the seven exact step characterizations in
   names its origin's Moderator (`presented_moderator`); under `FIX_ORIGIN`, challenges,
   presentations, and sessions carry their own RP (`challenge_origin`, `presented_origin`,
   `session_origin`); under `FIX_SPEND_NONCE`, every session answers an issued `(params, ctx)`
-  challenge (`session_issued`) with distinct nonces (`session_nonce`);
+  challenge (`session_issued`) with distinct nonces per RP (`session_nonce`);
   `grantCount ≤ sessionCount`; every update targets a recorded presentation, passes `CapOk`, uses
   `defaultRefund` when `byRP = false`, never repeats `(presentation, amount)`, and is unique per
   presentation under `FIX_ONE_UPDATE`.
@@ -549,7 +552,7 @@ under `FIX_ONE_UPDATE`, even when every Relying Party is corrupted.
   if `spendNonce = false` and a Relying Party grants `0` in one session and `1` in a second
   session on the same receipt, finalizing `1` is not flagged as `ExcessRefund`.
 * *Nonce path ({name}`S10_game_nonce_le`):* drops `oneUpdate` in favor of `spendNonce` _plus_
-  origin binding (`origin = true ∨ Function.Injective D.keyOf`). That forces a unique grant `g₀`
+  origin binding (`origin = true ∨ Function.Injective D.keyOf`). That forces at most one grant `g₀`
   ({name}`Inv.grant_unique`), so every update for `pr` refunds either `0` (default) or
   `g₀.amount`; deduplication in {name}`Deployment.applyUpdate` then caps the sum at `g₀.amount`.
   However, without `FIX_ONE_UPDATE`, a Client can still record _both_ a `0` default update and a
@@ -585,9 +588,10 @@ tag := "moderation-caps"
 %%%
 
 Because {name}`Deployment.CapOk` checks `amount.val ≤ p.spend.val + p.maxTopUp.val`, every valid
-refund fits back into a 16-bit {name}`Balance` whenever the starting balance has headroom
-`c.val + p.maxTopUp.val < 2 ^ 16`, leaving at most `c.val + p.maxTopUp.val`. When `maxTopUp = 0`,
-no extra headroom hypothesis is needed and the balance never rises above `c`.
+refund fits back into a 16-bit {name}`Balance` whenever `p.spend ≤ c` and the starting balance has
+headroom `c.val + p.maxTopUp.val < 2 ^ 16`, leaving at most `c.val + p.maxTopUp.val`. When
+`maxTopUp = 0`, no extra headroom hypothesis beyond `p.spend ≤ c` is needed and the balance never
+rises above `c`.
 
 {docstring MoleSpec.Moderation.Deployment.CapOk.exists_update_le}
 
@@ -600,8 +604,9 @@ no extra headroom hypothesis is needed and the balance never rises above `c`.
 Bounding each _individual_ update caps `maxCredited` unconditionally, but does not cap the
 additive sum `credited` if a presentation can be updated twice with different amounts. Under
 `FIX_ONE_UPDATE`, the per-presentation sum fits in 16 bits, stays within `spend + maxTopUp`, and
-sums—both globally and per Moderator `m`—to at most `∑ (spend + maxTopUp)`, all with probability
-`0` *even when every Relying Party is corrupted*. When `maxTopUp = 0` on every accepted
+sums—both globally and per Moderator `m`—to at most `∑ (spend + maxTopUp)`, all with violation
+probability `0` (and `credited < 2 ^ 16` on every reachable state) _even when every Relying Party
+is corrupted_. When `maxTopUp = 0` on every accepted
 presentation ({name}`State.NoTopUp` or {name}`State.ModNoTopUp`), total refunds never exceed total
 spends. Note that `NoTopUp` and `ModNoTopUp` are conjuncts of the winning event in the
 `*_noTopUp` games, not gates enforced by {name}`Deployment.PresentOk`: a deployment that wants
@@ -644,8 +649,10 @@ challenges. Without `FIX_ONE_UPDATE`, the nonce path still bounds per-presentati
 tag := "moderation-necessity"
 %%%
 
-{module}`MoleSpec.Moderation.Necessity` proves that no rule in {name}`Fixes` and no part of
-{name}`AuthScheme.ufAdv` is redundant. Every `Fixes` counterexample works against *every* complete
+{module}`MoleSpec.Moderation.Necessity` proves that no rule in {name}`Fixes` is redundant, and
+tests role separation and (for tag-exact `S7`) SUF-CMA over EUF-CMA (it does not prove a
+protocol-level `bindAdv` attack or SUF-CMA necessity for `S9`, `S10`, `S10b`, or
+`spend_context_game`). Every `Fixes` counterexample works against _every_ complete
 authenticator (with {name}`AuthScheme.Deterministic` added for the two cross-RP attacks when
 `spendNonce = true`, and instantiated below with `ufAdv = 0` lookup schemes) and leaves all
 unmentioned flags in {name}`Fixes` arbitrary, so it succeeds with every remaining rule turned on.
@@ -677,9 +684,9 @@ unmentioned flags in {name}`Fixes` arbitrary, so it succeeds with every remainin
   * 3
   * {badge "attack"}[Pr = 1]
 *
-  * {name}`double_refund_game`
+  * {name}`double_refund_game` (+ siblings)
   * `spendNonce = false`, `oneUpdate = false`
-  * S10, caps, sum, 1-update
+  * S10; per-show cap (additive), sum, 1-update
   * 8
   * {badge "attack"}[Pr = 1]
 *
@@ -697,19 +704,19 @@ unmentioned flags in {name}`Fixes` arbitrary, so it succeeds with every remainin
 *
   * {name}`corruptRPDoubleRefundAdversary`
   * `oneUpdate = false` (1 corrupt RP)
-  * Caps, sum, 1-update
+  * Per-show cap (additive), sum, 1-update
   * 7
   * {badge "attack"}[Pr = 1]
 *
   * {name}`crossRP_double_refund_game`
-  * `origin = false`, `oneUpdate = false`, shared key
+  * `origin = false`, `oneUpdate = false`, shared key (+ det if nonce)
   * S10 (nonce path)
   * 9
   * {badge "attack"}[Pr = 1]
 *
-  * {name}`role_confusion_game`
+  * {name}`role_confusion_game` (+ sibling)
   * Role separation ({name}`ConfusesSpendWithRefund`)
-  * S10b, S10
+  * S10b; S10
   * 3
   * {badge "attack"}[Pr = 1]
 *
@@ -729,7 +736,7 @@ tag := "moderation-necessity-replay"
 {name}`replayAdversary` calls `challenge`, `present`, and then `deliver` twice with the same
 receipt at `r`. {name}`crossRPAdversary` asks `r₁` and `r₂` (sharing a key) for matching
 challenges, presents `r₁`'s challenge once, and delivers the receipt to both. Because
-{name}`State.Issued` now checks `c.ctx = ctx` as well as `c.params = p`, when `spendNonce = true`
+{name}`State.Issued` checks `c.ctx = ctx` as well as `c.params = p`, when `spendNonce = true`
 the attack requires `auth.Deterministic` (such as HMAC via {name}`Deploy.Mac.ofDet`) so that both
 Relying Parties compute the same spend-context tag on counter nonce `0`. Under the draft's
 `nonce = random(32)`, two Relying Parties collide with probability `2 ^ (-256)` for one challenge
@@ -783,11 +790,13 @@ zero grant without even needing `oneUpdate = false`.)
 
 Two further attacks drop `FIX_ONE_UPDATE` _alone_, keeping `spendNonce`, `origin`, and
 `zeroDefault` enabled. With zero corruptions, {name}`honestMultipleUpdatesAdversary` triggers a
-Client-initiated default `finalize` (`0`), then delivers the receipt, gets an honest grant `amt`,
-and finalizes a second time (6 queries). With one corrupted Relying Party,
+Client-initiated default `finalize` (`0`, requiring `zeroDefault = true`), then delivers the
+receipt, gets an honest grant `amt` (`0 < amt.val ≤ spend.val + maxTopUp.val`), and finalizes a
+second time (6 queries). With one corrupted Relying Party,
 {name}`corruptRPDoubleRefundAdversary` forges _only_ `.refund` messages (never `.receipt`) for two
-distinct amounts `amt₁ ≠ amt₂` with `amt₁ + amt₂ > spend + maxTopUp` and finalizes both (7
-queries), breaking the per-presentation cap, aggregate conservation, and single-update uniqueness.
+distinct in-bounds amounts `amt₁ ≠ amt₂` (each `≤ spend + maxTopUp`) with
+`amt₁ + amt₂ > spend + maxTopUp` and finalizes both (7 queries), breaking the additive
+per-presentation `credited` cap, aggregate conservation, and single-update uniqueness.
 
 {docstring MoleSpec.Moderation.honestMultipleUpdatesAdversary}
 
@@ -806,8 +815,8 @@ queries), breaking the per-presentation cap, aggregate conservation, and single-
 Finally, {name}`crossRPDoubleRefundAdversary` shows why {name}`S10_game_nonce_le` cannot omit
 origin binding: even with `zeroDefault = true` and `spendNonce = true`, two Relying Parties
 sharing a key under a deterministic authenticator with `origin = false` and `oneUpdate = false`
-each open one session on the same receipt (both at counter nonce `0`) and grant `amt₁ ≠ amt₂`,
-crediting `amt₁ + amt₂`.
+each open one session on the same receipt (both at counter nonce `0`) and grant distinct positive
+in-bounds amounts `amt₁ ≠ amt₂`, crediting `amt₁ + amt₂`.
 
 {docstring MoleSpec.Moderation.crossRP_double_refund_game}
 
@@ -838,7 +847,8 @@ hardcoding `singleLookup`'s sequential tags `0` and `1`.
 Over {name}`Deploy.Sig.pad`, {name}`malleableSigAdversary` flips the ignored trailing bit of a
 receipt's signature before calling `deliver`. The Relying Party opens a session on a receipt with
 the same `spent` body but a `tag` the Moderator never issued, winning {name}`S7_game` with
-probability `1` even under {name}`Fixes.all` and an injective encoding. Together with
+probability `1` (for any `sig` with `sig.Complete keyGen`) even under {name}`Fixes.all` and an
+injective encoding. Together with
 {name}`Deploy.Sig.pad_eufAdv`, this shows tag-exact {name}`S7_game_le` cannot weaken SUF-CMA to
 EUF-CMA—whereas payload-level {name}`S7_payload_game_le` holds under `eufAdv` alone.
 
@@ -852,7 +862,9 @@ tag := "moderation-witness"
 %%%
 
 The namespace `MoleSpec.Moderation.Witness` instantiates every attack above on `Unit` and `Bool`
-with zero remaining hypotheses, alongside the matching zero-violation-probability bounds under
+party, key, and nullifier types (with tag type `T = ℕ` for `Deploy.lookup`, `Unit` for
+`sharedDetLookup`, and `Unit × Bool` for `trivialSig.pad`) with zero remaining hypotheses,
+alongside the matching zero-violation-probability bounds under
 {name}`Fixes.all` and {name}`Deploy.lookup` ({name}`Witness.all_fixes_S7_eq_zero` and
 {name}`Witness.all_fixes_S10_eq_zero`, meaning `Pr[S7_game] = 0` and `Pr[S10_game] = 0`). For the
 two cross-RP attacks with `spendNonce = true`, {name}`Witness.sharedDetLookup` provides an
@@ -919,7 +931,8 @@ tag := "moderation-bridge"
 {name}`Deploy.WireMsg` deployments and single-key `cslib-frontier` reductions of
 {ref "auth-deploy"}[Authenticators and Deployments]. Because {name}`Nonce` is `Fin (2 ^ 256)`,
 {name}`encodeOptNonce` encodes `none` as 0 octets and `some n` as `I2OSP(n, 32)` injectively. A
-{name}`WireCodec` supplies injective encodings of `M`, `R` (non-empty), `Nf`, and `T`, each capped
+{name}`WireCodec` supplies injective encodings of `M`, `R` (into non-empty octet strings), `Nf`,
+and `T`, each capped
 at `12000` octets so packed spend contexts (`≤ 36048` octets) and receipts (`≤ 60054` octets) fit
 inside a 2-octet-length {name}`Deploy.Field`.
 
@@ -943,14 +956,19 @@ inside a 2-octet-length {name}`Deploy.Field`.
 * *`Msg.receipt` vs. `{#receipts}`:* in `Moderation`, `Msg.receipt` authenticates the full
   `(params, ctx, nf)` triple, whereas the draft's `{#receipts}` HMAC example covers only
   `(spend_context, nullifier)` where `spend_context = nonce || HMAC(k, input)` omits plaintext
-  `params`. `WireCodec.encSpendCtx` packs serialized `params` alongside `ctx` (and `encReceipt`
+  `params` other than `nonce`. `WireCodec.encSpendCtx` packs serialized `params` alongside `ctx`
+  (and `encReceipt`
   packs `encSpendCtx`, `nf`, and `tag`) so {name}`WireCodec.toWire` is unconditionally injective.
   Deployments omitting plaintext `params` instead rely on the Relying Party's stored challenge
   lookup ({name}`State.Issued`) and MAC binding of `ctx` to `params`.
 * *Do not rely on `draftEnc_comp_toWire_injective`:* composing {name}`Deploy.draftEnc` with
-  `toWire` is injective _only_ because `Moderation` restricts amounts to `U16`, `encSpendCtx` is
-  non-empty, and `draftEnc` uses 2-octet lengths. It fails as soon as amounts reach `2 ^ 16` or
-  `len(...)` is 4 octets; use {name}`Deploy.taggedEnc` or per-role keys.
+  `toWire` is proved injective because `Moderation` restricts amounts to `U16`, `encSpendCtx` is
+  non-empty, and `draftEnc` uses 2-octet lengths. The underlying
+  {name}`Deploy.draftEnc_injective_of_u16` guarantee no longer applies once amounts reach `2 ^ 16`
+  (on raw `WireMsg`, spend-vs-refund collisions start at `maxTopUp ≥ 6 * 2 ^ 16`, and receipt
+  collisions exist for `spend`/`amount ≥ 2 ^ 16 + 1`) or when `len(...)` is 4 octets
+  ({name}`Deploy.draftEnc4_u16_collision` on raw `WireMsg`); use {name}`Deploy.taggedEnc` or
+  independent per-role keys.
 :::
 
 ## Instantiations over concrete deployments
@@ -958,8 +976,9 @@ inside a 2-octet-length {name}`Deploy.Field`.
 tag := "moderation-bridge-inst"
 %%%
 
-Pulling the four sound deployments back along `c.toWire` yields exact `ufAdv` (and, for
-`sigTaggedAuth`, `eufAdv`) equalities, ready-made `S7`, `S9`, `S10`, and `S10b` bounds, and a
+Pulling the four sound keyed deployments (excluding `Deploy.lookup`) back along `c.toWire` yields
+exact `ufAdv` (and, for `sigTaggedAuth`, `eufAdv`) equalities, ready-made `S7` (plus
+`S7_payload_sigTagged_le`), `S9`, `oneUpdate`-path `S10`, and `S10b` bounds, and a
 concrete cross-RP replay theorem over any deterministic MAC `Deploy.Mac.ofDet tag`.
 
 ::::scroll
@@ -981,7 +1000,7 @@ concrete cross-RP replay theorem over any deterministic MAC `Deploy.Mac.ofDet ta
   * `Mac.sufAdv` (`I × AuthRole`)
   * `vqForgeExperiment`
   * `3 * N`
-  * `≤ 3 * (2 * n)`
+  * `≤ 3 * (2 * n)` (loose)
 *
   * {name}`WireCodec.sigTaggedAuth`
   * `Sig.sufAdv` / `Sig.eufAdv` (`I`)
@@ -993,7 +1012,7 @@ concrete cross-RP replay theorem over any deterministic MAC `Deploy.Mac.ofDet ta
   * `Sig.sufAdv` (`I × AuthIssuer`)
   * `sufCmaExperiment`
   * `2 * N`
-  * `≤ 2 * (2 * n)`
+  * `≤ 2 * (2 * n)` (loose)
 :::
 ::::
 
@@ -1056,12 +1075,14 @@ concrete cross-RP replay theorem over any deterministic MAC `Deploy.Mac.ofDet ta
 tag := "moderation-bridge-singlekey"
 %%%
 
-Over `Fin N` with independent keys, the four `ufAdv_*_le_*` theorems compose with _any_ `ufAdv`
-protocol bound (such as `S7_game_le`, `S9_game_le`, `S10_exact_game_le`, or
-`strict_revocation_game_le`). Named end-to-end single-key wrappers are provided for `S10`
-({name}`WireCodec.S10_macTagged_le_vqForge` and {name}`WireCodec.S10_sigAsym_le_sufCma`); the
-`S7_*` wrappers above stop at multi-key `sufAdv` (and {name}`WireCodec.S7_payload_sigTagged_le`
-stops at multi-key `Sig.eufAdv`, as `Deploy.MultiKey` has no `eufCmaExperiment` bridge yet).
+Over `Fin N` with i.i.d. keys (and `[Inhabited T]`; `sigAsymAuth` draws a separate Moderator key
+pair per `i : Fin N`), the four `ufAdv_*_le_*` theorems compose with _any_ `ufAdv` protocol bound
+(such as `S7_game_le`, `S9_game_le`, `S10_exact_game_le`, or `strict_revocation_game_le`). Named
+end-to-end single-key wrappers are provided for `S10` ({name}`WireCodec.S10_macTagged_le_vqForge`
+and {name}`WireCodec.S10_sigAsym_le_sufCma`); the `S7_*`, `S9_*`, `S10b_*`, `S10_macPerRole_le`,
+and `S10_sigTagged_le` wrappers above stop at multi-key `sufAdv` (and
+{name}`WireCodec.S7_payload_sigTagged_le` stops at multi-key `Sig.eufAdv`, as `Deploy.MultiKey` has
+no `eufCmaExperiment` bridge yet).
 
 {docstring MoleSpec.Moderation.WireCodec.ufAdv_macTaggedAuth_le_vqForge}
 

@@ -285,7 +285,7 @@ private def endorsementFlowSvg : String := r##"
       req, (nf, pf)
     </text>
     <text x="467" y="193" text-anchor="middle" class="svg-note">
-      binds (anchorSet, L, ctx_red, chal)
+      binds anchorSet, L, ctx_iss, ctx_red, chal
     </text>
     <text x="467" y="206" text-anchor="middle" class="svg-note">
       nf = deriveNf(k, ctx_red, i), 0 ≤ i &lt; L
@@ -356,7 +356,7 @@ private def credentialFlowSvg : String := r##"
           marker-end="url(#mole-arr-c)"/>
     <text x="248" y="155" text-anchor="middle" class="svg-msg">(nf₀, s, c', π)</text>
     <text x="248" y="175" text-anchor="middle" class="svg-note">
-      c' = Com(nf', ctx, t'; o') · t + x = t' + s, t' &lt; 2ʷ
+      c' = Com(nf', ctx, t'; o') · t+x = t'+s · t,x,t',s &lt; 2ʷ
     </text>
 
     <!-- Phase 3: Update or revocation -->
@@ -428,7 +428,7 @@ private def credentialFlowSvg : String := r##"
     </text>
     <rect x="426" y="314" width="226" height="24" rx="5" fill="#e6f4ee" stroke="#9bcab3"/>
     <text x="539" y="330" text-anchor="middle" class="svg-msg-sm svg-ok">
-      .joint / .retire: both idle → ≤ 2·sim
+      .joint / .retire: idle → ≤ sim₀ + sim₁
     </text>
   </svg>
   <figcaption>
@@ -474,15 +474,15 @@ private def moderationFlowSvg : String := r##"
     <line x1="344" y1="114" x2="584" y2="114" stroke="#355568" stroke-width="1.5"
           marker-end="url(#mole-arr-m)"/>
     <text x="464" y="108" text-anchor="middle" class="svg-msg">
-      2. present(origin, params, ctx, nf)
+      2. present(origin, p, ctx, nf, imm)
     </text>
     <line x1="586" y1="142" x2="346" y2="142" stroke="#355568" stroke-width="1.5"
           marker-end="url(#mole-arr-m)"/>
     <text x="464" y="136" text-anchor="middle" class="svg-msg">
-      receipt tag rt (+ opt. update)
+      receipt tag rt (logs opt. upd)
     </text>
     <text x="464" y="155" text-anchor="middle" class="svg-note">
-      PresentOk; verify .spend, issue .receipt (2 queries)
+      PresentOk; verify .spend, issue .receipt (≤ 2 queries)
     </text>
 
     <line x1="336" y1="182" x2="96" y2="182" stroke="#355568" stroke-width="1.5"

@@ -30,10 +30,13 @@ Internet-Drafts.
 This book is a specification of the same protocol in Lean 4, with proofs about it. It follows
 the drafts section by section: each Lean definition names the section it transcribes, and where
 the drafts state a security or privacy goal the book states a theorem. Hover over any highlighted
-Lean identifier to inspect its type and documentation, or click it to jump to its definition.
+Lean identifier to inspect its type and documentation, or click any documented name to jump to its
+definition.
 
-Every layer of the MOLE stack—and their three-layer composition—is checked in this revision. The
-table below maps each chapter to its primary drafts and current status:
+Every layer of the VOLE-based MOLE stack—and their three-layer composition—is checked in this
+revision (the repository's other four drafts—EC-IHAT, EC-ACT, HTTP transport, and
+`draft-jms-mole-protocols`—are outside `lean/`). The table below maps each chapter to its primary
+drafts and current status:
 
 ::::scroll
 :::table +header (align := left)
@@ -79,7 +82,7 @@ table below maps each chapter to its primary drafts and current status:
   * {badge "proved"}[Checked]
 *
   * {ref "composed"}[Three-Layer Composition]
-  * All five drafts
+  * All five modeled drafts
   * `jointGame`, `bindingExp`, `revGame`, `e2ePrivGame`: rate limits, `S1`–`S10b`, VOLE discharge,
     unlinkability, and witnesses
   * {badge "proved"}[Checked]
@@ -111,8 +114,8 @@ Three things stand behind a theorem stated here:
  * Lean's kernel has checked its proof.
  * The proof uses no axiom beyond the three of Lean's standard logic, {lean}`propext`,
    {lean}`Classical.choice` and {lean}`Quot.sound`. A script audits every declaration of the
-   library for this, so an unfinished proof cannot be passed off as a result (see
-   {ref "axiom-audit"}[The axiom-audit contract]).
+   library (excluding `MoleSpec.Book.*`) for this, so an unfinished proof cannot be passed off as a
+   result (see {ref "axiom-audit"}[The axiom-audit contract]).
  * The library builds without warnings.
 :::
 

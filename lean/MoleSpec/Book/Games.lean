@@ -120,9 +120,9 @@ event of the previous move is then bounded one query at a time:
 
 {docstring MoleSpec.OracleGame.advantage_le_mul_of_identicalUntilBad}
 
-The same budget bounds whatever the game counts in its state. The statements about rate limits
-have this shape, since the number of Credentials a Moderator has issued and the number of
-credits spent are both such counts.
+The same budget bounds any state counter that grows by at most `1` per query—such as the number of
+Credentials a Moderator has issued or the number of presentations accepted (unlike multi-credit
+spend totals, which can grow by up to `65535` in a single query).
 
 {docstring MoleSpec.OracleGame.measure_le_of_queryBounded}
 

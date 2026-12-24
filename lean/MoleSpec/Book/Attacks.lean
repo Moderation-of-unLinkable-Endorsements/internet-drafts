@@ -63,7 +63,8 @@ tag := "attacks-endorsement"
   * {badge "sharp"}[1 − Pr(col)]
     {name Endorsement.fixedCtxRed_breaks_P_CROSS}`fixedCtxRed_breaks_P_CROSS`,
     {name Endorsement.fixedCtxRed_planAdv_ge}`fixedCtxRed_planAdv_ge`
-    ({badge "attack"}[Pr = 1] {name Endorsement.crossModLink_prob_one}`crossModLink_prob_one`)
+    ({badge "attack"}[Pr = 1 (reuse world)]
+    {name Endorsement.crossModLink_prob_one}`crossModLink_prob_one`)
   * Distinct `ctx_red` per origin →
     {name Endorsement.separatedCtxRed_P_CROSS}`separatedCtxRed_P_CROSS`
 *
@@ -104,7 +105,7 @@ tag := "attacks-credential"
     {name Credential.selective_failure_links}`selective_failure_links`,
     {name Credential.selective_failure_links_spend}`selective_failure_links_spend`,
     {name Credential.selective_failure_links_voleAct}`selective_failure_links_voleAct`
-    (7 queries; any `s ≤ c`)
+    (7 queries; any `s ≤ c` for `*_spend`, `s = 0` otherwise)
   * `.joint` (with `sameRefund`) or `.retire` →
     {name Credential.pCredAdv_voleAct_le}`pCredAdv_voleAct_le`
 *
@@ -296,18 +297,18 @@ tag := "attacks-composed"
   * Before (counterexample)
   * After (repair & bound)
 *
-  * Constant `bind` (`constBind`, live `PK = Fin (n + 1)`)
+  * Constant `bind` (`constBind`) + `ctxRed`/`chal`-ignoring `pkIhat` (live `PK = Fin (n + 1)`)
   * `S3a` (composed)
   * {badge "attack"}[Pr = 1]
     {name Composed.Witness.constBind_replay_S3a_eq_one}`constBind_replay_S3a_eq_one`
-  * Bind `IssueReq` in `digest` → {name Composed.e2e_S3a}`e2e_S3a`,
+  * Bind `IssueReq` in `digest` + non-malleable `redeemSys` → {name Composed.e2e_S3a}`e2e_S3a`,
     {name Composed.e2e_S3a_ideal}`e2e_S3a_ideal`
 *
-  * Constant `bind` (`constBind`, live `PK = Fin (n + 1)`)
+  * Constant `bind` (`constBind`) + `ctxRed`/`chal`-ignoring `pkIhat` (live `PK = Fin (n + 1)`)
   * `S3b` (composed)
   * {badge "attack"}[Pr = 1]
     {name Composed.Witness.constBind_replay_S3b_eq_one}`constBind_replay_S3b_eq_one`
-  * Bind Moderator in `red` → {name Composed.e2e_S3b}`e2e_S3b`,
+  * Bind Moderator in `red` + non-malleable `redeemSys` → {name Composed.e2e_S3b}`e2e_S3b`,
     {name Composed.e2e_S3b_ideal}`e2e_S3b_ideal`
 *
   * `PairRule.individual` (selective failure)
@@ -315,7 +316,7 @@ tag := "attacks-composed"
   * {badge "attack"}[Adv = 1]
     {name Composed.e2e_selective_failure_links_spend}`e2e_selective_failure_links_spend`,
     {name Composed.e2e_selective_failure_links}`e2e_selective_failure_links`
-    (7 queries; any `s ≤ c`)
+    (7 queries; any `s ≤ c` for `*_spend`, `s = 0` otherwise)
   * `.joint` or `.retire` →
     {name Composed.e2e_unlinkability_dynamic}`e2e_unlinkability_dynamic`,
     {name Composed.e2e_unlinkability}`e2e_unlinkability`
@@ -359,8 +360,10 @@ no slack.
   {name Credential.Witness.noRange_full_eq_zero}`noRange_full_eq_zero`).
 * *Exact `S10` truth table:* every assignment to `(zeroDefault, oneUpdate, spendNonce,
   originBound)`—where `originBound` means `origin = true ∨ Function.Injective keyOf`—is completely
-  classified as either `≤ ufAdv` or `Pr = 1` (assuming `auth.Deterministic` in the
-  `spendNonce = true`, `originBound = false` row).
+  classified as either `≤ ufAdv` or `Pr = 1` (the `Pr = 1` rows assume `auth.Complete`,
+  `0 < spend.val` in row 1, `spend.val + maxTopUp.val ≥ 2` for two distinct positive amounts in
+  the double-refund rows, and `auth.Deterministic` in the `spendNonce = true`,
+  `originBound = false` row).
 
 ::::scroll
 :::table +header (align := left)
@@ -419,9 +422,10 @@ tag := "attacks-witnesses"
 %%%
 
 The snippets below are checked directly by Lean with *no* open cryptographic or structural
-hypotheses. They pair the concrete broken configurations (`= 1`, or `3 / 4` for `Fin 4`
-cross-Moderator linking) with their repaired counterparts (`= 0`) on the exact same finite carrier
-types.
+hypotheses. Most pair a concrete broken configuration (`= 1`, or `3 / 4` for `Fin 4`
+cross-Moderator linking) with a repaired counterpart (`= 0`) on the exact same finite carrier
+types (for `lookupBytes`, `roleSepAdv = 1` is paired with `ufRoleAdv = 0` and `bindAdv = 0` on the
+same untagged scheme; the replay snippets show only `= 1`).
 
 ```lean
 open Moderation in
@@ -642,17 +646,20 @@ Each negative result should be cited for exactly what it proves, and no more:
    (`distAdvantage = ksAdv = bindAdv = 0`), collapsing
    {name Credential.Witness.sound_conservation_le_sigUfAdv}`sound_conservation_le_sigUfAdv` and
    {name Credential.Witness.sound_revocation_le_sigUfAdv}`sound_revocation_le_sigUfAdv` to
-   `sigUfAdv`. Instantiating it with `echoSig` (`sign _ m = some m`) is not EUF-CMA-secure (its
-   `sigUfAdv = 0` lemmas cover only the zero-query adversary), yet it rejects mismatched tags and
-   gives the `*_full_eq_zero` controls above. The general ablation theorems hold for _every_
-   correct signature scheme and complete proof system, including EUF-CMA-secure ones.
+   `sigUfAdv`. Instantiating it with `echoSig` (`sign _ m := pure (some m)`) is not EUF-CMA-secure:
+   its `sigUfAdv = 0` lemmas cover only the trivial zero-query protocol adversaries (whose
+   reductions fall back to `dummyForgery` with `default = none`), not arbitrary zero-query forgers
+   or a 1-`spend` adversary. Still, `echoSig` rejects mismatched tags for `noInit_full_eq_zero` and
+   `noCtx_full_eq_zero` (while `noRange_full_eq_zero` is rejected by integer addition). The general
+   ablation theorems hold for _every_ correct signature scheme and complete proof system, including
+   EUF-CMA-secure ones.
 8. *Exact scope of `noRange`, `noCtx`, and zero-balance issuance.*
    {name Credential.noRange}`noRange` keeps all four `< 2 ^ w` width bounds and replaces only
    integer `t + x = t' + s` with equality modulo `2 ^ w`; at `w = 16`, the attack sets `t' = 65535`
    and exploits `0 ≡ 65535 + 1 (mod 2 ^ 16)`. {name Credential.noCtx}`noCtx` removes `ctx_cred`
-   from _both_ `comMsg` and `tagMsg` at once rather than from one alone. The `noInit` and `noRange`
-   adversaries require `1 < 2 ^ w` and start from an initial issuance of balance `0`, which
-   `voleAct` permits.
+   from _both_ `comMsg` and `tagMsg` at once rather than from one alone. All three ablations
+   require `1 < 2 ^ w`: `noCtx` starts from balance `1`, whereas `noInit` and `noRange` start from
+   an initial issuance of balance `0`, which `voleAct` permits.
 9. *Selective failure works for any spend `s ≤ c`.*
    {name Credential.selectiveFailureAdv}`selectiveFailureAdv` uses `s = 0` (so it applies to every
    `c : Balance w`), and
@@ -664,7 +671,12 @@ Each negative result should be cited for exactly what it proves, and no more:
     {name Composed.Witness.constBind_replay_S3a_eq_one}`constBind_replay_S3a_eq_one` and
     {name Composed.Witness.constBind_replay_S3b_eq_one}`constBind_replay_S3b_eq_one` are live-key
     non-degeneracy checks on `Config.bindingExp`: `pkIhat n` samples a uniform Anchor key in
-    `Fin (n + 1)` and checks `pf = stmt.anchors`, while `constBind n` drops both origin and
-    request. {name Composed.e2eSelectiveFailureSpendAdv}`e2eSelectiveFailureSpendAdv` aborts the
+    `Fin (n + 1)`, sets `Challenge := Unit`, and checks only `pf = stmt.anchors` (ignoring both
+    `ctxRed` and `chal`), while `constBind n` drops both origin and request. Hence the shared proof
+    `constBind_replay_eq_one` never unfolds `constBind` and does not isolate `constBind` alone
+    (stopping the replay also requires a `ctxRed`/`chal`-binding `redeemSys`), and
+    `constBindReplayBinder` flips both Moderator (`0 → 1`) and `IssueReq` (`(!req.1, req.2)`)
+    simultaneously. {name Composed.e2eSelectiveFailureSpendAdv}`e2eSelectiveFailureSpendAdv` aborts
+    the
     Endorsement stage and distinguishes `bCred` alone in stage 3 (for any `(bEnd₀, bEnd₁)`), so it
     proves sharpness of `rule ≠ .individual` rather than an Endorsement-layer link.

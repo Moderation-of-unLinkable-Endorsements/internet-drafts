@@ -17,8 +17,9 @@ shortTitle := "Assumptions"
 
 This chapter is a reference for specification authors and reviewers. It collects every security
 and privacy goal in one place, links each to its Lean theorem (hover any name for its exact
-signature, or click to jump to its documentation box), separates what is *discharged* from what
-remains *assumed*, tabulates concrete query overhead, and states the axiom-audit contract.
+signature, or click any documented name to jump to its documentation box), separates what is
+_discharged_ from what
+remains _assumed_, tabulates concrete query overhead, and states the axiom-audit contract.
 
 # Security and privacy goal catalog
 %%%
@@ -49,7 +50,8 @@ scheduled issuances, and `v` is the number of scheduled presentations.
     {name Endorsement.H1_discharge_of_card_le}`H1_discharge_of_card_le`
   * {name Endorsement.IhatPrivScheme}`IhatPrivScheme`; valid batch
     {name Endorsement.Schedule}`Schedule` (`|NfKey| ≤ |Nullifier|` only for `*_of_card_le`)
-  * {badge "proved"}[Discharged] `1/|Nullifier| + primitiveCost` (or `1/|NfKey|`)
+  * {badge "proved"}[Discharged] `1/|Nullifier| + simGap` (`H1`) / `+ primitiveCost` (`_discharge`;
+    or `1/|NfKey|`)
   * `v` ZK, `u` Com, `u` × `≤ v + 1` PRF
 *
   * `S1` (zero-grant UF)
@@ -373,6 +375,7 @@ query budget (with `q₁`, `q₂` for `prepare` and `spend` in `e2ePrivGame`), `
     {name Composed.e2e_rate_limit_u16_no_refunds}`…_no_refunds`,
     {name Composed.e2e_rate_limit_u16_no_refunds_noTopUp}`…_no_refunds_noTopUp`
   * `jointGame`; `all₄` + `maxAllowedTopUp = 0`, `ModNoTopUp`, honest RPs, or zero honest grants
+    (`…_no_refunds` keeps `+ corruptPresentedTopUp`; the other four drop it)
   * {badge "proved"}[Discharged] `≤ ε₃`
   * `q` IHAT, `2q` ACT, `R_max * q` Auth
 *
@@ -385,8 +388,8 @@ query budget (with `q₁`, `q₂` for `prepare` and `spend` in `e2ePrivGame`), `
   * Binary rate limit
   * {name Composed.e2e_rate_limit_binary}`e2e_rate_limit_binary`,
     {name Composed.e2e_rate_limit_binary_noTopUp}`…_noTopUp`
-  * `jointGame`; `all₄`; `initBal = Standing.ok.toBalance`; honest grants `≤ 1`
-    (`maxAllowedTopUp = 0` for `_noTopUp`)
+  * `jointGame`; `all₄`; `initBal = Standing.ok.toBalance`; honest grants `≤ 1` (keeps
+    `+ corruptPresentedTopUp` unless `_noTopUp`, which sets `maxAllowedTopUp = 0`)
   * {badge "proved"}[Discharged] `≤ ε₃`
   * `q` IHAT, `2q` ACT, `R_max * q` Auth
 *
@@ -455,7 +458,7 @@ query budget (with `q₁`, `q₂` for `prepare` and `spend` in `e2ePrivGame`), `
     {name Composed.e2e_S6_any}`e2e_S6_any`, {name Composed.e2e_S6_cover}`e2e_S6_cover`
   * `revGame`; `PublicNullifier`; `act.Correct` for RP variants (no `Fixes`)
   * {badge "proved"}[Discharged] `≤ zeroForge` (`+ ufAdv`, `∑`, or `forge + ufAdv`)
-  * `q` ACT, `R_max * q` Auth
+  * `q` ACT (`M ×` for `_any`), `R_max * q` Auth (`1 ×` for `_any`; `0` for `_mod`)
 *
   * `S6` (VOLE-ACT)
   * {name Composed.e2e_S6_voleAct}`e2e_S6_voleAct`
@@ -601,7 +604,8 @@ tag := "discharged-notions"
   * {name Deploy.Mac.sufAdv}`Mac.sufAdv` (i.i.d. `Fin N`)
   * {name Deploy.Mac.sufAdv_le_vqForge}`sufAdv_le_vqForge`,
     {name Deploy.Mac.sufAdv_le_forge}`sufAdv_le_forge`
-  * `N × vqForgeExperiment` (or `N * Q_v × forgeExperiment`); `3N ×` for `macPerRole`
+  * `N × vqForgeExperiment` (or `N * Q_v × forgeExperiment`, where `Q_v` bounds _total_
+    `issue` + `verify` + `corrupt` queries); `3N ×` for `macPerRole`
 *
   * {name Deploy.Sig.sufAdv}`Sig.sufAdv` (i.i.d. `Fin N`)
   * {name Deploy.Sig.sufAdv_le_sufCma}`sufAdv_le_sufCma`,
@@ -629,10 +633,11 @@ tag := "discharged-notions"
 *
   * `Config.bindingExpAt`
   * {name Composed.Config.eval_bindingExpAt_eq}`eval_bindingExpAt_eq`
-  * `Endorsement.bindingGame` (exact equality per stage-1 snapshot)
+  * `Endorsement.bindingGame` (exact equality per post-stage-0 snapshot satisfying `JInv cfg st₀`)
 *
   * `revGame` layer events
-  * {name Composed.Config.pr_revActBad_le_forge}`pr_revActBad_le_forge`,
+  * {name Composed.Config.pr_revActBad_le_zeroForge}`pr_revActBad_le_zeroForge`,
+    {name Composed.Config.pr_revActBad_le_forge}`pr_revActBad_le_forge`,
     {name Composed.Config.pr_revAuthForged_eq_ufAdv}`pr_revAuthForged_eq_ufAdv`
   * `actHonestZeroForgeAdv` / `actHonestForgeAdv`, `ufAdv`
 *
@@ -654,6 +659,9 @@ tag := "discharged-notions"
 %%%
 tag := "leaf-assumptions"
 %%%
+
+The `Used by` column lists base-layer goals; the composed `e2e_*` theorems inherit the leaf
+assumptions of the layers they reduce to.
 
 ::::scroll
 :::table +header (align := left)
@@ -714,7 +722,8 @@ tag := "leaf-assumptions"
   * {badge "assumed"}[Assumed]
 *
   * Anchor later-verifier avoidance
-  * `bindingLaterVerify` / `realViewLaterVerify` (`S.scheme` bridge)
+  * `bindingLaterVerify` / `realViewLaterVerify` (`S.scheme` bridge; can reach `1` under colluding
+    malicious Anchors controlling `i` and some `j > i`)
   * Wire-level `S3*`, `P_*`, `H1`
   * {badge "assumed"}[Assumed]
 *
@@ -790,13 +799,15 @@ tag := "modeling-boundaries"
   before issuance (no adaptive rescheduling) and assume all-or-nothing batch finalization.
   `S1`/`S2` are per fixed Moderator and policy (`S1` is zero-grant unforgeability, not
   issuer-identifying traceability); `S3a`/`S3b` are per fixed target presentation and nullifier,
-  with unkeyed `H` in `crAdv`. `H1` reserves show index `65535` in
-  `Domain C = C.Context × Fin 65536` (requiring `deriveAt` to be a PRF on the full 16-bit index
-  space, queried at `v + 1` points). For `S.scheme`, universal
+  with unkeyed `H` in `crAdv`. `H1_discharge` (via `Schedule.reserve`) reserves show index `65535`
+  and places `P.epoch j` in the `ctx_red` slot of `Domain C = C.Context × Fin 65536` (requiring
+  `deriveAt` to be a PRF on the full 16-bit index space, with per-hybrid bound `v + 1`; `H1` itself
+  takes any `Layout` with `L.visible = Fin.succ`). For `S.scheme`, universal
   {name Endorsement.IhatScheme.UniqueVerifier}`UniqueVerifier` fails on `uov-Ip` whenever
   `|anchors| ≥ 2`, so the wire-level bridge uses per-signature `NoLaterVerifier` /
-  `bindingLaterVerify` / `realViewLaterVerify` (and a Client storing its issuer's `pk` avoids
-  scanning).
+  `bindingLaterVerify` / `realViewLaterVerify`; colluding malicious Anchors controlling `i` and some
+  `j > i` can drive either probability to `1`, whereas core `S1`–`S3b`, `P_*`, and `H1*` follow a
+  Client storing its issuer's `pk` directly and avoid scanning.
 * *Credential-layer simplifications:* {name Credential.hideAdv}`hideAdv` and
   {name Credential.ksAdv}`ksAdv` reduce to single-message hiding and single-proof `ksOneAdv`,
   whereas {name Credential.zkAdv}`zkAdv` remains multi-query (`zkAdv_twoStageToZkAdv` is a
@@ -815,7 +826,8 @@ tag := "modeling-boundaries"
   {name}`ModeratorConfig` are assumed outside the games.
 * *Moderation and deployment simplifications:* `Moderation` assumes honest Moderators, maps each
   Relying Party `r : R` to one Moderator, uses 256-bit per-RP counter nonces (`Nonce`), and
-  restricts amounts to `U16` (whereas `CredentialKey.balanceWidth` allows `1..64` and the draft's
+  restricts amounts to `U16` (whereas {name}`CredentialKey.WellFormed` allows `balanceWidth` in
+  `1..64` and the draft's
   HMAC examples use `I2OSP(·, 4)`). `CapOk` allows `amount ≤ spend + maxTopUp` (net-positive
   top-ups up to `maxTopUp`); `State.NoTopUp` and `State.ModNoTopUp` are conjuncts of the winning
   event, not `PresentOk` gates. {name Moderation.WireCodec}`WireCodec` packs `params` with `ctx`
@@ -852,7 +864,11 @@ tag := "query-overhead"
 Oracle-querying reductions, explicit attack adversaries, and proof-list extraction reductions in
 `MoleSpec` ship with machine-checked `IsQueryBounded` or list-length theorems (except the composed
 `vqToForger` wrapper in {name Deploy.Mac.sufAdv_le_forge}`Mac.sufAdv_le_forge`, which relies on
-`cslib-frontier`'s `isQueryBounded_vqToForgerOn`):
+`cslib-frontier`'s `isQueryBounded_vqToForgerOn`, the nine explicit attack adversaries in
+{module}`MoleSpec.Moderation.Necessity`, and `Composed.Witness.soundBinder` and
+`Composed.Witness.constBindReplayBinder`; `macTagged` and `sigTagged` compose
+`isQueryBounded_comap` with `isQueryBounded_toVqForger` / `isQueryBounded_toSufForger` rather than
+adding standalone wrappers). The table below indexes the main theorems:
 
 ::::scroll
 :::table +header (align := left)
@@ -950,6 +966,15 @@ Oracle-querying reductions, explicit attack adversaries, and proof-list extracti
   * —
   * `7`
   * `P_CRED` `.individual` (attack)
+*
+  * {name Credential.isQueryBounded_noInitAttack}`…_noInitAttack`,
+    {name Credential.isQueryBounded_noCtxAttack}`…_noCtxAttack`,
+    {name Credential.isQueryBounded_noRangeConsAttack}`…_noRangeConsAttack`,
+    {name Credential.isQueryBounded_noCtxReplayAttack}`…_noCtxReplayAttack`,
+    {name Credential.isQueryBounded_noRangeAttack}`…_noRangeAttack`
+  * —
+  * `2` / `2` / `2` / `3` / `3`
+  * `consGame` / `honestGame` (attacks)
 *
   * {name Credential.isQueryBounded_twoStageToZkAdv}`isQueryBounded_twoStageToZkAdv`
   * —
@@ -1089,7 +1114,7 @@ Oracle-querying reductions, explicit attack adversaries, and proof-list extracti
   * {name Composed.isQueryBounded_consSigReduction_actAdv}`…_consSigReduction_actAdv`
   * `q`
   * `2 * q`
-  * `sigGame` / `eufCmaExperiment` (`S4`, rate limit)
+  * `sigGame` / `eufCmaExperiment` (`S4`, rate limit; loose)
 *
   * {name Composed.Config.isQueryBounded_authAdv}`Config.isQueryBounded_authAdv`
   * `q`
@@ -1144,8 +1169,9 @@ Oracle-querying reductions, explicit attack adversaries, and proof-list extracti
 :::
 ::::
 
-The live-key binding reduction `Config.bindingRedAt` is an oracle-free `ProbComp` (it resumes phase
-3 locally from the embedded snapshot `snap`), so it needs no `IsQueryBounded` theorem.
+The live-key binding reduction `Config.bindingRedAt` is an `Endorsement.Binder` whose two
+oracle-free `ProbComp` callbacks (`issue` and `finish`) resume phases 2 and 3 (`A.issue` and
+`A.run`) locally from the embedded snapshot `snap`, so it needs no `IsQueryBounded` theorem.
 
 Query bounds compose cleanly. For example, running an `n`-request moderation adversary over an
 encoded per-role MAC makes at most `3 * (2 * n)` queries to the underlying multi-key MAC:
@@ -1172,13 +1198,19 @@ example {I K M R Nf T W β : Type}
 tag := "axiom-audit"
 %%%
 
-Continuous integration and local verification enforce three checks from `lean/`:
+Continuous integration (`.github/workflows/lean.yml`, on `lean/**` changes) and local verification
+enforce four checks from `lean/`:
 
 ```
 lake build --wfail --iofail
 lake env lean scripts/CheckAxioms.lean
 lake exe mole-spec-book
+python3 scripts/check_draft_refs.py --site _site
 ```
+
+A separate lightweight workflow (`.github/workflows/lean-refs.yml`) runs
+`scripts/check_draft_refs.py` without `--site` on draft and Lean reference changes so draft-only
+edits are checked without rebuilding Lean.
 
 The axiom audit inspects *every* declaration stored in every compiled `MoleSpec.*` module—currently
 8,663 declarations across 68 modules (68 on disk), including instances, generated declarations, and

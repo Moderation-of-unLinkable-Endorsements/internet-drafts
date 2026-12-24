@@ -40,8 +40,9 @@ attacks, and concrete 16-bit consistency witnesses.
   `draft-authors-mole-vole-act` (`{#tag}`, `{#issuance}`, `{#spending}`) still describes unsalted
   `Tag(c, x)` and a proof-bearing `IssueRelation` (with `{#proof-status}` noting that adding a
   tag randomizer is an open direction).
-* *Balance width and zero-balance issuance:* `draft-authors-mole-vole-act` (`{#parameters}`) fixes
-  `L = 8` bytes (64 bits) and rejects `T_init = 0`, whereas `draft-authors-mole-moderator-protocol`
+* *Balance width and zero-balance issuance:* `draft-authors-mole-vole-act` fixes `L = 8` bytes
+  (64 bits) in `{#parameters}` and rejects `T_init = 0` in `{#issuance}`, whereas
+  `draft-authors-mole-moderator-protocol`
   (`{#moderator-configuration-format}`) allows `balance_width` in `1..64` (with `16` in its
   example). The Lean model is parameterized by any bit width `w : ℕ`, specializes headline bounds
   to `w = 16` ({name}`U16`), and permits `c = 0` at issuance (needed for `Standing.blocked` and
@@ -50,8 +51,10 @@ attacks, and concrete 16-bit consistency witnesses.
   {name}`VoleActPrims` are indexed by `w` and store {name}`Balance` `w` amounts. {name}`spendRel`
   enforces all four `< 2 ^ w` bounds (`t`, `x`, `t'`, `s`, even when `b.range = false`, allowing
   `t + x` up to `2 * (2 ^ w - 1)` via the `(w + 1)`-st carry bit, matching the draft's
-  ripple-carry sum). `voleAct.verify` checks `s < 2 ^ w`, `voleAct.update` checks `r < 2 ^ w`
-  (returning `none` and leaving `pending[h]` intact otherwise), and `validUpdate` checks
+  ripple-carry sum; a verifier circuit rejecting carry-out `t + x ≥ 2 ^ w` cannot satisfy
+  `P.nizk.Complete (spendRel w .full P)`). `voleAct.verify` checks `s < 2 ^ w`, `voleAct.update`
+  checks `r < 2 ^ w` (returning `none` otherwise, in which case `modOracle` leaves `pending[h]`
+  intact), and `validUpdate` checks
   `u.1 < 2 ^ w`. `finalizeUpdate` checks `t' + r < 2 ^ w` immediately so every valid Credential
   carries a {name}`Balance` `w`, whereas `draft-authors-mole-vole-act`'s `FinalizeSpend` checks
   only `x' < 2^(8*L)` and defers `t + x - d < 2^(8*L)` to the next `SpendRequest`.
@@ -59,8 +62,11 @@ attacks, and concrete 16-bit consistency witnesses.
   taken from `cslib-frontier`; `P.sig` absorbs `Keccak-p[800,12]` `Tag` collision resistance and
   the salted hash-and-sign-to-UOV random-oracle bridge, leaving `V.Salt` inert in the proofs.
   (Because `V.Salt` sits inside `TagMsg`, a general EUF-CMA forger may pick salts; callers with a
-  signer-chosen-salt EUF-CMA bound should set `V.Salt = Unit` and put the salt inside `V.Sg`, or
-  rely on the three reductions sampling `salt` uniformly.) The challenge `chal`
+  signer-chosen-salt EUF-CMA bound should set `V.Salt = Unit` and put the salt inside `V.Sg`, or,
+  if keeping `V.Salt` in `TagMsg`, rely on the three reductions sampling `salt` uniformly together
+  with a bound ruling out fresh-salt forgeries on already-signed messages (e.g., strong EUF-CMA or
+  salted hash-and-sign in the random-oracle model), since `sigGame` checks freshness of the full
+  `TagMsg` including `salt`.) The challenge `chal`
   (`challenge_digest`) is placed in {name}`SpendStmt` rather than a separate message input;
   {name}`spendRel` does not inspect `chal`, and no standalone challenge-malleability theorem is
   proved in this layer.
@@ -80,7 +86,7 @@ attacks, and concrete 16-bit consistency witnesses.
   * {badge "proved"}[exact]
 *
   * Binary `ok` / `blocked`
-  * Moderator `{#moderator-configuration-format}`
+  * Model specialization (cf. Moderator `{#moderator-configuration-format}`)
   * {name}`eval_run_binGame`, {name}`s4_binary_voleAct`
   * {badge "proved"}[exact spec.]
 *
@@ -90,27 +96,27 @@ attacks, and concrete 16-bit consistency witnesses.
   * {badge "zero"}[Pr = 0]
 *
   * `S4`: credit conservation
-  * Arch. `Security Goals`, VOLE-ACT `{#proof-status}`
+  * Arch. `Security Goals and Threat Model`, VOLE-ACT `{#proof-status}`
   * {name}`s4_voleAct`, {name}`s4_voleAct_u16`
-  * {badge "proved"}[≤ ∑ prim₄]
+  * {badge "proved"}[≤ ∑ m, prim₄]
 *
-  * `H2`: unforgeability (incl. `s = 0`)
-  * Arch. `Security Goals`, VOLE-ACT `{#proof-status}`
+  * `H2`: unissued-context unforgeability (incl. `s = 0`)
+  * Arch. `Security Goals and Threat Model`, VOLE-ACT `{#proof-status}`
   * {name}`h2_unforgeability`, {name}`h2_voleAct`
-  * {badge "proved"}[≤ ∑ prim₃]
+  * {badge "proved"}[≤ ∑ m, prim₃]
 *
   * `S6`: revocation sticks
-  * Arch. `Security Goals`, VOLE-ACT `{#spending}`
+  * Arch. `Security Goals and Threat Model`, VOLE-ACT `{#spending}`
   * {name}`zero_balance_no_witness`, {name}`s6_voleAct_u16`
-  * {badge "proved"}[≤ ∑ prim₄]
+  * {badge "proved"}[≤ ∑ m, prim₄]
 *
   * `P_CRED`: chain unlinkability
   * Arch. `{#privacy-properties}`
   * {name}`pCredAdv_le`, {name}`pCredAdv_voleAct_u16_le`
-  * {badge "proved"}[≤ 2 · sim]
+  * {badge "proved"}[≤ sim₀ + sim₁]
 *
   * Selective failure & ablations
-  * VOLE-ACT `{#tag}`, `{#spending}`, `{#security}`
+  * VOLE-ACT `{#tag}`, `{#spending}` (selective failure: game-level `P_CRED`)
   * {name}`selective_failure_links_voleAct`, {name}`noInit_breaks_s4`,
     {name}`noCtx_breaks_s4`, {name}`noRange_breaks_s6`
   * {badge "attack"}[Pr / Adv = 1]
@@ -143,8 +149,9 @@ example : Balance.update (⟨65535, by decide⟩ : U16) 0 1 =
 
 The abstract interface in {module}`MoleSpec.Credential.Defs` separates initial issuance (`issue`,
 where `is_init` is true) from replacement after a presentation (`update`, where `is_init` is
-false). Every operation takes a credential context `ctx_cred` (`T.Ctx`), matching the
-`credential_context` field of a Moderator's published {name}`CredentialKey`.
+false). Every issuance, presentation, and update operation takes a credential context `ctx_cred`
+(`T.Ctx`), matching the `credentialContext` field (`credential_context` in JSON) of a Moderator's
+published {name}`CredentialKey`.
 
 {docstring MoleSpec.Credential.ActTypes}
 
@@ -153,8 +160,9 @@ false). Every operation takes a credential context `ctx_cred` (`T.Ctx`), matchin
 {docstring MoleSpec.Credential.ActScheme.Correct}
 
 To state privacy without fixing a construction, {name}`ActPrivScheme` adds a simulator that builds
-issuance requests and presentations from public inputs alone—never touching a Credential or a
-Client's identity—together with two public-transcript acceptance checks.
+issuance requests and presentations from public inputs and a simulation trapdoor `T.SimTrap` (from
+`simSetup`)—never touching a Credential or a Client's identity—together with two public-transcript
+acceptance checks.
 
 {docstring MoleSpec.Credential.ActPrivScheme}
 
@@ -349,7 +357,9 @@ and wins by naming a context where `spent > granted + refunded`. Goal `S4`
 ({name}`s4_credit_conservation`) lifts this to `n` Moderators with adaptive corruption (the
 adversary names `(m, ctx)` at the end).
 
-Goal `H2` ({name}`h2_unforgeability`) is strictly stronger than a zero-budget corollary of `S4`:
+Goal `H2` ({name}`h2_unforgeability`) is strictly stronger than a zero-issuance corollary of `S4`
+(and incomparable with a zero-budget `granted = refunded = 0 < spent` check, since `issue ctx 0`
+sets `issuedCount ctx = 1`):
 {name}`forgeGame` and {name Credential.forgeExperiment}`forgeExperiment` check
 `issuedCount ctx = 0 ∧ HasAccepted ctx`, so they catch *both* zero-credit (`s = 0`) forgeries and
 `s = 0 → refund` bootstrapping in any context where the Moderator never completed an initial
@@ -396,14 +406,16 @@ honest Client's stored Credential, and calls `submit` to send arbitrary presenta
   its own commitment to `issue` (even for `c = 0`), nor request an `update` on a `submit` (even
   for `r = 0`). With raw `issue`, it could mint a fresh positive-balance Credential under an
   existing revoked nullifier, which no scheme can stop and which `S4` accounts for.
-* *All matching notes must be zero (final state):* {name}`SpendsRevoked` is evaluated on the final
-  `st.notes` and requires `1 ≤ s`, at least one honest {name}`Note` with `(ctx, nf)`, and
-  `n.bal = 0` for *every* honest note with that `(ctx, nf)`. This excludes accidental honest
-  nullifier collisions without adding a birthday term; fresh-nullifier forgeries are covered by
-  `zero = false` ({name}`s6_honest_credentials_cover`).
+* *All matching notes must be zero (final state):* {name}`SpendsRevoked` (and `Covered`) is
+  evaluated on the final `st.notes`; `SpendsRevoked` requires `1 ≤ s`, at least one honest
+  {name}`Note` with `(ctx, nf)`, and `n.bal = 0` for _every_ honest note with that `(ctx, nf)`.
+  This excludes collisions with a _positive-balance_ honest note (even one issued later) without
+  adding a birthday term; fresh-nullifier forgeries are covered by `zero = false`
+  ({name}`s6_honest_credentials_cover`).
 * *In-range honest updates and named target:* `honestOracle` runs `present i chal s r` only when
   `((S.balance cred).update s r).isSome`. In {name}`multiHonestExperiment`, the adversary names
-  the uncorrupted Moderator `m` at the end (and need not call `reveal` to win).
+  the uncorrupted Moderator `m` at the end (it need not call `reveal` to win, though without
+  `reveal` it may not know which `m` triggered `SpendsRevoked`).
 :::
 
 {docstring MoleSpec.Credential.HonestQuery}
@@ -462,13 +474,14 @@ How the two Clients handle `updatePair u₁ u₂` is governed by {name}`PairRule
   * `P_CRED` status
 *
   * `PairRule.joint`
-  * Both keep replacements iff both finalize to `live` (including `bal + r < 2 ^ w`) *and*
-    {name}`sameRefund` holds; otherwise both become `idle`.
-  * {badge "proved"}[≤ 2 · actSimAdv]
+  * Both keep replacements iff both finalize to `live` (including `bal - s + r < 2 ^ w` in
+    `idealFinalize` / `voleAct.finalizeUpdate`) _and_ {name}`sameRefund` holds; otherwise both
+    become `idle`.
+  * {badge "proved"}[≤ sim₀ + sim₁]
 *
   * `PairRule.retire`
   * Both Clients become `idle` immediately at `presentPair`; no update is accepted.
-  * {badge "proved"}[≤ 2 · actSimAdv]
+  * {badge "proved"}[≤ sim₀ + sim₁]
 *
   * `PairRule.individual`
   * Each Client independently keeps or drops its own replacement (the query returns
@@ -480,13 +493,15 @@ How the two Clients handle `updatePair u₁ u₂` is governed by {name}`PairRule
 `PairRule.joint` is a *game-level admissibility restriction*, not a rule a single Client can
 enforce locally without coordinating with the other Client. Requiring both updates to finalize
 *and* {name}`sameRefund` excludes selective failure, differential-refund tagging (e.g., refund `1`
-vs. `0`), and differential-overflow probing (when two Clients hold different balances and `bal + r`
-overflows for only one). The game also assumes honest `pp`, at most one pending pair at a time,
-shared `pk`, `ctx`, `chal`, and `s`, and no post-pair `reveal`.
+vs. `0`), and differential-overflow probing (when two Clients hold different balances and
+`bal - s + r` overflows for only one). The game also assumes honest `pp`, at most one pending pair
+at a time, shared `pk`, `ctx`, `chal`, and `s`, and no `reveal` query.
 
 When `rule ≠ .individual`, the ideal game commutes with swapping the two Client indices of the
 pending pair, so {name}`eval_privIdealExperiment_lrAdv` proves exact equality between `b = false`
-and `b = true`. Two triangle-inequality steps through the ideal world give {name}`pCredAdv_le`
+and `b = true`. One `advantage_triangle` step (two hops, plus `advantage_comm`) through the ideal
+world gives {name}`pCredAdv_le`, summing `sim₀ = actSimAdv (lrAdv false A)` and
+`sim₁ = actSimAdv (lrAdv true A)`
 (each {name}`lrAdv` makes at most as many queries as `A`, swapping `presentPair` arguments when
 `b = true`). {name}`pCredAdv_le_two_mul_of_class` restricts the `2 * ε` bound to any adversary
 class `Adm` closed under {name}`lrAdv` (for `rule ≠ .individual`), while
@@ -588,12 +603,15 @@ tag := "credential-prims"
   probability.
 * *Commitments:* {name}`HashCommitment` models a deterministic function `com : K → M → O → C` with
   key and opening samplers, mirroring `Com` (`{#commitment}`; an unkeyed permutation like
-  `Keccak-p[800,12]` takes `K = Unit`). {name}`HashCommitment.toScheme` embeds it as a correct
-  `Commitment.Scheme` ({name}`hashCommitment_toScheme_correct`), and {name}`bindAdv` is literally
+  `Keccak-p[800,12]` takes `K = Unit`, though for a compressing unkeyed function `K = Unit`
+  trivializes `bindAdv` in the plain model). {name}`HashCommitment.toScheme` embeds it as a correct
+  `Commitment.Scheme` ({name}`hashCommitment_toScheme_correct`, defined in
+  {module}`MoleSpec.Credential.Discharge`), and {name}`bindAdv` is literally
   its `bindingExperiment`. {name}`hideAdv` is a multi-query left-or-right hiding game, bridged
-  with *exact* equality and factor `q` to single-message `Commitment.Scheme.hidingExperiment` via
-  `Commitment.adaptiveMultiCommit_hiding_eq` ({name}`eval_hideGame_eq_multiCommitExperiment`,
-  {name}`hideAdv_eq_mul_hidingExperiment`).
+  with _exact_ equality and factor `q` (given `hM : ∃ m₀ m₁, m₀ ≠ m₁` and a fallback
+  `defaultMsg : M`, and holding trivially at `q = 0`) to single-message
+  `Commitment.Scheme.hidingExperiment` via `Commitment.adaptiveMultiCommit_hiding_eq`
+  ({name}`eval_hideGame_eq_multiCommitExperiment`, {name}`hideAdv_eq_mul_hidingExperiment`).
 * *Zero-knowledge proofs and dual-mode extraction:* {name}`zkAdv` is a multi-query game comparing
   honest proofs under `N.setup` against simulated proofs under `N.simSetup` on
   {name}`TrueStatement` inputs (folding in the reference-string switch).
@@ -669,7 +687,8 @@ tag := "credential-construction"
 In {module}`MoleSpec.Credential.VoleAct`, a stored Credential ({name}`VCred`) splits its effective
 balance `t + x` between a committed credit `t` inside `Com(nf, ctx, t; opn)` and a public-at-issue
 amount `x` inside the signed tag `(com, salt, isInit, ctx, x)`. At initial issuance the Client
-commits to `t = 0` without a proof, and the Moderator signs with `isInit = true` and `x = c.val`.
+commits to `t = 0` without a proof, and the Moderator signs with `isInit = true` and `x = c`
+(`Balance w`).
 At an update the Moderator signs the Client's new commitment `com'` with `isInit = false` and
 `x = r`. The three boolean flags of {name}`Binding` switch off `is_init`, `ctx_cred`, or the
 integer range check for the ablations in {ref "credential-attacks"}[the final section];
@@ -785,7 +804,8 @@ Because openings are no longer stored, {name}`hideReduction` can sample `(crs, t
 :::hop (step := "Hop 4 · Game 2 → Ideal (Ideal)") (cost := "exact (= 0)")
 Project Game 2 onto {name}`eagerGame` under {name}`DummyOk`
 ({name}`eval_hybrid_dummy_eq_eagerGame`), then defer sampling each active Client's uniform
-nullifier from issuance/update to presentation via {name}`fillStore` and
+nullifier from issuance or the preceding presentation to the presentation that reveals it via
+{name}`fillStore` and
 {name}`OracleGame.eval_run_eq_of_kernel` ({name}`eval_eagerGame_eq_privIdealGame`), yielding
 {name}`eval_hybrid_dummy_eq_ideal`.
 :::
@@ -797,7 +817,10 @@ with `≤`, though their proofs rewrite exact outcome-distribution equalities
 {name}`eval_hybridExperiment_eq_hideGame`). Unlike Endorsements, there is no PRF hop: each
 Credential nullifier is sampled uniformly and revealed once. And {name}`actSimAdv_voleAct_le` holds
 for *every* {name}`Binding` and *every* {name}`PairRule`—including `.individual`, showing that
-selective failure comes from the update rule, not from a leak in the cryptography.
+selective failure comes from the update rule, not from a leak in the cryptography. Under
+`hw : 1 < 2 ^ w` and a `q`-query bound, {name}`actSimAdv_voleAct_le_hiding` and
+{name}`pCredAdv_voleAct_le_hiding` push `hideAdv` down to single-message `hidingExperiment` with
+factor `2 * q` per `lrAdv` branch (`4 * q` combined under a shared hiding bound).
 
 {docstring MoleSpec.Credential.hybridScheme}
 
@@ -862,7 +885,8 @@ Because accepted pairs `(ctx, nf)` are pairwise distinct and commitments are bin
 presented tags are pairwise distinct—so no salt-collision term is needed even though salts are
 drawn uniformly (and {name}`sigUfAdv` covers the entire {name}`TagMsg`). Initial tags force
 `t = 0`, while each update tag's committed credit `t` equals its parent presentation's change
-`t'`. Summing `t + x = t' + s` over all accepted presentations in `ctx` gives:
+`t'`. Summing `t + x = t' + s` over all accepted presentations in `ctx` (with `init` and `upd`
+ranging over signed tags in `ctx`, counted with multiplicity) gives:
 
 $$`\begin{aligned}
 \sum_{p} (t'_p + s_p) = \sum_{p} (t_p + x_p)
@@ -873,9 +897,10 @@ $$`\begin{aligned}
 
 ::::hops
 :::hop (step := "Step 1 · Switch to extraction CRS") (cost := "distAdvantage")
-Replace `P.nizk.setup` with `Prod.fst <$> extSetup` using {name}`consCrsDist`, giving the remaining
-reductions access to the extraction trapdoor in `ExtTrap` (recovering `crsAdvantage` when
-`extSetup = P.nizk.simSetup`).
+Replace `P.nizk.setup` with `Prod.fst <$> extSetup` using {name}`consCrsDist`, giving the signature
+and binding reductions (Steps 3–4) access to the extraction trapdoor in `ExtTrap` (while
+`consKsReduction` in Step 2 receives only `crs`, as `ksExperiment` withholds `ExtTrap`; this
+recovers `crsAdvantage` when `extSetup = P.nizk.simSetup`).
 :::
 :::hop (step := "Step 2 · Extract all accepted spends") (cost := "ksAdv")
 Run the Moderator while logging {name}`ConsLog`. If any accepted proof fails to extract under `E`,
@@ -908,8 +933,9 @@ Notice two details when reading the composed bounds. First, neither `S4` nor `H2
 `w = 16`). Second, {name}`s4_voleAct`, {name}`s4_voleAct_u16`, and {name}`s4_binary_voleAct` sum
 all four primitive terms—and {name}`h2_voleAct` sums its three terms—inside `∑ m : Fin n`,
 including `distAdvantage` (and `bindAdv` for `S4`) on the shared public parameters. Proof-count
-bounds (`length_le_of_mem_support_*`) pair with {name}`ksAdv_le_mul_ksOneAdv` to give single-proof
-`*_ksOne` corollaries with factor `q`.
+bounds (`length_le_of_mem_support_*`) pair with {name}`ksAdv_le_mul_ksOneAdv` to give
+single-Moderator, single-proof `*_ksOne` corollaries with factor `q` (for `actForgeAdv`,
+`actConservationAdv`, and `actHonestZeroForgeAdv`).
 
 {docstring MoleSpec.Credential.ConsLog}
 
@@ -1035,7 +1061,8 @@ tag := "credential-attacks"
 
 {module}`MoleSpec.Credential.Attacks` switches off the three fields of {name}`Binding` one at a
 time and breaks the weakened scheme with probability `1`. Every ablation assumes *only*
-`P.sig.Correct`, `P.nizk.Complete`, and `1 < 2 ^ w` (plus `ctx₁ ≠ ctx₂` for `noCtx`)—so the
+`P.sig.Correct`, `P.nizk.Complete` (for the _ablated_ `spendRel w b P`), and `1 < 2 ^ w` (plus
+`ctx₁ ≠ ctx₂` for `noCtx`)—so the
 attacks apply even when the signature is EUF-CMA-secure, the commitment is binding, and the proof
 system is knowledge-sound.
 
@@ -1050,39 +1077,40 @@ system is knowledge-sound.
 *
   * {name}`noInit` (`init = false`)
   * {name}`noInitAttack`
-  * `2`
+  * `≤ 2`
   * `S4` (1-Mod & `n + 1`)
   * {name}`noInit_breaks_conservation`, {name}`noInit_breaks_s4`
 *
   * {name}`noCtx` (`ctx = false`)
   * {name}`noCtxAttack`
-  * `2`
+  * `≤ 2`
   * `S4` (1-Mod & `n + 1`)
   * {name}`noCtx_breaks_conservation`, {name}`noCtx_breaks_s4`
 *
   * {name}`noCtx` (`ctx = false`)
   * {name}`noCtxReplayAttack`
-  * `3`
-  * Total `S4` (`2 > 1`)
+  * `≤ 3`
+  * `S4` on `ctx₁ + ctx₂` (`2 > 1`)
   * {name}`noCtx_double_spend`
 *
   * {name}`noRange` (`range = false`)
   * {name}`noRangeAttack`
-  * `3`
+  * `≤ 3`
   * `S6` (1-Mod & `n + 1`)
   * {name}`noRange_breaks_revocation`, {name}`noRange_breaks_s6`
 *
   * {name}`noRange` (`range = false`)
   * {name}`noRangeConsAttack`
-  * `2`
+  * `≤ 2`
   * `S4` (1-Mod)
   * {name}`noRange_breaks_conservation`
 *
   * `PairRule.individual`
   * {name}`selectiveFailureAdv`, {name}`selectiveFailureSpendAdv`
-  * `7`
+  * `≤ 7`
   * `P_CRED` (any `Binding`)
-  * {name}`selective_failure_links_voleAct`, {name}`selective_failure_links_spend`
+  * {name}`selective_failure_links_voleAct` (`s = 0`, no `1 < 2 ^ w`),
+    {name}`selective_failure_links_spend` (abstract, `s ≤ c.val`)
 :::
 ::::
 
@@ -1100,7 +1128,8 @@ nothing. Without `ctx_cred` (note that {name}`noCtx` drops `ctx` from *both* {na
 {name}`noRange` keeps all four `< 2 ^ w` bounds intact and replaces only `t + x = t' + s` with
 equality modulo `2 ^ w`, isolating modular wraparound: from an initial zero-balance Credential
 (`t = 0, x = 0`, rather than a revoked replacement), the adversary spends `s = 1` with change
-`t' = 2 ^ w - 1` (`65535` at `w = 16`). All five binding-ablation attacks require `1 < 2 ^ w`:
+`t' = 2 ^ w - 1` (`65535` at `w = 16`). All five binding-ablation attacks require `1 < 2 ^ w`.
+The two checks below illustrate `w = 16` modular wraparound and `noInit` tag collapse:
 
 ```lean
 example : (0 + 0) % 2 ^ 16 = (65535 + 1) % 2 ^ 16 ∧
@@ -1185,23 +1214,32 @@ tag := "credential-witness"
 %%%
 
 To verify that no typeclass, correctness, or completeness hypothesis is vacuously false,
-`MoleSpec.Credential.Witness` builds two concrete 16-bit ({name}`U16`) instantiations of
-{name}`VoleActPrims`—one for the soundness side and one for the privacy side, because no
+`MoleSpec.Credential.Witness` builds two concrete width-parametric instantiations of
+{name}`VoleActPrims` (specialized to 16-bit {name}`U16` below)—one for the soundness side and one
+for the privacy side, because no
 information-theoretic commitment can be simultaneously perfectly binding and perfectly hiding.
 
 :::callout (kind := "caution") (title := "What soundPrimsOf, echoSig, and privPrims prove")
 {name}`Witness.soundPrimsOf` is parametric in *any* signature scheme `sig`, pairing it with the
 identity commitment (`bindAdv = 0`) and a witness-in-the-clear proof system (`distAdvantage = 0`,
 `ksAdv = 0`) that enforces `sig.verify` and all four `< 2 ^ w` bounds
-({name}`Witness.sound_verify_rejects_ge`). {name}`Witness.soundPrims` instantiates it with the
+({name}`Witness.sound_verify_rejects_ge` checks `2 ^ w ≤ st.s`). Both
+`sound_conservation_le_sigUfAdv` and `sound_revocation_le_sigUfAdv` are parametric in `sig` (with
+`sig.Correct` for revocation), collapsing the other three terms to zero and yielding a small bound
+whenever `sig` is EUF-CMA-secure. {name}`Witness.soundPrims` instantiates `soundPrimsOf` with the
 message-binding {name}`Witness.echoSig` (`Sg := Option (SoundTag w)`, `default = none`,
-`sign _ m := pure (some m)`, `verify _ m σ := decide (σ = some m)`). `echoSig` is *not*
-EUF-CMA-secure (anyone can output `(m, some m)`), so `sound_conservation_le_sigUfAdv` and
-`sound_revocation_le_sigUfAdv` witness inhabitation and collapse the other three terms to zero
-rather than proving a zero-advantage `S4`/`S6` bound. However, because `echoSig` rejects
-`default = none` and binds the exact tag, 0-query reductions get `sigUfAdv = 0` and the *same*
-`noInit`, `noCtx`, and `noRange` attacks drop from `1` on the ablated scheme to `0` on
-`Binding.full`. On the privacy side, {name}`Witness.privPrims` sets `Sg := Bool`
+`sign _ m := pure (some m)`, `verify _ m σ := decide (σ = some m)`). Because `echoSig` is _not_
+EUF-CMA-secure (anyone can output `(m, some m)`), instantiating those bounds with `echoSig`
+witnesses inhabitation only rather than proving a zero-advantage `S4`/`S6` bound. Likewise,
+`sigUfAdv (echoSig 16) = 0` holds specifically for `consSigReduction` and `revSigReduction` applied
+to the trivial zero-Moderator-query protocol adversaries `fun _ _ => pure false` and
+`fun _ _ => pure ()`, whose reductions fall back to `dummyForgery` (`default = none`)—not for
+arbitrary 0-query `sigGame` forgers or a 1-`spend` adversary presenting `(tag, some tag)` (which
+makes 0 signing queries). On `Binding.full`, `noInitAttack`, `noCtxAttack`, and `noRangeAttack`
+drop from `1` to `0` (`noInit_full_eq_zero` and `noCtx_full_eq_zero` via `echoSig` tag binding, and
+`noRange_full_eq_zero` via integer addition `t + x = t' + s`; `noCtxReplayAttack` and
+`noRangeConsAttack` have no named `*_full_eq_zero` controls). On the privacy side,
+{name}`Witness.privPrims` sets `Sg := Bool`
 (`verify _ _ σ := σ`) so invalid signatures are rejected
 ({name}`Witness.priv_rejects_invalid_sig`), while giving an exact `0`-versus-`1` separation for
 `P_CRED` on the very same 16-bit scheme.
