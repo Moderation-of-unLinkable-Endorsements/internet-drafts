@@ -7,15 +7,16 @@ section, except where the scheme variants noted below are ahead of the current d
 This is a work in progress (and has not yet received independent human cryptographic review). It
 contains the shared vocabulary, the framework for security games, all three individual protocol
 layers (Endorsements, Credentials, and the authenticator, deployment and moderation protocol
-layers), the composed three-layer protocol, and Mode 2 sender (requester) binding in
-`MoleSpec/RequestBinding/Sender/` (Mode 1 MOLE-only request signing will join next): 80 non-book
-modules, 11,799 audited declarations, 1,484 public theorems, and 979 unique registered headline
-theorems. The interactive Verso book currently renders 13 HTML pages with 1,079 unique docstring
-embeds and 5 script-free figures, covering the shared chapters, the three individual layers, the
-three-layer composition chapter, the assumption and axiom ledger, and the counterexample catalog
-(plus landing, summary, find, and search pages; 553 of 979 headlines, with book and draft-summary
-updates for the newly added extensions and `RequestBinding` queued after Mode 1 lands). Each
-of the five core MOLE drafts in the parent directory (`draft-jms-mole-architecture.md`,
+layers), the composed three-layer protocol, and both request-binding modes in
+`MoleSpec/RequestBinding/` (Mode 1 MOLE-only HTTP request signing in `MoleOnly/` and Mode 2 sender
+binding in `Sender/`): 88 non-book modules, 15,247 audited declarations, 1,773 public theorems, and
+1,185 unique registered headline theorems. The interactive Verso book currently renders 14 HTML
+pages with 1,642 unique docstring embeds and 6 script-free figures, covering the shared chapters,
+the three individual layers (including their additive extensions), the three-layer composition
+chapter, the request-binding chapter (currently Mode 2), the assumption and axiom ledger, and the
+counterexample catalog (plus landing, summary, find, and search pages; 979 of 1,185 headlines, with
+the Mode 1 book update and any draft-summary updates queued next). Each of the five core MOLE
+drafts in the parent directory (`draft-jms-mole-architecture.md`,
 `draft-authors-mole-anchor-protocol.md`, `draft-authors-mole-moderator-protocol.md`,
 `draft-authors-mole-vole-ihat.md`, and `draft-authors-mole-vole-act.md`) includes a non-normative
 `{#formal-verification-summary}` cross-reference list at the end of its Security Considerations
@@ -40,7 +41,7 @@ two-argument `Tag()`.
 | `MoleSpec/Deploy/` | Encodings and MAC, signature, and lookup deployments |
 | `MoleSpec/Moderation/` | Moderation protocol, security bounds, refund caps, ablations |
 | `MoleSpec/Composed/` | Three-layer composed games, reductions, security, and privacy |
-| `MoleSpec/RequestBinding/` | Request binding (Mode 2 sender binding; Mode 1 to follow) |
+| `MoleSpec/RequestBinding/` | Request binding (Mode 1 MOLE-only and Mode 2 sender binding) |
 | `MoleSpec/Book/` | The book, written with [Verso][verso] |
 | `scripts/CheckAxioms.lean` | Axiom, constant-safety, reachability, and headline audit |
 | `scripts/check_draft_refs.py` | Draft anchor, headline, module-path, and book-page check |

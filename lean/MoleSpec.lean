@@ -33,7 +33,8 @@ module imports all of them. The book that presents them is a separate library, `
   and Moderation, with explicit single-layer reductions, end-to-end security (including
   simultaneous, split, and `revGame` companion bounds) and unlinkability bounds, and consistency
   witnesses.
-* `MoleSpec.RequestBinding`: request binding for MOLE, currently covering Mode 2 sender
-  (requester) binding with a separate sender authenticator (`MoleSpec.RequestBinding.Sender`);
-  Mode 1 MOLE-only request signing will join it next.
+* `MoleSpec.RequestBinding`: request binding for MOLE, covering both Mode 1 MOLE-only HTTP request
+  signing for Endorsements and Credential spends (`MoleSpec.RequestBinding.MoleOnly`) and Mode 2
+  sender (requester) binding with a separate sender authenticator
+  (`MoleSpec.RequestBinding.Sender`).
 -/
