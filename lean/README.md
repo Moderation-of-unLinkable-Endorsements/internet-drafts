@@ -11,7 +11,7 @@ layers), and the composed three-layer protocol: 68 non-book modules, 8,663 audit
 553 unique registered headline theorems. The interactive Verso book renders all 13 HTML pages with
 0 pending chapters, covering the shared chapters, all three individual layers, the three-layer
 composition chapter, the assumption and axiom ledger, and the counterexample catalog (plus landing,
-summary, find, and search pages), with 1,077 unique docstring embeds and 5 script-free figures. Each
+summary, find, and search pages), with 1,079 unique docstring embeds and 5 script-free figures. Each
 of the five core MOLE drafts in the parent directory (`draft-jms-mole-architecture.md`,
 `draft-authors-mole-anchor-protocol.md`, `draft-authors-mole-moderator-protocol.md`,
 `draft-authors-mole-vole-ihat.md`, and `draft-authors-mole-vole-act.md`) includes a non-normative
