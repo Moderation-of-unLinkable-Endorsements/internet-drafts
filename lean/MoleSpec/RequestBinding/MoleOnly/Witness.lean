@@ -6,49 +6,71 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # Non-vacuous concrete witnesses for MOLE-only request binding
 
-This module exhibits concrete, unconditional witnesses confirming that the definitions, honest
-executions, security bounds, privacy bounds, and probability-`1` necessity attacks of
-`MoleSpec.RequestBinding.MoleOnly` are mutually consistent and free of contradictory hypotheses:
+This module exhibits concrete, unconditional witnesses confirming that the core definitions,
+honest executions, main security and privacy bounds, and probability-`1` necessity attacks of
+`MoleSpec.RequestBinding.MoleOnly` are mutually consistent and free of contradictory hypotheses
+(not every sibling variant — such as `S1`/`S2_discharge`, `*_keyed`, `*_wire` bounds, `*_multi`,
+`S4_binary*`, or `S6_all*` — is separately instantiated):
 
 * **Deterministic envelope codec (`bitEnvelopeCodec`):** a computable, strictly canonical
   `DeterministicEnvelopeCodec` (one bit per octet via `delimitBits` / `pairBits` / `listBits`,
   *not* RFC 8949 CBOR wire syntax), instantiated for both Endorsement redemption requests and
-  16-bit VOLE-ACT presentations, with header and `;body` round-trip, zero-circularity, and
-  non-canonical-byte rejection theorems.
+  16-bit VOLE-ACT presentations, with `;body` zero-circularity (`req0_wrapBody_zero_circularity`),
+  header and `;body` wire-level honest traces (no separate standalone header round-trip lemma),
+  bad-octet `[2]` rejection, and trailing-byte rejection (`= none`).
 * **Concrete `HashCR` families and HTTP requests:** injective `List Bool` hashes (`idBodyHash`,
-  `idSigBaseHash`, `idSpendHash`, each with `digestCollAdv = 0`), constant colliding hashes, a
-  32-octet `WireSpendReqBinding` (`wireSpendBinding`), and concrete `POST` and bodyless `GET`
-  requests (with `formatRfc9421` sanity check and `checkReq` proofs).
+  `idSigBaseHash`, `idSpendHash`, each with `digestCollAdv = 0`), constant colliding hashes, an
+  inhabitation-only 32-octet `WireSpendReqBinding` (`wireSpendBinding`, unused by the theorems
+  below and not collision-resistant), and concrete `POST` and bodyless `GET` requests (with a
+  `POST` `formatRfc9421` sanity check using schemeless `rp.example` and `checkReq` proofs).
 * **16-bit (`U16`) Credential spend witnesses:**
   * `reqSoundPrimsOf` / `reqSoundPrims` (identity commitment, challenge-checking witness-in-the-
     clear proof system, and parametric `sig` / `reqEchoSig`): honest `100 → 75` spend-signed HTTP
     request trace (`honest_spend_100_to_75_eq_one`, `Pr = 1`, both `.header` and `.body`, both
-    `SpendSignMode`s), honest wire-level trace (`honest_spend_wire_eq_one`, `Pr = 1`),
-    instantiations of `moleOnly_act_reqBind`, `moleOnly_act_reqBind_voleAct_u16` (with
-    `crsSimExtractAdv`, both `bindingExperiment` terms, and both `collisionExperiment` terms
-    vanishing), `S4`, `H2`, `S5`, and `S6`, and `Pr = 0` vs. `Pr = 1` separations for all spend
-    necessity attacks (including `rawIssue_shadows_spend_nf_eq_one`).
+    `SpendSignMode`s), honest wire-level trace (`honest_spend_wire_eq_one`, `Pr = 1`,
+    `maxBodyBytes = none`), hypothesis-inhabitation instantiations of `moleOnly_act_reqBind`,
+    `moleOnly_act_reqBind_voleAct_u16` (where `crsSimExtractAdv`, both `bindingExperiment` terms,
+    and both `collisionExperiment` terms vanish, while `zkAdv`, `eufCmaExperiment`, and
+    `q * hidingExperiment` **survive** and can reach `1`), `S4`, `H2`, `S5`, and `S6`, and concrete
+    `Pr = 1` witnesses for `reqFree_spend_transplant_eq_one`,
+    `colliding_spend_digest_transplant_eq_one`, `omitted_body_digest_swap_eq_one`,
+    `colliding_body_digest_swap_eq_one`, and `rawIssue_shadows_spend_nf_eq_one`, alongside the
+    verbatim-replay `Pr = 0` baseline `reqSound_spendTransplant_eq_zero` (there are no separate
+    `Pr = 0` counterparts for `rawIssueShadowAdv` in `.honest`, `omitted_body_digest_swap` under
+    `strictPol`, or `colliding_body_digest_swap` under `idSpendBinding`).
   * `reqPrivPrims` (constant commitment, constant proof, 1-bit signature): `zkAdv = 0` and
     `hideAdv = 0`, giving `spendPrivAdv = 0` (`.joint` and `.retire`) and
     `spendPrivDistinctAdv = 0`, plus `actBindAdv = 1` (`reqPriv_chalFree_spend_transplant_eq_one`)
     because its verifier ignores `chal`.
-* **Endorsement witness (`ihatPriv`):** full function-table nullifier key (`PRF.advantage = 0`),
-  constant commitment, and `RedeemProof := Option (List Bool)` echoing `some st.chal` (complete,
-  perfectly zero-knowledge, rejecting `none` and wrong-challenge replays). Gives an honest
+* **Endorsement witnesses (`ihatPriv` and `ihatChalFreeScheme`):** full function-table nullifier
+  key (`PRF.advantage = 0`), constant commitment, and `RedeemProof := Option (List Bool)` echoing
+  `some st.chal` (complete, perfectly zero-knowledge, rejecting `none` and wrong-challenge
+  replays; `ihatChalFreeScheme` instead always accepts in `redeemSys.verify`). Gives an honest
   Endorsement-signed HTTP request trace (`honest_ihat_req_eq_one`, `Pr = 1`, plus wire-level
-  `honest_ihat_wire_eq_one`), instantiates
-  `moleOnly_ihat_reqBind`, `moleOnly_ihat_reqBind_discharge`, `moleOnly_ihat_S1`,
-  `moleOnly_ihat_S2`, `moleOnly_ihat_unlink_cross`, and `moleOnly_ihat_unlink_multishow` (both
-  `unlinkAdv = 0`), and instantiates all Endorsement necessity attacks including
-  `polluting_nullifier_dos_eq_one` (`Pr = 1`) vs. `.fastPath` and `.verifyFirst` (`Pr = 0`).
+  `honest_ihat_wire_eq_one` with `maxBodyBytes = none`), hypothesis-inhabitation instantiations of
+  `moleOnly_ihat_reqBind`, `moleOnly_ihat_reqBind_discharge` (for any `ext`, leaving
+  `simExtractFailExperiment` and `uniformTarget` surviving), `moleOnly_ihat_S1`, and
+  `moleOnly_ihat_S2`, unlinkability `unlinkAdv = 0` via `moleOnly_ihat_unlink_discharge`
+  (`ihat_unlink_eq_zero`), `moleOnly_ihat_unlink_multishow` (`ihat_unlink_multishow_eq_zero`), and
+  `moleOnly_ihat_unlink_cross` (`ihat_unlink_cross_eq_zero`), the verbatim-replay `Pr = 0` baseline
+  `ihat_transplant_bound_eq_zero`, and concrete `Pr = 1` witnesses for all Endorsement necessity
+  attacks (including `ihat_chalFree_transplant_eq_one` and `polluting_nullifier_dos_eq_one`) vs.
+  `.fastPath` and `.verifyFirst` (`Pr[dos || accepted.length ≠ 1] = 0`).
 
 ## Scope note (consistency witnesses, not cryptographic instantiations)
 
 Following `MoleSpec.Credential.Witness` and `MoleSpec.Endorsement.Witness`, these are toy
 information-theoretic consistency and separation witnesses: `reqSoundPrims` is neither hiding nor
-zero-knowledge, `reqEchoSig` is not EUF-CMA-secure, `reqPrivPrims` and `ihatPriv` are neither
-binding nor sound, and `idBodyHash` / `idSigBaseHash` / `idSpendHash` are non-compressing
-injective encodings rather than fixed-output cryptographic hashes such as SHA-256.
+zero-knowledge; `reqEchoSig`, `reqPrivPrims.sig` (`verify _ _ σ = σ`), and `ihatSig` are not
+EUF-CMA-secure; `reqPrivPrims`, `ihatPriv`, and `ihatChalFreeScheme` are neither binding nor sound;
+`ihatDerive` is trivially invertible (not target-preimage-resistant); `ihatCarriers.PK = Unit`
+restricts well-formed Anchor Sets to a single Anchor; `wireSpendBinding` truncates/zero-pads to 32
+octets and is not collision-resistant; and `idBodyHash` / `idSigBaseHash` / `idSpendHash` are
+non-compressing injective encodings rather than fixed-output cryptographic hashes such as SHA-256.
+No single toy witness makes all RHS terms of `moleOnly_act_reqBind_voleAct_u16` or
+`moleOnly_ihat_reqBind_discharge` simultaneously small; those instantiations are
+hypothesis-inhabitation checks (collapsing only a subset of RHS terms), not `Pr = 0` or tightness
+claims.
 -/
 
 @[expose] public section
@@ -255,24 +277,24 @@ def bitsToOctets (bs : List Bool) : OctetString :=
   bs.map fun b => if b then ⟨1, by decide⟩ else ⟨0, by decide⟩
 
 /-- Decode an `OctetString` of `0`/`1` octets back to bits, rejecting any octet `≥ 2`. -/
-def octetsToBits? (os : OctetString) : Option (List Bool) :=
+def octetsToBits (os : OctetString) : Option (List Bool) :=
   os.mapM fun o =>
     if o.val = 0 then some false
     else if o.val = 1 then some true
     else none
 
-/-- `octetsToBits?` inverts `bitsToOctets`. -/
-theorem octetsToBits?_bitsToOctets :
-    ∀ (bs : List Bool), octetsToBits? (bitsToOctets bs) = some bs
+/-- `octetsToBits` inverts `bitsToOctets`. -/
+theorem octetsToBits_bitsToOctets :
+    ∀ (bs : List Bool), octetsToBits (bitsToOctets bs) = some bs
   | [] => rfl
   | false :: bs => by
-    have ih := octetsToBits?_bitsToOctets bs
-    simp only [bitsToOctets, octetsToBits?, List.map_cons, Bool.false_eq_true, ↓reduceIte,
+    have ih := octetsToBits_bitsToOctets bs
+    simp only [bitsToOctets, octetsToBits, List.map_cons, Bool.false_eq_true, ↓reduceIte,
       List.mapM_cons] at ih ⊢
     rw [ih]; rfl
   | true :: bs => by
-    have ih := octetsToBits?_bitsToOctets bs
-    simp only [bitsToOctets, octetsToBits?, List.map_cons, ↓reduceIte, List.mapM_cons] at ih ⊢
+    have ih := octetsToBits_bitsToOctets bs
+    simp only [bitsToOctets, octetsToBits, List.map_cons, ↓reduceIte, List.mapM_cons] at ih ⊢
     rw [ih]; rfl
 
 /-- Computable, strictly deterministic `DeterministicEnvelopeCodec` built from any `BitCodec Proof`
@@ -281,7 +303,7 @@ def bitEnvelopeCodec {Proof : Type} (cp : BitCodec Proof) :
     DeterministicEnvelopeCodec Proof where
   encode env := bitsToOctets ((BitCodec.envelope cp).enc env)
   decode raw :=
-    match octetsToBits? raw with
+    match octetsToBits raw with
     | none => none
     | some bs =>
       match (BitCodec.envelope cp).dec bs with
@@ -290,9 +312,9 @@ def bitEnvelopeCodec {Proof : Type} (cp : BitCodec Proof) :
         if env.Canonical ∧ bitsToOctets ((BitCodec.envelope cp).enc env) = raw then some env
         else none
   decode_encode env hcan := by
-    simp [octetsToBits?_bitsToOctets, (BitCodec.envelope cp).dec_enc, hcan]
+    simp [octetsToBits_bitsToOctets, (BitCodec.envelope cp).dec_enc, hcan]
   canonical_of_decode raw env h := by
-    cases ho : octetsToBits? raw with
+    cases ho : octetsToBits raw with
     | none => simp [ho] at h
     | some bs =>
       simp only [ho] at h
@@ -303,7 +325,7 @@ def bitEnvelopeCodec {Proof : Type} (cp : BitCodec Proof) :
         split_ifs at h with hc
         cases h; exact hc.1
   encode_of_decode raw env h := by
-    cases ho : octetsToBits? raw with
+    cases ho : octetsToBits raw with
     | none => simp [ho] at h
     | some bs =>
       simp only [ho] at h
@@ -318,14 +340,49 @@ def bitEnvelopeCodec {Proof : Type} (cp : BitCodec Proof) :
 theorem bitEnvelopeCodec_rejects_bad_octet {Proof : Type} (cp : BitCodec Proof) :
     (bitEnvelopeCodec cp).decode [⟨2, by decide⟩] = none := rfl
 
-/-- `bitEnvelopeCodec` rejects an envelope encoding with a trailing byte appended (strict
-determinism). -/
+private theorem listBits_append_inj :
+    ∀ {xs ys : List (List Bool)} {r₀ r₁ : List Bool},
+      listBits xs ++ r₀ = listBits ys ++ r₁ → xs = ys ∧ r₀ = r₁
+  | [], [], _, _, h => ⟨rfl, (List.cons.inj h).2⟩
+  | [], _ :: _, _, _, h => by simp [listBits] at h
+  | _ :: _, [], _, _, h => by simp [listBits] at h
+  | x :: xs, y :: ys, r₀, r₁, h => by
+    simp only [listBits, pairBits, List.cons_append, List.append_assoc,
+      List.cons.injEq, true_and] at h
+    obtain ⟨rfl, htail⟩ := delimitBits_append_inj h
+    obtain ⟨rfl, hr⟩ := listBits_append_inj htail
+    exact ⟨rfl, hr⟩
+
+/-- `bitEnvelopeCodec` rejects any envelope encoding with a trailing byte appended (returning
+`none`, not merely a different envelope). -/
 theorem bitEnvelopeCodec_rejects_trailing {Proof : Type} (cp : BitCodec Proof)
-    (env : SignedBodyEnvelope Proof) (b : Octet)
-    (h : (bitEnvelopeCodec cp).decode ((bitEnvelopeCodec cp).encode env ++ [b]) = some env) :
-    False := by
-  have heq := congrArg List.length ((bitEnvelopeCodec cp).encode_of_decode _ _ h)
-  simp at heq
+    (env : SignedBodyEnvelope Proof) (b : Octet) :
+    (bitEnvelopeCodec cp).decode ((bitEnvelopeCodec cp).encode env ++ [b]) = none := by
+  cases hd : (bitEnvelopeCodec cp).decode ((bitEnvelopeCodec cp).encode env ++ [b]) with
+  | none => rfl
+  | some env' =>
+    exfalso
+    have henc := (bitEnvelopeCodec cp).encode_of_decode _ _ hd
+    dsimp only [bitEnvelopeCodec] at henc
+    have hdec := congrArg octetsToBits henc
+    rw [octetsToBits_bitsToOctets] at hdec
+    have hbit : ∃ bit : Bool,
+        (BitCodec.envelope cp).enc env' = (BitCodec.envelope cp).enc env ++ [bit] := by
+      have hbase := octetsToBits_bitsToOctets ((BitCodec.envelope cp).enc env)
+      simp only [octetsToBits, List.mapM_append, List.mapM_cons, List.mapM_nil] at hbase hdec
+      rw [hbase] at hdec
+      by_cases h0 : b.val = 0
+      · exact ⟨false, by simpa [h0] using hdec⟩
+      · by_cases h1 : b.val = 1
+        · exact ⟨true, by simpa [h1] using hdec⟩
+        · simp [h0, h1] at hdec
+    obtain ⟨bit, hbit⟩ := hbit
+    simp only [BitCodec.envelope, BitCodec.ofEquiv, BitCodec.prod, BitCodec.list,
+      Equiv.coe_fn_mk, pairBits, List.append_assoc] at hbit
+    have h1 := (delimitBits_append_inj hbit).2
+    have h2 := (delimitBits_append_inj h1).2
+    have h3 := listBits_append_inj ((List.append_nil _).trans h2)
+    cases h3.2
 
 /-! ### Concrete `HashCR` families and 32-octet `WireSpendReqBinding` -/
 
@@ -367,14 +424,14 @@ theorem idSigBaseHash_injective : Function.Injective (idSigBaseHash.eval ()) :=
 theorem idSpendHash_injective : Function.Injective (idSpendHash.eval ()) :=
   idSpendHash.encode_injective
 
-/-- `idBodyHash` has zero collision-experiment success probability for every finder. -/
+/-- `idBodyHash` has zero collision-experiment success probability for every typed finder `F`. -/
 theorem idBodyHash_collExp_eq_zero (F : ProbComp (OctetString × OctetString)) (n : ℕ) :
     Experiment.succProbability (collisionExperiment (Digest := fun _ => List Bool)
       idBodyHash.evalBits (fun _ _ _ => true) (idBodyHash.toConstFinder F) n ()) = 0 := by
   rw [← idBodyHash.digestCollAdv_eq_collisionExperiment]
   exact digestCollAdv_eq_zero_of_injective idBodyHash_injective F
 
-/-- `idSigBaseHash` has zero collision-experiment success probability for every finder. -/
+/-- `idSigBaseHash` has zero collision-experiment success probability for every typed finder `F`. -/
 theorem idSigBaseHash_collExp_eq_zero
     (F : ProbComp (SignatureBase String (List Bool) × SignatureBase String (List Bool))) (n : ℕ) :
     Experiment.succProbability (collisionExperiment (Digest := fun _ => List Bool)
@@ -382,7 +439,7 @@ theorem idSigBaseHash_collExp_eq_zero
   rw [← idSigBaseHash.digestCollAdv_eq_collisionExperiment]
   exact digestCollAdv_eq_zero_of_injective idSigBaseHash_injective F
 
-/-- `idSpendHash` has zero collision-experiment success probability for every finder. -/
+/-- `idSpendHash` has zero collision-experiment success probability for every typed finder `F`. -/
 theorem idSpendHash_collExp_eq_zero
     (F : ProbComp ((String × SignatureBase String (List Bool)) ×
       (String × SignatureBase String (List Bool)))) (n : ℕ) :
@@ -403,9 +460,10 @@ def constSpendBinding : SpendReqBinding String String (List Bool) (List Bool) :=
 def collBodySpendBinding : SpendReqBinding String String (List Bool) (List Bool) :=
   SpendReqBinding.ofHashCR idSpendHash constBodyHash ()
 
-/-- Wire-sized 32-octet `WireSpendReqBinding` built from `HashCR.toFixedBytes 32`
-(truncating/padding `idSpendHash` and `idBodyHash` to 32 octets; an inhabitation witness, not
-SHA-256). -/
+/-- Wire-sized 32-octet `WireSpendReqBinding` built from `HashCR.toFixedBytes 32` applied to a fresh
+`HashCR.ofProd` over `ChallengeDigest` (not `idSpendHash`) and `idBodyHash`. Truncates/zero-pads to
+32 octets, so it collides trivially and fails `HashCR.digestCollAdv_toFixedBytes_eq`'s `8 * 32`-bit
+length premise; an inhabitation-only witness, not SHA-256. -/
 def wireSpendBinding : WireSpendReqBinding String String :=
   SpendReqBinding.ofHashCR
     (HashCR.toFixedBytes 32
@@ -417,27 +475,27 @@ def wireSpendBinding : WireSpendReqBinding String String :=
 
 /-! ### Concrete HTTP requests, `SignatureParams`, and `VerifyPolicy` -/
 
-/-- Primary Relying Party origin. -/
-def origin₀ : String := "https://rp.example"
+/-- Primary Relying Party authority (canonicalized `host[:port]` under a fixed `https` scheme). -/
+def origin0 : String := "rp.example"
 
-/-- Distinct secondary Relying Party origin. -/
-def origin₁ : String := "https://other.example"
+/-- Distinct secondary Relying Party authority (canonicalized `host[:port]` under fixed `https`). -/
+def origin1 : String := "other.example"
 
 /-- First sample HTTP body (`"a"`). -/
-def body₀ : OctetString := [⟨0x61, by decide⟩]
+def body0 : OctetString := [⟨0x61, by decide⟩]
 
 /-- Second sample HTTP body (`"b"`). -/
-def body₁ : OctetString := [⟨0x62, by decide⟩]
+def body1 : OctetString := [⟨0x62, by decide⟩]
 
-/-- `body₀` and `body₁` are distinct. -/
-theorem body₀_ne_body₁ : body₀ ≠ body₁ := by decide
+/-- `body0` and `body1` are distinct. -/
+theorem body0_ne_body1 : body0 ≠ body1 := by decide
 
-/-- Sample `POST` request at `origin₀` carrying `Content-Type`, `Content-Digest`, and one extra
+/-- Sample `POST` request at `origin0` carrying `Content-Type`, `Content-Digest`, and one extra
 header `x-action: create`. -/
 def postReq (bodyHash : OctetString → List Bool) (body : OctetString) :
     HttpRequest String (List Bool) where
   method := "POST"
-  origin := origin₀
+  origin := origin0
   targetUri := "https://rp.example/post"
   contentType := some "application/json"
   contentDigest := some (bodyHash body)
@@ -445,19 +503,19 @@ def postReq (bodyHash : OctetString → List Bool) (body : OctetString) :
   body := body
 
 /-- Primary sample `POST` request with `idBodyHash`. -/
-def req₀ : HttpRequest String (List Bool) := postReq (idBodyHash.eval ()) body₀
+def req0 : HttpRequest String (List Bool) := postReq (idBodyHash.eval ()) body0
 
-/-- Distinct sample `POST` request with `body₁` and `idBodyHash`. -/
-def req₁ : HttpRequest String (List Bool) := postReq (idBodyHash.eval ()) body₁
+/-- Distinct sample `POST` request with `body1` and `idBodyHash`. -/
+def req1 : HttpRequest String (List Bool) := postReq (idBodyHash.eval ()) body1
 
-/-- `req₀` and `req₁` are distinct. -/
-theorem req₀_ne_req₁ : req₀ ≠ req₁ := fun h =>
-  body₀_ne_body₁ (congrArg HttpRequest.body h)
+/-- `req0` and `req1` are distinct. -/
+theorem req0_ne_req1 : req0 ≠ req1 := fun h =>
+  body0_ne_body1 (congrArg HttpRequest.body h)
 
-/-- Sample bodyless `GET` request at `origin₀`. -/
+/-- Sample bodyless `GET` request at `origin0`. -/
 def getReq : HttpRequest String (List Bool) where
   method := "GET"
-  origin := origin₀
+  origin := origin0
   targetUri := "https://rp.example/feed"
   contentType := none
   contentDigest := none
@@ -485,9 +543,9 @@ def getParams : SignatureParams :=
   { fullParams .header with components := [.method, .authority, .targetUri] }
 
 /-- Strict `VerifyPolicy` requiring `@authority`, `content-digest`, `content-type`, and
-`FullyCovered`, pinned to `origin₀` and timestamp `1100 ∈ [1000, 1300]`. -/
+`FullyCovered`, pinned to `origin0` and timestamp `1100 ∈ [1000, 1300]`. -/
 def strictPol : VerifyPolicy String where
-  expectedOrigin := some origin₀
+  expectedOrigin := some origin0
   expectedAlg := some "mole-vole"
   expectedKeyId := some "k1"
   expectedTag := some "mole-req"
@@ -512,18 +570,18 @@ def postSb (bodyHash : OctetString → List Bool) (body : OctetString) (carrier 
     SignatureBase String (List Bool) where
   lines :=
     [(.method, .text "POST"),
-     (.authority, .origin origin₀),
+     (.authority, .origin origin0),
      (.targetUri, .text "https://rp.example/post"),
      (.contentType, .text "application/json"),
      (.contentDigest, .digest (bodyHash body)),
      (.header "x-action", .text "create")]
   params := fullParams carrier
 
-/-- Canonical `SignatureBase` of `(req₀, noDigestParams)`. -/
+/-- Canonical `SignatureBase` of `(req0, noDigestParams)`. -/
 def noDigestSb : SignatureBase String (List Bool) where
   lines :=
     [(.method, .text "POST"),
-     (.authority, .origin origin₀),
+     (.authority, .origin origin0),
      (.targetUri, .text "https://rp.example/post"),
      (.contentType, .text "application/json"),
      (.header "x-action", .text "create")]
@@ -533,7 +591,7 @@ def noDigestSb : SignatureBase String (List Bool) where
 def getSb : SignatureBase String (List Bool) where
   lines :=
     [(.method, .text "GET"),
-     (.authority, .origin origin₀),
+     (.authority, .origin origin0),
      (.targetUri, .text "https://rp.example/feed")]
   params := getParams
 
@@ -542,25 +600,27 @@ theorem checkReq_postReq (bodyHash : OctetString → List Bool) (body : OctetStr
     (carrier : CarrierMode) :
     strictPol.checkReq bodyHash (postReq bodyHash body) (fullParams carrier) =
       some (postSb bodyHash body carrier) := by
+  have hxa : isReservedHeader "x-action" = false := by decide
   rw [VerifyPolicy.checkReq_eq_some_iff]
   constructor
   · simp [VerifyPolicy.acceptsMeta, strictPol, postReq, fullParams, HttpRequest.FullyCovered,
-      HttpRequest.StrictBodyBound, HttpRequest.ContentDigestOk, isReservedHeader]
-  · simp [sigBase, resolveLine, resolveComponent, postReq, fullParams, postSb, isReservedHeader,
+      HttpRequest.StrictBodyBound, HttpRequest.ContentDigestOk, hxa]
+  · simp [sigBase, resolveLine, resolveComponent, postReq, fullParams, postSb, hxa,
       List.lookup]
 
-/-- `strictPol.withOrigin origin₀` equals `strictPol`. -/
-theorem strictPol_withOrigin : strictPol.withOrigin origin₀ = strictPol := rfl
+/-- `strictPol.withOrigin origin0` equals `strictPol`. -/
+theorem strictPol_withOrigin : strictPol.withOrigin origin0 = strictPol := rfl
 
-/-- `req₀` with `noDigestParams` passes `laxPol.checkReq`. -/
+/-- `req0` with `noDigestParams` passes `laxPol.checkReq`. -/
 theorem checkReq_noDigest :
-    laxPol.checkReq (idBodyHash.eval ()) req₀ noDigestParams = some noDigestSb := by
+    laxPol.checkReq (idBodyHash.eval ()) req0 noDigestParams = some noDigestSb := by
+  have hxa : isReservedHeader "x-action" = false := by decide
   rw [VerifyPolicy.checkReq_eq_some_iff]
   constructor
-  · simp [VerifyPolicy.acceptsMeta, laxPol, strictPol, req₀, postReq, noDigestParams, fullParams,
+  · simp [VerifyPolicy.acceptsMeta, laxPol, strictPol, req0, postReq, noDigestParams, fullParams,
       HttpRequest.ContentDigestOk]
-  · simp [sigBase, resolveLine, resolveComponent, req₀, postReq, noDigestParams, fullParams,
-      noDigestSb, isReservedHeader, List.lookup]
+  · simp [sigBase, resolveLine, resolveComponent, req0, postReq, noDigestParams, fullParams,
+      noDigestSb, hxa, List.lookup]
 
 /-- Bodyless `getReq` passes `getPol.checkReq` (with `requireFullCoverage = true`). -/
 theorem checkReq_getReq :
@@ -580,35 +640,36 @@ theorem postReq_bodyWellFormed (bodyHash : OctetString → List Bool) (body : Oc
 theorem getReq_bodyWellFormed : getReq.BodyWellFormed (idBodyHash.eval ()) :=
   .inr ⟨rfl, rfl, rfl⟩
 
-/-- `req₀` and `req₁` produce distinct signature bases under `idBodyHash`. -/
+/-- `req0` and `req1` produce distinct signature bases under `idBodyHash`. -/
 theorem postSb_ne (carrier : CarrierMode) :
-    postSb (idBodyHash.eval ()) body₀ carrier ≠ postSb (idBodyHash.eval ()) body₁ carrier := by
+    postSb (idBodyHash.eval ()) body0 carrier ≠ postSb (idBodyHash.eval ()) body1 carrier := by
   intro h
   have h0 := (VerifyPolicy.checkReq_eq_some_iff.mp
-    (checkReq_postReq (idBodyHash.eval ()) body₀ carrier)).2
+    (checkReq_postReq (idBodyHash.eval ()) body0 carrier)).2
   have h1 := (VerifyPolicy.checkReq_eq_some_iff.mp
-    (checkReq_postReq (idBodyHash.eval ()) body₁ carrier)).2
+    (checkReq_postReq (idBodyHash.eval ()) body1 carrier)).2
   rw [← h] at h1
   have hbh := bodyHash_eq_of_sigBase_eq h0 h1 (by simp [fullParams])
     (fun _ => rfl) (fun _ => rfl)
-  exact body₀_ne_body₁ (idBodyHash_injective hbh)
+  exact body0_ne_body1 (idBodyHash_injective hbh)
 
-/-- Header-carried and `;body`-carried signature bases for `req₀` are distinct. -/
+/-- Header-carried and `;body`-carried signature bases for `req0` are distinct. -/
 theorem postSb_header_ne_body :
-    postSb (idBodyHash.eval ()) body₀ .header ≠ postSb (idBodyHash.eval ()) body₀ .body :=
+    postSb (idBodyHash.eval ()) body0 .header ≠ postSb (idBodyHash.eval ()) body0 .body :=
   sigBase_carrier_ne
     (VerifyPolicy.checkReq_eq_some_iff.mp
-      (checkReq_postReq (idBodyHash.eval ()) body₀ .header)).2
+      (checkReq_postReq (idBodyHash.eval ()) body0 .header)).2
     (VerifyPolicy.checkReq_eq_some_iff.mp
-      (checkReq_postReq (idBodyHash.eval ()) body₀ .body)).2
+      (checkReq_postReq (idBodyHash.eval ()) body0 .body)).2
     (by decide)
 
-/-- Sanity check on `SignatureBase.formatRfc9421` for a `;body`-carried `GET` request. -/
+/-- Sanity check on `SignatureBase.formatRfc9421` for a `;body`-carried `POST` signature base with
+schemeless RFC 9421 `@authority` `"rp.example"`. -/
 theorem formatRfc9421_body_example :
     SignatureBase.formatRfc9421
-      ⟨[(.method, .text "GET"), (.authority, .origin "https://rp.example")],
+      ⟨[(.method, .text "POST"), (.authority, .origin "rp.example")],
         { getParams with components := [.method, .authority], carrier := .body }⟩ =
-      "\"@method\": GET\n\"@authority\": https://rp.example\n\"@signature-params\": " ++
+      "\"@method\": POST\n\"@authority\": rp.example\n\"@signature-params\": " ++
         "(\"@method\" \"@authority\");created=1000;expires=1300;alg=\"mole-vole\";" ++
         "keyid=\"k1\";tag=\"mole-req\";body" := by
   have h1 : Nat.repr 1000 = "1000" := by
@@ -619,31 +680,36 @@ theorem formatRfc9421_body_example :
     repeat rw [Nat.repr_of_ge (by decide)]
     rw [Nat.repr_of_lt (by decide), ← String.toList_inj]
     simp
+  have ha : escapeSfString "mole-vole" = "mole-vole" := by decide
+  have hk : escapeSfString "k1" = "k1" := by decide
+  have ht : escapeSfString "mole-req" = "mole-req" := by decide
   simp [SignatureBase.formatRfc9421, SignatureParams.serialize, ComponentId.serialize,
-    getParams, fullParams, h1, h2]
+    getParams, fullParams, h1, h2, ha, hk, ht]
 
-/-- Concrete `;body` zero-circularity and round-trip on `req₀` with `bitEnvelopeCodec`. -/
-theorem req₀_wrapBody_zero_circularity {Proof : Type} (cp : BitCodec Proof) (pf₀ pf₁ : Proof) :
-    (wrapBody (bitEnvelopeCodec cp) (idBodyHash.eval ()) req₀ "mole" (fullParams .body) pf₀).bind
+/-- Concrete `;body` zero-circularity on `req0` with `bitEnvelopeCodec` and `maxBodyBytes = none`:
+checks the extracted `sigBase` and that the reconstructed `R_inner` is independent of `pf₀`/`pf₁`
+(does not separately assert full `extractBody` equality on `(req0, fullParams .body, pf₀)`). -/
+theorem req0_wrapBody_zero_circularity {Proof : Type} (cp : BitCodec Proof) (pf₀ pf₁ : Proof) :
+    (wrapBody (bitEnvelopeCodec cp) (idBodyHash.eval ()) req0 "mole" (fullParams .body) pf₀).bind
         (fun w => (extractBody (bitEnvelopeCodec cp) (idBodyHash.eval ()) none "mole" w).bind
           fun x => sigBase x.1 x.2.1) =
-      some (postSb (idBodyHash.eval ()) body₀ .body) ∧
-    (wrapBody (bitEnvelopeCodec cp) (idBodyHash.eval ()) req₀ "mole" (fullParams .body) pf₀).bind
+      some (postSb (idBodyHash.eval ()) body0 .body) ∧
+    (wrapBody (bitEnvelopeCodec cp) (idBodyHash.eval ()) req0 "mole" (fullParams .body) pf₀).bind
         (fun w => (extractBody (bitEnvelopeCodec cp) (idBodyHash.eval ()) none "mole" w).map
           Prod.fst) =
-      (wrapBody (bitEnvelopeCodec cp) (idBodyHash.eval ()) req₀ "mole" (fullParams .body) pf₁).bind
+      (wrapBody (bitEnvelopeCodec cp) (idBodyHash.eval ()) req0 "mole" (fullParams .body) pf₁).bind
         (fun w => (extractBody (bitEnvelopeCodec cp) (idBodyHash.eval ()) none "mole" w).map
           Prod.fst) := by
-  have hz := wrapBody_zero_circularity (bitEnvelopeCodec cp) (idBodyHash.eval ()) req₀ "mole"
+  have hz := wrapBody_zero_circularity (bitEnvelopeCodec cp) (idBodyHash.eval ()) req0 "mole"
     (fullParams .body) rfl (postReq_bodyWellFormed _ _) pf₀ pf₁
   have hsb := (VerifyPolicy.checkReq_eq_some_iff.mp
-    (checkReq_postReq (idBodyHash.eval ()) body₀ .body)).2
+    (checkReq_postReq (idBodyHash.eval ()) body0 .body)).2
   exact ⟨hz.1.trans hsb, hz.2⟩
 
 /-- Concrete `extractBody` rejection of a non-canonical wire body `[2]`. -/
-theorem req₀_extractBody_rejects_noncanonical {Proof : Type} (cp : BitCodec Proof) :
+theorem req0_extractBody_rejects_noncanonical {Proof : Type} (cp : BitCodec Proof) :
     extractBody (bitEnvelopeCodec cp) (idBodyHash.eval ()) none "mole"
-      ⟨{ req₀ with
+      ⟨{ req0 with
           contentType := some signedBodyMediaType
           contentDigest := none
           body := [⟨2, by decide⟩] }, [("mole", fullParams .body)], []⟩ = none :=
@@ -853,7 +919,7 @@ theorem reqSound_binding_eq_zero {SPK SSK Sg : Type} [Inhabited Sg] (w : ℕ) (h
 /-! ### Honest `U16` `100 → 75` Credential-spend-signed HTTP request trace -/
 
 /-- Two-query honest trace in `spendSignGame`: issue a `U16` Credential of balance `100` in context
-`false`, then atomically sign and present `req₀` (in `carrier` mode) spending `25` with refund `0`,
+`false`, then atomically sign and present `req0` (in `carrier` mode) spending `25` with refund `0`,
 leaving balance `75`. -/
 def honestSpend100To75Adv (carrier : CarrierMode) :
     SpendSignAdversary 16 (voleActTypes (reqSoundTypes 16)) String String (List Bool) Bool :=
@@ -864,7 +930,7 @@ def honestSpend100To75Adv (carrier : CarrierMode) :
           false (⟨100, h100⟩ : U16)) | pure false
     let some (_, some _) ← ProbOracleComp.query
         (SpendSignQuery.present (w := 16) (T := voleActTypes (reqSoundTypes 16))
-          0 "spend-v1" req₀ (fullParams carrier) 25 0) | pure false
+          0 "spend-v1" req0 (fullParams carrier) 25 0) | pure false
     pure true
 
 /-- `honestSpend100To75Adv` makes at most `2` oracle queries. -/
@@ -888,8 +954,8 @@ noncomputable def slot0HasBalance (bal : ℕ)
   | _ => false
 
 /-- **Honest `U16` `100 → 75` spend-signed HTTP request trace (`Pr = 1`).** In both carrier modes
-(`.header` and `.body`) and both `SpendSignMode`s, issuing `100` and signing `req₀` with a spend of
-`25` (refund `0`) succeeds, records `req₀` with `acceptedSpendSum = 25` (conserving quota `100`),
+(`.header` and `.body`) and both `SpendSignMode`s, issuing `100` and signing `req0` with a spend of
+`25` (refund `0`) succeeds, records `req0` with `acceptedSpendSum = 25` (conserving quota `100`),
 and updates Client `0`'s live `U16` Credential balance to `75` with probability `1`. -/
 theorem honest_spend_100_to_75_eq_one (mode : SpendSignMode) (carrier : CarrierMode) :
     Pr[spendSignExperiment (voleAct 16 .full (reqSoundPrims 16)).toActScheme
@@ -898,7 +964,7 @@ theorem honest_spend_100_to_75_eq_one (mode : SpendSignMode) (carrier : CarrierM
           ok && slot0HasBalance 75 st &&
             decide (st.accepted.length = 1 ∧ st.acceptedSpendSum false = 25 ∧
               st.ledger.granted false = 100 ∧ st.ledger.refunded false = 0 ∧
-              st.ledger.Conserved false ∧ ∃ a ∈ st.accepted, a.req = req₀))
+              st.ledger.Conserved false ∧ ∃ a ∈ st.accepted, a.req = req0))
         (honestSpend100To75Adv carrier)] = 1 := by
   let S := (voleAct 16 .full (reqSoundPrims 16)).toActScheme
   have hcorr : S.Correct (VoleActValid 16 .full (reqSoundPrims 16)) :=
@@ -912,7 +978,7 @@ theorem honest_spend_100_to_75_eq_one (mode : SpendSignMode) (carrier : CarrierM
       (z.1 && slot0HasBalance 75 z.2 &&
         decide (z.2.accepted.length = 1 ∧ z.2.acceptedSpendSum false = 25 ∧
           z.2.ledger.granted false = 100 ∧ z.2.ledger.refunded false = 0 ∧
-          z.2.ledger.Conserved false ∧ ∃ a ∈ z.2.accepted, a.req = req₀)) = true from h z hz
+          z.2.ledger.Conserved false ∧ ∃ a ∈ z.2.accepted, a.req = req0)) = true from h z hz
   unfold honestSpend100To75Adv
   refine forall_mem_support_runState_bind fun r₀ st₁ h₁ => ?_
   rw [ProbOracleComp.runState_query] at h₁
@@ -924,9 +990,9 @@ theorem honest_spend_100_to_75_eq_one (mode : SpendSignMode) (carrier : CarrierM
   dsimp only
   have hupd : (S.balance cred).update 25 0 = some (⟨75, by decide⟩ : U16) := by
     rw [hbal]; decide
-  have hchk : strictPol.checkReq idSpendBinding.bodyHash req₀ (fullParams carrier) =
-      some (postSb (idBodyHash.eval ()) body₀ carrier) :=
-    checkReq_postReq (idBodyHash.eval ()) body₀ carrier
+  have hchk : strictPol.checkReq idSpendBinding.bodyHash req0 (fullParams carrier) =
+      some (postSb (idBodyHash.eval ()) body0 carrier) :=
+    checkReq_postReq (idBodyHash.eval ()) body0 carrier
   refine forall_mem_support_runState_bind fun r₁ st₂ h₂ => ?_
   rw [ProbOracleComp.runState_query] at h₂
   simp only [StateT.run, spendSignOracle, hchk, List.nil_append, List.getElem?_cons_zero,
@@ -948,7 +1014,7 @@ theorem honest_spend_100_to_75_eq_one (mode : SpendSignMode) (carrier : CarrierM
     Ledger.refund, Ledger.accept]
 
 /-- Three-query honest wire-level spend trace in `spendSignWireGame`: issue `100`, wrap a
-`25`-credit spend-signed `req₀` into `R_wire` (header or `;body`), and submit `R_wire`. -/
+`25`-credit spend-signed `req0` into `R_wire` (header or `;body`), and submit `R_wire`. -/
 def honestSpendWireAdv (carrier : CarrierMode) :
     (Unit × Unit) → Unit → ProbOracleComp
       (SpendWireQuery.Reply (w := 16) (T := voleActTypes (reqSoundTypes 16))
@@ -958,7 +1024,7 @@ def honestSpendWireAdv (carrier : CarrierMode) :
     let some _ ← ProbOracleComp.query
         (SpendWireQuery.inner (SpendSignQuery.issue false (⟨100, h100⟩ : U16))) | pure false
     let some wire ← ProbOracleComp.query
-        (SpendWireQuery.spendSignWire 0 "mole" "spend-v1" req₀ (fullParams carrier) 25)
+        (SpendWireQuery.spendSignWire 0 "mole" "spend-v1" req0 (fullParams carrier) 25)
       | pure false
     let some _ ← ProbOracleComp.query
         (SpendWireQuery.submitWire false "spend-v1" "mole" 25 wire) | pure false
@@ -981,22 +1047,27 @@ theorem isQueryBounded_honestSpendWireAdv (carrier : CarrierMode)
       cases r₂ <;> exact .pure _ 0
 
 /-- **Honest wire-level `U16` spend-signed request trace (`Pr = 1`)** for both `.header` and `;body`
-transport using `bitEnvelopeCodec reqSoundPresCodec`. -/
+transport using `bitEnvelopeCodec reqSoundPresCodec` (with `maxBodyBytes = none`), confirming one
+accepted `req0` spend of `25` and `Ledger.Conserved false`. -/
 theorem honest_spend_wire_eq_one (mode : SpendSignMode) (carrier : CarrierMode) :
     let S := (voleAct 16 .full (reqSoundPrims 16)).toActScheme
     Pr[S.setup >>= fun pp =>
       (spendSignWireGame S idSpendBinding (bitEnvelopeCodec reqSoundPresCodec) none strictPol mode
-        pp (fun ok st => ok && decide (st.acceptedSpendSum false = 25))).run
+        pp (fun ok st => ok && decide (st.accepted.length = 1 ∧
+          (∃ a ∈ st.accepted, a.req = req0) ∧ st.acceptedSpendSum false = 25 ∧
+          st.ledger.Conserved false))).run
         (honestSpendWireAdv carrier pp)] = 1 := by
   intro S
+  let fin : Bool → SpendSignState (voleActTypes (reqSoundTypes 16)) String String (List Bool) →
+      Bool := fun ok st => ok && decide (st.accepted.length = 1 ∧
+        (∃ a ∈ st.accepted, a.req = req0) ∧ st.acceptedSpendSum false = 25 ∧
+        st.ledger.Conserved false)
   have hcorr : S.Correct (VoleActValid 16 .full (reqSoundPrims 16)) :=
     reqSound_voleAct_correct 16 (reqEchoSig_correct 16)
   have hev : ProbComp.eval (S.setup >>= fun pp =>
       (spendSignWireGame S idSpendBinding (bitEnvelopeCodec reqSoundPresCodec) none strictPol mode
-        pp (fun ok st => ok && decide (st.acceptedSpendSum false = 25))).run
-        (honestSpendWireAdv carrier pp)) =
-      ProbComp.eval (spendSignExperiment S idSpendBinding strictPol mode
-        (fun ok st => ok && decide (st.acceptedSpendSum false = 25))
+        pp fin).run (honestSpendWireAdv carrier pp)) =
+      ProbComp.eval (spendSignExperiment S idSpendBinding strictPol mode fin
         (spendWireToInner (bitEnvelopeCodec reqSoundPresCodec) idSpendBinding.bodyHash none
           (honestSpendWireAdv carrier))) :=
     eval_bind_congr_of_support S.setup fun pp _ => OracleGame.eval_run_comap _ _ _
@@ -1008,7 +1079,7 @@ theorem honest_spend_wire_eq_one (mode : SpendSignMode) (carrier : CarrierMode) 
       idSpendBinding.bodyHash none (honestSpendWireAdv carrier) pp ks.1).runState
         (spendSignOracle S idSpendBinding strictPol mode pp)).run
           (SpendSignState.empty ks.1 ks.2))).support,
-      (z.1 && decide (z.2.acceptedSpendSum false = 25)) = true from h z hz
+      fin z.1 z.2 = true from h z hz
   simp only [spendWireToInner, honestSpendWireAdv, ProbOracleComp.simulate_bind,
     ProbOracleComp.simulate_query, spendWireHandler]
   refine forall_mem_support_runState_bind fun r₀ st₁ h₁ => ?_
@@ -1017,11 +1088,15 @@ theorem honest_spend_wire_eq_one (mode : SpendSignMode) (carrier : CarrierMode) 
   supp_cases h₁ with ⟨ir, hir, o, ho, h₁⟩
   obtain ⟨resp, cred, rfl, hfin, hval, hbal⟩ := hcorr.issue hpp hks hir ho
   simp only [hfin] at h₁; supp_cases h₁
+  have hcan : canWrapByCarrier idSpendBinding.bodyHash req0 (fullParams carrier) = true := by
+    cases carrier with
+    | header => exact decide_eq_true (by decide)
+    | body => exact decide_eq_true (postReq_bodyWellFormed _ _)
   simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, spendWireHandler,
-    bind_assoc]
-  have hchk : strictPol.checkReq idSpendBinding.bodyHash req₀ (fullParams carrier) =
-      some (postSb (idBodyHash.eval ()) body₀ carrier) :=
-    checkReq_postReq (idBodyHash.eval ()) body₀ carrier
+    hcan, ↓reduceIte, bind_assoc]
+  have hchk : strictPol.checkReq idSpendBinding.bodyHash req0 (fullParams carrier) =
+      some (postSb (idBodyHash.eval ()) body0 carrier) :=
+    checkReq_postReq (idBodyHash.eval ()) body0 carrier
   have hs : 25 ≤ (S.balance cred).val := by rw [hbal]; decide
   refine forall_mem_support_runState_bind fun r₁ st₂ h₂ => ?_
   rw [ProbOracleComp.runState_query] at h₂
@@ -1033,13 +1108,13 @@ theorem honest_spend_wire_eq_one (mode : SpendSignMode) (carrier : CarrierMode) 
   simp only [pure_bind]
   cases carrier with
   | header =>
-    have hct : req₀.contentType ≠ some signedBodyMediaType := by decide
-    have hw : wrapHeader req₀ "mole" (fullParams .header) pres =
-        some ⟨req₀, [("mole", fullParams .header)], [("mole", pres)]⟩ := by
+    have hct : req0.contentType ≠ some signedBodyMediaType := by decide
+    have hw : wrapHeader req0 "mole" (fullParams .header) pres =
+        some ⟨req0, [("mole", fullParams .header)], [("mole", pres)]⟩ := by
       simp [wrapHeader, fullParams, hct]
     have hext := extractAny_wrapHeader (bitEnvelopeCodec reqSoundPresCodec)
-      idSpendBinding.bodyHash none hw
-    simp only [show (fullParams .header).carrier = .header from rfl, hw,
+      idSpendBinding.bodyHash none hw rfl
+    simp only [wrapByCarrier, show (fullParams .header).carrier = .header from rfl, hw,
       ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, spendWireHandler, hext]
     refine forall_mem_support_runState_bind fun r₂ st₃ h₃ => ?_
     rw [ProbOracleComp.runState_query] at h₃
@@ -1049,15 +1124,15 @@ theorem honest_spend_wire_eq_one (mode : SpendSignMode) (carrier : CarrierMode) 
     intro z' hz'
     simp only [ProbOracleComp.simulate_pure] at hz'
     rw [mem_support_runState_pure hz']
-    simp [SpendSignState.acceptedSpendSum]
+    simp [fin, SpendSignState.acceptedSpendSum, Ledger.Conserved, Ledger.accept]
   | body =>
-    have hwf : req₀.BodyWellFormed idSpendBinding.bodyHash := postReq_bodyWellFormed _ _
+    have hwf : req0.BodyWellFormed idSpendBinding.bodyHash := postReq_bodyWellFormed _ _
     obtain ⟨w, hw⟩ : ∃ w, wrapBody (bitEnvelopeCodec reqSoundPresCodec) idSpendBinding.bodyHash
-        req₀ "mole" (fullParams .body) pres = some w := by
+        req0 "mole" (fullParams .body) pres = some w := by
       simp [wrapBody, fullParams, hwf]
     have hext := extractAny_wrapBody (bitEnvelopeCodec reqSoundPresCodec)
       idSpendBinding.bodyHash none hw rfl
-    simp only [show (fullParams .body).carrier = .body from rfl, hw,
+    simp only [wrapByCarrier, show (fullParams .body).carrier = .body from rfl, hw,
       ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, spendWireHandler, hext]
     refine forall_mem_support_runState_bind fun r₂ st₃ h₃ => ?_
     rw [ProbOracleComp.runState_query] at h₃
@@ -1067,32 +1142,36 @@ theorem honest_spend_wire_eq_one (mode : SpendSignMode) (carrier : CarrierMode) 
     intro z' hz'
     simp only [ProbOracleComp.simulate_pure] at hz'
     rw [mem_support_runState_pure hz']
-    simp [SpendSignState.acceptedSpendSum]
+    simp [fin, SpendSignState.acceptedSpendSum, Ledger.Conserved, Ledger.accept]
 
 /-! ### Non-vacuity instantiations and separations for `CredentialSpendBind` -/
 
-/-- Non-vacuous instantiation of `moleOnly_act_reqBind` on `reqSoundPrims 16` and `idSpendBinding`
-(both `digestCollAdv` terms vanish). -/
+/-- Hypothesis-inhabitation check for `moleOnly_act_reqBind` on `reqSoundPrims 16` and
+`idSpendBinding` (collapsing both `digestCollAdv` terms to `0`, not a `Pr = 0` or tightness claim):
+the surviving `actBindAdv` term can reach `1` because `reqSoundPrims 16` is neither hiding nor
+zero-knowledge and uses `reqEchoSig 16`. -/
 theorem reqSound_act_reqBind_le {Out : Type} (mode : SpendSignMode)
     (A : SpendSignAdversary 16 (voleActTypes (reqSoundTypes 16)) String String (List Bool) Out) :
     let S := (voleAct 16 .full (reqSoundPrims 16)).toActScheme
     Pr[spendSignExperiment S idSpendBinding strictPol mode (fun _ st =>
         decide (FieldTransplanted st fun e a =>
-          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb))) A] ≤
+          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s))) A] ≤
       actBindAdv S idSpendBinding strictPol mode A := by
   intro S
   have h := moleOnly_act_reqBind S idSpendBinding strictPol rfl mode A
-  rw [idSpendBinding, SpendReqBinding.pairDigest_ofHashCR,
-    show (SpendReqBinding.ofHashCR idSpendHash idBodyHash ()).bodyHash =
-      idBodyHash.eval () from rfl,
+  rw [idSpendBinding, SpendReqBinding.pairDigest_ofHashCR, SpendReqBinding.bodyHash_ofHashCR,
     digestCollAdv_eq_zero_of_injective idSpendHash_injective,
     digestCollAdv_eq_zero_of_injective idBodyHash_injective,
     NNReal.coe_zero, add_zero, add_zero] at h
   exact h
 
-/-- Non-vacuous instantiation of `moleOnly_act_reqBind_voleAct_u16` on `reqSoundPrimsOf 16 sig`
-(for any correct `sig`, including `reqEchoSig 16`): `crsSimExtractAdv`, both `bindingExperiment`
-terms, and both `collisionExperiment` terms vanish. -/
+/-- Hypothesis-inhabitation check for `moleOnly_act_reqBind_voleAct_u16` on `reqSoundPrimsOf 16 sig`
+(`mode = .honest`, any correct `sig` including `reqEchoSig 16`, any `q`-query-bounded `A`).
+Collapses only a subset of RHS terms (`crsSimExtractAdv`, both `bindingExperiment` terms, and both
+`collisionExperiment` terms vanish); it is **not** a `Pr = 0` or tightness claim. Three RHS terms
+survive — `zkAdv`, `Pr[sig.eufCmaExperiment]`, and `q * Adv[hidingExperiment]` — and because
+`reqSoundPrimsOf` is neither hiding nor zero-knowledge, the LHS and surviving RHS can reach `1`
+even for an EUF-CMA-secure `sig` (and `eufCmaExperiment` can also reach `1` for `reqEchoSig 16`). -/
 theorem reqSound_act_reqBind_voleAct_u16 {SPK SSK Sg Out : Type} [Inhabited Sg]
     {sig : Signature.Scheme SPK SSK (ReqSoundTag 16) Sg} (hsig : sig.Correct)
     {A : SpendSignAdversary 16 (voleActTypes (reqSoundTypesOf 16 SPK SSK Sg))
@@ -1105,7 +1184,7 @@ theorem reqSound_act_reqBind_voleAct_u16 {SPK SSK Sg Out : Type} [Inhabited Sg]
         idSpendBinding strictPol q A)
     Pr[spendSignExperiment S idSpendBinding strictPol .honest (fun _ st =>
         decide (FieldTransplanted st fun e a =>
-          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb))) A] ≤
+          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s))) A] ≤
       (zkAdv P.nizk (spendRel 16 .full P) (bindZkReduction 16 P idSpendBinding strictPol A) : ℝ) +
         Pr[sig.eufCmaExperiment
           (bindSigReduction 16 P (simExtOfSimSetup P.nizk) reqSoundExtractor
@@ -1124,7 +1203,9 @@ theorem reqSound_act_reqBind_voleAct_u16 {SPK SSK Sg Out : Type} [Inhabited Sg]
   simp only [add_zero] at h
   exact h
 
-/-- Non-vacuous `S4` instantiation on `reqSoundPrimsOf 16 sig` (only `eufCmaExperiment` remains). -/
+/-- Hypothesis-inhabitation check for `moleOnly_act_S4_voleAct_u16` on `reqSoundPrimsOf 16 sig`
+(all modes; not a `Pr = 0` or tightness claim): `distAdvantage`, `ksAdv`, and `bindingExperiment`
+vanish, leaving `Pr[sig.eufCmaExperiment]` (which can reach `1`, e.g. for `reqEchoSig 16`). -/
 theorem reqSound_act_S4_le_eufCma {SPK SSK Sg : Type} [Inhabited Sg]
     (sig : Signature.Scheme SPK SSK (ReqSoundTag 16) Sg) (mode : SpendSignMode)
     (A : SpendSignAdversary 16 (voleActTypes (reqSoundTypesOf 16 SPK SSK Sg))
@@ -1143,7 +1224,9 @@ theorem reqSound_act_S4_le_eufCma {SPK SSK Sg : Type} [Inhabited Sg]
     reqSound_binding_eq_zero 16 (by decide), zero_add, zero_add, add_zero] at h
   exact h
 
-/-- Non-vacuous `H2` instantiation on `reqSoundPrimsOf 16 sig` (only `eufCmaExperiment` remains). -/
+/-- Hypothesis-inhabitation check for `moleOnly_act_H2_voleAct` on `reqSoundPrimsOf 16 sig`
+(all modes; not a `Pr = 0` or tightness claim): `distAdvantage` and `ksAdv` vanish, leaving
+`Pr[sig.eufCmaExperiment]` (which can reach `1`, e.g. for `reqEchoSig 16`). -/
 theorem reqSound_act_H2_le_eufCma {SPK SSK Sg : Type} [Inhabited Sg]
     (sig : Signature.Scheme SPK SSK (ReqSoundTag 16) Sg) (mode : SpendSignMode)
     (A : SpendSignAdversary 16 (voleActTypes (reqSoundTypesOf 16 SPK SSK Sg))
@@ -1162,7 +1245,10 @@ theorem reqSound_act_H2_le_eufCma {SPK SSK Sg : Type} [Inhabited Sg]
     zero_add, zero_add] at h
   exact h
 
-/-- Non-vacuous `S6` instantiation on `reqSoundPrimsOf 16 sig` (only `eufCmaExperiment` remains). -/
+/-- Hypothesis-inhabitation check for `moleOnly_act_S6_voleAct_u16` on `reqSoundPrimsOf 16 sig`
+(`mode = .honest`, `spendS6Finish true`, assuming `sig.Correct`; not a `Pr = 0` or tightness
+claim): `distAdvantage`, `ksAdv`, and `bindingExperiment` vanish, leaving
+`Pr[sig.eufCmaExperiment]` (which can reach `1`, e.g. for `reqEchoSig 16`). -/
 theorem reqSound_act_S6_le_eufCma {SPK SSK Sg Out : Type} [Inhabited Sg]
     {sig : Signature.Scheme SPK SSK (ReqSoundTag 16) Sg} (hsig : sig.Correct)
     (A : SpendSignAdversary 16 (voleActTypes (reqSoundTypesOf 16 SPK SSK Sg))
@@ -1189,14 +1275,16 @@ theorem reqSound_act_S5_eq_zero {Out : Type} (mode : SpendSignMode)
             ¬(st.accepted.map fun a => (a.ctx, a.nf)).Nodup)) A] = 0 :=
   moleOnly_act_S5 (voleAct 16 .full (reqSoundPrims 16)).toActScheme idSpendBinding strictPol mode A
 
-/-- Separation: on `reqSoundPrims 16` with `idSpendBinding` and `strictPol`, `spendTransplantAdv`
-replaying `req₀`'s spend proof onto `req₁` fails with probability `1` (wins with `Pr = 0`). -/
+/-- Verbatim-replay baseline: on `reqSoundPrims 16` with `idSpendBinding` and `strictPol`,
+`spendTransplantAdv` replaying `req0`'s unmodified spend proof onto `req1` fails with probability
+`1` (`Pr = 0`). Covers only verbatim replay by `spendTransplantAdv`, not an attacker re-proving with
+the leaked witness-in-the-clear. -/
 theorem reqSound_spendTransplant_eq_zero (mode : SpendSignMode) :
     Pr[spendSignExperiment (voleAct 16 .full (reqSoundPrims 16)).toActScheme
         idSpendBinding strictPol mode
         (fun _ st => decide (SignedTransplanted st fun e a => decide (e.req ≠ a.req)))
         (spendTransplantAdv false (⟨100, by decide⟩ : U16) 25
-          "spend-v1" req₀ (fullParams .header) "spend-v1" req₁ (fullParams .header))] = 0 := by
+          "spend-v1" req0 (fullParams .header) "spend-v1" req1 (fullParams .header))] = 0 := by
   let S := (voleAct 16 .full (reqSoundPrims 16)).toActScheme
   have hcorr : S.Correct (VoleActValid 16 .full (reqSoundPrims 16)) :=
     reqSound_voleAct_correct 16 (reqEchoSig_correct 16)
@@ -1206,7 +1294,7 @@ theorem reqSound_spendTransplant_eq_zero (mode : SpendSignMode) :
   refine decide_eq_false ?_
   suffices h : ∀ z ∈ (ProbComp.eval
       (((spendTransplantAdv false (⟨100, by decide⟩ : U16) 25
-          "spend-v1" req₀ (fullParams .header) "spend-v1" req₁ (fullParams .header)
+          "spend-v1" req0 (fullParams .header) "spend-v1" req1 (fullParams .header)
           pp ks.1).runState (spendSignOracle S idSpendBinding strictPol mode pp)).run
             (SpendSignState.empty ks.1 ks.2))).support,
       z.2.accepted = [] by
@@ -1220,31 +1308,31 @@ theorem reqSound_spendTransplant_eq_zero (mode : SpendSignMode) :
   obtain ⟨resp, cred, rfl, hfin, hval, hbal⟩ := hcorr.issue hpp hks hir ho
   simp only [hfin] at h₁; supp_cases h₁
   dsimp only
-  have hchk₀ := checkReq_postReq (idBodyHash.eval ()) body₀ .header
-  have hchk₁ := checkReq_postReq (idBodyHash.eval ()) body₁ .header
+  have hchk₀ := checkReq_postReq (idBodyHash.eval ()) body0 .header
+  have hchk₁ := checkReq_postReq (idBodyHash.eval ()) body1 .header
   have hs : 25 ≤ (S.balance cred).val := by rw [hbal]; decide
   refine forall_mem_support_runState_bind fun r₁ st₂ h₂ => ?_
   rw [ProbOracleComp.runState_query] at h₂
   simp only [StateT.run, spendSignOracle,
     show idSpendBinding.bodyHash = idBodyHash.eval () from rfl,
-    req₀, hchk₀, List.nil_append, List.getElem?_cons_zero, hs, ↓reduceIte] at h₂
+    req0, hchk₀, List.nil_append, List.getElem?_cons_zero, hs, ↓reduceIte] at h₂
   supp_cases h₂ with ⟨op, hop, h₂⟩
   obtain ⟨ps, pres, rfl, hv₀⟩ := hcorr.present hval hs hop
   dsimp only at h₂; supp_cases h₂
   have hπ : pres.2.2.2.1 =
-      idSpendBinding.spendDigest "spend-v1" (postSb (idBodyHash.eval ()) body₀ .header) := by
+      idSpendBinding.spendDigest "spend-v1" (postSb (idBodyHash.eval ()) body0 .header) := by
     dsimp only [S, voleAct, reqSoundPrims, reqSoundPrimsOf] at hv₀
     split at hv₀
     · rename_i hok
       exact (of_decide_eq_true hok.2).1
     · cases hv₀
-  have hne : idSpendBinding.spendDigest "spend-v1" (postSb (idBodyHash.eval ()) body₀ .header) ≠
-      idSpendBinding.spendDigest "spend-v1" (postSb (idBodyHash.eval ()) body₁ .header) := by
+  have hne : idSpendBinding.spendDigest "spend-v1" (postSb (idBodyHash.eval ()) body0 .header) ≠
+      idSpendBinding.spendDigest "spend-v1" (postSb (idBodyHash.eval ()) body1 .header) := by
     intro heq
     have := idSpendHash_injective heq
     exact postSb_ne .header (Prod.mk.inj this).2
   have hv₁ : S.verify pp ks.2 false
-      (idSpendBinding.spendDigest "spend-v1" (postSb (idBodyHash.eval ()) body₁ .header)) pres =
+      (idSpendBinding.spendDigest "spend-v1" (postSb (idBodyHash.eval ()) body1 .header)) pres =
       none := by
     dsimp only [S, voleAct, reqSoundPrims, reqSoundPrimsOf]
     exact ite_eq_right fun hok => hne (hπ.symm.trans (of_decide_eq_true hok.2).1)
@@ -1253,7 +1341,7 @@ theorem reqSound_spendTransplant_eq_zero (mode : SpendSignMode) :
   rw [ProbOracleComp.runState_query] at h₃
   simp only [StateT.run, spendSignOracle,
     show idSpendBinding.bodyHash = idBodyHash.eval () from rfl,
-    req₁, hchk₁, hv₁] at h₃
+    req1, hchk₁, hv₁] at h₃
   supp_cases h₃
   intro z' hz'
   rw [mem_support_runState_pure hz']
@@ -1264,10 +1352,23 @@ theorem reqSound_reqFree_spend_transplant_eq_one (mode : SpendSignMode) :
         constSpendBinding strictPol mode
         (fun _ st => decide (SignedTransplanted st fun e a => decide (e.req ≠ a.req)))
         (spendTransplantAdv false (⟨100, by decide⟩ : U16) 25
-          "spend-v1" req₀ (fullParams .header) "spend-v1" req₁ (fullParams .header))] = 1 :=
+          "spend-v1" req0 (fullParams .header) "spend-v1" req1 (fullParams .header))] = 1 :=
   reqFree_spend_transplant_eq_one (reqSound_voleAct_correct 16 (reqEchoSig_correct 16))
     constSpendBinding (fun _ _ _ => rfl) strictPol mode false ⟨100, by decide⟩ (by decide)
-    "spend-v1" (checkReq_postReq _ body₀ .header) (checkReq_postReq _ body₁ .header) req₀_ne_req₁
+    "spend-v1" (checkReq_postReq _ body0 .header) (checkReq_postReq _ body1 .header) req0_ne_req1
+
+/-- Concrete `U16` witness for `colliding_spend_digest_transplant_eq_one` (`Pr = 1`, using
+`constSpendBinding` across distinct spend contexts `"spend-v1"` and `"spend-v2"` and distinct
+requests `req0 ≠ req1`). -/
+theorem reqSound_colliding_spend_digest_transplant_eq_one (mode : SpendSignMode) :
+    Pr[spendSignExperiment (voleAct 16 .full (reqSoundPrims 16)).toActScheme
+        constSpendBinding strictPol mode
+        (fun _ st => decide (SignedTransplanted st fun e a => decide (e.req ≠ a.req)))
+        (spendTransplantAdv false (⟨100, by decide⟩ : U16) 25
+          "spend-v1" req0 (fullParams .header) "spend-v2" req1 (fullParams .header))] = 1 :=
+  colliding_spend_digest_transplant_eq_one (reqSound_voleAct_correct 16 (reqEchoSig_correct 16))
+    constSpendBinding strictPol mode false ⟨100, by decide⟩ (by decide)
+    (checkReq_postReq _ body0 .header) (checkReq_postReq _ body1 .header) rfl req0_ne_req1
 
 /-- Concrete `U16` witness for `omitted_body_digest_swap_eq_one` (`Pr = 1`). -/
 theorem reqSound_omitted_body_digest_swap_eq_one (mode : SpendSignMode) :
@@ -1275,25 +1376,25 @@ theorem reqSound_omitted_body_digest_swap_eq_one (mode : SpendSignMode) :
         idSpendBinding laxPol mode
         (fun _ st => decide (SignedTransplanted st fun e a => decide (e.req.body ≠ a.req.body)))
         (spendTransplantAdv false (⟨100, by decide⟩ : U16) 25
-          "spend-v1" req₀ noDigestParams "spend-v1"
-          { req₀ with contentDigest := none, body := body₁ } noDigestParams)] = 1 :=
+          "spend-v1" req0 noDigestParams "spend-v1"
+          { req0 with contentDigest := none, body := body1 } noDigestParams)] = 1 :=
   omitted_body_digest_swap_eq_one (reqSound_voleAct_correct 16 (reqEchoSig_correct 16))
-    idSpendBinding laxPol rfl rfl mode false ⟨100, by decide⟩ (by decide) "spend-v1"
-    (by decide) checkReq_noDigest none body₀_ne_body₁
+    idSpendBinding laxPol rfl rfl rfl mode false ⟨100, by decide⟩ (by decide) "spend-v1"
+    (by decide) checkReq_noDigest none body0_ne_body1
 
 /-- Concrete `U16` witness for `colliding_body_digest_swap_eq_one` (`Pr = 1`, even under
 `strictPol` with `requireFullCoverage = true`). -/
 theorem reqSound_colliding_body_digest_swap_eq_one (mode : SpendSignMode) :
-    let r₀ := postReq (constBodyHash.eval ()) body₀
+    let r₀ := postReq (constBodyHash.eval ()) body0
     Pr[spendSignExperiment (voleAct 16 .full (reqSoundPrims 16)).toActScheme
         collBodySpendBinding strictPol mode
         (fun _ st => decide (SignedTransplanted st fun e a => decide (e.req.body ≠ a.req.body)))
         (spendTransplantAdv false (⟨100, by decide⟩ : U16) 25
           "spend-v1" r₀ (fullParams .header) "spend-v1"
-          { r₀ with body := body₁ } (fullParams .header))] = 1 :=
+          { r₀ with body := body1 } (fullParams .header))] = 1 :=
   colliding_body_digest_swap_eq_one (reqSound_voleAct_correct 16 (reqEchoSig_correct 16))
     collBodySpendBinding strictPol mode false ⟨100, by decide⟩ (by decide) "spend-v1"
-    (by simp [fullParams]) (checkReq_postReq _ body₀ .header) body₀_ne_body₁ rfl
+    (by simp [fullParams]) (checkReq_postReq _ body0 .header) body0_ne_body1 rfl
 
 /-- Concrete `U16` witness for `rawIssue_shadows_spend_nf_eq_one` (`Pr = 1` in `.full`, even with
 injective `idSpendBinding` and `strictPol`, while `Ledger.Conserved` still holds). -/
@@ -1303,12 +1404,12 @@ theorem reqSound_rawIssue_shadows_eq_one :
         (fun _ st => decide (SignedTransplanted st (fun e a => decide (e.req ≠ a.req)) ∧
           st.ledger.Conserved false))
         (rawIssueShadowAdv 16 (reqSoundPrims 16) idSpendBinding false (⟨100, by decide⟩ : U16) 25
-          "spend-v1" req₀ (fullParams .header) "spend-v1" req₁ (fullParams .header)
-          (postSb (idBodyHash.eval ()) body₁ .header))] = 1 :=
+          "spend-v1" req0 (fullParams .header) "spend-v1" req1 (fullParams .header)
+          (postSb (idBodyHash.eval ()) body1 .header))] = 1 :=
   rawIssue_shadows_spend_nf_eq_one 16 (reqEchoSig_correct 16)
     (reqSound_nizk_complete 16 (reqEchoSig 16)) idSpendBinding strictPol false
-    ⟨100, by decide⟩ (by decide) (checkReq_postReq _ body₀ .header)
-    (checkReq_postReq _ body₁ .header) req₀_ne_req₁
+    ⟨100, by decide⟩ (by decide) (checkReq_postReq _ body0 .header)
+    (checkReq_postReq _ body1 .header) req0_ne_req1
 
 /-! ### Concrete 16-bit (`U16`) `VoleActPrims` privacy witness -/
 
@@ -1329,8 +1430,8 @@ abbrev reqPrivTypes : VoleActTypes where
   Nf := Bool
   Salt := Unit
 
-/-- Perfectly hiding, perfectly zero-knowledge (non-binding, non-sound) `VoleActPrims` at width `w`.
--/
+/-- Perfectly hiding, perfectly zero-knowledge (non-binding, non-sound, non-unforgeable)
+`VoleActPrims` toy witness at width `w`. -/
 def reqPrivPrims (w : ℕ) : VoleActPrims w reqPrivTypes where
   com := { keyGen := pure (), com := fun _ _ _ => (), openGen := pure () }
   sig := { keyGen := pure ((), ()), sign := fun _ _ => pure true, verify := fun _ _ σ => σ }
@@ -1365,7 +1466,8 @@ theorem reqPriv_hideAdv_eq_zero (w : ℕ)
     (fun _ _ => by simp [OracleGame.oracleLaw, hideGame, reqPrivPrims, PMF.pure_map])
     (fun _ _ => rfl) B
 
-/-- On `reqPrivPrims 16`, `spendPrivAdv = 0` under `PairRule.joint` and `PairRule.retire`. -/
+/-- On the toy (non-binding, non-sound, non-unforgeable) witness `reqPrivPrims 16`,
+`spendPrivAdv = 0` for `rule ≠ .individual` (`PairRule.joint` and `PairRule.retire`). -/
 theorem reqPriv_spendPrivAdv_eq_zero (rule : PairRule) (hrule : rule ≠ .individual) (k : ℕ)
     (A : SpendPrivAdversary 16 (voleActTypes reqPrivTypes) String String (List Bool) k) :
     spendPrivAdv (voleAct 16 .full (reqPrivPrims 16)) idSpendBinding strictPol rule k A = 0 := by
@@ -1377,7 +1479,8 @@ theorem reqPriv_spendPrivAdv_eq_zero (rule : PairRule) (hrule : rule ≠ .indivi
     reqPriv_hideAdv_eq_zero, add_zero, add_zero] at h
   exact h
 
-/-- On `reqPrivPrims 16`, `spendPrivDistinctAdv = 0` (distinct requests per pair, `.retire`). -/
+/-- On the toy (non-binding, non-sound, non-unforgeable) witness `reqPrivPrims 16`,
+`spendPrivDistinctAdv = 0` (distinct requests per pair, `.retire`). -/
 theorem reqPriv_spendPrivDistinctAdv_eq_zero (k : ℕ)
     (A : SpendPrivDistinctAdversary 16 (voleActTypes reqPrivTypes) String String (List Bool) k) :
     spendPrivDistinctAdv (voleAct 16 .full (reqPrivPrims 16)) idSpendBinding strictPol k A = 0 := by
@@ -1394,21 +1497,22 @@ theorem reqPriv_spendPrivDistinctAdv_eq_zero (k : ℕ)
 theorem reqPriv_chalFree_spend_transplant_eq_one (mode : SpendSignMode) :
     actBindAdv (voleAct 16 .full (reqPrivPrims 16)).toActScheme idSpendBinding strictPol mode
       (spendTransplantAdv false (⟨100, by decide⟩ : U16) 25
-        "spend-v1" req₀ (fullParams .header) "spend-v1" req₁ (fullParams .header)) = 1 := by
+        "spend-v1" req0 (fullParams .header) "spend-v1" req1 (fullParams .header)) = 1 := by
   have hcorr := voleAct_correct 16 .full (P := reqPrivPrims 16)
     (fun _ _ _ _ hσ => by
       simp only [reqPrivPrims, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hσ; exact hσ)
     (fun _ _ _ _ _ _ _ => rfl)
   refine chalFree_spend_transplant_eq_one hcorr (fun _ _ _ _ _ _ => rfl) idSpendBinding strictPol
-    mode false ⟨100, by decide⟩ (by decide) (checkReq_postReq _ body₀ .header)
-    (checkReq_postReq _ body₁ .header) fun heq =>
+    mode false ⟨100, by decide⟩ (by decide) (checkReq_postReq _ body0 .header)
+    (checkReq_postReq _ body1 .header) fun heq =>
       postSb_ne .header (Prod.mk.inj (idSpendHash_injective heq)).2
 
 /-! ### Concrete `Endorsement.IhatPrivScheme` witness -/
 
-/-- Endorsement witness carriers: `Bool` contexts, `List Bool` challenges, full function-table
-`NfKey`, `Fin 4` nullifiers, and `RedeemProof := Option (List Bool)` (echoing `some st.chal`, so
-`none` and wrong-challenge proofs are rejected). -/
+/-- Endorsement witness carriers: `PK = Unit` (so well-formed Anchor Sets have size `1`), `Bool`
+contexts, `List Bool` challenges, full function-table `NfKey`, `Fin 4` nullifiers, and
+`RedeemProof := Option (List Bool)` (echoing `some st.chal`, so `none` and wrong-challenge proofs
+are rejected). -/
 abbrev ihatCarriers : IhatCarriers where
   PK := Unit
   SK := Unit
@@ -1422,11 +1526,6 @@ abbrev ihatCarriers : IhatCarriers where
   Sig := Bool × Unit
   IssueProof := Unit
   RedeemProof := Option (List Bool)
-
-/-- Scoped `Nontrivial` instance for `IhatComMsg` of `ihatCarriers` (distinct `ctxIss` bits). -/
-scoped instance instNontrivialIhatComMsg :
-    Nontrivial (IhatComMsg ihatCarriers.NfKey ihatCarriers.Context) :=
-  ⟨⟨⟨fun _ => 0, false⟩, ⟨fun _ => 0, true⟩, by simp⟩⟩
 
 /-- `BitCodec` for `IhatRedeemRequest` of `ihatCarriers`. -/
 def ihatRedeemCodec :
@@ -1448,7 +1547,8 @@ noncomputable def ihatSig : Signature.Scheme Unit Unit Unit (Bool × Unit) :=
     let salt ← ProbComp.uniform Bool
     return (salt, ()), fun _ _ _ => true⟩
 
-/-- Function-table nullifier derivation for `ihatCarriers`. -/
+/-- Function-table nullifier derivation for `ihatCarriers` (trivially invertible, not
+target-preimage-resistant). -/
 def ihatDerive (k : ihatCarriers.NfKey) (c : Bool) (i : ℕ) : Fin 4 :=
   k (c, ⟨i % 65536, Nat.mod_lt _ (by decide)⟩)
 
@@ -1484,11 +1584,30 @@ noncomputable def ihatScheme : Endorsement.IhatScheme ihatCarriers where
   sign_eq := fun _ _ => by simp [ihatConfig, ihatSig]
   verify_eq := fun _ _ _ _ => rfl
 
-/-- Concrete `Endorsement.IhatPrivScheme` witness. -/
+/-- Concrete `Endorsement.IhatPrivScheme` toy witness (not binding, sound, or unforgeable). -/
 noncomputable def ihatPriv : Endorsement.IhatPrivScheme ihatCarriers where
   toIhatScheme := ihatScheme
   uniformKeys := rfl
   dummy := ⟨fun _ => 0, false⟩
+
+/-- Challenge-ignoring `IhatConfig` (always-accepting `redeemSys.verify`, for the
+`chalFree_endorsement_transplant_eq_one` witness; not sound or simulation-extractable). -/
+noncomputable def ihatChalFreeConfig : IhatConfig ihatCarriers :=
+  { ihatConfig with
+    redeemSys :=
+      ⟨IhatRedeemRel (C := ihatCarriers) none none ihatDerive ihatCom (fun _ _ => ()) ihatSig,
+        fun _ _ => pure none, fun _ _ => true, fun _ => pure none⟩
+    redeemRel_iff := fun _ _ => Iff.rfl }
+
+/-- Challenge-ignoring `Endorsement.IhatScheme` toy witness (not sound, binding, or
+unforgeable). -/
+noncomputable def ihatChalFreeScheme : Endorsement.IhatScheme ihatCarriers :=
+  { ihatScheme with
+    cfg := ihatChalFreeConfig
+    proofFree := rfl
+    acceptIssue := fun _ _ => rfl
+    sign_eq := ihatScheme.sign_eq
+    verify_eq := fun _ _ _ _ => rfl }
 
 /-- `ihatScheme.cfg.redeemSys` is complete. -/
 theorem ihat_redeem_complete : ihatScheme.cfg.redeemSys.Complete := by
@@ -1568,10 +1687,11 @@ theorem ihatCom_hiding_eq {τ : Type}
   simp [Commitment.Scheme.hidingExperiment, lrExperiment, Commitment.Scheme.commitment,
     BlindCom.toCommitmentScheme, ihatCom]
 
-/-- Origin-to-`ctx_red` map separating `origin₀` (`false`) and `origin₁` (`true`). -/
-def ihatRed (o : String) : Bool := decide (o = origin₁)
+/-- Origin-to-`ctx_red` map separating `origin0` (`false`) and `origin1` (`true`). -/
+def ihatRed (o : String) : Bool := decide (o = origin1)
 
-/-- Injective Endorsement request binding. -/
+/-- Endorsement request binding with injective `challengeDigest` and `bodyHash` (note
+`ihatRed : String → Bool` is *not* injective; it only separates `origin1` from other strings). -/
 def idIhatBinding : IhatReqBinding ihatCarriers String (List Bool) :=
   IhatReqBinding.ofHashCR ihatRed idSigBaseHash idBodyHash ()
 
@@ -1604,9 +1724,9 @@ noncomputable def honestIhatReqAdv (carrier : CarrierMode) :
   let some tok := ihatScheme.scheme.finalizeIssue pend () false resp | pure false
   let some rreq ← ProbOracleComp.sample (ihatScheme.scheme.redeemReq tok
       (idIhatBinding.toEndorsementBinding.params ihatPolicy
-        (origin₀, postSb (idBodyHash.eval ()) body₀ carrier)) 0) | pure false
+        (origin0, postSb (idBodyHash.eval ()) body0 carrier)) 0) | pure false
   let some _ ← ProbOracleComp.query
-      (IhatReqQuery.submit req₀ (fullParams carrier) rreq) | pure false
+      (IhatReqQuery.submit req0 (fullParams carrier) rreq) | pure false
   pure true
 
 /-- `honestIhatReqAdv` makes at most `2` oracle queries. -/
@@ -1631,14 +1751,14 @@ theorem isQueryBounded_honestIhatReqAdv (carrier : CarrierMode) (pks : Fin 1 →
 both `.verifyFirst` and `.fastPath`. -/
 theorem honest_ihat_req_eq_one (order : VerifyOrder) (horder : order ≠ .polluting)
     (carrier : CarrierMode) :
-    Pr[(ihatReqGame ihatScheme idIhatBinding strictPol origin₀ (fun _ => ihatPolicy) order
+    Pr[(ihatReqGame ihatScheme idIhatBinding strictPol origin0 (fun _ => ihatPolicy) order
         (fun ok st => ok && decide (st.rp.accepted.length = 1 ∧
-          ∃ a ∈ st.rp.accepted, a.req = req₀))).run (honestIhatReqAdv carrier)] = 1 := by
+          ∃ a ∈ st.rp.accepted, a.req = req0))).run (honestIhatReqAdv carrier)] = 1 := by
   let fin : Bool → IhatReqState ihatCarriers 1 String (List Bool) → Bool :=
-    fun ok st => ok && decide (st.rp.accepted.length = 1 ∧ ∃ a ∈ st.rp.accepted, a.req = req₀)
-  have hord : ProbComp.eval ((ihatReqGame ihatScheme idIhatBinding strictPol origin₀
+    fun ok st => ok && decide (st.rp.accepted.length = 1 ∧ ∃ a ∈ st.rp.accepted, a.req = req0)
+  have hord : ProbComp.eval ((ihatReqGame ihatScheme idIhatBinding strictPol origin0
       (fun _ => ihatPolicy) order fin).run (honestIhatReqAdv carrier)) =
-      ProbComp.eval ((ihatReqGame ihatScheme idIhatBinding strictPol origin₀
+      ProbComp.eval ((ihatReqGame ihatScheme idIhatBinding strictPol origin0
         (fun _ => ihatPolicy) .verifyFirst fin).run (honestIhatReqAdv carrier)) := by
     cases order with
     | verifyFirst => rfl
@@ -1666,7 +1786,7 @@ theorem honest_ihat_req_eq_one (order : VerifyOrder) (horder : order ≠ .pollut
   obtain ⟨horr, rfl⟩ := mem_support_runState_sample h₃
   have hred := ihatScheme.redeemReq_eq ⟨pend.nfKey, pend.r, (salt, ())⟩
     (idIhatBinding.toEndorsementBinding.params ihatPolicy
-      (origin₀, postSb (idBodyHash.eval ()) body₀ carrier))
+      (origin0, postSb (idBodyHash.eval ()) body0 carrier))
     ⟨0, Nat.zero_lt_one⟩ 0 ihatPolicy_wf.validAnchorSet rfl Nat.zero_lt_one rfl
     (fun j hj => by have hlt : j.val < 1 := j.isLt; have hgt : 0 < j.val := hj; omega)
   rw [hred] at horr
@@ -1674,11 +1794,11 @@ theorem honest_ihat_req_eq_one (order : VerifyOrder) (horder : order ≠ .pollut
   subst horr
   dsimp only
   obtain ⟨hmeta, hsb⟩ := VerifyPolicy.checkReq_eq_some_iff.mp
-    (checkReq_postReq (idBodyHash.eval ()) body₀ carrier)
+    (checkReq_postReq (idBodyHash.eval ()) body0 carrier)
   refine forall_mem_support_runState_bind fun r₁ st₄ h₄ => ?_
   rw [ProbOracleComp.runState_query] at h₄
   simp only [StateT.run, ihatReqOracle, ihatVerifyStep, strictPol_withOrigin,
-    show idIhatBinding.bodyHash = idBodyHash.eval () from rfl, req₀, hmeta, ↓reduceIte, hsb,
+    show idIhatBinding.bodyHash = idBodyHash.eval () from rfl, req0, hmeta, ↓reduceIte, hsb,
     Endorsement.IhatScheme.scheme, commitProveIHAT, ihatScheme, ihatConfig,
     Endorsement.Binding.params, IhatConfig.withinCaps, ihatPolicy_wf.validAnchorSet,
     IhatRedeemStmt.ofParams, decide_true, IhatRpState.empty, List.not_mem_nil,
@@ -1686,7 +1806,7 @@ theorem honest_ihat_req_eq_one (order : VerifyOrder) (horder : order ≠ .pollut
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj h₄
   intro z' hz'
   rw [mem_support_runState_pure hz']
-  simp [fin, req₀, withinCap, ihatPolicy]
+  simp [fin, req0, withinCap, ihatPolicy]
 
 /-- Two-query honest wire-level Endorsement-signed HTTP request trace in `ihatWireGame`. -/
 noncomputable def honestIhatWireAdv (carrier : CarrierMode) :
@@ -1699,11 +1819,9 @@ noncomputable def honestIhatWireAdv (carrier : CarrierMode) :
     let some tok := ihatScheme.scheme.finalizeIssue pend () false resp | pure false
     let some rreq ← ProbOracleComp.sample (ihatScheme.scheme.redeemReq tok
         (idIhatBinding.toEndorsementBinding.params ihatPolicy
-          (origin₀, postSb (idBodyHash.eval ()) body₀ carrier)) 0) | pure false
-    let some wire := (match carrier with
-      | .header => wrapHeader req₀ "mole" (fullParams carrier) rreq
-      | .body => wrapBody (bitEnvelopeCodec ihatRedeemCodec) idIhatBinding.bodyHash
-          req₀ "mole" (fullParams carrier) rreq) | pure false
+          (origin0, postSb (idBodyHash.eval ()) body0 carrier)) 0) | pure false
+    let some wire := wrapByCarrier (bitEnvelopeCodec ihatRedeemCodec) idIhatBinding.bodyHash
+      req0 "mole" (fullParams carrier) rreq | pure false
     let some _ ← ProbOracleComp.query (IhatWireQuery.submitWire "mole" wire) | pure false
     pure true
 
@@ -1728,14 +1846,14 @@ theorem isQueryBounded_honestIhatWireAdv (carrier : CarrierMode) (pks : Fin 1 �
     · exact .pure false 1
 
 /-- **Honest wire-level Endorsement-signed HTTP request trace (`Pr = 1`)** for both `.header` and
-`;body` transport (via `bitEnvelopeCodec ihatRedeemCodec`) and both `.verifyFirst` and `.fastPath`.
--/
+`;body` transport (via `bitEnvelopeCodec ihatRedeemCodec`, with `maxBodyBytes = none`) and both
+`.verifyFirst` and `.fastPath` (`order ≠ .polluting`). -/
 theorem honest_ihat_wire_eq_one (order : VerifyOrder) (horder : order ≠ .polluting)
     (carrier : CarrierMode) :
     Pr[(ihatWireGame ihatScheme idIhatBinding (bitEnvelopeCodec ihatRedeemCodec) none strictPol
-        origin₀ (fun _ => ihatPolicy) order
+        origin0 (fun _ => ihatPolicy) order
         (fun ok st => ok && decide (st.rp.accepted.length = 1 ∧
-          ∃ a ∈ st.rp.accepted, a.req = req₀))).run (honestIhatWireAdv carrier)] = 1 := by
+          ∃ a ∈ st.rp.accepted, a.req = req0))).run (honestIhatWireAdv carrier)] = 1 := by
   have hsim : ihatWireToReq (bitEnvelopeCodec ihatRedeemCodec) idIhatBinding.bodyHash none
       (honestIhatWireAdv carrier) = honestIhatReqAdv carrier := by
     funext pks
@@ -1756,44 +1874,44 @@ theorem honest_ihat_wire_eq_one (order : VerifyOrder) (horder : order ≠ .pollu
         | some rreq =>
           cases carrier with
           | header =>
-            have hct : req₀.contentType ≠ some signedBodyMediaType := by decide
-            have hw : wrapHeader req₀ "mole" (fullParams .header) rreq =
-                some ⟨req₀, [("mole", fullParams .header)], [("mole", rreq)]⟩ := by
+            have hct : req0.contentType ≠ some signedBodyMediaType := by decide
+            have hw : wrapHeader req0 "mole" (fullParams .header) rreq =
+                some ⟨req0, [("mole", fullParams .header)], [("mole", rreq)]⟩ := by
               simp [wrapHeader, fullParams, hct]
             have hext := extractAny_wrapHeader (bitEnvelopeCodec ihatRedeemCodec)
-              idIhatBinding.bodyHash none hw
-            simp only [hw, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
-              ihatWireHandler, hext]
+              idIhatBinding.bodyHash none hw rfl
+            simp only [wrapByCarrier, show (fullParams .header).carrier = .header from rfl, hw,
+              ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, ihatWireHandler, hext]
             exact bind_congr fun r₂ => by cases r₂ <;> simp
           | body =>
-            have hwf : req₀.BodyWellFormed idIhatBinding.bodyHash := postReq_bodyWellFormed _ _
+            have hwf : req0.BodyWellFormed idIhatBinding.bodyHash := postReq_bodyWellFormed _ _
             obtain ⟨w, hw⟩ : ∃ w, wrapBody (bitEnvelopeCodec ihatRedeemCodec) idIhatBinding.bodyHash
-                req₀ "mole" (fullParams .body) rreq = some w := by
+                req0 "mole" (fullParams .body) rreq = some w := by
               simp [wrapBody, fullParams, hwf]
             have hext := extractAny_wrapBody (bitEnvelopeCodec ihatRedeemCodec)
               idIhatBinding.bodyHash none hw rfl
-            simp only [hw, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
-              ihatWireHandler, hext]
+            simp only [wrapByCarrier, show (fullParams .body).carrier = .body from rfl, hw,
+              ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, ihatWireHandler, hext]
             exact bind_congr fun r₂ => by cases r₂ <;> simp
   let fin : Bool → IhatReqState ihatCarriers 1 String (List Bool) → Bool :=
-    fun ok st => ok && decide (st.rp.accepted.length = 1 ∧ ∃ a ∈ st.rp.accepted, a.req = req₀)
+    fun ok st => ok && decide (st.rp.accepted.length = 1 ∧ ∃ a ∈ st.rp.accepted, a.req = req0)
   have hev : ProbComp.eval ((ihatWireGame ihatScheme idIhatBinding
-      (bitEnvelopeCodec ihatRedeemCodec) none strictPol origin₀ (fun _ => ihatPolicy) order
+      (bitEnvelopeCodec ihatRedeemCodec) none strictPol origin0 (fun _ => ihatPolicy) order
       fin).run (honestIhatWireAdv carrier)) =
-      ProbComp.eval ((ihatReqGame ihatScheme idIhatBinding strictPol origin₀ (fun _ => ihatPolicy)
+      ProbComp.eval ((ihatReqGame ihatScheme idIhatBinding strictPol origin0 (fun _ => ihatPolicy)
         order fin).run (ihatWireToReq (bitEnvelopeCodec ihatRedeemCodec) idIhatBinding.bodyHash none
           (honestIhatWireAdv carrier))) :=
     OracleGame.eval_run_comap _ _ _
   rw [hev, hsim]
   exact honest_ihat_req_eq_one order horder carrier
 
-/-- Honest `IhatReqTarget` for `req₀` under `idIhatBinding` and `strictPol`. -/
+/-- Honest `IhatReqTarget` for `req0` under `idIhatBinding` and `strictPol`. -/
 noncomputable def ihatTarget : IhatReqTarget ihatScheme idIhatBinding strictPol where
-  orig := origin₀
-  req := req₀
+  orig := origin0
+  req := req0
   params := fullParams .header
-  sb := postSb (idBodyHash.eval ()) body₀ .header
-  reqOk := checkReq_postReq (idBodyHash.eval ()) body₀ .header
+  sb := postSb (idBodyHash.eval ()) body0 .header
+  reqOk := checkReq_postReq (idBodyHash.eval ()) body0 .header
   policy := ihatPolicy
   issuer := ⟨0, Nat.zero_lt_one⟩
   index := ⟨0, Nat.zero_lt_one⟩
@@ -1801,7 +1919,9 @@ noncomputable def ihatTarget : IhatReqTarget ihatScheme idIhatBinding strictPol 
   showCap := rfl
   anchorCap := rfl
 
-/-- Non-vacuous instantiation of `moleOnly_ihat_reqBind` (both `digestCollAdv` terms vanish). -/
+/-- Hypothesis-inhabitation check for `moleOnly_ihat_reqBind` on `ihatScheme` (collapsing both
+`digestCollAdv` terms to `0`, not a `Pr = 0` or tightness claim): the surviving `ihatMalleateAdv`
+term can reach `1` because `ihatScheme` accepts `some st.chal` without a witness. -/
 theorem ihat_reqBind_le {σ : Type} (A : IhatReqBinder ihatScheme ihatTarget σ) :
     Experiment.succProbability (ihatReqBindGame ihatScheme idIhatBinding strictPol ihatTarget A
         fun sub sb' => decide (ihatTarget.req ≠ sub.req ∨ ihatTarget.orig ≠ sub.orig ∨
@@ -1838,21 +1958,20 @@ private theorem ihatPriv_zkAdv_eq_zero
   exact Game.advantage_self _
 
 private theorem ihat_reqBind_discharge_raw {σ : Type}
+    (ext : Endorsement.Extractor ihatCarriers)
     (T : IhatReqTarget ihatPriv.toIhatScheme
       (IhatReqBinding.ofHashCR ihatRed idSigBaseHash idBodyHash ()) strictPol)
     (A : IhatReqBinder ihatPriv.toIhatScheme T σ) :
     let B := IhatReqBinding.ofHashCR ihatRed idSigBaseHash idBodyHash ()
     let H := B.toEndorsementBinding
-    let I := Endorsement.preimageReduction ihatPriv.toIhatScheme H T.toTarget A.toBinder
-      (fun _ _ => none)
+    let I := Endorsement.preimageReduction ihatPriv.toIhatScheme H T.toTarget A.toBinder ext
     Experiment.succProbability (ihatReqBindGame ihatPriv.toIhatScheme B strictPol T A
         fun sub sb' => decide (T.req ≠ sub.req ∨ T.orig ≠ sub.orig ∨ T.sb ≠ sb')) ≤
-      Experiment.succProbability (simExtractFailExperiment ihatPriv.cfg.redeemSys
-        (fun _ _ => none)
+      Experiment.succProbability (simExtractFailExperiment ihatPriv.cfg.redeemSys ext
         (Endorsement.extractReduction ihatPriv.toIhatScheme H T.toTarget A.toBinder)) +
       Experiment.succProbability (Endorsement.uniformTarget ihatPriv
         (Endorsement.uniformReduction ihatPriv I)) := by
-  have h := moleOnly_ihat_reqBind_discharge ihatPriv (fun _ _ => none) ihatRed
+  have h := moleOnly_ihat_reqBind_discharge ihatPriv ext ihatRed
     idSigBaseHash idBodyHash 0 () strictPol rfl T A
   have hzero : ∀ {x a b c d e f g : ℝ≥0},
       x ≤ (a + (b + (c + d)) + e) + f + g →
@@ -1866,17 +1985,21 @@ private theorem ihat_reqBind_discharge_raw {σ : Type}
   · exact idSigBaseHash_collExp_eq_zero _ 0
   · exact idBodyHash_collExp_eq_zero _ 0
 
-/-- Non-vacuous instantiation of `moleOnly_ihat_reqBind_discharge` on `ihatPriv` (collapsing
-`targetHideCost`, `PRF.advantage`, `zkAdv`, and both `collisionExperiment` terms to `0`). -/
-theorem ihat_reqBind_discharge {σ : Type} (A : IhatReqBinder ihatScheme ihatTarget σ) :
+/-- Hypothesis-inhabitation check for `moleOnly_ihat_reqBind_discharge` on `ihatPriv` for any
+extractor `ext` (collapsing `targetHideCost`, `PRF.advantage`, `zkAdv`, and both
+`collisionExperiment` terms to `0`; **not** a `Pr = 0` or tightness claim). Both
+`simExtractFailExperiment` and `Endorsement.uniformTarget` survive on the RHS, and their sum can
+reach `1` because `ihatPriv` is not simulation-extractable and `ihatDerive` is trivially
+invertible (e.g., for `ext := fun _ _ => none`, `uniformTarget` is trivially `0` while
+`simExtractFailExperiment` reaches `1` on `some (idSigBaseHash.eval () sb₁)`). -/
+theorem ihat_reqBind_discharge {σ : Type} (ext : Endorsement.Extractor ihatCarriers)
+    (A : IhatReqBinder ihatScheme ihatTarget σ) :
     let H := idIhatBinding.toEndorsementBinding
-    let I := Endorsement.preimageReduction ihatScheme H ihatTarget.toTarget A.toBinder
-      (fun _ _ => none)
+    let I := Endorsement.preimageReduction ihatScheme H ihatTarget.toTarget A.toBinder ext
     Experiment.succProbability (ihatReqBindGame ihatScheme idIhatBinding strictPol ihatTarget A
         fun sub sb' => decide (ihatTarget.req ≠ sub.req ∨ ihatTarget.orig ≠ sub.orig ∨
           ihatTarget.sb ≠ sb')) ≤
-      Experiment.succProbability (simExtractFailExperiment ihatScheme.cfg.redeemSys
-        (fun _ _ => none)
+      Experiment.succProbability (simExtractFailExperiment ihatScheme.cfg.redeemSys ext
         (Endorsement.extractReduction ihatScheme H ihatTarget.toTarget A.toBinder)) +
       Experiment.succProbability (Endorsement.uniformTarget ihatPriv
         (Endorsement.uniformReduction ihatPriv I)) := by
@@ -1889,45 +2012,49 @@ theorem ihat_reqBind_discharge {σ : Type} (A : IhatReqBinder ihatScheme ihatTar
       ∀ (T₀ : IhatReqTarget S₀ B₀ strictPol) (A₀ : IhatReqBinder S₀ T₀ σ),
         Experiment.succProbability (ihatReqBindGame S₀ B₀ strictPol T₀ A₀
             fun sub sb' => decide (T₀.req ≠ sub.req ∨ T₀.orig ≠ sub.orig ∨ T₀.sb ≠ sb')) ≤
-          Experiment.succProbability (simExtractFailExperiment S₀.cfg.redeemSys
-            (fun _ _ => none)
+          Experiment.succProbability (simExtractFailExperiment S₀.cfg.redeemSys ext
             (Endorsement.extractReduction S₀ B₀.toEndorsementBinding T₀.toTarget A₀.toBinder)) +
           Experiment.succProbability (Endorsement.uniformTarget ihatPriv
             (Endorsement.uniformReduction ihatPriv
               (Endorsement.preimageReduction S₀ B₀.toEndorsementBinding T₀.toTarget A₀.toBinder
-                (fun _ _ => none)))) := by
+                ext))) := by
     rintro _ _ rfl rfl T₀ A₀
-    exact ihat_reqBind_discharge_raw T₀ A₀
+    exact ihat_reqBind_discharge_raw ext T₀ A₀
   exact hgen ihatScheme idIhatBinding hS hB ihatTarget A
 
-/-- Non-vacuous `S1` instantiation on `ihatScheme`. -/
+/-- Hypothesis-inhabitation check for `moleOnly_ihat_S1` on `ihatScheme` (`N = 1`,
+`order ≠ .polluting`; not a `Pr = 0` or tightness claim): the surviving `ihatOneMoreAdv` term can
+reach `1` because `ihatScheme` is neither sound nor unforgeable. -/
 theorem ihat_S1_le {Out : Type} {order : VerifyOrder} (horder : order ≠ .polluting)
     (A : IhatReqAdversary ihatCarriers 1 String (List Bool) Out) :
-    Experiment.succProbability ((ihatReqGame ihatScheme idIhatBinding strictPol origin₀
+    Experiment.succProbability ((ihatReqGame ihatScheme idIhatBinding strictPol origin0
         (fun _ => ihatPolicy) order
         (ihatReqRateFinish (fun _ => ihatPolicy) fun _ g a => decide (g = 0 ∧ 0 < a))).run A) ≤
       Endorsement.ihatOneMoreAdv ihatScheme (Endorsement.oneMoreReduction ihatScheme
-        idIhatBinding.toEndorsementBinding origin₀ (fun _ => ihatPolicy)
-        (ihatReqGrantAdv ihatScheme idIhatBinding strictPol origin₀ (fun _ => ihatPolicy) A)) :=
-  moleOnly_ihat_S1 ihatScheme idIhatBinding strictPol origin₀ (fun _ => ihatPolicy) horder A
+        idIhatBinding.toEndorsementBinding origin0 (fun _ => ihatPolicy)
+        (ihatReqGrantAdv ihatScheme idIhatBinding strictPol origin0 (fun _ => ihatPolicy) A)) :=
+  moleOnly_ihat_S1 ihatScheme idIhatBinding strictPol origin0 (fun _ => ihatPolicy) horder A
 
-/-- Non-vacuous `S2` instantiation on `ihatScheme`. -/
+/-- Hypothesis-inhabitation check for `moleOnly_ihat_S2` on `ihatScheme` (`N = 1`,
+`order ≠ .polluting`; not a `Pr = 0` or tightness claim): the surviving `ihatOneMoreAdv` term can
+reach `1` because `ihatScheme` is neither sound nor unforgeable. -/
 theorem ihat_S2_le {Out : Type} {order : VerifyOrder} (horder : order ≠ .polluting)
     (A : IhatReqAdversary ihatCarriers 1 String (List Bool) Out) :
-    Experiment.succProbability ((ihatReqGame ihatScheme idIhatBinding strictPol origin₀
+    Experiment.succProbability ((ihatReqGame ihatScheme idIhatBinding strictPol origin0
         (fun _ => ihatPolicy2) order
         (ihatReqRateFinish (fun _ => ihatPolicy2) fun l g a => decide (l * g < a))).run A) ≤
       Endorsement.ihatOneMoreAdv ihatScheme (Endorsement.oneMoreReduction ihatScheme
-        idIhatBinding.toEndorsementBinding origin₀ (fun _ => ihatPolicy2)
-        (ihatReqGrantAdv ihatScheme idIhatBinding strictPol origin₀ (fun _ => ihatPolicy2) A)) :=
-  moleOnly_ihat_S2 ihatScheme idIhatBinding strictPol origin₀ (fun _ => ihatPolicy2) horder A
+        idIhatBinding.toEndorsementBinding origin0 (fun _ => ihatPolicy2)
+        (ihatReqGrantAdv ihatScheme idIhatBinding strictPol origin0 (fun _ => ihatPolicy2) A)) :=
+  moleOnly_ihat_S2 ihatScheme idIhatBinding strictPol origin0 (fun _ => ihatPolicy2) horder A
 
-/-- Separation: on `ihatScheme` with `idIhatBinding`, replaying `req₀`'s proof onto `req₁` fails
-(`succProbability = 0`). -/
+/-- Verbatim-replay baseline: on `ihatScheme` with `idIhatBinding`, replaying `req0`'s unmodified
+proof onto `req1` via `ihatTransplantBinder` fails (`succProbability = 0`). Covers only verbatim
+replay, not an attacker outputting `some (idSigBaseHash.eval () sb₁)`. -/
 theorem ihat_transplant_bound_eq_zero :
     Experiment.succProbability (ihatReqBindGame ihatScheme idIhatBinding strictPol ihatTarget
       (ihatTransplantBinder ihatTarget (fun _ => pure ⟨(true, ()), rfl⟩)
-        origin₀ req₁ (fullParams .header))
+        origin0 req1 (fullParams .header))
       fun sub _ => decide (ihatTarget.req ≠ sub.req)) = 0 := by
   apply NNReal.eq
   change Pr[_] = 0
@@ -1944,11 +2071,11 @@ theorem ihat_transplant_bound_eq_zero :
   obtain ⟨pf, hpf, sub, rfl, rfl⟩ := ht
   simp only [ihatScheme, ihatConfig, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hpf
   subst hpf
-  have hchk₁ := checkReq_postReq (idBodyHash.eval ()) body₁ .header
-  have hne : idSigBaseHash.eval () (postSb (idBodyHash.eval ()) body₀ .header) ≠
-      idSigBaseHash.eval () (postSb (idBodyHash.eval ()) body₁ .header) :=
+  have hchk₁ := checkReq_postReq (idBodyHash.eval ()) body1 .header
+  have hne : idSigBaseHash.eval () (postSb (idBodyHash.eval ()) body0 .header) ≠
+      idSigBaseHash.eval () (postSb (idBodyHash.eval ()) body1 .header) :=
     fun heq => postSb_ne .header (idSigBaseHash_injective heq)
-  simp [ihatReqBindWin, strictPol_withOrigin, idIhatBinding, IhatReqBinding.ofHashCR, req₁, hchk₁,
+  simp [ihatReqBindWin, strictPol_withOrigin, idIhatBinding, IhatReqBinding.ofHashCR, req1, hchk₁,
     Endorsement.IhatScheme.scheme, commitProveIHAT, ihatScheme, ihatConfig, ihatTarget,
     Endorsement.Target.input, Endorsement.Target.stmt, IhatReqTarget.toTarget,
     Endorsement.Binding.params, Endorsement.Binding.bind,
@@ -1957,104 +2084,139 @@ theorem ihat_transplant_bound_eq_zero :
 /-- Concrete witness for `reqFree_endorsement_transplant_eq_one` (`succProbability = 1`). -/
 theorem ihat_reqFree_transplant_eq_one :
     let T : IhatReqTarget ihatScheme constIhatBinding strictPol :=
-      ⟨origin₀, req₀, fullParams .header, postSb (idBodyHash.eval ()) body₀ .header,
-        checkReq_postReq _ body₀ .header, ihatPolicy, ⟨0, Nat.zero_lt_one⟩, ⟨0, Nat.zero_lt_one⟩,
+      ⟨origin0, req0, fullParams .header, postSb (idBodyHash.eval ()) body0 .header,
+        checkReq_postReq _ body0 .header, ihatPolicy, ⟨0, Nat.zero_lt_one⟩, ⟨0, Nat.zero_lt_one⟩,
         ihatPolicy_wf, rfl, rfl⟩
     Experiment.succProbability (ihatReqBindGame ihatScheme constIhatBinding strictPol T
-      (ihatTransplantBinder T (fun _ => pure ⟨(true, ()), rfl⟩) origin₀ req₁ (fullParams .header))
+      (ihatTransplantBinder T (fun _ => pure ⟨(true, ()), rfl⟩) origin0 req1 (fullParams .header))
       fun sub _ => decide (T.req ≠ sub.req)) = 1 :=
   reqFree_endorsement_transplant_eq_one ihat_redeem_complete constIhatBinding (fun _ _ => rfl)
-    strictPol _ (fun _ => pure ⟨(true, ()), rfl⟩) (checkReq_postReq _ body₁ .header) req₀_ne_req₁
+    strictPol _ (fun _ => pure ⟨(true, ()), rfl⟩) (checkReq_postReq _ body1 .header) req0_ne_req1
 
-/-- Concrete witness for `colliding_digest_transplant_eq_one` (`succProbability = 1`). -/
+/-- Concrete witness for `colliding_digest_transplant_eq_one` (`succProbability = 1`, reusing
+`constIhatBinding` as the colliding `challengeDigest`). -/
 theorem ihat_colliding_digest_transplant_eq_one :
     let T : IhatReqTarget ihatScheme constIhatBinding strictPol :=
-      ⟨origin₀, req₀, fullParams .header, postSb (idBodyHash.eval ()) body₀ .header,
-        checkReq_postReq _ body₀ .header, ihatPolicy, ⟨0, Nat.zero_lt_one⟩, ⟨0, Nat.zero_lt_one⟩,
+      ⟨origin0, req0, fullParams .header, postSb (idBodyHash.eval ()) body0 .header,
+        checkReq_postReq _ body0 .header, ihatPolicy, ⟨0, Nat.zero_lt_one⟩, ⟨0, Nat.zero_lt_one⟩,
         ihatPolicy_wf, rfl, rfl⟩
     Experiment.succProbability (ihatReqBindGame ihatScheme constIhatBinding strictPol T
-      (ihatTransplantBinder T (fun _ => pure ⟨(true, ()), rfl⟩) origin₀ req₁ (fullParams .header))
+      (ihatTransplantBinder T (fun _ => pure ⟨(true, ()), rfl⟩) origin0 req1 (fullParams .header))
       fun sub _ => decide (T.req ≠ sub.req)) = 1 :=
   colliding_digest_transplant_eq_one ihat_redeem_complete constIhatBinding strictPol _
-    (fun _ => pure ⟨(true, ()), rfl⟩) (checkReq_postReq _ body₁ .header) rfl req₀_ne_req₁
+    (fun _ => pure ⟨(true, ()), rfl⟩) (checkReq_postReq _ body1 .header) rfl req0_ne_req1
+
+/-- Concrete witness for `chalFree_endorsement_transplant_eq_one` (`ihatReqBindGame`
+`succProbability = 1` on `ihatChalFreeScheme`, even with `idIhatBinding`'s injective
+`challengeDigest`). -/
+theorem ihat_chalFree_transplant_eq_one :
+    let T : IhatReqTarget ihatChalFreeScheme idIhatBinding strictPol :=
+      ⟨origin0, req0, fullParams .header, postSb (idBodyHash.eval ()) body0 .header,
+        checkReq_postReq _ body0 .header, ihatPolicy, ⟨0, Nat.zero_lt_one⟩, ⟨0, Nat.zero_lt_one⟩,
+        ihatPolicy_wf, rfl, rfl⟩
+    Experiment.succProbability (ihatReqBindGame ihatChalFreeScheme idIhatBinding strictPol T
+      (ihatTransplantBinder T (fun _ => pure ⟨(true, ()), rfl⟩) origin0 req1 (fullParams .header))
+      fun sub _ => decide (T.req ≠ sub.req)) = 1 :=
+  chalFree_endorsement_transplant_eq_one (fun _ _ _ _ _ => rfl) (fun _ _ _ => rfl)
+    idIhatBinding strictPol _ (fun _ => pure ⟨(true, ()), rfl⟩)
+    (checkReq_postReq _ body1 .header) req0_ne_req1
 
 /-- Concrete witness for `omitted_body_digest_swap_ihat_eq_one` (`succProbability = 1`). -/
 theorem ihat_omitted_body_digest_swap_eq_one :
     let T : IhatReqTarget ihatScheme idIhatBinding laxPol :=
-      ⟨origin₀, req₀, noDigestParams, noDigestSb, checkReq_noDigest,
+      ⟨origin0, req0, noDigestParams, noDigestSb, checkReq_noDigest,
         ihatPolicy, ⟨0, Nat.zero_lt_one⟩, ⟨0, Nat.zero_lt_one⟩, ihatPolicy_wf, rfl, rfl⟩
     Experiment.succProbability (ihatReqBindGame ihatScheme idIhatBinding laxPol T
-      (ihatTransplantBinder T (fun _ => pure ⟨(true, ()), rfl⟩) origin₀
-        { req₀ with contentDigest := none, body := body₁ } noDigestParams)
+      (ihatTransplantBinder T (fun _ => pure ⟨(true, ()), rfl⟩) origin0
+        { req0 with contentDigest := none, body := body1 } noDigestParams)
       fun sub _ => decide (T.req.body ≠ sub.req.body)) = 1 :=
-  omitted_body_digest_swap_ihat_eq_one ihat_redeem_complete idIhatBinding laxPol rfl rfl _
-    (by decide) (fun _ => pure ⟨(true, ()), rfl⟩) none body₀_ne_body₁
+  omitted_body_digest_swap_ihat_eq_one ihat_redeem_complete idIhatBinding laxPol rfl rfl rfl _
+    (by decide) (fun _ => pure ⟨(true, ()), rfl⟩) none body0_ne_body1
 
 /-- Concrete witness for `polluting_nullifier_dos_eq_one` (`Pr = 1` with `badPf = none`). -/
 theorem ihat_polluting_dos_eq_one :
-    Pr[(ihatReqGame ihatScheme idIhatBinding strictPol origin₀ (fun _ => ihatPolicy) .polluting
+    Pr[(ihatReqGame ihatScheme idIhatBinding strictPol origin0 (fun _ => ihatPolicy) .polluting
         (fun dos st => dos && decide (st.rp.accepted = [] ∧ st.rp.seen.length = 1))).run
-      (pollutingDosAdv ihatScheme idIhatBinding origin₀ (fun _ => ihatPolicy) (0 : Fin 1)
-        req₀ (fullParams .header) (postSb (idBodyHash.eval ()) body₀ .header) none)] = 1 :=
+      (pollutingDosAdv ihatScheme idIhatBinding origin0 (fun _ => ihatPolicy) (0 : Fin 1)
+        req0 (fullParams .header) (postSb (idBodyHash.eval ()) body0 .header) none)] = 1 :=
   polluting_nullifier_dos_eq_one ihat_sig_correct ihat_redeem_complete idIhatBinding strictPol
-    origin₀ (fun _ => ihatPolicy) 0 (fun _ => ⟨ihatPolicy_wf, rfl, rfl, rfl⟩)
-    (checkReq_postReq _ body₀ .header) none (fun _ nf => ihat_verifyRedeem_none _ nf)
+    origin0 (fun _ => ihatPolicy) 0 (fun _ => ⟨ihatPolicy_wf, rfl, rfl, rfl⟩)
+    (checkReq_postReq _ body0 .header) none (fun _ nf => ihat_verifyRedeem_none _ nf)
 
-/-- Matching concrete safety under `.fastPath` (`Pr = 0`). -/
+/-- Matching concrete safety under `.fastPath` (`Pr[dos || (accepted.length ≠ 1)] = 0`). -/
 theorem ihat_fastPath_no_dos_eq_zero :
-    Pr[(ihatReqGame ihatScheme idIhatBinding strictPol origin₀ (fun _ => ihatPolicy) .fastPath
-        (fun dos _ => dos)).run
-      (pollutingDosAdv ihatScheme idIhatBinding origin₀ (fun _ => ihatPolicy) (0 : Fin 1)
-        req₀ (fullParams .header) (postSb (idBodyHash.eval ()) body₀ .header) none)] = 0 :=
-  fastPath_no_polluting_dos_eq_zero ihat_sig_correct ihat_redeem_complete idIhatBinding strictPol
-    origin₀ (fun _ => ihatPolicy) 0 (fun _ => ⟨ihatPolicy_wf, rfl, rfl, rfl⟩)
-    (checkReq_postReq _ body₀ .header) none (fun _ nf => ihat_verifyRedeem_none _ nf)
+    Pr[(ihatReqGame ihatScheme idIhatBinding strictPol origin0 (fun _ => ihatPolicy) .fastPath
+        (fun dos st => dos || decide (st.rp.accepted.length ≠ 1))).run
+      (pollutingDosAdv ihatScheme idIhatBinding origin0 (fun _ => ihatPolicy) (0 : Fin 1)
+        req0 (fullParams .header) (postSb (idBodyHash.eval ()) body0 .header) none)] = 0 := by
+  have hchk : (strictPol.withOrigin origin0).checkReq idIhatBinding.bodyHash req0
+      (fullParams .header) = some (postSb (idBodyHash.eval ()) body0 .header) :=
+    checkReq_postReq (idBodyHash.eval ()) body0 .header
+  exact fastPath_no_polluting_dos_eq_zero ihat_sig_correct ihat_redeem_complete idIhatBinding
+    strictPol origin0 (fun _ => ihatPolicy) (0 : Fin 1)
+    (fun _ => ⟨ihatPolicy_wf, rfl, rfl, rfl⟩) hchk none (fun _ nf => ihat_verifyRedeem_none _ nf)
 
-/-- Matching concrete safety under `.verifyFirst` (`Pr = 0`). -/
+/-- Matching concrete safety under `.verifyFirst` (`Pr[dos || (accepted.length ≠ 1)] = 0`). -/
 theorem ihat_verifyFirst_no_dos_eq_zero :
-    Pr[(ihatReqGame ihatScheme idIhatBinding strictPol origin₀ (fun _ => ihatPolicy) .verifyFirst
-        (fun dos _ => dos)).run
-      (pollutingDosAdv ihatScheme idIhatBinding origin₀ (fun _ => ihatPolicy) (0 : Fin 1)
-        req₀ (fullParams .header) (postSb (idBodyHash.eval ()) body₀ .header) none)] = 0 :=
-  verifyFirst_no_polluting_dos_eq_zero ihat_sig_correct ihat_redeem_complete idIhatBinding strictPol
-    origin₀ (fun _ => ihatPolicy) 0 (fun _ => ⟨ihatPolicy_wf, rfl, rfl, rfl⟩)
-    (checkReq_postReq _ body₀ .header) none (fun _ nf => ihat_verifyRedeem_none _ nf)
+    Pr[(ihatReqGame ihatScheme idIhatBinding strictPol origin0 (fun _ => ihatPolicy) .verifyFirst
+        (fun dos st => dos || decide (st.rp.accepted.length ≠ 1))).run
+      (pollutingDosAdv ihatScheme idIhatBinding origin0 (fun _ => ihatPolicy) (0 : Fin 1)
+        req0 (fullParams .header) (postSb (idBodyHash.eval ()) body0 .header) none)] = 0 := by
+  have hchk : (strictPol.withOrigin origin0).checkReq idIhatBinding.bodyHash req0
+      (fullParams .header) = some (postSb (idBodyHash.eval ()) body0 .header) :=
+    checkReq_postReq (idBodyHash.eval ()) body0 .header
+  exact verifyFirst_no_polluting_dos_eq_zero ihat_sig_correct ihat_redeem_complete idIhatBinding
+    strictPol origin0 (fun _ => ihatPolicy) (0 : Fin 1)
+    (fun _ => ⟨ihatPolicy_wf, rfl, rfl, rfl⟩) hchk none (fun _ nf => ihat_verifyRedeem_none _ nf)
 
-/-- Every admissible schedule on `ihatPriv` has `unlinkAdv = 0` via
-`moleOnly_ihat_unlink_discharge`. -/
-theorem ihat_unlink_eq_zero {u v : ℕ} {σ : Type}
+private theorem ihat_primitiveCost_eq_zero {u v : ℕ} {σ : Type}
     (P : Endorsement.Schedule ihatScheme idIhatBinding.toEndorsementBinding u v)
-    (A : Endorsement.Issuers P σ) (E : Endorsement.View ihatCarriers v σ → Experiment) :
-    Endorsement.unlinkAdv ihatPriv P A E = 0 := by
+    (A : Endorsement.Issuers P σ) (E : Endorsement.View ihatCarriers v σ → Experiment) (b : Bool) :
+    Endorsement.primitiveCost ihatPriv P A b (P.direct b) (fun _ => E) = 0 := by
   have hcom0 : ∀ {τ : Type}
       (D : TwoStage Unit (MessagePair (IhatComMsg ihatCarriers.NfKey ihatCarriers.Context))
         Unit Bool τ),
       Adv[ihatCom.toCommitmentScheme.hidingExperiment D false,
         ihatCom.toCommitmentScheme.hidingExperiment D true] = 0 := fun D => by
     rw [ihatCom_hiding_eq]; exact Game.advantage_self _
-  have h2 : ∀ {a b : ℝ≥0}, a = 0 → b = 0 → 2 * max a b = 0 := by rintro _ _ rfl rfl; simp
   have h3 : ∀ {a b c : ℝ≥0}, a = 0 → b = 0 → c = 0 → a + b + c = 0 := by
     rintro _ _ _ rfl rfl rfl; simp
-  have hcost (b : Bool) :
-      Endorsement.primitiveCost ihatPriv P A b (P.direct b) (fun _ => E) = 0 := by
-    have hhide : Endorsement.commitmentCost ihatPriv P A b (P.direct b) (fun _ => E) = 0 :=
-      mul_eq_zero_of_right _ (hcom0 _)
-    have hrf : Endorsement.rfCost (Endorsement.deriveAt ihatScheme) (P.direct b).query
-        (Endorsement.afterHiding ihatPriv P A b (P.direct b) (fun _ => E)) = 0 :=
-      Finset.sum_eq_zero fun _ _ => ihat_prf_adv_eq_zero _
-    exact h3 (ihat_zkAdv_eq_zero _) hhide hrf
-  exact le_antisymm ((moleOnly_ihat_unlink_discharge ihatPriv idIhatBinding P A E).trans
-    (h2 (hcost false) (hcost true)).le) zero_le
+  have hhide : Endorsement.commitmentCost ihatPriv P A b (P.direct b) (fun _ => E) = 0 :=
+    mul_eq_zero_of_right _ (hcom0 _)
+  have hrf : Endorsement.rfCost (Endorsement.deriveAt ihatScheme) (P.direct b).query
+      (Endorsement.afterHiding ihatPriv P A b (P.direct b) (fun _ => E)) = 0 :=
+    Finset.sum_eq_zero fun _ _ => ihat_prf_adv_eq_zero _
+  exact h3 (ihat_zkAdv_eq_zero _) hhide hrf
 
-/-- Concrete multishow `Plan` signing two distinct requests (`req₀`, `req₁`) at `origin₀` with
+private theorem ihat_simAdv_eq_zero {u v : ℕ} {σ : Type}
+    (P : Endorsement.Schedule ihatScheme idIhatBinding.toEndorsementBinding u v)
+    (A : Endorsement.Issuers P σ) (E : Endorsement.View ihatCarriers v σ → Experiment) :
+    Endorsement.ihatSimAdv ihatPriv P A E = 0 := by
+  have hmax : ∀ {a b : ℝ≥0}, a = 0 → b = 0 → max a b = 0 := by rintro _ _ rfl rfl; simp
+  exact le_antisymm ((Endorsement.ihatSimAdv_le ihatPriv P A E).trans
+    (hmax (ihat_primitiveCost_eq_zero P A E false) (ihat_primitiveCost_eq_zero P A E true)).le)
+    zero_le
+
+/-- On the toy (non-binding, non-sound, non-unforgeable) witness `ihatPriv`, every admissible
+schedule has `unlinkAdv = 0` via `moleOnly_ihat_unlink_discharge`. -/
+theorem ihat_unlink_eq_zero {u v : ℕ} {σ : Type}
+    (P : Endorsement.Schedule ihatScheme idIhatBinding.toEndorsementBinding u v)
+    (A : Endorsement.Issuers P σ) (E : Endorsement.View ihatCarriers v σ → Experiment) :
+    Endorsement.unlinkAdv ihatPriv P A E = 0 := by
+  have h2 : ∀ {a b : ℝ≥0}, a = 0 → b = 0 → 2 * max a b = 0 := by rintro _ _ rfl rfl; simp
+  exact le_antisymm ((moleOnly_ihat_unlink_discharge ihatPriv idIhatBinding P A E).trans
+    (h2 (ihat_primitiveCost_eq_zero P A E false) (ihat_primitiveCost_eq_zero P A E true)).le)
+    zero_le
+
+/-- Concrete multishow `Plan` signing two distinct requests (`req0`, `req1`) at `origin0` with
 distinct `showIndex` values `0` and `1` on the reuse side. -/
 noncomputable def ihatMultiPlan :
     Endorsement.Plan ihatScheme idIhatBinding.toEndorsementBinding 2 2 where
   pk _ := ()
   epoch _ := false
   policy _ := ihatPolicy2
-  intent i := (origin₀, if i = 0 then postSb (idBodyHash.eval ()) body₀ .header
-    else postSb (idBodyHash.eval ()) body₁ .header)
+  intent i := (origin0, if i = 0 then postSb (idBodyHash.eval ()) body0 .header
+    else postSb (idBodyHash.eval ()) body1 .header)
   slot b i := if b then i else 0
   issuer _ _ := ⟨0, Nat.zero_lt_one⟩
   index b i := if b then 0 else ⟨i.val, by omega⟩
@@ -2065,7 +2227,8 @@ noncomputable def ihatMultiPlan :
   sameEpoch _ _ := rfl
   inRange b i := by cases b <;> (dsimp [ihatPolicy2]; omega)
 
-/-- Concrete same-origin multishow unlinkability (`unlinkAdv = 0`) for distinct requests. -/
+/-- Concrete same-origin multishow unlinkability (`unlinkAdv = 0`) for distinct requests on the toy
+witness `ihatPriv`, routed through `moleOnly_ihat_unlink_multishow`. -/
 theorem ihat_unlink_multishow_eq_zero
     (E : Endorsement.View ihatCarriers 2 Unit → Experiment) :
     let Q := mkMultiShowChallenge ihatPriv idIhatBinding ihatMultiPlan le_rfl
@@ -2076,16 +2239,38 @@ theorem ihat_unlink_multishow_eq_zero
       (fun _ _ h => h)
     Endorsement.unlinkAdv ihatPriv Q.plan
       (fun _ => pure ((), some ⟨fun _ => (true, ()), fun _ => rfl⟩)) E = 0 := by
-  intro Q; exact ihat_unlink_eq_zero Q.plan _ E
+  intro Q
+  have hle := moleOnly_ihat_unlink_multishow ihatPriv idIhatBinding ihatMultiPlan le_rfl
+    (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun i j h => by
+      simp only [ihatMultiPlan, Bool.false_eq_true, ↓reduceIte, Fin.mk.injEq] at h
+      exact Fin.ext h)
+    (fun _ _ h => h)
+    (fun _ => pure ((), some ⟨fun _ => (true, ()), fun _ => rfl⟩)) E
+  have hsim := ihat_simAdv_eq_zero Q.plan
+    (fun _ => pure ((), some ⟨fun _ => (true, ()), fun _ => rfl⟩)) E
+  have h0 : ∀ {a b : ℝ≥0}, a ≤ 2 * b → b = 0 → a = 0 := by
+    rintro a _ hab rfl; simpa using hab
+  exact h0 hle hsim
 
-/-- Concrete cross-origin `Plan` signing `req₀` at `origin₀` and `origin₁` with equal `showIndex`
-`0`. -/
+/-- Concrete cross-origin `Plan` signing matching `POST` signature bases at `origin0` and `origin1`
+with equal `showIndex` `0`. -/
 noncomputable def ihatCrossPlan :
     Endorsement.Plan ihatScheme idIhatBinding.toEndorsementBinding 2 2 where
   pk _ := ()
   epoch _ := false
   policy _ := ihatPolicy
-  intent i := (if i = 0 then origin₀ else origin₁, postSb (idBodyHash.eval ()) body₀ .header)
+  intent i :=
+    if i = 0 then (origin0, postSb (idBodyHash.eval ()) body0 .header)
+    else (origin1,
+      { lines :=
+          [(.method, .text "POST"),
+           (.authority, .origin origin1),
+           (.targetUri, .text "https://other.example/post"),
+           (.contentType, .text "application/json"),
+           (.contentDigest, .digest (idBodyHash.eval () body0)),
+           (.header "x-action", .text "create")]
+        params := fullParams .header })
   slot b i := if b then i else 0
   issuer _ _ := ⟨0, Nat.zero_lt_one⟩
   index _ _ := 0
@@ -2096,13 +2281,22 @@ noncomputable def ihatCrossPlan :
   sameEpoch _ _ := rfl
   inRange _ _ := Nat.zero_lt_one
 
-/-- Concrete cross-origin unlinkability (`unlinkAdv = 0`) for separated `ctx_red`. -/
+/-- Concrete cross-origin unlinkability (`unlinkAdv = 0`) for separated `ctx_red` on the toy witness
+`ihatPriv`, routed through `moleOnly_ihat_unlink_cross`. -/
 theorem ihat_unlink_cross_eq_zero
     (E : Endorsement.View ihatCarriers 2 Unit → Experiment) :
     let Q := mkCrossOriginChallenge ihatPriv idIhatBinding ihatCrossPlan
       (by decide) rfl (by decide)
     Endorsement.unlinkAdv ihatPriv Q.plan
       (fun _ => pure ((), some ⟨fun _ => (true, ()), fun _ => rfl⟩)) E = 0 := by
-  intro Q; exact ihat_unlink_eq_zero Q.plan _ E
+  intro Q
+  have hle := moleOnly_ihat_unlink_cross ihatPriv idIhatBinding ihatCrossPlan
+    (by decide) rfl (by decide)
+    (fun _ => pure ((), some ⟨fun _ => (true, ()), fun _ => rfl⟩)) E
+  have hsim := ihat_simAdv_eq_zero Q.plan
+    (fun _ => pure ((), some ⟨fun _ => (true, ()), fun _ => rfl⟩)) E
+  have h0 : ∀ {a b : ℝ≥0}, a ≤ 2 * b → b = 0 → a = 0 := by
+    rintro a _ hab rfl; simpa using hab
+  exact h0 hle hsim
 
 end MoleSpec.RequestBinding.MoleOnly.Witness

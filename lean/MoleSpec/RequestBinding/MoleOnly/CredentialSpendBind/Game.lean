@@ -11,10 +11,14 @@ import CslibFrontier.Tactic.SuppCases
 
 This module formalizes MOLE-only HTTP request signing with a Credential spend (VOLE-ACT,
 `{#spending}`), where a **single** Credential spend proof both signs an HTTP request and proves
-quota. Given a spend context `sctx` and an HTTP request `(req, params)` passing `VerifyPolicy`,
-the Client computes the canonical RFC 9421 Section 2.5 `SignatureBase` `sb` and sets the spend
-proof's challenge to `challenge_digest = spendDigest sctx sb` (a 32-octet `ChallengeDigest` in
-`WireSpendReqBinding`, matching VOLE-ACT `{#spending}`).
+quota (established across separate theorems over the same game and proof; see below). Given a spend
+context `sctx` and an HTTP request `(req, params)` passing `VerifyPolicy`, the Client computes the
+canonical RFC 9421 Section 2.5 `SignatureBase` `sb` and sets the spend proof's challenge to
+`challenge_digest = spendDigest sctx sb` (a 32-octet `ChallengeDigest` in `WireSpendReqBinding`,
+matching VOLE-ACT `{#spending}`; no concrete length-prefixed framing or domain-separation tag is
+fixed here, so cross-protocol replay is out of scope). Throughout, `Origin` models a canonicalized
+`host[:port]` under a fixed `https` scheme (see `Rfc9421`), and `;body` transport is a
+candidate/prototype framing rather than a standardized RFC 9421 parameter.
 
 `spendSignGame` splits honest signing (`spendSign`, which emits the spend proof without touching
 the nullifier store so a network adversary can intercept it) from verification and acceptance
@@ -24,16 +28,25 @@ It is parameterized by `SpendSignMode`:
 
 * `SpendSignMode.full`: all eight oracles are enabled. `S4` (quota conservation, including `U16`
   and binary `Standing`), `H2` (unissued-context unforgeability), `S5` (single-use nullifiers),
-  and the abstract `moleOnly_act_reqBind` reduction (to `actBindAdv` plus `digestCollAdv`) hold in
-  both `.full` and `.honest`.
+  and the abstract `moleOnly_act_reqBind` reduction (to `actBindAdv` plus two `digestCollAdv` terms,
+  for `pairDigest` and `bodyHash`) hold in both `.full` and `.honest`.
 * `SpendSignMode.honest`: disables `rawIssue`, `refund`, and `finalize` (matching
   `Credential.honestGame`), while keeping `issue`, `spendSign`, `present`, `submit`, and adaptive
-  `corruptClient`. Both `S6` (revocation and honest coverage) and the VOLE-ACT primitive discharge
-  of `actBindAdv` (in `CredentialSpendBind.Discharge`) require `.honest`. This restriction is
-  **sharp** for VOLE-ACT: because a Client chooses its own nullifier `nf` directly in `Com`, an
-  adversary with `rawIssue` can observe an in-flight honest `nf`, mint a separate Credential
-  carrying the same `nf` (spending its own quota, so `S4` still holds), and sign a different
-  request under `nf` (see `Necessity.rawIssue_shadows_spend_nf_eq_one`).
+  `corruptClient` (on `.live` slots). Both `S6` (revocation and honest coverage) and the VOLE-ACT
+  primitive discharge of `actBindAdv` (in `CredentialSpendBind.Discharge`) require `.honest`.
+  Because `finalize` is disabled, `spendSign` is **terminal per slot** in `.honest`: calling
+  `spendSign i` permanently traps slot `i` in `.pending ctx ps`, stranding its change `bal - s` and
+  leaving `submit`'s returned handle `sh` unusable. Thus `.honest` models arbitrary atomic
+  (non-interceptable) `present` chains followed by at most one interceptable `spendSign` per issued
+  Credential, not interleaved `spendSign → submit → refund → finalize → spendSign` chains.
+  Disabling `rawIssue` is necessary for `UnrevealedHonestNf`-based binding in VOLE-ACT: because a
+  Client chooses its own nullifier `nf` directly in `Com`, an adversary with `rawIssue` can observe
+  an in-flight honest `nf`, mint a separate Credential carrying the same `nf` (even with
+  `c = 0, s = 0` in `voleAct`, without positive quota, while `Ledger.Conserved ctx` still holds),
+  and sign a different request under `nf` (see `rawIssue_shadows_spend_nf_eq_one`). Note that
+  `corruptClient` + `submit` + `refund` is a second (unmechanized) shadowing vector via an
+  attacker-chosen `nf' := nf` inside `com'`; by contrast, disabling `refund` and `finalize` on
+  unmodified honest `spendSign` outputs is a modeling restriction, not separately shown necessary.
 
 ## Main definitions
 
@@ -51,38 +64,80 @@ It is parameterized by `SpendSignMode`:
   `moleOnly_act_S5`, `moleOnly_act_S5_multi` (probability `0`, all modes).
 * **Quota conservation (`S4`) and unissued-context unforgeability (`H2`):** `moleOnly_act_S4`,
   `moleOnly_act_S4_u16`, `moleOnly_act_S4_multi`, `moleOnly_act_S4_binary`, `moleOnly_act_H2`,
-  `moleOnly_act_H2_multi` (all modes), plus VOLE-ACT discharges (`_voleAct`, `_voleAct_ksOne`,
-  `_voleAct_u16`) and explicit `IsQueryBounded` / proof-count bounds.
+  `moleOnly_act_H2_multi` (all modes), plus VOLE-ACT discharges `moleOnly_act_S4_voleAct`,
+  `moleOnly_act_S4_voleAct_ksOne`, `moleOnly_act_S4_voleAct_u16`, `moleOnly_act_S4_binary_voleAct`,
+  and `moleOnly_act_H2_voleAct` (no `H2` `_ksOne`/`_u16` or `_multi_voleAct` wrappers) and explicit
+  `IsQueryBounded` / proof-count bounds.
   Note: `MoleSpec.Credential.Security` names the `H2` advantage `actForgeAdv` (for
   `issuedCount ctx = 0 ∧ HasAccepted ctx`) and reserves `actHonestZeroForgeAdv` for `S6`.
 * **Revocation (`S6`):** `moleOnly_act_S6`, `moleOnly_act_S6_cover`, `moleOnly_act_S6_all`,
-  `moleOnly_act_S6_multi`, `revoked_client_cannot_spendSign`, plus VOLE-ACT discharges.
+  `moleOnly_act_S6_multi` (`.honest`), `revoked_client_cannot_spendSign` (all modes, `1 ≤ s`), plus
+  VOLE-ACT discharges `moleOnly_act_S6_voleAct`, `moleOnly_act_S6_voleAct_ksOne`,
+  `moleOnly_act_S6_voleAct_u16`, and `moleOnly_act_S6_all_voleAct`.
 * **Request binding:** `moleOnly_act_reqBind_sigBase`, `moleOnly_act_reqBind_spendCtx`,
   `moleOnly_act_reqBind_origin`, `moleOnly_act_reqBind_covered`, `moleOnly_act_carrier_bind`,
-  `moleOnly_act_reqBind_amount`, `moleOnly_act_reqBind_body`, `moleOnly_act_reqBind`,
+  `moleOnly_act_reqBind_amount`, `moleOnly_act_reqBind_body`, `moleOnly_act_reqBind_body_strict`,
+  `moleOnly_act_reqBind` (covering `req`, `sctx`, `sb`, and spend amount `s`),
   `moleOnly_act_reqBind_of_bodyHash_inj`, `moleOnly_act_reqBind_multi`,
-  `moleOnly_act_reqBind_keyed`, `moleOnly_act_reqBind_wire`.
+  `moleOnly_act_reqBind_keyed` (`sigBase`-only, unkeyed `bodyHash`, `collisionGameFor` only,
+  undischarged `SpendChanged`), `moleOnly_act_reqBind_wire`.
 * **Unlinkability:** `moleOnly_act_unlink` (both `PairRule.joint` and `PairRule.retire`, shared
   request per pair, wrapping `Credential.pCredExperiment`), `_two_mul_of_class`, `_two_mul`,
-  `_voleAct`, `_voleAct_hiding`, `_voleAct_u16`, and `moleOnly_act_unlink_distinct` (two distinct
-  HTTP requests per pair under `PairRule.retire`).
+  `_voleAct`, `_voleAct_hiding`, `_voleAct_u16`, plus `moleOnly_act_unlink_distinct` (two distinct
+  HTTP requests per pair under `PairRule.retire`) and `moleOnly_act_unlink_distinct_voleAct`.
 
 ## Scope boundaries
 
-* **Co-located verification and ledger:** `submit` checks `S.verify` against `spendDigest sctx sb`
-  and atomically updates the Moderator's `Ledger`; separate RP-to-Moderator receipt forwarding is
-  not modeled here.
-* **Final-state predicates and nullifier collisions:** `UnrevealedHonestNf`, `SpendChangedAt`,
+* **Co-located verification and unauthenticated `sctx`:** `submit` checks `S.verify` against
+  `spendDigest sctx sb` and atomically updates the Moderator's `Ledger`; separate RP-to-Moderator
+  receipt forwarding is not modeled. Moreover, `submit` accepts an arbitrary adversary-chosen
+  `sctx` with no freshness check or binding to `s`, `max_top_up`, `moderator_url`, or `req.origin`.
+* **Separate theorems, `.full` quota scope, and `s = 0`:** the five properties are separate
+  theorems, not a single joint bound (`S4`/`H2`/`S6` VOLE-ACT discharges take `extSetup`, whereas
+  `moleOnly_act_reqBind_voleAct*` take joint-CRS `seSetup`, and unlinkability is a separate
+  malicious-Moderator game). There is no `.full`-mode per-client quota-theft bound: `S4` is
+  aggregate per-context (including uncorrupted honest balances), and no theorem bounds
+  unsigned-request spending by the attacker's own `rawIssue`/corrupted budget. Zero-credit spends
+  (`s = 0`) are permitted, so a balance-`0` Client can still sign `s = 0` requests or be
+  replenished via `present` with `s = 0, r > 0`.
+* **Unbound `com'`/`π`, fresh nullifiers, and final-state predicates:** `SpendChangedAt` checks
+  only `B.spendDigest` and `s`, not the change commitment `com'` or proof `π`; swapping `com'` for
+  an attacker-owned commitment while keeping `(nf, s, sctx, req, params)` steals the honest
+  Client's change and refund without violating `S4`, `S5`, `S6`, or `FieldTransplanted`.
+  Fresh-nullifier and cross-`ctx` transplants are excluded by `UnrevealedHonestNf` (delegated to
+  `moleOnly_act_S6_cover` in `.honest`). `UnrevealedHonestNf`, `SpendChangedAt`,
   `FieldTransplanted`, `SpendsRevoked`, and `Covered` are evaluated on the final `notes`,
   `revealed`, and `signed` logs. A `(ctx, nf)` shared with a revealed or honestly matching
   Credential does not count as a win, avoiding a `q² / |Nf|` birthday term.
-* **Client corruption timing:** `corruptClient i` leaks the Credential of a currently `.live` slot
-  and records its `id` in `revealed`. Calling `spendSign i` moves slot `i` to `.pending` (erasing
-  the spent `Cred`); its replacement can be corrupted after `present` or `finalize`.
+* **Single shared `VerifyPolicy`:** `spendSign`, `present`, and `submit` all share one fixed `pol`
+  (unlike `EndorsementBind`, which applies `pol.withOrigin` per submission). Setting
+  `expectedOrigin = some _`, `expectedCarrier = some _`, `expectedAlg`/`expectedKeyId`/
+  `expectedTag`, or static `now = some t` restricts honest signers as well, so cross-origin and
+  cross-carrier transplant are non-trivial only when `expectedOrigin = none` and
+  `expectedCarrier = none` (where `submit` does not pin `req.origin` or `carrier`), and honest
+  signers cannot sign under a weaker policy than `submit` (note `FullyCovered`, `ContentDigestOk`,
+  and `StrictBodyBound` on `e.req` are genuinely needed by the corresponding binding theorems).
+* **Client corruption timing:** `corruptClient i` and `present i` act **only** on currently `.live`
+  slots (never `.pending`, and `corruptClient` never leaks `ps`). Calling `spendSign i` moves slot
+  `i` to `.pending` (erasing the spent `Cred`); `finalize` runs **only** in `.full`, so in `.honest`
+  a `spendSign`-ed slot stays `.pending` permanently.
 * **Unlinkability scope:** `moleOnly_act_unlink` inherits `Credential.pCredAdv`'s honest `pp`,
   no-`reveal`, sequential single-pending-pair, and shared-`(pk, ctx, s, chal)` assumptions, with
   `PairRule.joint` a game-level admissibility restriction. `moleOnly_act_unlink_distinct` lifts the
-  shared-`chal` restriction to two distinct requests when paired presentations retire.
+  shared-`chal` restriction to two distinct requests when paired presentations retire; it is
+  defined through `distinctPairRed` and gates on `ShadowClient`, which can desync from
+  `RealState.clients` for abstract `ActPrivScheme`s whose `finalizeUpdate` does not enforce
+  `balance = rem + refundOf v < 2 ^ w` (no direct `RealState` equivalence lemma is mechanized).
+  Neither theorem covers two Clients signing *distinct* HTTP requests (even distinct `nonce` or
+  `created`) on *continuing* Credential update chains (`PairRule.joint`).
+* **Inherited VOLE-ACT draft divergences and framing:** `voleAct` inherits the five divergences
+  from `draft-authors-mole-vole-act.md` documented in `MoleSpec.Credential.VoleAct` (salted
+  proof-free `is_init` vs. `IssueRelation`, unmodeled `Tag` hash and inert `V.Salt`, `T_init = 0`
+  permitted vs. rejected in `{#issuance}`, `finalizeUpdate` overflow-check timing, and `spendRel`
+  ignoring `st.chal`), plus the `PKDigest(P)` and CRS-vs-ROM notes in
+  `MoleSpec.Credential.Prims`. `SpendReqBinding` and `WireSpendReqBinding` specify no concrete
+  length-prefixed framing or domain-separation tag separating HTTP-bound spends from non-HTTP
+  VOLE-ACT spends; cross-protocol replay is not modeled.
 * **No running-time bounds:** reductions are bounded in oracle queries and extracted-proof counts.
 -/
 
@@ -98,7 +153,9 @@ open scoped NNReal
 
 /-- Hash functions binding a spend context and an HTTP request to a MOLE-only Credential spend:
 `spendDigest` computes `challenge_digest = H(spend_context, sigBase req)` and `bodyHash` computes
-RFC 9530 `Content-Digest` values. Neither function is assumed injective. -/
+RFC 9530 `Content-Digest` values. Neither function is assumed injective. No concrete
+length-prefixed framing or domain-separation tag is prescribed here, so cross-protocol replay
+against non-HTTP VOLE-ACT spends is outside the model. -/
 structure SpendReqBinding (SCtx Origin D Chal : Type) where
   /-- Challenge-digest derivation `(spend_context, SignatureBase) ↦ challenge_digest`. -/
   spendDigest : SCtx → SignatureBase Origin D → Chal
@@ -127,10 +184,17 @@ def ofHashCR {Param SCtx Origin D Chal : Type}
     (hBody : HashCR Param OctetString D) (d : Param) :
     (ofHashCR hChal hBody d).pairDigest = hChal.eval d := rfl
 
+/-- `bodyHash` of `ofHashCR` is `hBody.eval d`. -/
+@[simp] theorem bodyHash_ofHashCR {Param SCtx Origin D Chal : Type}
+    (hChal : HashCR Param (SCtx × SignatureBase Origin D) Chal)
+    (hBody : HashCR Param OctetString D) (d : Param) :
+    (ofHashCR hChal hBody d).bodyHash = hBody.eval d := rfl
+
 end SpendReqBinding
 
-/-- Wire-sized `SpendReqBinding` using 32-octet `ChallengeDigest` values (VOLE-ACT `{#spending}`)
-for both `challenge_digest` and `Content-Digest`. -/
+/-- Wire-sized `SpendReqBinding` fixing both `challenge_digest` and `Content-Digest` (`D`) to
+32-octet `ChallengeDigest` values (VOLE-ACT `{#spending}`; this excludes 64-octet SHA-512 RFC 9530
+digests and specifies no concrete domain-separation tag or framing). -/
 abbrev WireSpendReqBinding (SCtx Origin : Type) : Type :=
   SpendReqBinding SCtx Origin ChallengeDigest ChallengeDigest
 
@@ -327,9 +391,13 @@ section Game
 variable {w : ℕ} {T : ActTypes} {SCtx Origin D : Type}
   [DecidableEq T.Ctx] [DecidableEq T.Nf] [DecidableEq Origin] [DecidableEq D]
 
-/-- Oracle handler for `spendSignGame`. A request is accepted in `submit` (and `present`) iff it
-passes `pol.checkReq`, `S.verify` accepts `pres` against `B.spendDigest sctx sb` with the requested
-spend `s`, and `(ctx, nf)` is fresh in `ledger.seen`. -/
+/-- Oracle handler for `spendSignGame`. A request is accepted in `submit` iff it passes
+`pol.checkReq`, `S.verify` accepts `pres` against `B.spendDigest sctx sb` with the requested spend
+`s`, and `(ctx, nf)` is fresh in `ledger.seen` (`present` additionally requires a `.live` slot,
+`((S.balance cred).update s r).isSome`, and `S.present` returning `some _`). One shared `pol` gates
+`spendSign`, `present`, and `submit` alike; `submit` takes an unauthenticated adversary-chosen
+`sctx`; and in `mode = .honest`, `rawIssue`, `refund`, and `finalize` return `none`, making
+`spendSign` terminal per slot (leaving the slot in `.pending` and `submit`'s handle unusable). -/
 def spendSignOracle (S : ActScheme w T) (B : SpendReqBinding SCtx Origin D T.Chal)
     (pol : VerifyPolicy Origin) (mode : SpendSignMode) (pp : T.PP) :
     (q : SpendSignQuery w T SCtx Origin D) →
@@ -1351,7 +1419,9 @@ theorem moleOnly_act_S4_u16 (S : ActScheme 16 T) (B : SpendReqBinding SCtx Origi
       actConservationAdv S (spendConsAdv S B pol mode A) :=
   moleOnly_act_S4 S B pol mode A
 
-/-- **`n`-Moderator `S4` with adaptive Moderator corruption (all modes).** -/
+/-- **`n`-Moderator `S4` with adaptive Moderator corruption (all modes).** Bounds quota violation
+at a single adversary-named uncorrupted Moderator `m : Fin n` by the sum of `actConservationAdv`
+over `Fin n`. -/
 theorem moleOnly_act_S4_multi (S : ActScheme w T) (B : SpendReqBinding SCtx Origin D T.Chal)
     (pol : VerifyPolicy Origin) (mode : SpendSignMode) (n : ℕ)
     (A : MultiSpendSignAdversary w T SCtx Origin D T.Ctx n) :
@@ -1364,9 +1434,10 @@ theorem moleOnly_act_S4_multi (S : ActScheme w T) (B : SpendReqBinding SCtx Orig
     (Finset.sum_le_sum fun _ _ => moleOnly_act_S4 S B pol mode _)
 
 /-- **MOLE-only Credential `H2` (unissued-context unforgeability, all modes).** In a named context
-with `issuedCount ctx = 0`, the probability that any request-signed spend is accepted (including
-`s = 0`) is at most `actForgeAdv` of `spendConsAdv`. (In `MoleSpec.Credential.Security`,
-`actForgeAdv` is the `H2` advantage; `actHonestZeroForgeAdv` is the `S6` revocation advantage.) -/
+with `issuedCount ctx = 0` (note `issuedCount` also counts `c = 0` issuances), the probability that
+any request-signed spend is accepted (including `s = 0`) is at most `actForgeAdv` of `spendConsAdv`.
+(In `MoleSpec.Credential.Security`, `actForgeAdv` is the `H2` advantage; `actHonestZeroForgeAdv` is
+the `S6` revocation advantage.) -/
 theorem moleOnly_act_H2 (S : ActScheme w T) (B : SpendReqBinding SCtx Origin D T.Chal)
     (pol : VerifyPolicy Origin) (mode : SpendSignMode)
     (A : SpendSignAdversary w T SCtx Origin D T.Ctx) :
@@ -1387,7 +1458,9 @@ theorem moleOnly_act_H2 (S : ActScheme w T) (B : SpendReqBinding SCtx Origin D T
     rfl
   rw [actForgeAdv, heval]
 
-/-- **`n`-Moderator `H2` with adaptive Moderator corruption (all modes).** -/
+/-- **`n`-Moderator `H2` with adaptive Moderator corruption (all modes).** Bounds unissued-context
+acceptance at a single adversary-named uncorrupted Moderator `m : Fin n` by the sum of
+`actForgeAdv` over `Fin n`. -/
 theorem moleOnly_act_H2_multi (S : ActScheme w T) (B : SpendReqBinding SCtx Origin D T.Chal)
     (pol : VerifyPolicy Origin) (mode : SpendSignMode) (n : ℕ)
     (A : MultiSpendSignAdversary w T SCtx Origin D T.Ctx n) :
@@ -2268,9 +2341,10 @@ private theorem eval_spendS6_eq_honest {Out : Type} (S : ActScheme w T) (pub : P
   eval_bind_congr_of_support S.setup fun pp _ => by
     rw [eval_spendSign_eq_s6View, ← eval_s6Red_eq_s6View S pub, Reduction.run_game, spendHonestAdv]
 
-/-- **MOLE-only Credential `S6` (revocation sticks, `mode = .honest`).** The probability that an
-accepted `submit` request spends `≥ 1` credit under a `(ctx, nf)` whose matching honest Credentials
-in the final `notes` are nonempty and all have balance `0` is at most `actHonestZeroForgeAdv`. -/
+/-- **MOLE-only Credential `S6` (revocation sticks, `mode = .honest`).** Given `PublicNullifier S`,
+the probability that an accepted `submit` request spends `≥ 1` credit under a `(ctx, nf)` whose
+matching honest Credentials in the final `notes` are nonempty and all have balance `0` (excluding
+fresh nullifiers; see `moleOnly_act_S6_cover`) is at most `actHonestZeroForgeAdv`. -/
 theorem moleOnly_act_S6 {Out : Type} (S : ActScheme w T) (pub : PublicNullifier S)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin)
     (A : SpendSignAdversary w T SCtx Origin D Out) :
@@ -2278,9 +2352,9 @@ theorem moleOnly_act_S6 {Out : Type} (S : ActScheme w T) (pub : PublicNullifier 
       actHonestZeroForgeAdv S (spendHonestAdv S pub B pol A) := by
   rw [actHonestZeroForgeAdv, eval_spendS6_eq_honest S pub B pol true A]
 
-/-- **Stronger `S6` (honest-Credential coverage, `mode = .honest`).** The probability that an
-accepted `submit` request is not covered by any honest Credential in the final `notes` (same
-context, same nullifier, balance `≥ s`) is at most `actHonestForgeAdv`. -/
+/-- **Stronger `S6` (honest-Credential coverage, `mode = .honest`).** Given `PublicNullifier S`,
+the probability that an accepted `submit` request is not covered by any honest Credential in the
+final `notes` (same context, same nullifier, balance `≥ s`) is at most `actHonestForgeAdv`. -/
 theorem moleOnly_act_S6_cover {Out : Type} (S : ActScheme w T) (pub : PublicNullifier S)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin)
     (A : SpendSignAdversary w T SCtx Origin D Out) :
@@ -2288,7 +2362,9 @@ theorem moleOnly_act_S6_cover {Out : Type} (S : ActScheme w T) (pub : PublicNull
       actHonestForgeAdv S (spendHonestAdv S pub B pol A) := by
   rw [actHonestForgeAdv, eval_spendS6_eq_honest S pub B pol false A]
 
-/-- **`n`-Moderator `S6` with adaptive Moderator corruption (`mode = .honest`).** -/
+/-- **`n`-Moderator `S6` with adaptive Moderator corruption (`mode = .honest`).** Given
+`PublicNullifier S`, bounds `spendS6Finish true` at a single adversary-named uncorrupted Moderator
+`m : Fin n` by the sum of `actHonestZeroForgeAdv` over `Fin n`. -/
 theorem moleOnly_act_S6_multi {Out : Type} (S : ActScheme w T) (pub : PublicNullifier S)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin) (n : ℕ)
     (A : MultiSpendSignAdversary w T SCtx Origin D Out n) :
@@ -2299,10 +2375,11 @@ theorem moleOnly_act_S6_multi {Out : Type} (S : ActScheme w T) (pub : PublicNull
   (pr_multiSpendSignExperiment_le S B pol .honest n _ A).trans
     (Finset.sum_le_sum fun _ _ => moleOnly_act_S6 S pub B pol _)
 
-/-- **`S6` over all `st.accepted` (both `submit` and `present`).** Whenever honest `S.present`
-emits the signing Credential's own `parseNf` (which holds for `voleAct`), every `present`-accepted
-entry is already covered by its `TrackedNote`, so `¬Covered` over all of `st.accepted` reduces to
-`actHonestForgeAdv`. -/
+/-- **`S6` over all `st.accepted` (both `submit` and `present`, `mode = .honest`).** Given
+`PublicNullifier S`, whenever honest `S.present` emits the signing Credential's own `parseNf`
+(which holds for `voleAct`), every `present`-accepted entry is already covered by its
+`TrackedNote`, so `¬Covered` against final-state `st.plainNotes` over all of `st.accepted` reduces
+to `actHonestForgeAdv`. -/
 theorem moleOnly_act_S6_all {Out : Type} (S : ActScheme w T) (pub : PublicNullifier S)
     (hpres : ∀ pp pk ctx chal cred s ps pres,
       some (ps, pres) ∈ (ProbComp.eval (S.present pp pk ctx chal cred s)).support →
@@ -2453,7 +2530,8 @@ instance instDecidableUnrevealedHonestNf (st : SpendSignState T SCtx Origin D) (
 
 /-- Accepted spend `a` carries an unrevealed honest `(ctx, nf)` and differs in `challenge_digest`
 or spend amount `s` from every honest spend recorded in `st.signed` under `(a.ctx, a.nf)` (including
-when no honest spend was ever emitted for `(a.ctx, a.nf)`). -/
+when no honest spend was ever emitted for `(a.ctx, a.nf)`). Does not check the change commitment
+`com'` or proof `π`, so swapping `com'` alone is not captured. -/
 def SpendChangedAt (B : SpendReqBinding SCtx Origin D T.Chal)
     (st : SpendSignState T SCtx Origin D) (a : AcceptedSpend T SCtx Origin D) : Prop :=
   UnrevealedHonestNf st a.ctx a.nf ∧
@@ -2727,7 +2805,11 @@ theorem moleOnly_act_reqBind_spendCtx {Out : Type} (S : ActScheme w T)
   moleOnly_act_reqBind_of_pair_ne S B pol mode A _ fun _ _ _ _ h =>
     .inl fun hp => of_decide_eq_true h (congrArg Prod.fst hp)
 
-/-- **Origin binding via `@authority` for MOLE-only Credential spends.** -/
+/-- **Origin binding via `@authority` for MOLE-only Credential spends.** Requires
+`pol.requireAuthority = true`; `Origin` models a canonicalized `host[:port]` under a fixed `https`
+scheme (no `@scheme` component). Because one shared `pol` gates honest signers and `submit`,
+cross-origin transplant of a signed request is non-trivial only when `pol.expectedOrigin = none`
+(where `submit` does not pin `req.origin` to one RP). -/
 theorem moleOnly_act_reqBind_origin {Out : Type} (S : ActScheme w T)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin)
     (hauth : pol.requireAuthority = true) (mode : SpendSignMode)
@@ -2745,7 +2827,8 @@ theorem moleOnly_act_reqBind_origin {Out : Type} (S : ActScheme w T)
         (hsb ▸ (VerifyPolicy.checkReq_eq_some_iff.mp ha).2)
         (VerifyPolicy.authority_mem_of_checkReq hauth he))
 
-/-- **Covered-component binding for MOLE-only Credential spends.** -/
+/-- **Covered-component binding for MOLE-only Credential spends.** Checks agreement on the honest
+signed request's `e.params.components` only (same `ctx`, final-state logs). -/
 theorem moleOnly_act_reqBind_covered {Out : Type} (S : ActScheme w T)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin) (mode : SpendSignMode)
     (A : SpendSignAdversary w T SCtx Origin D Out) :
@@ -2762,7 +2845,9 @@ theorem moleOnly_act_reqBind_covered {Out : Type} (S : ActScheme w T)
         (VerifyPolicy.checkReq_eq_some_iff.mp he).2
         (hsb ▸ (VerifyPolicy.checkReq_eq_some_iff.mp ha).2)).2
 
-/-- **Carrier-mode binding (header vs. `;body` downgrade rejection) for Credential spends.** -/
+/-- **Carrier-mode binding (header vs. `;body` downgrade rejection) for Credential spends.**
+Because one shared `pol` gates honest signers and `submit`, cross-carrier transplant of a signed
+request is non-trivial only when `pol.expectedCarrier = none`. -/
 theorem moleOnly_act_carrier_bind {Out : Type} (S : ActScheme w T)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin) (mode : SpendSignMode)
     (A : SpendSignAdversary w T SCtx Origin D Out) :
@@ -2802,7 +2887,9 @@ theorem moleOnly_act_reqBind_amount {Out : Type} (S : ActScheme w T)
 
 /-- **Body-tampering resistance for MOLE-only Credential spends.** When
 `pol.requireContentDigest = true`, swapping the HTTP body under an unrevealed honest nullifier is
-bounded by `actBindAdv + digestCollAdv B.pairDigest + digestCollAdv B.bodyHash`. -/
+bounded by `actBindAdv + digestCollAdv B.pairDigest + digestCollAdv B.bodyHash`. Note that
+`requireContentDigest = true` rejects bodyless `;body` requests (whose reconstructed
+`contentDigest` is `none`); see `moleOnly_act_reqBind_body_strict` for bodyless `;body` support. -/
 theorem moleOnly_act_reqBind_body {Out : Type} (S : ActScheme w T)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin)
     (hcd : pol.requireContentDigest = true) (mode : SpendSignMode)
@@ -2823,17 +2910,45 @@ theorem moleOnly_act_reqBind_body {Out : Type} (S : ActScheme w T)
         (VerifyPolicy.contentDigestOk_of_checkReq ha)⟩)
     · exact .inl hp
 
-/-- **MOLE-only Credential spend request binding (full request, spend context, and signature
-base).** When `pol.requireFullCoverage = true`, getting any distinct request `req' ≠ req`, spend
-context `sctx' ≠ sctx`, or signature base `sb' ≠ sb` accepted under an unrevealed honest nullifier
-is bounded by `actBindAdv + digestCollAdv B.pairDigest + digestCollAdv B.bodyHash`. -/
+/-- **Body-tampering resistance for MOLE-only Credential spends (including bodyless `;body`
+requests).** When `pol.requireStrictBodyBound = true` (even with `requireContentDigest = false` and
+`requireFullCoverage = false`, permitting uncovered headers and bodyless `;body` requests),
+swapping the HTTP body under an unrevealed honest nullifier (same `ctx`, final-state logs) is
+bounded by `actBindAdv + digestCollAdv B.pairDigest + digestCollAdv B.bodyHash`. -/
+theorem moleOnly_act_reqBind_body_strict {Out : Type} (S : ActScheme w T)
+    (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin)
+    (hsbb : pol.requireStrictBodyBound = true) (mode : SpendSignMode)
+    (A : SpendSignAdversary w T SCtx Origin D Out) :
+    Pr[spendSignExperiment S B pol mode (fun _ st =>
+        decide (FieldTransplanted st fun e a => decide (e.req.body ≠ a.req.body))) A] ≤
+      actBindAdv S B pol mode A +
+        (digestCollAdv B.pairDigest (spendDigestCollFinder S B pol mode A) : ℝ) +
+        (digestCollAdv B.bodyHash (spendBodyCollFinder S B pol mode A) : ℝ) :=
+  act_reqBind_of_pair_or_body S B pol mode A _ fun e a he ha hd => by
+    by_cases hp : (e.sctx, e.sb) = (a.sctx, a.sb)
+    · have hsb : e.sb = a.sb := congrArg Prod.snd hp
+      rcases body_eq_or_coll_of_sigBase_eq
+          (VerifyPolicy.checkReq_eq_some_iff.mp he).2
+          (hsb ▸ (VerifyPolicy.checkReq_eq_some_iff.mp ha).2)
+          (VerifyPolicy.strictBodyBound_of_checkReq hsbb he)
+          (VerifyPolicy.strictBodyBound_of_checkReq hsbb ha) with hbeq | hcol
+      · exact absurd hbeq (of_decide_eq_true hd)
+      · exact .inr (.inr hcol)
+    · exact .inl hp
+
+/-- **MOLE-only Credential spend request binding (full request, spend context, signature base, and
+spend amount).** When `pol.requireFullCoverage = true`, getting any distinct request `req' ≠ req`,
+spend context `sctx' ≠ sctx`, signature base `sb' ≠ sb`, or spend amount `s' ≠ s` accepted under an
+unrevealed honest `(ctx, nf)` (same `ctx`, final-state logs) is bounded by
+`actBindAdv + digestCollAdv B.pairDigest + digestCollAdv B.bodyHash`. Does not bind the change
+commitment `com'` or proof `π`, and does not authenticate `sctx`. -/
 theorem moleOnly_act_reqBind {Out : Type} (S : ActScheme w T)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin)
     (hfc : pol.requireFullCoverage = true) (mode : SpendSignMode)
     (A : SpendSignAdversary w T SCtx Origin D Out) :
     Pr[spendSignExperiment S B pol mode (fun _ st =>
         decide (FieldTransplanted st fun e a =>
-          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb))) A] ≤
+          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s))) A] ≤
       actBindAdv S B pol mode A +
         (digestCollAdv B.pairDigest (spendDigestCollFinder S B pol mode A) : ℝ) +
         (digestCollAdv B.bodyHash (spendBodyCollFinder S B pol mode A) : ℝ) :=
@@ -2845,36 +2960,39 @@ theorem moleOnly_act_reqBind {Out : Type} (S : ActScheme w T)
           (hsb ▸ (VerifyPolicy.checkReq_eq_some_iff.mp ha).2)
           (VerifyPolicy.fullyCovered_of_checkReq hfc he)
           (VerifyPolicy.fullyCovered_of_checkReq hfc ha) with hreq | hcol
-      · exfalso
-        rcases of_decide_eq_true hd with h | h | h
-        · exact h hreq
-        · exact h hsc
-        · exact h hsb
+      · rcases of_decide_eq_true hd with h | h | h | h
+        · exact absurd hreq h
+        · exact absurd hsc h
+        · exact absurd hsb h
+        · exact .inr (.inl h)
       · exact .inr (.inr hcol)
     · exact .inl hp
 
-/-- When `bodyHash` is injective, `moleOnly_act_reqBind` simplifies to
-`actBindAdv + digestCollAdv B.pairDigest`. -/
+/-- When `pol.requireFullCoverage = true` and `bodyHash` is injective, `moleOnly_act_reqBind`
+simplifies to `actBindAdv + digestCollAdv B.pairDigest`. Note `Function.Injective B.bodyHash` is
+vacuous for any finite `D` (including `Octets 32`). -/
 theorem moleOnly_act_reqBind_of_bodyHash_inj {Out : Type} (S : ActScheme w T)
     (B : SpendReqBinding SCtx Origin D T.Chal) (hbody : Function.Injective B.bodyHash)
     (pol : VerifyPolicy Origin) (hfc : pol.requireFullCoverage = true) (mode : SpendSignMode)
     (A : SpendSignAdversary w T SCtx Origin D Out) :
     Pr[spendSignExperiment S B pol mode (fun _ st =>
         decide (FieldTransplanted st fun e a =>
-          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb))) A] ≤
+          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s))) A] ≤
       actBindAdv S B pol mode A +
         (digestCollAdv B.pairDigest (spendDigestCollFinder S B pol mode A) : ℝ) := by
   simpa only [digestCollAdv_eq_zero_of_injective hbody, NNReal.coe_zero, add_zero] using
     moleOnly_act_reqBind S B pol hfc mode A
 
-/-- **`n`-Moderator `moleOnly_act_reqBind` with adaptive corruption of other Moderators.** -/
+/-- **`n`-Moderator `moleOnly_act_reqBind` with adaptive corruption of other Moderators.** Assuming
+`pol.requireFullCoverage = true`, bounds full-request / `sctx` / `sb` / `s` transplant at a single
+adversary-named uncorrupted Moderator `m : Fin n` by the sum over `Fin n`. -/
 theorem moleOnly_act_reqBind_multi {Out : Type} (S : ActScheme w T)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin)
     (hfc : pol.requireFullCoverage = true) (mode : SpendSignMode) (n : ℕ)
     (A : MultiSpendSignAdversary w T SCtx Origin D Out n) :
     let fin : Out → SpendSignState T SCtx Origin D → Bool := fun _ st =>
       decide (FieldTransplanted st fun e a =>
-        decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb))
+        decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s))
     Pr[multiSpendSignExperiment S B pol mode n fin A] ≤
       ∑ m : Fin n,
         let Am := multiSpendSignReduction S B pol mode n fin m A
@@ -2884,8 +3002,13 @@ theorem moleOnly_act_reqBind_multi {Out : Type} (S : ActScheme w T)
   (pr_multiSpendSignExperiment_le S B pol mode n _ A).trans
     (Finset.sum_le_sum fun _ _ => moleOnly_act_reqBind S B pol hfc mode _)
 
-/-- **Setup-parameterized (keyed) `moleOnly_act_reqBind_sigBase`.** Averaging over `d ← setup n`
-(given to `A n d`) bounds the collision term directly by `Cslib.Crypto.collisionGameFor`. -/
+/-- **Setup-parameterized (keyed) `sigBase`-only `moleOnly_act_reqBind_sigBase` (in `ℝ≥0`).**
+Averaging over `d ← setup n` (given to `A n d`) bounds `e.sb ≠ a.sb` only (omitting `req`, `sctx`,
+`s`, and `body`) by undischarged `SpendChanged` plus `Cslib.Crypto.collisionGameFor` (not
+`collisionGame`). Keeps `bodyHash` unkeyed, requires globally injective `hChal.encode` (so
+`formatRfc9421` cannot be wrapped directly), and fixes `valid := fun _ _ _ => true` and
+non-dependent `Digest := fun _ => T.Chal` (meaningful only as a concrete single-`n` bound when
+`T.Chal` is fixed and finite, such as `ChallengeDigest`). -/
 theorem moleOnly_act_reqBind_keyed {Param Out : Type} (S : ActScheme w T)
     (hChal : HashCR Param (SCtx × SignatureBase Origin D) T.Chal)
     (bodyHash : OctetString → D) (setup : ℕ → PMF Param) (pol : VerifyPolicy Origin)
@@ -2933,10 +3056,11 @@ end ReqBind
 /-! ### Wire-level wrapper (`R_wire`, header-carried or `;body`) -/
 
 /-- Wire-level `spendSignGame` queries: `submitWire` extracts `(R_inner, params, pres)` via
-`extractAny`, and `spendSignWire` wraps the emitted spend proof into `R_wire` according to
-`params.carrier`. -/
+`extractAny`, `spendSignWire` checks `canWrapByCarrier` before signing and wraps the emitted spend
+proof into `R_wire` via `wrapByCarrier`, and `inner` forwards any raw `SpendSignQuery`. -/
 inductive SpendWireQuery (w : ℕ) (T : ActTypes) (SCtx Origin D : Type) where
-  /-- Forward any inner `SpendSignQuery` except wrapped signing/submission. -/
+  /-- Forward **every** inner `SpendSignQuery`, including unwrapped `.spendSign` and `.submit`
+  (bypassing `wrapByCarrier`, `extractAny`, and `maxBodyBytes`; conservative for upper bounds). -/
   | inner (q : SpendSignQuery w T SCtx Origin D)
   /-- Sign `(sctx, req, params)` as Client `i` and wrap the proof into a `WireRequest`. -/
   | spendSignWire (i : ℕ) (label : String) (sctx : SCtx) (req : HttpRequest Origin D)
@@ -2959,13 +3083,12 @@ def spendWireHandler (codec : DeterministicEnvelopeCodec T.Pres) (bodyHash : Oct
         (SpendSignQuery.Reply (w := w) (T := T) (SCtx := SCtx) (Origin := Origin) (D := D))
         q.Reply
   | .inner q => ProbOracleComp.query q
-  | .spendSignWire i label sctx req params s => do
-    match ← ProbOracleComp.query (SpendSignQuery.spendSign i sctx req params s) with
-    | none => pure none
-    | some pres =>
-      pure <| match params.carrier with
-        | .header => wrapHeader req label params pres
-        | .body => wrapBody codec bodyHash req label params pres
+  | .spendSignWire i label sctx req params s =>
+    if canWrapByCarrier bodyHash req params then do
+      match ← ProbOracleComp.query (SpendSignQuery.spendSign i sctx req params s) with
+      | none => pure none
+      | some pres => pure (wrapByCarrier codec bodyHash req label params pres)
+    else pure none
   | .submitWire ctx sctx label s wire =>
     match extractAny codec bodyHash maxBodyBytes label wire with
     | none => pure none
@@ -2992,8 +3115,11 @@ theorem isQueryBounded_spendWireToInner {Out : Type} (codec : DeterministicEnvel
     cases qry with
     | inner _ => exact ProbOracleComp.IsQueryBounded.query _
     | spendSignWire =>
-      refine ProbOracleComp.isCostBounded_query_bind (n := 0) fun o => ?_
-      cases o <;> exact .pure _ 0
+      simp only [spendWireHandler]
+      split
+      · refine ProbOracleComp.isCostBounded_query_bind (n := 0) fun o => ?_
+        cases o <;> exact .pure _ 0
+      · exact .pure _ 1
     | submitWire _ _ label _ wire =>
       simp only [spendWireHandler]
       cases extractAny codec bodyHash maxBodyBytes label wire with
@@ -3010,7 +3136,14 @@ def spendSignWireGame {Out : Type} (S : ActScheme w T) (B : SpendReqBinding SCtx
       (SpendSignState T SCtx Origin D) T.PK Out :=
   (spendSignGame S B pol mode pp finish).comap (spendWireHandler codec B.bodyHash maxBodyBytes)
 
-/-- **Wire-level `moleOnly_act_reqBind`** across header-carried and `;body` requests. -/
+/-- **Wire-level `moleOnly_act_reqBind`** across header-carried and `;body` requests. Assuming
+`pol.requireFullCoverage = true`, winning is bounded by
+`actBindAdv + digestCollAdv B.pairDigest + digestCollAdv B.bodyHash` on `spendWireToInner`.
+`submitWire` enforces `maxBodyBytes` on both carriers via `extractAny`, while `SpendWireQuery.inner`
+still allows raw `SpendSignQuery` calls (bypassing `wrapByCarrier`, `extractAny`, and
+`maxBodyBytes`, which only strengthens the adversary). Binds only the extracted `R_inner`, `sctx`,
+`sb`, and `s` — not `label`, sibling signatures, outer wire `Content-Digest`, `com'`, or `π`;
+`ctx`, `sctx`, `label`, and `s` are passed out-of-band. -/
 theorem moleOnly_act_reqBind_wire [DecidableEq SCtx] [DecidableEq T.Chal] [Inhabited SCtx]
     {Out : Type} (S : ActScheme w T) (B : SpendReqBinding SCtx Origin D T.Chal)
     (codec : DeterministicEnvelopeCodec T.Pres) (maxBodyBytes : Option ℕ)
@@ -3020,17 +3153,17 @@ theorem moleOnly_act_reqBind_wire [DecidableEq SCtx] [DecidableEq T.Chal] [Inhab
     let A' := spendWireToInner codec B.bodyHash maxBodyBytes A
     Pr[S.setup >>= fun pp => (spendSignWireGame S B codec maxBodyBytes pol mode pp fun _ st =>
         decide (FieldTransplanted st fun e a =>
-          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb))).run (A pp)] ≤
+          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s))).run (A pp)] ≤
       actBindAdv S B pol mode A' +
         (digestCollAdv B.pairDigest (spendDigestCollFinder S B pol mode A') : ℝ) +
         (digestCollAdv B.bodyHash (spendBodyCollFinder S B pol mode A') : ℝ) := by
   have heval : ProbComp.eval (S.setup >>= fun pp =>
         (spendSignWireGame S B codec maxBodyBytes pol mode pp fun _ st =>
           decide (FieldTransplanted st fun e a =>
-            decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb))).run (A pp)) =
+            decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s))).run (A pp)) =
       ProbComp.eval (spendSignExperiment S B pol mode (fun _ st =>
         decide (FieldTransplanted st fun e a =>
-          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb)))
+          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s)))
         (spendWireToInner codec B.bodyHash maxBodyBytes A)) :=
     eval_bind_congr_of_support S.setup fun pp _ => OracleGame.eval_run_comap _ _ (A pp)
   rw [heval]
@@ -3125,8 +3258,9 @@ theorem isQueryBounded_spendHonest_sigReduction {Out : Type} (w : ℕ) (P : Vole
     (isQueryBounded_spendHonestAdv (voleAct w .full P).toActScheme
       (voleActPublicNullifier w .full P) B pol hA) pk
 
-/-- **VOLE-ACT primitive discharge of `moleOnly_act_S4`** directly to `distAdvantage`, `ksAdv`,
-`Signature.Scheme.eufCmaExperiment`, and `Commitment.Scheme.bindingExperiment` (all modes). -/
+/-- **VOLE-ACT primitive discharge of `moleOnly_act_S4`** (all modes, `1 < 2 ^ w`, extraction CRS
+`extSetup`) to `distAdvantage`, `ksAdv`, `Signature.Scheme.eufCmaExperiment`, and
+`Commitment.Scheme.bindingExperiment`. -/
 theorem moleOnly_act_S4_voleAct (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleActPrims w V)
     (extSetup : ProbComp (V.CRS × ExtTrap))
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
@@ -3144,7 +3278,9 @@ theorem moleOnly_act_S4_voleAct (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleActPrims w V
     (actConservationAdv_voleAct_le_eufCma w hw P extSetup E
       (spendConsAdv (voleAct w .full P).toActScheme B pol mode A))
 
-/-- **VOLE-ACT `S4` discharge with single-proof `ksOneAdv` (`2 * q` factor).** -/
+/-- **VOLE-ACT `S4` discharge with single-proof `ksOneAdv` (`2 * q` factor).** Holds in all modes
+assuming `1 < 2 ^ w`, extraction CRS `extSetup`, and `q`-query-bounded `A` (`hA`); stated with
+`distAdvantage`, `ksOneAdv`, `sigUfAdv`, and `bindAdv`. -/
 theorem moleOnly_act_S4_voleAct_ksOne (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleActPrims w V)
     (extSetup : ProbComp (V.CRS × ExtTrap))
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
@@ -3235,7 +3371,9 @@ theorem moleOnly_act_S6_voleAct {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : Vol
   (moleOnly_act_S6 _ (voleActPublicNullifier w .full P) B pol A).trans
     (actHonestZeroForgeAdv_voleAct_le_eufCma w hw P hsig extSetup E _)
 
-/-- **VOLE-ACT `S6` discharge with single-proof `ksOneAdv` (`q` factor).** -/
+/-- **VOLE-ACT `S6` discharge with single-proof `ksOneAdv` (`q` factor).** Requires
+`mode = .honest`, `1 < 2 ^ w`, `P.sig.Correct`, extraction CRS `extSetup`, and `q`-query-bounded
+`A` (`hA`); stated with `distAdvantage`, `ksOneAdv`, `sigUfAdv`, and `bindAdv`. -/
 theorem moleOnly_act_S6_voleAct_ksOne {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleActPrims w V)
     (hsig : P.sig.Correct) (extSetup : ProbComp (V.CRS × ExtTrap))
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
@@ -3256,7 +3394,9 @@ theorem moleOnly_act_S6_voleAct_ksOne {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P
       (isQueryBounded_spendHonestAdv (voleAct w .full P).toActScheme
         (voleActPublicNullifier w .full P) B pol hA))
 
-/-- **16-bit (`U16`) VOLE-ACT discharge of `moleOnly_act_S6`.** -/
+/-- **16-bit (`U16`) VOLE-ACT discharge of `moleOnly_act_S6`** (`mode = .honest`, `P.sig.Correct`,
+extraction CRS `extSetup`) to `distAdvantage`, `ksAdv`, `eufCmaExperiment`, and
+`bindingExperiment`. -/
 theorem moleOnly_act_S6_voleAct_u16 {Out : Type} (P : VoleActPrims 16 V) (hsig : P.sig.Correct)
     (extSetup : ProbComp (V.CRS × ExtTrap))
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
@@ -3272,7 +3412,10 @@ theorem moleOnly_act_S6_voleAct_u16 {Out : Type} (P : VoleActPrims 16 V) (hsig :
           (revBindReduction 16 P extSetup E R)] :=
   moleOnly_act_S6_voleAct 16 (by decide) P hsig extSetup E B pol A
 
-/-- **VOLE-ACT `S6` coverage over all `st.accepted` (both `submit` and `present`).** -/
+/-- **VOLE-ACT `S6` coverage over all `st.accepted` (both `submit` and `present`).** Requires
+`mode = .honest`, `1 < 2 ^ w`, `P.sig.Correct`, and extraction CRS `extSetup`; checks `¬Covered`
+against final-state `st.plainNotes` and is stated with `distAdvantage`, `ksAdv`, `sigUfAdv`, and
+`bindAdv`. -/
 theorem moleOnly_act_S6_all_voleAct {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleActPrims w V)
     (hsig : P.sig.Correct) (extSetup : ProbComp (V.CRS × ExtTrap))
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
@@ -3397,9 +3540,12 @@ theorem spendPrivAdv_eq_pCredAdv (S : ActPrivScheme w T) (B : SpendReqBinding SC
   unfold spendPrivAdv pCredAdv
   rw [heq false, heq true]
 
-/-- **MOLE-only Credential spend-signed request unlinkability.** Under `PairRule.joint` (a
-game-level admissibility restriction) or `PairRule.retire`, `spendPrivAdv` is at most the sum of
-`actSimAdv` on the two `lrAdv` branches (each making at most `q` queries). -/
+/-- **MOLE-only Credential spend-signed request unlinkability.** Assuming `rule ≠ .individual`
+(`PairRule.joint`, a game-level admissibility restriction, or `PairRule.retire`), `spendPrivAdv` is
+at most the sum of `actSimAdv` on the two `lrAdv` branches (each making at most `q` queries when
+`A` makes at most `q`). Inherits honest `pp`, no-`reveal`, sequential single-pending-pair, and
+shared-`(pk, ctx, s, chal)` (same request per pair) from `Credential.pCredAdv`; does not cover
+distinct requests (even distinct `nonce`/`created`) on continuing update chains. -/
 theorem moleOnly_act_unlink (S : ActPrivScheme w T) (B : SpendReqBinding SCtx Origin D T.Chal)
     (pol : VerifyPolicy Origin) (rule : PairRule) (hrule : rule ≠ .individual) (k : ℕ)
     (A : SpendPrivAdversary w T SCtx Origin D k) :
@@ -3506,7 +3652,12 @@ def distinctPairRed (S : ActScheme w T) (B : SpendReqBinding SCtx Origin D T.Cha
             | .live pk ctx bal => .presenting pk ctx (bal.val - s)
             | other => other
           pure (some pres, Function.update sh i next)
-        | none => pure (none, sh)
+        | none =>
+          let next : ShadowClient w T :=
+            match sh i with
+            | .live _ _ bal => if s ≤ bal.val then .idle else sh i
+            | other => other
+          pure (none, Function.update sh i next)
     | .update i u => fun sh => do
       let ok ← ProbOracleComp.query (PrivQuery.update (w := w) i u)
       let next : ShadowClient w T :=
@@ -3580,7 +3731,12 @@ theorem isQueryBounded_distinctPairAdv (S : ActScheme w T)
       · exact .pure _ 4
     · exact .pure _ 4
 
-/-- Distinct-request retiring-pair unlinkability experiment for hidden bit `b`. -/
+/-- Distinct-request retiring-pair unlinkability experiment for hidden bit `b`, defined by running
+`distinctPairRed` against `privRealGame S.toActScheme .retire k pp`. On `.sign` returning `none`
+with `s ≤ bal.val`, `ShadowClient` resets to `.idle` to match `privRealOracle.present`; however,
+for an abstract `S` whose `finalizeUpdate` does not enforce `balance = rem + S.refundOf v < 2 ^ w`,
+`ShadowClient` can still desync from `RealState.clients` (no direct `RealState` equivalence lemma is
+mechanized). -/
 def spendPrivDistinctExperiment (S : ActPrivScheme w T) (B : SpendReqBinding SCtx Origin D T.Chal)
     (pol : VerifyPolicy Origin) (k : ℕ) (b : Bool)
     (A : SpendPrivDistinctAdversary w T SCtx Origin D k) : Experiment :=
@@ -3699,21 +3855,25 @@ private theorem eval_distinctPair_ideal_eq (S : ActPrivScheme w T)
         have hi := hst i
         cases hsi : st.1 i <;> cases hci : st.2.clients i <;>
           simp only [hsi, hci, shadowMatches] at hi
-        · simp only [hci, pure_bind, ProbOracleComp.runState_pure, StateT.run_pure, map_pure] at hz
-          supp_cases hz; exact hst
-        · simp only [hci, pure_bind, ProbOracleComp.runState_pure, StateT.run_pure, map_pure] at hz
-          supp_cases hz; exact hst
+        · simp only [hci, pure_bind, hsi, ProbOracleComp.runState_pure, StateT.run_pure,
+            map_pure] at hz
+          supp_cases hz; dsimp only; rw [← hsi, Function.update_eq_self]; exact hst
+        · simp only [hci, pure_bind, hsi, ProbOracleComp.runState_pure, StateT.run_pure,
+            map_pure] at hz
+          supp_cases hz; dsimp only; rw [← hsi, Function.update_eq_self]; exact hst
         · obtain ⟨rfl, rfl, rfl⟩ := hi
           simp only [hci] at hz
-          split_ifs at hz
+          split_ifs at hz with hs
           · simp only [bind_assoc, pure_bind, hsi, ProbOracleComp.runState_pure, StateT.run_pure,
               map_bind, map_pure] at hz
             supp_cases hz with ⟨_, -, rfl⟩
             exact shadowMatches_update hst i ⟨rfl, rfl, rfl⟩
-          · simp only [pure_bind, ProbOracleComp.runState_pure, StateT.run_pure, map_pure] at hz
-            supp_cases hz; exact hst
-        · simp only [hci, pure_bind, ProbOracleComp.runState_pure, StateT.run_pure, map_pure] at hz
-          supp_cases hz; exact hst
+          · simp only [pure_bind, hsi, hs, ↓reduceIte, ProbOracleComp.runState_pure,
+              StateT.run_pure, map_pure] at hz
+            supp_cases hz; dsimp only; rw [← hsi, Function.update_eq_self]; exact hst
+        · simp only [hci, pure_bind, hsi, ProbOracleComp.runState_pure, StateT.run_pure,
+            map_pure] at hz
+          supp_cases hz; dsimp only; rw [← hsi, Function.update_eq_self]; exact hst
     | update i u =>
       refine ⟨by
           simp [OracleGame.oracleLaw, Reduction.game, distinctPairRed, Prod.map_id, PMF.map_id],
@@ -3807,8 +3967,11 @@ private theorem eval_distinctPair_ideal_eq (S : ActPrivScheme w T)
 /-- **Distinct-request spend-signing unlinkability (`PairRule.retire`).** Two honest Clients under
 the same `(pk, ctx)` signing two *distinct* HTTP requests `(sctx₁, req₁, p₁)` and
 `(sctx₂, req₂, p₂)` with the same spend `s` (and retiring both Credentials) are unlinkable up to
-the sum of `actSimAdv` on the two `distinctPairAdv` branches (each making at most `4 * q` queries).
--/
+the sum of `actSimAdv` on the two `distinctPairAdv` branches (each making at most `4 * q` queries
+when `A` makes at most `q`). Assumes honest `pp` and no-`reveal`; does not cover continuing update
+chains (`PairRule.joint`); and inherits `spendPrivDistinctExperiment`'s `ShadowClient` gating (no
+direct `RealState` equivalence lemma is mechanized for abstract `S` whose `finalizeUpdate` does not
+enforce `balance = rem + S.refundOf v < 2 ^ w`). -/
 theorem moleOnly_act_unlink_distinct (S : ActPrivScheme w T)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin) (k : ℕ)
     (A : SpendPrivDistinctAdversary w T SCtx Origin D k) :
@@ -3839,8 +4002,10 @@ variable {V : VoleActTypes} {SCtx Origin D : Type}
   [Fintype V.Salt] [Nonempty V.Salt] [Inhabited V.Opn] [DecidableEq V.SPK] [DecidableEq V.Ctx]
   [DecidableEq Origin] [DecidableEq D]
 
-/-- **VOLE-ACT primitive discharge of `moleOnly_act_unlink`** to multi-theorem adaptive `zkAdv` and
-multi-challenge `hideAdv` (for `PairRule.joint` and `PairRule.retire`). -/
+/-- **VOLE-ACT primitive discharge of `moleOnly_act_unlink`** to `MoleSpec.Credential.Prims`'s
+multi-theorem adaptive `zkAdv` and multi-challenge `hideAdv` (assuming `rule ≠ .individual`, i.e.
+`PairRule.joint` or `PairRule.retire`; honest `pp`, no-`reveal`, sequential single-pending-pair,
+shared `(pk, ctx, s, chal)` per pair). -/
 theorem moleOnly_act_unlink_voleAct (w : ℕ) (b : Credential.Binding) (P : VoleActPrims w V)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
     (rule : PairRule) (hrule : rule ≠ .individual) (k : ℕ)
@@ -3855,8 +4020,11 @@ theorem moleOnly_act_unlink_voleAct (w : ℕ) (b : Credential.Binding) (P : Vole
   rw [spendPrivAdv_eq_pCredAdv]
   exact pCredAdv_voleAct_le w b P rule hrule k _
 
-/-- **VOLE-ACT `moleOnly_act_unlink` against single-commitment `hidingExperiment`** (`2 * q` factor
-per branch, `4 * q` total). -/
+/-- **VOLE-ACT `moleOnly_act_unlink` against single-commitment `hidingExperiment`.** Assuming
+`1 < 2 ^ w`, `rule ≠ .individual`, and `q`-query-bounded `A` (`hA`), bounds `spendPrivAdv` by two
+`MoleSpec.Credential.Prims` `zkAdv` terms plus `2 * q * Adv[R₀] + 2 * q * Adv[R₁]` (at most
+`4 * q * max` of the two single-commitment `hidingExperiment` advantages). Inherits honest `pp`,
+no-`reveal`, sequential single-pending-pair, and shared `(pk, ctx, s, chal)` per pair. -/
 theorem moleOnly_act_unlink_voleAct_hiding (w : ℕ) (hw : 1 < 2 ^ w) (b : Credential.Binding)
     (P : VoleActPrims w V) (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
     (rule : PairRule) (hrule : rule ≠ .individual) (k : ℕ)
@@ -3882,7 +4050,9 @@ theorem moleOnly_act_unlink_voleAct_hiding (w : ℕ) (hw : 1 < 2 ^ w) (b : Crede
   exact pCredAdv_voleAct_le_hiding w hw b P rule hrule k
     (isQueryBounded_spendPrivToAct (T := voleActTypes V) B pol hA)
 
-/-- **16-bit (`U16`) VOLE-ACT discharge of `moleOnly_act_unlink` with full bindings.** -/
+/-- **16-bit (`U16`) VOLE-ACT discharge of `moleOnly_act_unlink` with full bindings** (assuming
+`rule ≠ .individual`; honest `pp`, no-`reveal`, sequential single-pending-pair, shared
+`(pk, ctx, s, chal)` per pair) to `MoleSpec.Credential.Prims`'s `zkAdv` and `hideAdv`. -/
 theorem moleOnly_act_unlink_voleAct_u16 (P : VoleActPrims 16 V)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
     (rule : PairRule) (hrule : rule ≠ .individual) (k : ℕ)
@@ -3896,7 +4066,8 @@ theorem moleOnly_act_unlink_voleAct_u16 (P : VoleActPrims 16 V)
   moleOnly_act_unlink_voleAct 16 .full P B pol rule hrule k A
 
 /-- **VOLE-ACT primitive discharge of `moleOnly_act_unlink_distinct`** (distinct requests per pair,
-`PairRule.retire`). -/
+`PairRule.retire`, shared `(pk, ctx, s)`, honest `pp`, no-`reveal`, no continuing-chain variant) to
+`MoleSpec.Credential.Prims`'s `zkAdv` and `hideAdv` on the two `distinctPairAdv` branches. -/
 theorem moleOnly_act_unlink_distinct_voleAct (w : ℕ) (b : Credential.Binding)
     (P : VoleActPrims w V) (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
     (k : ℕ) (A : SpendPrivDistinctAdversary w (voleActTypes V) SCtx Origin D k) :

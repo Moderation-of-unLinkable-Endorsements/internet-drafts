@@ -14,60 +14,93 @@ import CslibFrontier.Tactic.SuppCases
 # MOLE-only Endorsement request signing
 
 This module layers MOLE-only HTTP request signing directly on `MoleSpec.Endorsement` (Anchor
-Protocol `{#presentation-creation}`, `{#presentation-verification}`; VOLE-IHAT `{#redemption}`).
-The Client computes the canonical RFC 9421 Section 2.5 `SignatureBase` of its request (over
-`R_inner` in `;body` mode or `R_wire` in header mode), sets
-`challenge_digest = challengeDigest sb` (for example `SHA-256(Signature-Base)`), and derives
-`ctx_red = red orig` from the verifying Relying Party's canonical origin. A single Endorsement
-redemption proof both authorizes and signs the request.
+Protocol `{#presentation-creation}`, `{#presentation-verification}`; VOLE-IHAT `{#redemption}`; see
+`MoleSpec.Endorsement.Defs` and `Scope boundaries` below for draft divergences). The Client
+computes the canonical RFC 9421 Section 2.5 `SignatureBase` of its request (over `R_inner` in
+candidate `;body` mode, or `wire.http` excluding `Signature` and `Signature-Input` in header mode),
+sets `challenge_digest = challengeDigest sb` (for example a domain-separated digest
+`SHA-256(dst || Signature-Base)`), and derives `ctx_red = red orig` from the verifying Relying
+Party's canonical authority `orig` (`host[:port]` under a fixed `https` scheme). A single
+Endorsement redemption proof both authorizes and signs the request.
 
 ## Main results
 
-* **Pre-verification nullifier fast path:** `fastPath_equiv` (checking the unverified nullifier
-  `rreq.nf` in `seen` before computing `sigBase` or calling `verifyRedeem` yields the exact same
-  outcome distribution as verifying first), `fastPath_replay_skips_verify` (zero proof-verification
-  calls on replayed nullifiers), `failedVerify_preserves_nullifiers` and
-  `failedVerify_preserves_nullifiers_pr` (failed verifications never pollute the nullifier store;
-  probability `0` of an unverified nullifier in `seen`), and `moleOnly_ihat_single_use_pr` (no
-  duplicate nullifier is ever accepted).
+* **Pre-verification nullifier fast path:** `fastPath_equiv` (in sequential/atomic execution,
+  checking the unverified nullifier `rreq.nf` in `seen` after `acceptsMeta` and before `sigBase` or
+  `verifyRedeem` yields the exact same `Option C.Nullifier` outcome distribution as verifying
+  first), `fastPath_replay_skips_verify` (zero proof-verification calls on replayed nullifiers),
+  `failedVerify_preserves_nullifiers` and `failedVerify_preserves_nullifiers_pr` (failed
+  verifications never pollute the nullifier store; probability `0` of an unverified nullifier in
+  `seen`), and `moleOnly_ihat_single_use_pr` (no duplicate nullifier in `seen`).
 * **Zero-grant unforgeability and bounded multishow:** `moleOnly_ihat_S1`, `moleOnly_ihat_S2` (for
-  both `.verifyFirst` and `.fastPath`, plus wire-level `moleOnly_ihat_wire_S1` and
-  `moleOnly_ihat_wire_S2`), and primitive discharges `moleOnly_ihat_S1_discharge`,
-  `moleOnly_ihat_S2_discharge` via `Endorsement.ihatOneMoreAdv_le` to `cslib-frontier`'s
-  `eufCmaExperiment`, `ihatTagCollisionExperiment`, `bindingExperiment`, and
-  `multiExtractFailExperiment`, with explicit `IsQueryBounded` and proof-batch-length bounds.
+  `order ≠ .polluting`, plus wire-level `moleOnly_ihat_wire_S1` and `moleOnly_ihat_wire_S2`), and
+  primitive discharges `moleOnly_ihat_S1_discharge`, `moleOnly_ihat_S2_discharge` via
+  `Endorsement.ihatOneMoreAdv_le` to `cslib-frontier`'s `eufCmaExperiment` (with factor `N`),
+  `ihatTagCollisionExperiment`, `bindingExperiment`, and `multiExtractFailExperiment`, with
+  explicit `IsQueryBounded` and proof-batch-length bounds.
 * **Request binding / non-transplantability:** `moleOnly_ihat_reqBind_sigBase`,
   `moleOnly_ihat_reqBind_origin` (and `moleOnly_ihat_reqBind_origin_ctxRed`),
   `moleOnly_ihat_reqBind_covered`, `moleOnly_ihat_carrier_bind` (header vs. `;body` downgrade),
-  `moleOnly_ihat_reqBind_body`, `moleOnly_ihat_reqBind` (full request + origin + signature base
-  under `requireFullCoverage`), `moleOnly_ihat_reqBind_wire`, and primitive discharge
-  `moleOnly_ihat_reqBind_discharge` (chaining
-  `Endorsement.malleability_discharge` and `HashCR.digestCollAdv_eq_collisionExperiment`), plus the
-  setup-parameterized `moleOnly_ihat_reqBind_keyed` and 1-query bounds on all three primitive
-  reductions.
+  `moleOnly_ihat_reqBind_body` (`requireContentDigest = true`) and
+  `moleOnly_ihat_reqBind_body_strict` (`requireStrictBodyBound = true`, supporting bodyless `;body`
+  requests), `moleOnly_ihat_reqBind` (full request + origin + signature base under
+  `requireFullCoverage`), `moleOnly_ihat_reqBind_wire` (`R_inner`-only, for wrappable `T`), and
+  primitive discharge `moleOnly_ihat_reqBind_discharge` (chaining
+  `Endorsement.malleability_discharge` and `HashCR.digestCollAdv_eq_collisionExperiment` at a fixed
+  shared `d : Param`), plus the setup-parameterized `sigBase`-only `moleOnly_ihat_reqBind_keyed`
+  (unkeyed `bodyHash`, `collisionGameFor` only, undischarged `Endorsement.changed`) and 1-query
+  bounds on all three oracle-bearing primitive reductions (out of 7 RHS terms).
 * **Unlinkability:** `moleOnly_ihat_unlink`, `moleOnly_ihat_unlink_grant`,
   `moleOnly_ihat_unlink_multishow` (distinct `showIndex` at one origin),
   `moleOnly_ihat_unlink_cross` (distinct origins with separated `ctx_red`, even at equal
-  `showIndex`), `moleOnly_ihat_unlink_wire` (full `WireRequest` view), and
-  `moleOnly_ihat_unlink_discharge` (via `Endorsement.ihatSimAdv_le`).
+  `showIndex`), `moleOnly_ihat_unlink_wire` (wrapped `WireRequest` view), and
+  `moleOnly_ihat_unlink_discharge` (`2 * max` over `b = false, true` via
+  `Endorsement.ihatSimAdv_le`).
 
 ## Scope boundaries
 
-* **Error-code and timing uniformity for `fastPath_equiv`:** `ihatVerifyStep` returns
-  `Option C.Nullifier` (accept vs. reject), not distinct `ReplayedNullifier` and `InvalidProof`
-  error codes. A verifier that distinguishes those errors or leaks verification timing differs
-  observably between `.fastPath` and `.verifyFirst` on an invalid proof carrying a seen nullifier.
+* **Draft divergences, wire framing, and domain separation:** `Endorsement.IhatScheme` models the
+  late-binding, multishow, proof-free-issuance, salted-signature variant (see
+  `MoleSpec.Endorsement.Defs`), whereas `draft-authors-mole-vole-ihat.md` `{#redemption}` is
+  early-binding, single-show, proof-bearing, and unsalted. This module omits
+  `draft-authors-mole-anchor-protocol.md`'s `Token { token_type = 0x7014, challenge_digest[32],
+  presentation }` wrapper and fallible wire-length parsing (`parseUnverifiedIhatNf` is total on an
+  already-parsed `IhatRedeemRequest`). The `;body` / `application/http-signed-body+cbor` framing is
+  candidate/prototype (not yet standardized). Concrete domain-separation-tag (DST) framing for
+  `challengeDigest` and cross-protocol replay (against other protocols sharing `(ctx_iss, ctx_red)`)
+  are outside this model.
+* **Sequential/atomic execution and uniform reject for `fastPath_equiv`:** `ihatVerifyStep` runs
+  sequentially and atomically: `.fastPath` checks `seen` before `verifyRedeem` and inserts `nf`
+  afterward without re-checking. A concurrent HTTP verifier must perform an atomic post-verify
+  insert-if-absent to avoid a time-of-check-to-time-of-use (TOCTOU) double-spend. `ihatVerifyStep`
+  also returns `Option C.Nullifier` (accept vs. reject), not distinct replayed-nullifier and
+  invalid-proof error codes; returning distinct error codes or leaking verification timing (or
+  `calledProofVerify`) distinguishes `.fastPath` from `.verifyFirst` on an invalid proof carrying a
+  seen nullifier and turns `.fastPath` into an unauthenticated nullifier-membership oracle. Also,
+  `acceptsMeta` (including `B.bodyHash req.body`) — and `extractAny` decoding/hashing in
+  `ihatWireGame` — still execute *before* the `seen` lookup.
+* **`HashCR` and keyed-binding scope:** `moleOnly_ihat_reqBind_discharge` uses `HashCR` (requiring
+  globally injective `encode`, so it cannot directly wrap `SignatureBase.formatRfc9421`; see
+  `digestCollAdv_le_collisionExperiment_on`), fixes a single shared `d : Param` for both `hChal` and
+  `hBody`, and sets `valid := fun _ _ _ => true` (no `< 2^64`-bit limit) with non-dependent
+  `Digest`. `moleOnly_ihat_reqBind_keyed` bounds `sb ≠ sb'` only (not `req`, `orig`, or `body`),
+  keeps `bodyHash` unkeyed, targets `collisionGameFor` only (meaningful only at a concrete `n` for
+  fixed finite `C.Challenge`), lets `T` depend on `d` (not `n`), and leaves `Endorsement.changed`
+  undischarged.
 * **Inherited `MoleSpec.Endorsement` scope:** `S1`/`S2` cover a fixed origin `orig`, a single
-  `pks`-determined policy, and static honest Anchors (`S1` is zero-grant unforgeability, not
-  per-presentation traceability when `grants ≥ 1`). `moleOnly_ihat_reqBind*` inherits
-  `Endorsement.bindingTrace`'s fixed-target, single-show (no sibling presentations of the same
-  `nfKey`), same-nullifier, and stored-`pk` scope (with abortable, possibly malicious Anchors).
-  `moleOnly_ihat_unlink*` inherits `Endorsement.Schedule`'s static-batch, all-or-nothing abort
-  scope; the HTTP request, `SignatureParams`, and carrier mode at each position are public and
+  `pks`-determined policy (gated by `p.WellFormed` in `ihatReqRateFinish`), and static honest
+  Anchors (`S1` is zero-grant unforgeability, not per-presentation traceability when `grants ≥ 1`).
+  `moleOnly_ihat_reqBind*` inherits `Endorsement.bindingTrace`'s fixed-target, single-show (no
+  sibling presentations of the same `nfKey`), same-nullifier, and stored-`pk` scope (with abortable,
+  possibly malicious Anchors), and shares one `pol` (with `pol.withOrigin` applied per origin)
+  across `T.orig` and `sub.orig`. `moleOnly_ihat_unlink*` inherits `Endorsement.Schedule`'s
+  static-batch, all-or-nothing abort, and stored-`pk` scope; the HTTP request, `SignatureParams`,
+  carrier mode, and (in `moleOnly_ihat_unlink_wire`) `labels` at each position are public and
   shared across both challenge worlds.
 * **Plain-model extraction and running time:** `Endorsement.IhatScheme` packs the commit-and-prove
-  primitives directly in `S.cfg` (there is no separate `VoleIhatPrims` record). `Extractor` is
-  deterministic, stateless, and plain-model with no running-time bound; bridging to Fiat-Shamir
+  primitives directly in `S.cfg`. `Extractor` is deterministic, stateless, and plain-model with no
+  running-time bound (invoked inside `ihatOmufSingleKeyForger`, `ihatOmufTagCollider`,
+  `ihatOmufComBinder`, `targetHider`, `targetPRF`, and `uniformReduction`); bridging to Fiat-Shamir
   VOLEitH and raw UOV requires a separate random-oracle analysis and an efficient extractor.
 -/
 
@@ -82,9 +115,11 @@ open scoped MoleSpec.Endorsement
 /-! ### Binding configuration and unverified-nullifier parsing -/
 
 /-- Hash functions binding an HTTP request to a MOLE-only Endorsement redemption: `red` derives
-`ctx_red` from the verifying Relying Party's canonical origin, `challengeDigest` hashes the
-canonical RFC 9421 `SignatureBase` (for example `SHA-256(Signature-Base)`), and `bodyHash`
-computes RFC 9530 `Content-Digest` values. None of the three is assumed injective. -/
+`ctx_red` from the verifying Relying Party's canonical authority `orig` (`host[:port]` under a
+fixed `https` scheme), `challengeDigest` hashes the canonical RFC 9421 `SignatureBase` (for example
+a domain-separated digest `SHA-256(dst || Signature-Base)`; concrete DST framing and cross-protocol
+replay are outside this model), and `bodyHash` computes RFC 9530 `Content-Digest` values. None of
+the three is assumed injective. -/
 structure IhatReqBinding (C : IhatCarriers) (Origin D : Type) where
   /-- Redemption-context derivation `origin ↦ ctx_red`. -/
   red : Origin → C.Context
@@ -113,7 +148,7 @@ def ofHashCR {Param : Type} (red : Origin → C.Context)
   challengeDigest := hChal.eval d
   bodyHash := hBody.eval d
 
-/-- `Endorsement.crAdv` is definitionally `digestCollAdv` on `H.bind`. -/
+/-- `Endorsement.crAdv` is definitionally `digestCollAdv` on `B.toEndorsementBinding.bind`. -/
 theorem crAdv_eq_digestCollAdv [DecidableEq C.Context] [DecidableEq C.Challenge]
     [DecidableEq Origin] [DecidableEq D] (B : IhatReqBinding C Origin D)
     (F : ProbComp ((Origin × SignatureBase Origin D) × (Origin × SignatureBase Origin D))) :
@@ -122,8 +157,10 @@ theorem crAdv_eq_digestCollAdv [DecidableEq C.Context] [DecidableEq C.Challenge]
 
 end IhatReqBinding
 
-/-- Unverified nullifier parsing (matching `parse_unverified_redeem_request`): read the public
-nullifier field of a wire `IhatRedeemRequest` without invoking the proof verifier. -/
+/-- Read the unverified public nullifier prefix of an already-parsed `IhatRedeemRequest` without
+invoking the proof verifier, modeling the Anchor Protocol `{#presentation-verification}`
+implementation note. Total on `IhatRedeemRequest`; fallible wire-length parsing and the Anchor
+Protocol's `0x7014` `Token` wrapper are omitted. -/
 def parseUnverifiedIhatNf {C : IhatCarriers}
     (rreq : IhatRedeemRequest C.Nullifier C.RedeemProof) : C.Nullifier :=
   rreq.nf
@@ -181,8 +218,11 @@ section VerifyStep
 variable {C : IhatCarriers} {Origin D : Type} [DecidableEq C.PK] [DecidableEq C.Nullifier]
   [DecidableEq Origin] [DecidableEq D]
 
-/-- One deterministic verification step at origin `orig` under policy `p` and request policy `pol`.
-Returns `(acceptedNf?, nextState, calledProofVerify)`. -/
+/-- One sequential, atomic, deterministic verification step at origin `orig` under policy `p` and
+request policy `pol` (with `pol.withOrigin orig` overwriting `pol.expectedOrigin`). Returns
+`(acceptedNf?, nextState, calledProofVerify)`. Note that `acceptsMeta` (including `B.bodyHash`)
+runs before the `seen` lookup in all three orderings, and `.fastPath` does not re-check `seen`
+after `verifyRedeem` (concurrent verifiers must perform an atomic post-verify insert-if-absent). -/
 def ihatVerifyStep (S : Endorsement.IhatScheme C) (B : IhatReqBinding C Origin D)
     (pol : VerifyPolicy Origin) (orig : Origin) (p : EndorsementPolicy C.PK C.Context)
     (order : VerifyOrder) (req : HttpRequest Origin D) (params : SignatureParams)
@@ -233,9 +273,13 @@ theorem fastPath_replay_skips_verify (S : Endorsement.IhatScheme C)
     ihatVerifyStep S B pol orig p .fastPath req params rreq rp = (none, rp, false) := by
   simp [ihatVerifyStep, hseen]
 
-/-- Pointwise equivalence of `.fastPath` and `.verifyFirst`: both return the exact same
-accept/reject outcome and the exact same next `IhatRpState` (differing only in whether
-`verifyRedeem` was called on a replayed nullifier). -/
+/-- Pointwise equivalence of `.fastPath` and `.verifyFirst` for a single sequential, atomic step:
+both return the same uniform `Option C.Nullifier` accept/reject outcome and the same next
+`IhatRpState`, while `.fastPath` skips `sigBase` and `verifyRedeem` (changing `calledProofVerify`)
+on a replayed nullifier. Assumes no concurrent interleaving (concurrent verifiers need an atomic
+post-verify insert-if-absent to prevent TOCTOU double-spends) and hides distinct error codes and
+timing (which otherwise act as an unauthenticated nullifier-membership oracle); `acceptsMeta`
+(including `B.bodyHash req.body`) still runs before the `seen` lookup. -/
 theorem ihatVerifyStep_fastPath_eq_verifyFirst (S : Endorsement.IhatScheme C)
     (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin) (orig : Origin)
     (p : EndorsementPolicy C.PK C.Context) (req : HttpRequest Origin D) (params : SignatureParams)
@@ -356,7 +400,7 @@ omit [DecidableEq Origin] [DecidableEq D] in
 /-- Replaying the accepted entries of a `Sound` `IhatRpState` through `Endorsement.evidence` keeps
 every single entry, so `redemptions.length = rp.accepted.length`. -/
 private theorem replay_of_sound (S : Endorsement.IhatScheme C) (B : IhatReqBinding C Origin D)
-    (pol : VerifyPolicy Origin) (orig : Origin) (p : EndorsementPolicy C.PK C.Context) :
+    (orig : Origin) (p : EndorsementPolicy C.PK C.Context) :
     ∀ (acc : List (IhatAccepted C Origin D)),
       (acc.map IhatAccepted.nf).Nodup →
       (∀ a ∈ acc, S.scheme.verifyRedeem (B.toEndorsementBinding.params p (orig, a.sb)) a.rreq =
@@ -370,7 +414,7 @@ private theorem replay_of_sound (S : Endorsement.IhatScheme C) (B : IhatReqBindi
   | [], _, _ => rfl
   | a :: acc, hnd, hall => by
     rw [List.map_cons, List.nodup_cons] at hnd
-    have ih := replay_of_sound S B pol orig p acc hnd.2
+    have ih := replay_of_sound S B orig p acc hnd.2
       (fun x hx => hall x (List.mem_cons_of_mem _ hx))
     have ha := hall a List.mem_cons_self
     dsimp only at ih ⊢
@@ -447,9 +491,14 @@ def ihatReqGame {Out : Type} (S : Endorsement.IhatScheme C) (B : IhatReqBinding 
   oracle := ihatReqOracle S B pol orig policy order
   finish := finish
 
-/-- **Pre-verification nullifier fast-path equivalence.** Checking the nullifier store before
-running `sigBase` and proof verification is distributionally identical to verifying first, for
-every `finish` predicate and every adversary (with uniform `Option C.Nullifier` replies). -/
+/-- **Pre-verification nullifier fast-path equivalence.** In sequential, atomic execution, checking
+the nullifier store before running `sigBase` and proof verification is distributionally identical to
+verifying first, for every `finish` predicate and every adversary. Caveats: holds only for uniform
+`Option C.Nullifier` replies (distinct replayed-nullifier vs. invalid-proof error codes, timing, or
+`calledProofVerify` can distinguish the two and expose an unauthenticated nullifier-membership
+oracle); assumes no concurrency (concurrent verifiers require an atomic post-verify
+insert-if-absent to prevent TOCTOU double-spends); and `acceptsMeta` (including
+`B.bodyHash req.body`) still executes before the `seen` lookup. -/
 theorem fastPath_equiv {Out : Type} (S : Endorsement.IhatScheme C) (B : IhatReqBinding C Origin D)
     (pol : VerifyPolicy Origin) (orig : Origin)
     (policy : (Fin N → C.PK) → EndorsementPolicy C.PK C.Context)
@@ -814,7 +863,7 @@ theorem eval_ihatReqRateGame_eq [DecidableEq C.Context] {Out : Type}
   rw [OracleGame.eval_run, OracleGame.eval_run, ← hlaw, PMF.map_comp]
   refine Probability.PMF.map_congr_on_support _ _ _ fun ⟨o, st⟩ hz => ?_
   have hs := ihatReqGame_sound S B pol orig policy (by decide) _ A (o, st) hz
-  have hrep := replay_of_sound S B pol orig (policy fun k => (st.keys k).pk) st.rp.accepted
+  have hrep := replay_of_sound S B orig (policy fun k => (st.keys k).pk) st.rp.accepted
     (hs.seen_eq ▸ hs.nodup_seen) (fun a ha => (hs.all_verified a ha).2)
   have hlen : (Endorsement.evidence S.scheme (policy fun k => (st.keys k).pk)
       (B.toEndorsementBinding.red orig)
@@ -827,9 +876,11 @@ theorem eval_ihatReqRateGame_eq [DecidableEq C.Context] {Out : Type}
     Credential.Reduction.game, ihatReqGrantRed, ihatIssueGame, rep, Endorsement.rateEvent,
     Bool.and_eq_true, decide_eq_true_eq, hlen, and_assoc]
 
-/-- **MOLE-only Endorsement `S1` (zero-grant unforgeability).** Under `.verifyFirst` or
-`.fastPath`, with zero grants issued for the target policy's Anchor Set and issuance context, the
-probability that at least one request-signed redemption is accepted at `orig` is at most
+/-- **MOLE-only Endorsement `S1` (zero-grant unforgeability).** Under `order ≠ .polluting`
+(`.verifyFirst` or `.fastPath`), with zero grants issued for the target policy's Anchor Set and
+issuance context, the probability that `ihatReqRateFinish` fires (requiring
+`(policy pks).WellFormed`
+and at least one accepted request-signed redemption at `orig`) is at most
 `Endorsement.ihatOneMoreAdv`. (Fixed origin, single `pks`-determined policy, static honest
 Anchors; a special case of `moleOnly_ihat_S2`, not per-presentation traceability for
 `grants ≥ 1`.) -/
@@ -848,10 +899,12 @@ theorem moleOnly_ihat_S1 [DecidableEq C.Context] {Out : Type}
     obtain ⟨rfl, ha⟩ := of_decide_eq_true h
     simpa using ha
 
-/-- **MOLE-only Endorsement `S2` (bounded multishow).** Under `.verifyFirst` or `.fastPath`, the
-probability that accepted request-signed redemptions at `orig` exceed
-`presentationLimit * grants` is at most `Endorsement.ihatOneMoreAdv`. (Fixed origin, single
-`pks`-determined policy, static honest Anchors.) -/
+/-- **MOLE-only Endorsement `S2` (bounded multishow).** Under `order ≠ .polluting` (`.verifyFirst`
+or `.fastPath`), the probability that `ihatReqRateFinish` fires (requiring `(policy pks).WellFormed`
+and accepted request-signed redemptions at `orig` exceeding `presentationLimit * grants`) is at most
+`Endorsement.ihatOneMoreAdv`. (Fixed origin, single `pks`-determined policy, static honest
+Anchors; `presentationLimit ≤ 65535` is enforced by `WellFormed`, while `verifyRedeem` checks
+`S.cfg.maxShowsCap`.) -/
 theorem moleOnly_ihat_S2 [DecidableEq C.Context] {Out : Type}
     (S : Endorsement.IhatScheme C) (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin)
     (orig : Origin) (policy : (Fin N → C.PK) → EndorsementPolicy C.PK C.Context)
@@ -866,10 +919,13 @@ theorem moleOnly_ihat_S2 [DecidableEq C.Context] {Out : Type}
   exact Endorsement.rateGame_le S B.toEndorsementBinding orig policy _ _
     fun _ _ _ h => of_decide_eq_true h
 
-/-- **Primitive discharge of `moleOnly_ihat_S1`** to `cslib-frontier`'s `eufCmaExperiment`,
-`ihatTagCollisionExperiment`, `bindingExperiment`, and `multiExtractFailExperiment` (via
-`Endorsement.ihatOneMoreAdv_le`; see `isQueryBounded_ihatReqSingleKeyForger` and
-`length_le_ihatReqRedeemExtract`). -/
+/-- **Primitive discharge of `moleOnly_ihat_S1`** (for `order ≠ .polluting`, via
+`Endorsement.ihatOneMoreAdv_le`) to `cslib-frontier`'s `N * eufCmaExperiment` (factor `N` over the
+`N` static honest Anchors), `ihatTagCollisionExperiment`, `bindingExperiment`, and
+`multiExtractFailExperiment`. Inherits `moleOnly_ihat_S1`'s fixed-origin, single-policy,
+`WellFormed`-gated scope. `ihatOmufSingleKeyForger`, `ihatOmufTagCollider`, and `ihatOmufComBinder`
+invoke the plain-model deterministic `ext` internally without a running-time bound; see
+`isQueryBounded_ihatReqSingleKeyForger` (`≤ q`) and `length_le_ihatReqRedeemExtract` (`≤ q`). -/
 theorem moleOnly_ihat_S1_discharge [DecidableEq C.Context] [DecidableEq C.Target]
     [Inhabited C.Target] [Inhabited C.Sig] [DecidableEq C.NfKey] [DecidableEq C.Com]
     [Nontrivial (IhatComMsg C.NfKey C.Context)] {Out : Type}
@@ -892,8 +948,13 @@ theorem moleOnly_ihat_S1_discharge [DecidableEq C.Context] [DecidableEq C.Target
         (ihatOmufRedeemExtractAdv S.cfg N R)) :=
   (moleOnly_ihat_S1 S B pol orig policy horder A).trans (Endorsement.ihatOneMoreAdv_le S ext _)
 
-/-- **Primitive discharge of `moleOnly_ihat_S2`** to `cslib-frontier`'s `eufCmaExperiment`,
-`ihatTagCollisionExperiment`, `bindingExperiment`, and `multiExtractFailExperiment`. -/
+/-- **Primitive discharge of `moleOnly_ihat_S2`** (for `order ≠ .polluting`, via
+`Endorsement.ihatOneMoreAdv_le`) to `cslib-frontier`'s `N * eufCmaExperiment` (factor `N` over the
+`N` static honest Anchors), `ihatTagCollisionExperiment`, `bindingExperiment`, and
+`multiExtractFailExperiment`. Inherits `moleOnly_ihat_S2`'s fixed-origin, single-policy,
+`WellFormed`-gated scope. `ihatOmufSingleKeyForger`, `ihatOmufTagCollider`, and `ihatOmufComBinder`
+invoke the plain-model deterministic `ext` internally without a running-time bound; see
+`isQueryBounded_ihatReqSingleKeyForger` (`≤ q`) and `length_le_ihatReqRedeemExtract` (`≤ q`). -/
 theorem moleOnly_ihat_S2_discharge [DecidableEq C.Context] [DecidableEq C.Target]
     [Inhabited C.Target] [Inhabited C.Sig] [DecidableEq C.NfKey] [DecidableEq C.Com]
     [Nontrivial (IhatComMsg C.NfKey C.Context)] {Out : Type}
@@ -982,7 +1043,13 @@ def ihatWireGame {Out : Type} (S : Endorsement.IhatScheme C) (B : IhatReqBinding
   (ihatReqGame S B pol orig policy order finish).comap
     (ihatWireHandler codec B.bodyHash maxBodyBytes)
 
-/-- Wire-level fast-path equivalence. -/
+/-- **Wire-level fast-path equivalence** in `ihatWireGame` (header-carried and `;body` requests).
+Holds under the same caveats as `fastPath_equiv`: sequential, atomic execution (concurrent
+verifiers need an atomic post-verify insert-if-absent to prevent TOCTOU double-spends) and uniform
+`Option C.Nullifier` replies (distinct error codes, timing, or `calledProofVerify` can distinguish
+`.fastPath` from `.verifyFirst` and expose an unauthenticated nullifier-membership oracle). Both
+`extractAny` (envelope decoding, wire-digest check, and `maxBodyBytes` check) and `acceptsMeta`
+(including `B.bodyHash`) still run before the `seen` lookup. -/
 theorem ihatWire_fastPath_equiv {Out : Type} (S : Endorsement.IhatScheme C)
     (B : IhatReqBinding C Origin D)
     (codec : DeterministicEnvelopeCodec (IhatRedeemRequest C.Nullifier C.RedeemProof))
@@ -997,7 +1064,10 @@ theorem ihatWire_fastPath_equiv {Out : Type} (S : Endorsement.IhatScheme C)
   simp only [ihatWireGame, OracleGame.eval_run_comap]
   exact fastPath_equiv S B pol orig policy finish (ihatWireToReq codec B.bodyHash maxBodyBytes A)
 
-/-- Wire-level `S1` (zero-grant unforgeability) across header-carried and `;body` requests. -/
+/-- **Wire-level `S1` (zero-grant unforgeability)** across header-carried and `;body` requests for
+`order ≠ .polluting`, bounded by `Endorsement.ihatOneMoreAdv` on the `ihatWireToReq`-adapted
+adversary (preserving query bound `q` via `isQueryBounded_ihatWireToReq`; `maxBodyBytes` is
+enforced on both carriers by `extractAny`). Inherits `moleOnly_ihat_S1`'s scope. -/
 theorem moleOnly_ihat_wire_S1 [DecidableEq C.Context] {Out : Type}
     (S : Endorsement.IhatScheme C) (B : IhatReqBinding C Origin D)
     (codec : DeterministicEnvelopeCodec (IhatRedeemRequest C.Nullifier C.RedeemProof))
@@ -1015,7 +1085,10 @@ theorem moleOnly_ihat_wire_S1 [DecidableEq C.Context] {Out : Type}
   rw [OracleGame.eval_run_comap]
   exact moleOnly_ihat_S1 S B pol orig policy horder _
 
-/-- Wire-level `S2` (bounded multishow) across header-carried and `;body` requests. -/
+/-- **Wire-level `S2` (bounded multishow)** across header-carried and `;body` requests for
+`order ≠ .polluting`, bounded by `Endorsement.ihatOneMoreAdv` on the `ihatWireToReq`-adapted
+adversary (preserving query bound `q` via `isQueryBounded_ihatWireToReq`; `maxBodyBytes` is
+enforced on both carriers by `extractAny`). Inherits `moleOnly_ihat_S2`'s scope. -/
 theorem moleOnly_ihat_wire_S2 [DecidableEq C.Context] {Out : Type}
     (S : Endorsement.IhatScheme C) (B : IhatReqBinding C Origin D)
     (codec : DeterministicEnvelopeCodec (IhatRedeemRequest C.Nullifier C.RedeemProof))
@@ -1227,7 +1300,10 @@ theorem moleOnly_ihat_reqBind_of_sb_ne (S : Endorsement.IhatScheme C)
           hcd (congrArg Prod.snd he)
         simp [Endorsement.changed, Endorsement.accepts, hchk, hwf, hvr, hbne]
 
-/-- **Signature-base binding (`sb' ≠ sb`).** -/
+/-- **Signature-base binding (`sb' ≠ sb`)**, bounded by
+`ihatMalleateAdv + digestCollAdv B.challengeDigest`. Inherits `Endorsement.bindingTrace`'s
+fixed-target, single-show, same-nullifier, stored-`pk` scope (with shared `pol` and
+`pol.withOrigin` applied per origin). -/
 theorem moleOnly_ihat_reqBind_sigBase (S : Endorsement.IhatScheme C)
     (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin) (T : IhatReqTarget S B pol)
     (A : IhatReqBinder S T σ) :
@@ -1238,8 +1314,11 @@ theorem moleOnly_ihat_reqBind_sigBase (S : Endorsement.IhatScheme C)
   moleOnly_ihat_reqBind_of_sb_ne S B pol T A _ fun _ _ _ h => of_decide_eq_true h
 
 /-- **Origin binding via `@authority` (no truncated `ctx_red` collision term).** When
-`pol.requireAuthority = true`, transplanting to a distinct origin `orig' ≠ orig` requires
-changing `SignatureBase`, so it is bounded by `ihatMalleateAdv + digestCollAdv challengeDigest`. -/
+`pol.requireAuthority = true`, transplanting to a distinct `orig' ≠ orig` requires changing
+`SignatureBase`, so it is bounded by `ihatMalleateAdv + digestCollAdv B.challengeDigest`. `Origin`
+models a canonicalized `host[:port]` authority under a fixed `https` scheme (not separating
+`http://` from `https://` or unnormalized `:443`). Inherits `Endorsement.bindingTrace`'s
+fixed-target, single-show, same-nullifier, stored-`pk` scope. -/
 theorem moleOnly_ihat_reqBind_origin (S : Endorsement.IhatScheme C)
     (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin)
     (hauth : pol.requireAuthority = true) (T : IhatReqTarget S B pol) (A : IhatReqBinder S T σ) :
@@ -1256,8 +1335,10 @@ theorem moleOnly_ihat_reqBind_origin (S : Endorsement.IhatScheme C)
   have hsb₁ := (VerifyPolicy.checkReq_eq_some_iff.mp hchk).2
   exact of_decide_eq_true hd (ho₀.symm.trans ((origin_eq_of_sigBase_eq hsb₀ hsb₁ ha).trans ho₁))
 
-/-- **Origin binding via `ctx_red` (even without `requireAuthority`).** Bounded by
-`ihatMalleateAdv + digestCollAdv B.red`. -/
+/-- **Origin binding via `ctx_red` (without requiring `requireAuthority`).** Bounded by
+`ihatMalleateAdv + digestCollAdv B.red` (note that a truncated 16-octet `ctx_red` gives roughly
+64-bit birthday collision resistance). Inherits `Endorsement.bindingTrace`'s fixed-target,
+single-show, same-nullifier, stored-`pk` scope. -/
 theorem moleOnly_ihat_reqBind_origin_ctxRed (S : Endorsement.IhatScheme C)
     (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin) (T : IhatReqTarget S B pol)
     (A : IhatReqBinder S T σ) :
@@ -1286,7 +1367,8 @@ theorem moleOnly_ihat_reqBind_origin_ctxRed (S : Endorsement.IhatScheme C)
         simp [Endorsement.changed, Endorsement.accepts, hchk, hwf, hvr, hbne]
 
 /-- **Covered-component binding.** Altering any component listed in `T.params.components` is
-bounded by `ihatMalleateAdv + digestCollAdv challengeDigest`. -/
+bounded by `ihatMalleateAdv + digestCollAdv B.challengeDigest`. Inherits
+`Endorsement.bindingTrace`'s fixed-target, single-show, same-nullifier, stored-`pk` scope. -/
 theorem moleOnly_ihat_reqBind_covered (S : Endorsement.IhatScheme C)
     (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin) (T : IhatReqTarget S B pol)
     (A : IhatReqBinder S T σ) :
@@ -1302,7 +1384,9 @@ theorem moleOnly_ihat_reqBind_covered (S : Endorsement.IhatScheme C)
 
 /-- **Carrier-mode binding (header ↔ `;body` downgrade rejection).** Moving an honest proof
 between header-carried and body-carried mode while flipping `params.carrier` is bounded by
-`ihatMalleateAdv + digestCollAdv challengeDigest`. -/
+`ihatMalleateAdv + digestCollAdv B.challengeDigest` (non-trivial when
+`pol.expectedCarrier = none`, since `pol` gates both `T` and `sub`). Inherits
+`Endorsement.bindingTrace`'s fixed-target, single-show, same-nullifier, stored-`pk` scope. -/
 theorem moleOnly_ihat_carrier_bind (S : Endorsement.IhatScheme C)
     (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin) (T : IhatReqTarget S B pol)
     (A : IhatReqBinder S T σ) :
@@ -1345,10 +1429,12 @@ private theorem ihat_reqBind_of_sb_or_body (S : Endorsement.IhatScheme C)
         · right; simp [hbne, hbeq]
   exact hsplit.trans (add_le_add (moleOnly_ihat_reqBind_sigBase S B pol T A) le_rfl)
 
-/-- **Body-tampering resistance for MOLE-only Endorsements.** When
+/-- **Body-tampering resistance for MOLE-only Endorsements (`requireContentDigest`).** When
 `pol.requireContentDigest = true`, swapping the HTTP body is bounded by
-`ihatMalleateAdv + digestCollAdv challengeDigest + digestCollAdv bodyHash`, even if uncovered
-headers are permitted. -/
+`ihatMalleateAdv + digestCollAdv B.challengeDigest + digestCollAdv B.bodyHash`, even if uncovered
+headers are permitted. Note that `requireContentDigest = true` rejects bodyless `;body` requests;
+see `moleOnly_ihat_reqBind_body_strict` for `requireStrictBodyBound = true`. Inherits
+`Endorsement.bindingTrace`'s fixed-target, single-show, same-nullifier, stored-`pk` scope. -/
 theorem moleOnly_ihat_reqBind_body (S : Endorsement.IhatScheme C)
     (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin)
     (hcd : pol.requireContentDigest = true) (T : IhatReqTarget S B pol)
@@ -1370,12 +1456,39 @@ theorem moleOnly_ihat_reqBind_body (S : Endorsement.IhatScheme C)
       (VerifyPolicy.contentDigestOk_of_checkReq hchk)⟩
   · exact .inl hsb
 
+/-- **Body-tampering resistance for MOLE-only Endorsements (`requireStrictBodyBound`).** When
+`pol.requireStrictBodyBound = true`, swapping the HTTP body (including attaching a body to a
+bodyless `;body` request with `content-digest` omitted, while permitting uncovered headers) is
+bounded by `ihatMalleateAdv + digestCollAdv B.challengeDigest + digestCollAdv B.bodyHash`. Inherits
+`Endorsement.bindingTrace`'s fixed-target, single-show, same-nullifier, stored-`pk` scope. -/
+theorem moleOnly_ihat_reqBind_body_strict (S : Endorsement.IhatScheme C)
+    (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin)
+    (hsbb : pol.requireStrictBodyBound = true) (T : IhatReqTarget S B pol)
+    (A : IhatReqBinder S T σ) :
+    Experiment.succProbability (ihatReqBindGame S B pol T A fun sub _ =>
+        decide (T.req.body ≠ sub.req.body)) ≤
+      Endorsement.ihatMalleateAdv S B.toEndorsementBinding T.toTarget A.toBinder +
+        digestCollAdv B.challengeDigest (ihatSigBaseCollFinder S B pol T A) +
+        digestCollAdv B.bodyHash (ihatBodyCollFinder S B pol T A) := by
+  refine ihat_reqBind_of_sb_or_body S B pol T A _ fun sub sb' hchk hd => ?_
+  by_cases hsb : T.sb = sb'
+  · subst hsb
+    rcases body_eq_or_coll_of_sigBase_eq
+        (VerifyPolicy.checkReq_eq_some_iff.mp T.reqOk).2
+        (VerifyPolicy.checkReq_eq_some_iff.mp hchk).2
+        (VerifyPolicy.strictBodyBound_of_checkReq (by exact hsbb) T.reqOk)
+        (VerifyPolicy.strictBodyBound_of_checkReq (by exact hsbb) hchk) with heq | hcol
+    · exact absurd heq (of_decide_eq_true hd)
+    · exact .inr hcol
+  · exact .inl hsb
+
 /-- **MOLE-only Endorsement request binding (full request, origin, and signature base).** When
 `pol.requireFullCoverage = true`, getting any distinct request `req' ≠ req`, distinct origin
 `orig' ≠ orig`, or distinct signature base `sb' ≠ sb` accepted under the honest target's nullifier
 succeeds with probability at most
-`ihatMalleateAdv + digestCollAdv challengeDigest + digestCollAdv bodyHash`. (Fixed target, single
-show, same nullifier, stored-`pk` rule.) -/
+`ihatMalleateAdv + digestCollAdv B.challengeDigest + digestCollAdv B.bodyHash`. Does not treat
+`sub.policy ≠ T.policy` or `sub.proof ≠ pf` alone as a win. (Fixed target, single show, same
+nullifier, stored-`pk` rule; `Origin` is canonicalized `host[:port]` under fixed `https`.) -/
 theorem moleOnly_ihat_reqBind (S : Endorsement.IhatScheme C) (B : IhatReqBinding C Origin D)
     (pol : VerifyPolicy Origin) (hfc : pol.requireFullCoverage = true)
     (T : IhatReqTarget S B pol) (A : IhatReqBinder S T σ) :
@@ -1403,8 +1516,9 @@ theorem moleOnly_ihat_reqBind (S : Endorsement.IhatScheme C) (B : IhatReqBinding
     · exact .inr hcol
   · exact .inl hsb
 
-/-- When `bodyHash` is injective, `moleOnly_ihat_reqBind` simplifies to
-`ihatMalleateAdv + digestCollAdv challengeDigest`. -/
+/-- When `pol.requireFullCoverage = true` and `B.bodyHash` is injective (vacuous for any finite `D`
+such as `Octets 32`, since `OctetString` is infinite), `moleOnly_ihat_reqBind` simplifies to
+`ihatMalleateAdv + digestCollAdv B.challengeDigest`. -/
 theorem moleOnly_ihat_reqBind_of_bodyHash_inj (S : Endorsement.IhatScheme C)
     (B : IhatReqBinding C Origin D) (hbody : Function.Injective B.bodyHash)
     (pol : VerifyPolicy Origin) (hfc : pol.requireFullCoverage = true)
@@ -1416,9 +1530,17 @@ theorem moleOnly_ihat_reqBind_of_bodyHash_inj (S : Endorsement.IhatScheme C)
   simpa only [digestCollAdv_eq_zero_of_injective hbody, add_zero] using
     moleOnly_ihat_reqBind S B pol hfc T A
 
-/-- **Primitive discharge of `moleOnly_ihat_reqBind`** via `Endorsement.malleability_discharge` and
-`HashCR.digestCollAdv_eq_collisionExperiment` to `cslib-frontier`'s `simExtractFailExperiment`,
-`uniformTarget`, `targetHideCost`, `PRF.advantage`, `zkAdv`, and `collisionExperiment`. -/
+/-- **Primitive discharge of `moleOnly_ihat_reqBind`** for an `Endorsement.IhatPrivScheme` and
+`pol.requireFullCoverage = true`, chaining `Endorsement.malleability_discharge` and
+`HashCR.digestCollAdv_eq_collisionExperiment`. The 7 RHS terms are `cslib-frontier`'s
+`simExtractFailExperiment` (1 query), `PRF.advantage` (1 query), and **two** `collisionExperiment`
+terms (for `hChal` and `hBody`, at a single fixed shared `d : Param` via `toConstFinder`, with
+`valid := fun _ _ _ => true`, non-dependent `Digest`, and globally injective `HashCR.encode`, so
+`formatRfc9421` cannot be wrapped directly), together with `MoleSpec.Endorsement`'s `uniformTarget`,
+`targetHideCost` (wrapping `Commitment.Scheme.hidingExperiment`), and plain-model `zkAdv`
+(1 query). `targetHider`, `targetPRF`, and `uniformReduction` invoke `simProve` and the plain-model
+`ext` internally (no running-time bound). Inherits `Endorsement.bindingTrace`'s fixed-target,
+single-show, same-nullifier, stored-`pk` scope; see `isQueryBounded_ihatBind_{extract,zk,prf}`. -/
 theorem moleOnly_ihat_reqBind_discharge {Param : Type} [DecidableEq C.Nullifier]
     [Fintype C.NfKey] [Nonempty C.NfKey] [Fintype C.Nullifier] [Nonempty C.Nullifier]
     [DecidableEq C.Com] [Nontrivial (IhatComMsg C.NfKey C.Context)] [Fintype C.Context]
@@ -1460,9 +1582,14 @@ theorem moleOnly_ihat_reqBind_discharge {Param : Type} [DecidableEq C.Nullifier]
     hBody.digestCollAdv_eq_collisionExperiment _ n d] at hbase
   exact hbase.trans (add_le_add (add_le_add hmal le_rfl) le_rfl)
 
-/-- **Setup-parameterized (keyed) `moleOnly_ihat_reqBind_sigBase`.** Averaging over a public hash
-parameter `d ← setup n` (given to the adversary `A n d`) bounds the collision term directly by
-`Cslib.Crypto.collisionGameFor` (the game of `CollisionResistantFor`). -/
+/-- **Setup-parameterized (keyed) `moleOnly_ihat_reqBind_sigBase` (`sigBase`-only).** Averaging over
+a public hash parameter `d ← setup n` (given to `A n d`, with `T` indexed by `d` rather than `n`)
+bounds `sb ≠ sb'` only (omitting `req`, `orig`, and `body`) by the undischarged
+`Endorsement.changed` probability plus `Cslib.Crypto.collisionGameFor` on `hChal` (keeping
+`bodyHash` unkeyed; `valid := fun _ _ _ => true`, non-dependent `Digest := fun _ => C.Challenge`,
+globally injective `hChal.encode`; does not target `collisionGame`). For fixed finite
+`C.Challenge`, asymptotic `CollisionResistantFor` is false, so this is meaningful only as a
+concrete single-`n` bound. -/
 theorem moleOnly_ihat_reqBind_keyed {Param : Type} (S : Endorsement.IhatScheme C)
     (red : Origin → C.Context) (hChal : HashCR Param (SignatureBase Origin D) C.Challenge)
     (bodyHash : OctetString → D) (setup : ℕ → PMF Param) (pol : VerifyPolicy Origin)
@@ -1536,14 +1663,6 @@ theorem isQueryBounded_ihatBind_prf [DecidableEq C.Nullifier] [Fintype C.NfKey] 
         A.toBinder ext)).IsQueryBounded 1 :=
   Endorsement.targetPRF_queries _ _ _ _
 
-/-- Wrap an honest `(req, params, rreq)` into a `WireRequest` according to `params.carrier`. -/
-def wrapByCarrier {Proof : Type} (codec : DeterministicEnvelopeCodec Proof)
-    (bodyHash : OctetString → D) (req : HttpRequest Origin D) (label : String)
-    (params : SignatureParams) (pf : Proof) : Option (WireRequest Origin D Proof) :=
-  match params.carrier with
-  | .header => wrapHeader req label params pf
-  | .body => wrapBody codec bodyHash req label params pf
-
 /-- A wire-level candidate submission: target origin, signature label, `WireRequest`, and policy. -/
 structure IhatWireSubmission (C : IhatCarriers) (Origin D : Type) where
   /-- Purported verifying Relying Party origin. -/
@@ -1556,21 +1675,26 @@ structure IhatWireSubmission (C : IhatCarriers) (Origin D : Type) where
   policy : EndorsementPolicy C.PK C.Context
 
 /-- Lift a wire-level adversary (receiving the wrapped honest `WireRequest` and returning an
-`IhatWireSubmission`) to an `IhatReqBinder`. If `extractAny` rejects the candidate or its
-nullifier differs from the honest `nf`, the adapter returns the trivial target submission (which
-never wins any mismatch predicate). -/
+`IhatWireSubmission`) to an `IhatReqBinder`. Requires `hwrap : canWrapByCarrier B.bodyHash T.req
+T.params = true` so the honest `(nf, pf)` is always wrapped and delivered (never silently withheld
+as `none`). If `extractAny` rejects the candidate (including `maxBodyBytes` on either carrier) or
+its nullifier differs from the honest `nf`, the adapter returns the trivial target submission (which
+never wins any irreflexive mismatch predicate). -/
 def ihatWireBinder [DecidableEq C.Nullifier] {S : Endorsement.IhatScheme C}
     {B : IhatReqBinding C Origin D} {pol : VerifyPolicy Origin} (T : IhatReqTarget S B pol)
+    (hwrap : canWrapByCarrier B.bodyHash T.req T.params = true)
     (codec : DeterministicEnvelopeCodec (IhatRedeemRequest C.Nullifier C.RedeemProof))
     (maxBodyBytes : Option ℕ) (label : String)
     (issue : (c : C.Com) → ProbComp (σ × Option {s : C.Sig // S.cfg.mint.sig.verify
       (T.policy.anchorSet[T.issuer]) (S.cfg.mint.tag c T.policy.issuanceContext) s = true}))
-    (finishWire : σ → Option (WireRequest Origin D (IhatRedeemRequest C.Nullifier C.RedeemProof)) →
+    (finishWire : σ → WireRequest Origin D (IhatRedeemRequest C.Nullifier C.RedeemProof) →
       ProbComp (IhatWireSubmission C Origin D)) :
     IhatReqBinder S T σ where
   issue := issue
   finish st nf pf := do
-    let wsub ← finishWire st (wrapByCarrier codec B.bodyHash T.req label T.params ⟨nf, pf⟩)
+    let hw : (wrapByCarrier codec B.bodyHash T.req label T.params ⟨nf, pf⟩).isSome = true :=
+      (isSome_wrapByCarrier codec B.bodyHash T.req label T.params ⟨nf, pf⟩).trans hwrap
+    let wsub ← finishWire st ((wrapByCarrier codec B.bodyHash T.req label T.params ⟨nf, pf⟩).get hw)
     match extractAny codec B.bodyHash maxBodyBytes wsub.label wsub.wire with
     | some (req', params', rreq') =>
       if rreq'.nf = nf then pure ⟨wsub.orig, req', params', wsub.policy, rreq'.proof⟩
@@ -1578,17 +1702,24 @@ def ihatWireBinder [DecidableEq C.Nullifier] {S : Endorsement.IhatScheme C}
     | none => pure ⟨T.orig, T.req, T.params, T.policy, pf⟩
 
 /-- **Wire-level MOLE-only Endorsement request binding** (including cross-carrier downgrade
-attempts between header-carried and `;body` envelopes). -/
+attempts between header-carried and `;body` envelopes). Assuming `pol.requireFullCoverage = true`
+and `canWrapByCarrier B.bodyHash T.req T.params = true`, winning is bounded by
+`ihatMalleateAdv + digestCollAdv B.challengeDigest + digestCollAdv B.bodyHash` on the adapted
+`ihatWireBinder`. Binds only the extracted inner request `R_inner`, `orig`, and `sb` — not `label`,
+sibling signatures, outer wire `Content-Digest`, `policy`, or `proof` (`label` and `orig` are
+out-of-band). Inherits `Endorsement.bindingTrace`'s fixed-target, single-show, same-nullifier,
+stored-`pk` scope. -/
 theorem moleOnly_ihat_reqBind_wire [DecidableEq C.Nullifier] (S : Endorsement.IhatScheme C)
     (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin)
     (hfc : pol.requireFullCoverage = true) (T : IhatReqTarget S B pol)
+    (hwrap : canWrapByCarrier B.bodyHash T.req T.params = true)
     (codec : DeterministicEnvelopeCodec (IhatRedeemRequest C.Nullifier C.RedeemProof))
     (maxBodyBytes : Option ℕ) (label : String)
     (issue : (c : C.Com) → ProbComp (σ × Option {s : C.Sig // S.cfg.mint.sig.verify
       (T.policy.anchorSet[T.issuer]) (S.cfg.mint.tag c T.policy.issuanceContext) s = true}))
-    (finishWire : σ → Option (WireRequest Origin D (IhatRedeemRequest C.Nullifier C.RedeemProof)) →
+    (finishWire : σ → WireRequest Origin D (IhatRedeemRequest C.Nullifier C.RedeemProof) →
       ProbComp (IhatWireSubmission C Origin D)) :
-    let A := ihatWireBinder T codec maxBodyBytes label issue finishWire
+    let A := ihatWireBinder T hwrap codec maxBodyBytes label issue finishWire
     Experiment.succProbability (ihatReqBindGame S B pol T A fun sub sb' =>
         decide (T.req ≠ sub.req ∨ T.orig ≠ sub.orig ∨ T.sb ≠ sb')) ≤
       Endorsement.ihatMalleateAdv S B.toEndorsementBinding T.toTarget A.toBinder +
@@ -1647,15 +1778,17 @@ variable [Fintype C.Nullifier] [Nonempty C.Nullifier]
 
 /-- **MOLE-only Endorsement request-signing unlinkability (general schedule).** For any admissible
 static batch of request-signed redemptions (with public `(origin, SignatureBase)` shared across
-both worlds and all-or-nothing issuance abort), distinguishing the two schedules is bounded by
-`2 * ihatSimAdv`. -/
+both worlds, stored-`pk`, and all-or-nothing issuance abort), distinguishing the two schedules is
+bounded by `2 * ihatSimAdv`. -/
 theorem moleOnly_ihat_unlink (S : Endorsement.IhatPrivScheme C) (B : IhatReqBinding C Origin D)
     (P : Endorsement.Schedule S.toIhatScheme B.toEndorsementBinding u v)
     (A : Endorsement.Issuers P σ) (E : Endorsement.View C v σ → Experiment) :
     Endorsement.unlinkAdv S P A E ≤ 2 * Endorsement.ihatSimAdv S P A E :=
   Endorsement.unlinkability S P A E
 
-/-- **Grant-to-request unlinkability (`P_GRANT`).** -/
+/-- **Grant-to-request unlinkability (`P_GRANT`).** Single-presentation (`v = 1`) specialization
+of `moleOnly_ihat_unlink`, bounded by `2 * ihatSimAdv` (static batch, all-or-nothing abort,
+stored-`pk`, public `(origin, SignatureBase)` shared across both worlds). -/
 theorem moleOnly_ihat_unlink_grant (S : Endorsement.IhatPrivScheme C)
     (B : IhatReqBinding C Origin D)
     (P : Endorsement.Schedule S.toIhatScheme B.toEndorsementBinding u 1)
@@ -1663,9 +1796,10 @@ theorem moleOnly_ihat_unlink_grant (S : Endorsement.IhatPrivScheme C)
     Endorsement.unlinkAdv S P A E ≤ 2 * Endorsement.ihatSimAdv S P A E :=
   Endorsement.P_GRANT S P A E
 
-/-- **Same-origin multishow unlinkability (`P_MULTI`).** Distinct HTTP requests signed with
-distinct `showIndex` values under one Endorsement at one origin are unlinkable from requests
-signed under independent Endorsements, up to `2 * ihatSimAdv`. -/
+/-- **Same-origin multishow unlinkability (`P_MULTI`).** `v ≥ 2` HTTP requests (distinct or equal
+`SignatureBase`s) signed with distinct `showIndex` values under one Endorsement at one origin are
+unlinkable from requests signed under independent Endorsements, up to `2 * ihatSimAdv` (static
+batch, all-or-nothing abort, stored-`pk`, public `P.intent` shared across both worlds). -/
 theorem moleOnly_ihat_unlink_multishow (S : Endorsement.IhatPrivScheme C)
     (B : IhatReqBinding C Origin D)
     (P : Endorsement.Plan S.toIhatScheme B.toEndorsementBinding u v)
@@ -1681,7 +1815,8 @@ theorem moleOnly_ihat_unlink_multishow (S : Endorsement.IhatPrivScheme C)
 
 /-- **Cross-origin unlinkability (`P_CROSS`).** Requests signed across two origins with separated
 `ctx_red` (`B.red orig₀ ≠ B.red orig₁`) are unlinkable from requests signed under independent
-Endorsements (even with equal `showIndex`), up to `2 * ihatSimAdv`. -/
+Endorsements (even with equal `showIndex`), up to `2 * ihatSimAdv` (static batch, all-or-nothing
+abort, stored-`pk`, public `P.intent` shared across both worlds). -/
 theorem moleOnly_ihat_unlink_cross (S : Endorsement.IhatPrivScheme C)
     (B : IhatReqBinding C Origin D)
     (P : Endorsement.Plan S.toIhatScheme B.toEndorsementBinding u 2)
@@ -1694,8 +1829,13 @@ theorem moleOnly_ihat_unlink_cross (S : Endorsement.IhatPrivScheme C)
   intro Q
   exact Endorsement.P_CROSS S Q A E
 
-/-- **Primitive discharge of `moleOnly_ihat_unlink`** via `Endorsement.ihatSimAdv_le` to
-zero knowledge, commitment hiding, and finite PRF security (`Endorsement.primitiveCost`). -/
+/-- **Primitive discharge of `moleOnly_ihat_unlink`** via `Endorsement.ihatSimAdv_le`: bounds
+`unlinkAdv` by `2 * max (primitiveCost ... false ...) (primitiveCost ... true ...)`. Each
+`Endorsement.primitiveCost` sums `MoleSpec.Endorsement`'s plain-model `zkAdv` (`≤ v` queries,
+`Endorsement.privacyZK_queries`), `commitmentCost` (`u` times single-commitment hiding, from the
+`u`-query `Endorsement.hideReduction_queries`), and `rfCost` (a sum over `u` keys of `PRF.advantage`
+on `deriveAt`, each `≤ v` queries via `Endorsement.rfCost_queries`). Inherits static-batch,
+all-or-nothing abort, and stored-`pk` scope, with no running-time bound. -/
 theorem moleOnly_ihat_unlink_discharge [DecidableEq C.Com]
     [Nontrivial (IhatComMsg C.NfKey C.Context)] [Fintype C.Context] [DecidableEq C.Context]
     (S : Endorsement.IhatPrivScheme C) (B : IhatReqBinding C Origin D)
@@ -1707,8 +1847,10 @@ theorem moleOnly_ihat_unlink_discharge [DecidableEq C.Com]
   (moleOnly_ihat_unlink S B P A E).trans
     (mul_le_mul_of_nonneg_left (Endorsement.ihatSimAdv_le S P A E) zero_le)
 
-/-- Post-process an `Endorsement.View` into full header-carried or `;body` `WireRequest`s using the
-public, bit-independent `(req i, label i, params i)` metadata. -/
+/-- Post-process an `Endorsement.View` into header-carried or `;body` `WireRequest`s using public,
+bit-independent `(reqs i, labels i, params i)` metadata. Any slot failing
+`canWrapByCarrier bodyHash (reqs i) (params i)` maps to `none` (see `isSome_wrapByCarrier`), and
+`(reqs i, params i)` is not constrained by the type to match a schedule's `P.intent i`. -/
 def wrapIhatView [DecidableEq D]
     (codec : DeterministicEnvelopeCodec (IhatRedeemRequest C.Nullifier C.RedeemProof))
     (bodyHash : OctetString → D) (reqs : Fin v → HttpRequest Origin D)
@@ -1719,8 +1861,12 @@ def wrapIhatView [DecidableEq D]
   (vw.1, vw.2.map fun rreqs i => wrapByCarrier codec bodyHash (reqs i) (labels i) (params i)
     (rreqs i))
 
-/-- **Wire-level unlinkability.** An observer receiving the full wrapped `WireRequest`s (header or
-`;body`) has advantage at most `2 * ihatSimAdv` against the composed observer. -/
+/-- **Wire-level unlinkability.** An observer receiving `wrapIhatView`-wrapped `WireRequest`s
+(header or `;body`) for public, bit-independent `reqs`, `labels`, and `params` has advantage at
+most `2 * ihatSimAdv` against the composed observer. Callers must ensure
+`canWrapByCarrier B.bodyHash (reqs i) (params i) = true` (otherwise slot `i` is `none`) and that
+`(reqs i, params i)` matches `P.intent i` (neither is enforced by the type). Inherits static-batch,
+all-or-nothing abort, and stored-`pk` scope. -/
 theorem moleOnly_ihat_unlink_wire [DecidableEq D] (S : Endorsement.IhatPrivScheme C)
     (B : IhatReqBinding C Origin D)
     (codec : DeterministicEnvelopeCodec (IhatRedeemRequest C.Nullifier C.RedeemProof))

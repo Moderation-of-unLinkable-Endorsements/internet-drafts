@@ -14,58 +14,88 @@ redemption or a Credential spend) directly signs an HTTP request via its RFC 942
 signature base, with no separate sender-authentication proof to tie to it.
 
 * `MoleSpec.RequestBinding.MoleOnly.Rfc9421`: normalized HTTP requests (`HttpRequest`), RFC 9421
-  Section 2.5 `SignatureBase`, `VerifyPolicy`, header-carried vs. `;body`
-  (`application/http-signed-body+cbor`) transport with explicit `R_inner` / `R_wire` separation,
-  zero-circularity, downgrade/dual-carrier/non-canonical/oversized/digest-mismatch rejection, and
-  `HashCR` / `digestCollAdv` bridged to `Cslib.Crypto.collisionExperiment`, `collisionGameFor`, and
-  `collisionGame`.
+  Section 2.5 `SignatureBase`, `VerifyPolicy` (including `requireStrictBodyBound`), header-carried
+  vs. candidate/prototype `;body` (`application/http-signed-body+cbor`) transport with explicit
+  `R_inner` / `R_wire` separation, `canWrapByCarrier` / `wrapByCarrier`, full header/body
+  `labelBijectionOk`, zero-circularity, downgrade/dual-carrier/non-canonical/oversized/
+  digest-mismatch rejection (`maxBodyBytes` enforced on both carriers in `extractSigned` and
+  `extractAny`), and `HashCR` / `digestCollAdv` bridged to `Cslib.Crypto.collisionExperiment`,
+  `collisionGameFor`, and `collisionGame`.
 * `MoleSpec.RequestBinding.MoleOnly.EndorsementBind`: MOLE-only Endorsement request signing layered
   on `MoleSpec.Endorsement` (`challenge_digest = challengeDigest (sigBase req)`,
   `ctx_red = red orig`), proving `fastPath_equiv`, `failedVerify_preserves_nullifiers`,
-  `moleOnly_ihat_S1`, `moleOnly_ihat_S2`, `moleOnly_ihat_reqBind` (plus field-specific, keyed,
-  wire-level, and primitive-discharge variants), and `moleOnly_ihat_unlink` (including multishow,
-  cross-origin, wire-level, and primitive-discharge variants).
+  `moleOnly_ihat_S1`, `moleOnly_ihat_S2`, `moleOnly_ihat_reqBind` (plus field-specific,
+  `body_strict`, `sigBase`-only keyed, wire-level, and primitive-discharge variants), and
+  `moleOnly_ihat_unlink` (including multishow, cross-origin, wire-level, and primitive-discharge
+  variants).
 * `MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind` (re-exporting `CredentialSpendBind.Game`
   and `CredentialSpendBind.Discharge`): MOLE-only Credential spend signing layered on
-  `MoleSpec.Credential` (`challenge_digest = spendDigest sctx (sigBase req)`), where one spend proof
-  simultaneously enforces quota conservation (`moleOnly_act_S4`, `U16`, binary `Standing`,
-  `moleOnly_act_H2`), single-use replay prevention (`moleOnly_act_S5`), revocation and honest
-  coverage (`moleOnly_act_S6`), request binding (`moleOnly_act_reqBind`,
-  `actBindAdv_voleAct_le`, `moleOnly_act_reqBind_voleAct`, `moleOnly_act_reqBind_voleAct_u16`), and
-  unlinkability (`moleOnly_act_unlink` for `PairRule.joint` and `PairRule.retire`, plus
+  `MoleSpec.Credential` (`challenge_digest = spendDigest sctx (sigBase req)`), proving five separate
+  theorems (not one joint bound) for the same spend proof: quota conservation (`moleOnly_act_S4`,
+  `U16`, binary `Standing`, `moleOnly_act_H2`), single-use replay prevention (`moleOnly_act_S5`),
+  revocation and honest coverage (`moleOnly_act_S6`), request binding (`moleOnly_act_reqBind`
+  including spend amount `s`, `body_strict`, `sigBase`-only `_keyed`, `actBindAdv_voleAct_le`,
+  `moleOnly_act_reqBind_voleAct`, `moleOnly_act_reqBind_voleAct_u16`,
+  `moleOnly_act_reqBind_body_voleAct`, `moleOnly_act_reqBind_amount_voleAct`), and unlinkability
+  (`moleOnly_act_unlink` for `PairRule.joint` and `PairRule.retire`, plus
   `moleOnly_act_unlink_distinct` for distinct requests under `PairRule.retire`).
-* `MoleSpec.RequestBinding.MoleOnly.Necessity`: probability-`1` sharpness counterexamples with
-  explicit `IsQueryBounded` proofs (`reqFree_spend_transplant_eq_one`,
-  `reqFree_endorsement_transplant_eq_one`, `omitted_body_digest_swap_eq_one`,
-  `colliding_digest_transplant_eq_one`, `polluting_nullifier_dos_eq_one`, and
-  `rawIssue_shadows_spend_nf_eq_one` showing `SpendSignMode.honest` is sharp for VOLE-ACT).
-* `MoleSpec.RequestBinding.MoleOnly.Witness`: non-vacuous concrete witnesses (computable
-  `DeterministicEnvelopeCodec`, injective and colliding `HashCR` families, 32-octet
-  `WireSpendReqBinding`, honest Endorsement and `U16` `100 → 75` Credential spend traces with
-  `Pr = 1`, non-vacuity instantiations of the main bounds, and `Pr = 0` vs. `Pr = 1` separations).
+* `MoleSpec.RequestBinding.MoleOnly.Necessity`: probability-`1` counterexamples for the core ablated
+  checks, with explicit `IsQueryBounded` proofs for every oracle adversary
+  (`reqFree_spend_transplant_eq_one`, `reqFree_endorsement_transplant_eq_one`,
+  `omitted_body_digest_swap_eq_one`, `colliding_digest_transplant_eq_one`,
+  `polluting_nullifier_dos_eq_one`, and `rawIssue_shadows_spend_nf_eq_one` showing disabling
+  `rawIssue` is necessary for VOLE-ACT `UnrevealedHonestNf`-based binding).
+* `MoleSpec.RequestBinding.MoleOnly.Witness`: non-vacuous concrete toy witnesses (computable
+  `DeterministicEnvelopeCodec`, injective and colliding `HashCR` families, an inhabitation-only
+  non-collision-resistant 32-octet `WireSpendReqBinding`, honest Endorsement and `U16` `100 → 75`
+  Credential spend traces with `Pr = 1`, hypothesis-inhabitation instantiations of the main bounds,
+  `Pr = 1` necessity witnesses, and `Pr = 0` verbatim-replay and non-polluting DoS baselines).
 
 ## Scope boundaries
 
-* **Pre-normalized HTTP and abstract CBOR codec:** `HttpRequest` holds normalized fields (no
-  HTTP/1.1 vs. HTTP/2 framing, no `;key=` dictionary-member selectors), and
-  `DeterministicEnvelopeCodec` abstracts canonical RFC 8949 CBOR encoding/decoding rather than
-  implementing a byte-level CBOR parser. Unkeyed (`Param = Unit`) and keyed `HashCR` bridges are
-  concrete and query-bounded; for a fixed compressing function, collision resistance is meaningful
-  only against the explicit reduction.
-* **Uniform reject on the nullifier fast path:** `fastPath_equiv` holds for the `Option C.Nullifier`
-  reply (accept vs. reject). Distinct error codes or verification timing can still distinguish
-  `.fastPath` from `.verifyFirst` on an invalid proof carrying an already-seen nullifier.
+* **Pre-normalized HTTP, `Origin`, CBOR, and `HashCR`:** `HttpRequest` holds normalized fields
+  (no HTTP/1.1 vs. HTTP/2 framing, no `;key=` selectors, exact pre-normalized `Content-Type`
+  matching, lowercase RFC 9110 `tchar+` header names); `Origin` models a canonicalized
+  `host[:port]` under a fixed `https` scheme (no `@scheme` component). `;body` /
+  `application/http-signed-body+cbor` is a candidate/prototype framing, not yet standardized, and
+  `DeterministicEnvelopeCodec` abstracts canonical RFC 8949 CBOR without `< 2^64` length bounds or
+  a byte-level CBOR parser. `SignatureParams.serialize` escapes `\` and `"` in a fixed parameter
+  order with mandatory fields; `formatRfc9421` is not globally injective on `SignatureBase`.
+  `HashCR` bridges are concrete non-oracle `ProbComp` equalities requiring globally injective
+  `encode` (so `formatRfc9421` cannot be wrapped directly; see
+  `digestCollAdv_le_collisionExperiment_on`), fixing `valid = true` and non-dependent `Digest`
+  (concrete single-`n` only for fixed finite `Digest`), and fixing a shared `d : Param` in
+  end-to-end discharges; `moleOnly_{ihat,act}_reqBind_keyed` are `sigBase`-only with unkeyed
+  `bodyHash` and target `collisionGameFor` only. No concrete domain-separation tag or
+  length-prefixed framing is prescribed, so cross-protocol replay is outside the model.
+* **Uniform reject and sequential execution on the nullifier fast path:** `fastPath_equiv` holds
+  for a sequential/atomic `ihatVerifyStep` and its `Option C.Nullifier` reply (accept vs. reject).
+  Concurrent HTTP verifiers must still perform an atomic post-verify `insert_if_absent` to prevent
+  TOCTOU double-spends. Distinct error codes or verification timing can distinguish `.fastPath`
+  from `.verifyFirst` on an invalid proof carrying an already-seen nullifier, and `acceptsMeta`
+  (including `bodyHash`, plus `extractAny` in `ihatWireGame`) runs before the `seen` lookup.
 * **Inherited Endorsement scope:** `EndorsementBind` inherits `MoleSpec.Endorsement`'s fixed-origin,
   single-policy, static-honest-Anchor `S1`/`S2`, fixed-target single-show same-nullifier binding,
-  static-batch all-or-nothing-abort unlinkability, and plain-model deterministic `Extractor`.
+  static-batch all-or-nothing-abort stored-`pk` unlinkability, plain-model deterministic
+  `Extractor`, `MoleSpec.Endorsement`-defined `zkAdv`/`uniformTarget`/`targetHideCost`, and the
+  draft divergences noted in `MoleSpec.Endorsement.Defs` (plus omitting the `0x7014` `Token`
+  wrapper).
 * **Co-located spend verification and `SpendSignMode.honest`:** `spendSignGame` co-locates proof
-  verification and `Ledger` (no separate Relying Party to Moderator receipt forwarding). The
-  VOLE-ACT binding discharge `actBindAdv_voleAct_le` holds in `SpendSignMode.honest` (with adaptive
-  `corruptClient` on other `.live` slots) and uses joint-CRS simulation-extractability;
-  `rawIssue_shadows_spend_nf_eq_one` proves `SpendSignMode.honest` is sharp because `rawIssue` lets
-  an adversary commit to an observed in-flight nullifier using its own quota. Bridging joint-CRS
-  simulation-extractability to Fiat-Shamir VOLEitH requires a separate random-oracle analysis, and
-  reductions count oracle queries rather than running time.
+  verification and `Ledger` (no separate Relying Party to Moderator receipt forwarding), accepts an
+  unauthenticated `sctx`, shares one fixed `VerifyPolicy` across honest signers and `submit`, does
+  not bind `com'` or `π`, and proves no `.full`-mode per-client quota-theft bound. The VOLE-ACT
+  binding discharge `actBindAdv_voleAct_le` holds in `SpendSignMode.honest` (where `spendSign` is
+  terminal per slot, stranding change, with adaptive `corruptClient` on other currently `.live`
+  slots), uses `MoleSpec.Credential.Prims`'s multi-theorem adaptive `zkAdv` and joint-CRS
+  fresh-statement simulation-extractability (whereas `S4`/`H2`/`S6` take `extSetup`), and inherits
+  `MoleSpec.Credential.VoleAct`'s draft divergences. `rawIssue_shadows_spend_nf_eq_one` shows
+  disabling `rawIssue` is necessary (while `corruptClient` + `submit` + `refund` is a second
+  unmechanized shadowing vector, and disabling `refund`/`finalize` on unmodified honest `spendSign`
+  outputs is a modeling restriction). `spendPrivDistinctExperiment` gates on `ShadowClient` (no
+  direct `RealState` equivalence lemma) and neither unlinkability theorem covers distinct requests
+  on continuing update chains. Bridging joint-CRS simulation-extractability to Fiat-Shamir VOLEitH
+  requires a separate random-oracle analysis, and reductions count oracle queries rather than
+  running time.
 
 ## Headline results
 
@@ -80,8 +110,10 @@ only.
 `MoleSpec.RequestBinding.MoleOnly.sigBase_eq_of_not_mem_contentDigest,
 `MoleSpec.RequestBinding.MoleOnly.origin_eq_of_sigBase_eq,
 `MoleSpec.RequestBinding.MoleOnly.bodyHash_eq_of_sigBase_eq,
+`MoleSpec.RequestBinding.MoleOnly.body_eq_or_coll_of_sigBase_eq,
 `MoleSpec.RequestBinding.MoleOnly.eq_or_body_coll_of_sigBase_eq,
 `MoleSpec.RequestBinding.MoleOnly.DeterministicEnvelopeCodec.decode_injective_on_some,
+`MoleSpec.RequestBinding.MoleOnly.isSome_wrapByCarrier,
 `MoleSpec.RequestBinding.MoleOnly.extractHeader_wrapHeader,
 `MoleSpec.RequestBinding.MoleOnly.extractBody_wrapBody,
 `MoleSpec.RequestBinding.MoleOnly.wrapBody_zero_circularity,
@@ -132,6 +164,7 @@ only.
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_reqBind_covered,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_carrier_bind,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_reqBind_body,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_reqBind_body_strict,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_reqBind,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_reqBind_of_bodyHash_inj,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_reqBind_discharge,
@@ -187,6 +220,7 @@ only.
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_act_carrier_bind,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_amount,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_body,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_body_strict,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_of_bodyHash_inj,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_multi,
@@ -205,6 +239,7 @@ only.
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_voleAct,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_voleAct_u16,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_body_voleAct,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_amount_voleAct,
 `MoleSpec.RequestBinding.MoleOnly.isQueryBounded_spendPrivToAct,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_act_unlink,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_act_unlink_two_mul_of_class,
@@ -239,8 +274,8 @@ only.
 -- MoleSpec.RequestBinding.MoleOnly.Witness
 `MoleSpec.RequestBinding.MoleOnly.Witness.bitEnvelopeCodec_rejects_bad_octet,
 `MoleSpec.RequestBinding.MoleOnly.Witness.bitEnvelopeCodec_rejects_trailing,
-`MoleSpec.RequestBinding.MoleOnly.Witness.req₀_wrapBody_zero_circularity,
-`MoleSpec.RequestBinding.MoleOnly.Witness.req₀_extractBody_rejects_noncanonical,
+`MoleSpec.RequestBinding.MoleOnly.Witness.req0_wrapBody_zero_circularity,
+`MoleSpec.RequestBinding.MoleOnly.Witness.req0_extractBody_rejects_noncanonical,
 `MoleSpec.RequestBinding.MoleOnly.Witness.formatRfc9421_body_example,
 `MoleSpec.RequestBinding.MoleOnly.Witness.isQueryBounded_honestSpend100To75Adv,
 `MoleSpec.RequestBinding.MoleOnly.Witness.honest_spend_100_to_75_eq_one,
@@ -254,6 +289,7 @@ only.
 `MoleSpec.RequestBinding.MoleOnly.Witness.reqSound_act_S5_eq_zero,
 `MoleSpec.RequestBinding.MoleOnly.Witness.reqSound_spendTransplant_eq_zero,
 `MoleSpec.RequestBinding.MoleOnly.Witness.reqSound_reqFree_spend_transplant_eq_one,
+`MoleSpec.RequestBinding.MoleOnly.Witness.reqSound_colliding_spend_digest_transplant_eq_one,
 `MoleSpec.RequestBinding.MoleOnly.Witness.reqSound_omitted_body_digest_swap_eq_one,
 `MoleSpec.RequestBinding.MoleOnly.Witness.reqSound_colliding_body_digest_swap_eq_one,
 `MoleSpec.RequestBinding.MoleOnly.Witness.reqSound_rawIssue_shadows_eq_one,
@@ -271,15 +307,13 @@ only.
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_transplant_bound_eq_zero,
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_reqFree_transplant_eq_one,
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_colliding_digest_transplant_eq_one,
+`MoleSpec.RequestBinding.MoleOnly.Witness.ihat_chalFree_transplant_eq_one,
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_omitted_body_digest_swap_eq_one,
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_polluting_dos_eq_one,
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_fastPath_no_dos_eq_zero,
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_verifyFirst_no_dos_eq_zero,
+`MoleSpec.RequestBinding.MoleOnly.Witness.ihat_unlink_eq_zero,
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_unlink_multishow_eq_zero,
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_unlink_cross_eq_zero,
 ```
 -/
-
-@[expose] public section
-
-end

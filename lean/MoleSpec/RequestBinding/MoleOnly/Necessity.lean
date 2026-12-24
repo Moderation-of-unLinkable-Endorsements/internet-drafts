@@ -7,30 +7,50 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # Probability-1 sharpness counterexamples for MOLE-only request binding
 
-Every binding check, policy flag, and oracle restriction of `EndorsementBind` and
-`CredentialSpendBind` is necessary. All attacks below are parametric (holding against every
-correct/complete scheme, without assuming weak primitives) and carry explicit `IsQueryBounded`
-proofs for every oracle adversary:
+Each of the core checks and restrictions ablated below is necessary for `EndorsementBind` and
+`CredentialSpendBind`. The attacks are parametric — holding without assuming weakness of the
+remaining, non-ablated primitives — and carry explicit `IsQueryBounded` proofs for every oracle
+adversary (the `ihatTransplantBinder` attacks are non-oracle `IhatReqBinder`s). Specifically,
+`reqFree_*` assume a request-ignoring digest, `colliding_*` assume an explicit collision,
+`chalFree_*` assume a challenge-ignoring verifier, `rawIssue_shadows_spend_nf_eq_one` is specific to
+`voleAct w .full P`, `polluting_*` require a universally rejected `badPf` and a singleton Anchor
+Set, and all four `ihat*` transplant attacks require a total non-aborting verified-signature `sign`.
 
-* **Request-free `challenge_digest`:** `reqFree_spend_transplant_eq_one` (3 queries, both
-  `SpendSignMode`s) and `reqFree_endorsement_transplant_eq_one` (plus `chalFree_*` when the proof
-  verifier itself ignores `chal`, showing `actBindAdv = 1`).
+Checks **not** ablated here include `requireAuthority` (unneeded for Endorsement origin binding in
+`moleOnly_ihat_reqBind_origin_ctxRed` given collision-resistant `B.red`), `requireContentType`,
+`requireFullCoverage = false` with `requireContentDigest = true`, `expected*`/`now`, `sctx`
+omission, `B.red` collision, Endorsement `bodyHash` collision, `s' = s`, `carrier`/envelope checks,
+`PairRule.individual`, `SpendPrivDistinctQuery` guards, `CredentialSpendBind` nullifier-pollution
+order, and `refund`/`finalize`.
+
+* **Request-free `challenge_digest` and challenge-ignoring verifiers:**
+  `reqFree_spend_transplant_eq_one` (3 queries, both `SpendSignMode`s) and
+  `reqFree_endorsement_transplant_eq_one`; when the proof verifier itself ignores `chal`,
+  `chalFree_spend_transplant_eq_one` gives `actBindAdv = 1` (assuming `B.spendDigest` separates the
+  two pairs), while `chalFree_endorsement_transplant_eq_one` gives `ihatReqBindGame`
+  `succProbability = 1` (not `actBindAdv = 1` or `ihatMalleateAdv = 1`).
 * **Omitted `Content-Digest` in RFC 9421 `SignatureBase`:** `omitted_body_digest_swap_eq_one`
-  (Credential spend, 3 queries) and `omitted_body_digest_swap_ihat_eq_one` (Endorsement): the
+  (Credential spend, 3 queries) and `omitted_body_digest_swap_ihat_eq_one` (Endorsement), when
+  `requireContentDigest`, `requireStrictBodyBound`, and `requireFullCoverage` are all `false`: the
   adversary swaps the HTTP body while reusing the exact honest MOLE proof with probability `1`.
 * **Colliding digests:** `colliding_digest_transplant_eq_one` (Endorsement),
   `colliding_spend_digest_transplant_eq_one` (Credential spend), and
-  `colliding_body_digest_swap_eq_one` (body-hash collision even under `requireFullCoverage = true`).
+  `colliding_body_digest_swap_eq_one` (body-hash collision assuming `content-digest` is covered,
+  even under `requireFullCoverage = true` or `requireStrictBodyBound = true`).
 * **Pre-verification nullifier pollution (DoS):** `polluting_nullifier_dos_eq_one` (3 queries under
   `VerifyOrder.polluting`), paired with `fastPath_no_polluting_dos_eq_zero` and
-  `verifyFirst_no_polluting_dos_eq_zero` on the exact same adversary.
-* **VOLE-ACT `rawIssue` nullifier shadowing (sharpness of `SpendSignMode.honest`):**
+  `verifyFirst_no_polluting_dos_eq_zero` (both also asserting `accepted.length = 1`) on the exact
+  same adversary.
+* **VOLE-ACT `rawIssue` nullifier shadowing (necessity of disabling `rawIssue`):**
   `rawIssue_shadows_spend_nf_eq_one` (4 queries in `SpendSignMode.full`). Because a VOLE-ACT Client
   chooses its own `nf` directly inside `Com` (VOLE-ACT `{#issuance}`), an adversary observing an
   in-flight honest spend `(nf, s, c', π)` can mint a *separate* Credential with the same `nf` via
   `rawIssue` and get an arbitrary `req₁ ≠ req₀` accepted under `nf` with probability `1`, even with
-  injective hashes, EUF-CMA signatures, and simulation-extractable proofs, while still satisfying
-  `Ledger.Conserved` (the attacker spends its own grant).
+  injective hashes, EUF-CMA signatures, and simulation-extractable proofs, while `Ledger.Conserved
+  ctx` still holds (in `voleAct`, `c = 0, s = 0` also works without positive quota, unlike
+  `{#issuance}` which rejects `T_init = 0`). This shows disabling `rawIssue` is necessary for
+  `UnrevealedHonestNf`-based binding; it does **not** show disabling `refund` or `finalize` on
+  unmodified honest `spendSign` outputs is necessary.
 -/
 
 @[expose] public section
@@ -81,10 +101,11 @@ theorem isQueryBounded_spendTransplantAdv (ctx : T.Ctx) (c : Balance w) (s : ℕ
 
 variable [DecidableEq T.Ctx] [DecidableEq T.Nf] [DecidableEq Origin] [DecidableEq D]
 
-/-- Helper: whenever `S` is correct, both `(req₀, p₀)` and `(req₁, p₁)` pass `pol.checkReq`, and
-`S.verify` accepts the honest presentation on `(sctx₁, sb₁)`, `spendTransplantAdv` reaches a final
-state satisfying `SignedTransplanted` (in either `SpendSignMode`, including `.honest`) with
-probability `1`. -/
+/-- Helper: assuming `S.Correct Valid`, `s ≤ c.val`, both `(req₀, p₀)` and `(req₁, p₁)` pass
+`pol.checkReq`, `S.verify` agrees between `B.spendDigest sctx₁ sb₁` and `B.spendDigest sctx₀ sb₀`
+for **all** `pp`, `sk`, and `pres` (`hver`), and `diff` returns `true` on the replayed pair
+(`hdiff`), `spendTransplantAdv` reaches a final state satisfying `SignedTransplanted` (in either
+`SpendSignMode`, including `.honest`) with probability `1`. -/
 theorem spendTransplant_eq_one {S : ActScheme w T}
     {Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop} (hcorr : S.Correct Valid)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin) (mode : SpendSignMode)
@@ -145,10 +166,11 @@ theorem spendTransplant_eq_one {S : ActScheme w T}
   subst he
   exact hdiff (S.nullifier cred) pres
 
-/-- **Request-free spend `challenge_digest` breaks request binding (probability `1`).** If
-`B.spendDigest` omits `SignatureBase` (depends only on `sctx`), `spendTransplantAdv` transplants an
-honest Client's spend proof from `req₀` to any policy-accepted `req₁ ≠ req₀` with probability `1`,
-in either `SpendSignMode` (including `.honest`). -/
+/-- **Request-free spend `challenge_digest` breaks request binding (probability `1`).** Assuming
+`S.Correct Valid`, `s ≤ c.val`, both `(req₀, p₀)` and `(req₁, p₁)` pass `pol.checkReq`,
+`req₀ ≠ req₁`, and `B.spendDigest` ignores `SignatureBase` (`hfree`), `spendTransplantAdv`
+transplants an honest Client's spend proof from `req₀` to `req₁` with probability `1`, in either
+`SpendSignMode` (including `.honest`). -/
 theorem reqFree_spend_transplant_eq_one {S : ActScheme w T}
     {Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop} (hcorr : S.Correct Valid)
     (B : SpendReqBinding SCtx Origin D T.Chal)
@@ -166,7 +188,10 @@ theorem reqFree_spend_transplant_eq_one {S : ActScheme w T}
   spendTransplant_eq_one hcorr B pol mode ctx c hs hchk₀ hchk₁
     (fun _ _ _ => by rw [hfree sctx sb₁ sb₀]) _ (fun _ _ => decide_eq_true hne)
 
-/-- **Colliding `spendDigest` breaks Credential spend request binding (probability `1`).** -/
+/-- **Colliding `spendDigest` breaks Credential spend request binding (probability `1`).** Assuming
+`S.Correct Valid`, `s ≤ c.val`, both `(req₀, p₀)` and `(req₁, p₁)` pass `pol.checkReq` yielding
+`sb₀, sb₁`, `B.spendDigest sctx₀ sb₀ = B.spendDigest sctx₁ sb₁`, and `req₀ ≠ req₁`,
+`spendTransplantAdv` wins `SignedTransplanted` with probability `1` in either `SpendSignMode`. -/
 theorem colliding_spend_digest_transplant_eq_one {S : ActScheme w T}
     {Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop} (hcorr : S.Correct Valid)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin) (mode : SpendSignMode)
@@ -183,8 +208,10 @@ theorem colliding_spend_digest_transplant_eq_one {S : ActScheme w T}
   spendTransplant_eq_one hcorr B pol mode ctx c hs hchk₀ hchk₁
     (fun _ _ _ => by rw [hcoll]) _ (fun _ _ => decide_eq_true hne)
 
-/-- **Challenge-ignoring `S.verify` gives `actBindAdv = 1`**, even when `B.spendDigest` is
-collision-free and separates `(sctx₀, sb₀)` from `(sctx₁, sb₁)`. -/
+/-- **Challenge-ignoring `S.verify` gives `actBindAdv = 1`**, assuming `S.Correct Valid`, `S.verify`
+ignores `chal` (`hfree`), `s ≤ c.val`, both `(req₀, p₀)` and `(req₁, p₁)` pass `pol.checkReq`, and
+`B.spendDigest` separates `(sctx₀, sb₀)` from `(sctx₁, sb₁)` (`hsep`, required premise; holds in
+either `SpendSignMode`). -/
 theorem chalFree_spend_transplant_eq_one [DecidableEq T.Chal] {S : ActScheme w T}
     {Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop} (hcorr : S.Correct Valid)
     (hfree : ∀ pp sk ctx ch₀ ch₁ pres, S.verify pp sk ctx ch₀ pres = S.verify pp sk ctx ch₁ pres)
@@ -228,13 +255,16 @@ theorem chalFree_spend_transplant_eq_one [DecidableEq T.Chal] {S : ActScheme w T
   linarith
 
 /-- **Omitted `Content-Digest` allows HTTP body swapping (probability `1`, Credential spend).**
-When `SignatureBase` omits `content-digest` and `pol` enforces neither `requireContentDigest` nor
-`requireFullCoverage`, an adversary swaps `req.body` for any `body' ≠ req.body` (and any `cd'`)
-while reusing the exact valid MOLE spend proof with probability `1`. -/
+Assuming `S.Correct Valid`, `s ≤ c.val`, `(req, params)` passes `pol.checkReq`, `params.components`
+omits `content-digest` (`hcd`), `req.body ≠ body'`, and `pol` sets `requireContentDigest`,
+`requireStrictBodyBound`, and `requireFullCoverage` all to `false`, `spendTransplantAdv` swaps
+`req.body` for `body'` (and any `cd'`) while reusing the exact valid MOLE spend proof with
+probability `1` in either `SpendSignMode`. -/
 theorem omitted_body_digest_swap_eq_one {S : ActScheme w T}
     {Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop} (hcorr : S.Correct Valid)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin)
-    (hrcd : pol.requireContentDigest = false) (hrfc : pol.requireFullCoverage = false)
+    (hrcd : pol.requireContentDigest = false) (hrsbb : pol.requireStrictBodyBound = false)
+    (hrfc : pol.requireFullCoverage = false)
     (mode : SpendSignMode) (ctx : T.Ctx) (c : Balance w) {s : ℕ} (hs : s ≤ c.val) (sctx : SCtx)
     {req : HttpRequest Origin D} {params : SignatureParams} {sb : SignatureBase Origin D}
     (hcd : ComponentId.contentDigest ∉ params.components)
@@ -246,12 +276,15 @@ theorem omitted_body_digest_swap_eq_one {S : ActScheme w T}
           { req with contentDigest := cd', body := body' } params)] = 1 := by
   have hchk' : pol.checkReq B.bodyHash { req with contentDigest := cd', body := body' } params =
       some sb :=
-    (VerifyPolicy.checkReq_eq_of_not_mem_contentDigest hrcd hrfc hcd cd' body').trans hchk
+    (VerifyPolicy.checkReq_eq_of_not_mem_contentDigest hrcd hrsbb hrfc hcd cd' body').trans hchk
   exact spendTransplant_eq_one hcorr B pol mode ctx c hs hchk hchk'
     (fun _ _ _ => rfl) _ (fun _ _ => decide_eq_true hne)
 
-/-- **Colliding `bodyHash` allows HTTP body swapping (probability `1`)**, even when
-`content-digest` is covered and `pol.requireFullCoverage = true`. -/
+/-- **Colliding `bodyHash` allows HTTP body swapping (probability `1`)**, assuming
+`S.Correct Valid`, `s ≤ c.val`, `content-digest` is covered (`hcd`, required premise),
+`(req, params)` passes `pol.checkReq`, `req.body ≠ body'`, and
+`B.bodyHash req.body = B.bodyHash body'` — even when `pol.requireFullCoverage = true` or
+`pol.requireStrictBodyBound = true` (either `SpendSignMode`). -/
 theorem colliding_body_digest_swap_eq_one {S : ActScheme w T}
     {Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop} (hcorr : S.Correct Valid)
     (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin) (mode : SpendSignMode)
@@ -273,21 +306,26 @@ theorem colliding_body_digest_swap_eq_one {S : ActScheme w T}
       ({ req with body := body' } : HttpRequest Origin D).ContentDigestOk B.bodyHash params ↔
       req.ContentDigestOk B.bodyHash params := by
     simp only [HttpRequest.ContentDigestOk, hcoll]
+  have hsbb' :
+      ({ req with body := body' } : HttpRequest Origin D).StrictBodyBound B.bodyHash params ↔
+      req.StrictBodyBound B.bodyHash params := by
+    simp only [HttpRequest.StrictBodyBound, hcd, true_and, not_true_eq_false, false_and, or_false,
+      hcoll]
   have hfc' : ({ req with body := body' } : HttpRequest Origin D).FullyCovered B.bodyHash params ↔
       req.FullyCovered B.bodyHash params := by
-    simp only [HttpRequest.FullyCovered, HttpRequest.StrictBodyBound, hcd, true_and,
-      not_true_eq_false, false_and, or_false, hcoll]
+    simp only [HttpRequest.FullyCovered, hsbb']
   have hchk' : pol.checkReq B.bodyHash { req with body := body' } params = some sb := by
     have hmeta : pol.acceptsMeta B.bodyHash { req with body := body' } params =
         pol.acceptsMeta B.bodyHash req params := by
-      simp only [VerifyPolicy.acceptsMeta, decide_eq_decide.mpr hok', decide_eq_decide.mpr hfc']
+      simp only [VerifyPolicy.acceptsMeta, decide_eq_decide.mpr hok', decide_eq_decide.mpr hsbb',
+        decide_eq_decide.mpr hfc']
     rw [VerifyPolicy.checkReq, hmeta, hsb', ← VerifyPolicy.checkReq, hchk]
   exact spendTransplant_eq_one hcorr B pol mode ctx c hs hchk hchk'
     (fun _ _ _ => rfl) _ (fun _ _ => decide_eq_true hne)
 
 end SpendAttacks
 
-/-! ### VOLE-ACT `rawIssue` nullifier-shadowing attack (sharpness of `SpendSignMode.honest`) -/
+/-! ### VOLE-ACT `rawIssue` nullifier-shadowing attack (necessity of disabling `rawIssue`) -/
 
 section RawIssueShadow
 
@@ -297,9 +335,10 @@ variable {V : VoleActTypes} {SCtx Origin D : Type}
 
 /-- **Four-query VOLE-ACT nullifier-shadowing adversary (for `SpendSignMode.full`).** Issues a
 Credential of balance `c` to honest Client `0`, intercepts Client `0`'s spend-signed request to
-learn its nullifier `nf = pres.1`, calls `rawIssue` on a fresh commitment to `(nf, ctx, 0)` (paying
-its own quota `c`), and signs an arbitrary attacker request `(sctx₁, req₁, p₁)` under the exact
-same `nf`. -/
+learn its nullifier `nf = pres.1`, calls `rawIssue` on a fresh commitment to `(nf, ctx, 0)` (which
+grants a fresh `c` in `ledger`, so after `submit` spends `s ≤ c.val` the ledger has
+`spent = s ≤ 2 * c.val` at `ctx`), and signs an arbitrary attacker request `(sctx₁, req₁, p₁)`
+under the exact same `nf`. -/
 noncomputable def rawIssueShadowAdv (w : ℕ) (P : VoleActPrims w V)
     (B : SpendReqBinding SCtx Origin D V.Chal)
     (ctx : V.Ctx) (c : Balance w) (s : ℕ)
@@ -350,10 +389,16 @@ theorem isQueryBounded_rawIssueShadowAdv (w : ℕ) (P : VoleActPrims w V)
         | none => exact .pure () 1
         | some _ => exact ProbOracleComp.isCostBounded_query_bind (n := 0) fun _ => .pure () 0
 
-/-- **Sharpness of `SpendSignMode.honest`: `rawIssue` shadows an honest VOLE-ACT nullifier with
-probability `1`.** Even when `P.sig` is EUF-CMA, `P.nizk` is simulation-extractable, and `B` is
-injective, `rawIssueShadowAdv` wins `SignedTransplanted` in `SpendSignMode.full` with probability
-`1`, while `Ledger.Conserved ctx` still holds (the attacker spends its own newly minted grant). -/
+/-- **Necessity of disabling `rawIssue`: `rawIssue` shadows an honest VOLE-ACT nullifier with
+probability `1`.** For `voleAct w .full P`, assuming `P.sig.Correct`,
+`P.nizk.Complete (spendRel w .full P)`, `s ≤ c.val`, both `(req₀, p₀)` and `(req₁, p₁)` pass
+`pol.checkReq`, and `req₀ ≠ req₁`, `rawIssueShadowAdv` wins `SignedTransplanted` in
+`SpendSignMode.full` with probability `1` while `Ledger.Conserved ctx` holds (checked at `ctx`
+only; `spent = s ≤ 2 * c.val`) — even when `P.sig` is EUF-CMA, `P.nizk` is simulation-extractable,
+and `B` is injective. Uses `voleAct`'s salted proof-free issuance and also permits `c = 0, s = 0`
+(whereas `draft-authors-mole-vole-act.md` `{#issuance}` rejects `T_init = 0`). Shows disabling
+`rawIssue` is necessary, not that disabling `refund`/`finalize` on unmodified honest `spendSign`
+outputs is necessary. -/
 theorem rawIssue_shadows_spend_nf_eq_one [DecidableEq V.Ctx] [DecidableEq V.Nf]
     [DecidableEq Origin] [DecidableEq D] (w : ℕ) {P : VoleActPrims w V}
     (hsig : P.sig.Correct) (hzk : P.nizk.Complete (spendRel w .full P))
@@ -455,9 +500,10 @@ def ihatTransplantBinder {S : Endorsement.IhatScheme C} {B : IhatReqBinding C Or
   issue c := (fun s => ((), some s)) <$> sign c
   finish _ _ pf := pure ⟨orig₁, req₁, p₁, T.policy, pf⟩
 
-/-- Helper: whenever `S.cfg.redeemSys` is complete, `(req₁, p₁)` passes `pol.withOrigin orig₁`, and
-`verifyRedeem` agrees between `(orig₁, sb₁)` and `(T.orig, T.sb)`, `ihatTransplantBinder` wins
-`ihatReqBindGame` with probability `1`. -/
+/-- Helper: assuming `S.cfg.redeemSys.Complete`, a total non-aborting verified-signature `sign`,
+`(req₁, p₁)` passes `(pol.withOrigin orig₁).checkReq`, `verifyRedeem` agrees between `(orig₁, sb₁)`
+and `(T.orig, T.sb)` for **all** `nf` and `pf` (`hver`), and `diff` returns `true` for all `pf`
+(`hdiff`), `ihatTransplantBinder` wins `ihatReqBindGame` with probability `1`. -/
 theorem ihatTransplant_eq_one {S : Endorsement.IhatScheme C}
     (hcomp : S.cfg.redeemSys.Complete) (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin)
     (T : IhatReqTarget S B pol)
@@ -507,7 +553,10 @@ theorem ihatTransplant_eq_one {S : Endorsement.IhatScheme C}
     rw [hver, hvr₀]; rfl
   simp [ihatReqBindWin, hchk₁, T.valid, hvr₁, hdiff pf, q]
 
-/-- **Request-free Endorsement `challengeDigest` breaks request binding (probability `1`).** -/
+/-- **Request-free Endorsement `challengeDigest` breaks request binding (probability `1`).**
+Assuming `S.cfg.redeemSys.Complete`, constant `B.challengeDigest` (`hfree`), a total non-aborting
+verified-signature `sign`, `(req₁, p₁)` passes `(pol.withOrigin T.orig).checkReq`, and
+`T.req ≠ req₁`, `ihatTransplantBinder` wins `ihatReqBindGame` with `succProbability = 1`. -/
 theorem reqFree_endorsement_transplant_eq_one {S : Endorsement.IhatScheme C}
     (hcomp : S.cfg.redeemSys.Complete) (B : IhatReqBinding C Origin D)
     (hfree : ∀ sb₀ sb₁, B.challengeDigest sb₀ = B.challengeDigest sb₁)
@@ -526,7 +575,10 @@ theorem reqFree_endorsement_transplant_eq_one {S : Endorsement.IhatScheme C}
         IhatReqBinding.toEndorsementBinding, hfree sb₁ T.sb])
     _ (fun _ => decide_eq_true hne)
 
-/-- **Colliding `challengeDigest` breaks Endorsement request binding (probability `1`).** -/
+/-- **Colliding `challengeDigest` breaks Endorsement request binding (probability `1`).** Assuming
+`S.cfg.redeemSys.Complete`, a total non-aborting verified-signature `sign`, `(req₁, p₁)` passes
+`(pol.withOrigin T.orig).checkReq` yielding `sb₁`, `B.challengeDigest T.sb = B.challengeDigest sb₁`,
+and `T.req ≠ req₁`, `ihatTransplantBinder` wins `ihatReqBindGame` with `succProbability = 1`. -/
 theorem colliding_digest_transplant_eq_one {S : Endorsement.IhatScheme C}
     (hcomp : S.cfg.redeemSys.Complete) (B : IhatReqBinding C Origin D)
     (pol : VerifyPolicy Origin) (T : IhatReqTarget S B pol)
@@ -545,8 +597,11 @@ theorem colliding_digest_transplant_eq_one {S : Endorsement.IhatScheme C}
         IhatReqBinding.toEndorsementBinding, hcoll])
     _ (fun _ => decide_eq_true hne)
 
-/-- **Challenge-ignoring Endorsement verifier breaks request binding (probability `1`)**, even when
-`B.challengeDigest` is injective. -/
+/-- **Challenge-ignoring Endorsement verifier breaks request binding (`ihatReqBindGame`
+`succProbability = 1`)**, assuming `S.cfg.redeemSys.Complete`, `S.cfg.redeemSys.verify` ignores
+`st.chal` (`hfree`), a total non-aborting verified-signature `sign`, `(req₁, p₁)` passes
+`(pol.withOrigin T.orig).checkReq`, and `T.req ≠ req₁` — even when `B.challengeDigest` is
+injective. -/
 theorem chalFree_endorsement_transplant_eq_one {S : Endorsement.IhatScheme C}
     (hcomp : S.cfg.redeemSys.Complete)
     (hfree : ∀ (st : Endorsement.Statement C) (ch : C.Challenge) (pf : C.RedeemProof),
@@ -573,10 +628,15 @@ theorem chalFree_endorsement_transplant_eq_one {S : Endorsement.IhatScheme C}
       exact if_congr (by rw [h]) rfl rfl)
     _ (fun _ => decide_eq_true hne)
 
-/-- **Omitted `Content-Digest` allows HTTP body swapping (probability `1`, Endorsement).** -/
+/-- **Omitted `Content-Digest` allows HTTP body swapping (probability `1`, Endorsement).** Assuming
+`S.cfg.redeemSys.Complete`, `pol` sets `requireContentDigest`, `requireStrictBodyBound`, and
+`requireFullCoverage` all to `false`, `content-digest ∉ T.params.components`, a total non-aborting
+verified-signature `sign`, and `T.req.body ≠ body'`, `ihatTransplantBinder` swaps `T.req.body` for
+`body'` (and any `cd'`) and wins `ihatReqBindGame` with `succProbability = 1`. -/
 theorem omitted_body_digest_swap_ihat_eq_one {S : Endorsement.IhatScheme C}
     (hcomp : S.cfg.redeemSys.Complete) (B : IhatReqBinding C Origin D) (pol : VerifyPolicy Origin)
-    (hrcd : pol.requireContentDigest = false) (hrfc : pol.requireFullCoverage = false)
+    (hrcd : pol.requireContentDigest = false) (hrsbb : pol.requireStrictBodyBound = false)
+    (hrfc : pol.requireFullCoverage = false)
     (T : IhatReqTarget S B pol) (hcd : ComponentId.contentDigest ∉ T.params.components)
     (sign : (c : C.Com) → ProbComp {s : C.Sig // S.cfg.mint.sig.verify
       (T.policy.anchorSet[T.issuer]) (S.cfg.mint.tag c T.policy.issuanceContext) s = true})
@@ -589,16 +649,17 @@ theorem omitted_body_digest_swap_ihat_eq_one {S : Endorsement.IhatScheme C}
   have hchk' : (pol.withOrigin T.orig).checkReq B.bodyHash
       { T.req with contentDigest := cd', body := body' } T.params = some T.sb :=
     (VerifyPolicy.checkReq_eq_of_not_mem_contentDigest (pol := pol.withOrigin T.orig)
-      hrcd hrfc hcd cd' body').trans T.reqOk
+      hrcd hrsbb hrfc hcd cd' body').trans T.reqOk
   exact ihatTransplant_eq_one hcomp B pol T sign hchk'
     (fun _ _ => rfl) _ (fun _ => decide_eq_true hne)
 
 /-! ### Pre-verification nullifier-pollution DoS attack -/
 
-/-- **Three-query nullifier-pollution DoS adversary** in `ihatReqGame` (single Anchor `0` of `N`):
-obtains an honest Endorsement-signed request `⟨nf, pf⟩`, front-runs it with a bogus proof
-`⟨nf, badPf⟩` carrying the same nullifier, then submits the honest `⟨nf, pf⟩`. Returns `true` iff
-*both* submissions were rejected (i.e. the bogus proof denied service to the honest proof). -/
+/-- **Three-query nullifier-pollution DoS adversary** in `ihatReqGame` (Anchor `anchor` of `N`):
+self-issues an honest Endorsement-signed request `⟨nf, pf⟩` (since `ihatReqGame` has no separate
+honest-Client signing oracle), front-runs it with a bogus proof `⟨nf, badPf⟩` carrying the same
+nullifier, then submits the honest `⟨nf, pf⟩`. Returns `true` iff *both* submissions were rejected
+(i.e. the bogus proof denied service to the honest proof). -/
 def pollutingDosAdv {N : ℕ} (S : Endorsement.IhatScheme C) (B : IhatReqBinding C Origin D)
     (orig : Origin) (policy : (Fin N → C.PK) → EndorsementPolicy C.PK C.Context)
     (anchor : Fin N) (req : HttpRequest Origin D) (params : SignatureParams)
@@ -766,10 +827,13 @@ private theorem pollutingDos_outcome [DecidableEq C.Nullifier] {N : ℕ}
   cases order <;>
     simp [ihatVerifyStep, IhatRpState.empty, parseUnverifiedIhatNf, hmeta, hsb, hnf, hbad', hgood']
 
-/-- **Polluting nullifier store causes probability-`1` DoS.** If a verifier inserts the unverified
-nullifier into `seen` *before* verifying the proof (`VerifyOrder.polluting`), `pollutingDosAdv`
-gets the honest Client's valid proof rejected (with `accepted = []` and `seen.length = 1`) with
-probability `1`. -/
+/-- **Polluting nullifier store causes probability-`1` DoS.** Under `VerifyOrder.polluting`
+(inserting the unverified nullifier into `seen` *before* verifying the proof), assuming
+`S.cfg.mint.sig.Correct`, `S.cfg.redeemSys.Complete`, `(req, params)` passes
+`(pol.withOrigin orig).checkReq`, `hpol` (for **all** `pks : Fin N → C.PK`: `WellFormed`, singleton
+`anchorSet = [pks anchor]`, and both `withinCap` bounds), and a single fixed `badPf` rejected by
+`verifyRedeem` for **all** `pks` and **all** `nf` (`hbad`), `pollutingDosAdv` gets the valid proof
+rejected (with `accepted = []` and `seen.length = 1`) with probability `1`. -/
 theorem polluting_nullifier_dos_eq_one [DecidableEq C.Nullifier] {N : ℕ}
     {S : Endorsement.IhatScheme C} (hsig : S.cfg.mint.sig.Correct)
     (hcomp : S.cfg.redeemSys.Complete) (B : IhatReqBinding C Origin D)
@@ -796,8 +860,12 @@ theorem polluting_nullifier_dos_eq_one [DecidableEq C.Nullifier] {N : ℕ}
   simp only [↓reduceIte] at ho
   simp [ihatReqGame, ho.1, ho.2.1, ho.2.2]
 
-/-- **Matching safety under `VerifyOrder.fastPath`:** the exact same `pollutingDosAdv` fails with
-probability `1` (DoS probability `0`, and the honest proof is accepted). -/
+/-- **Matching safety under `VerifyOrder.fastPath`:** under the same premises as
+`polluting_nullifier_dos_eq_one` (`hsig`, `hcomp`, `hchk`, `hpol` for **all** `pks` with singleton
+`anchorSet = [pks anchor]`, `WellFormed`, and both `withinCap`s, and a single fixed `badPf`
+rejected for **all** `pks` and `nf`), the probability that `pollutingDosAdv` reports DoS **or**
+leaves `st.rp.accepted.length ≠ 1` is `0` (so the bogus proof is rejected and the valid proof is
+accepted). -/
 theorem fastPath_no_polluting_dos_eq_zero [DecidableEq C.Nullifier] {N : ℕ}
     {S : Endorsement.IhatScheme C} (hsig : S.cfg.mint.sig.Correct)
     (hcomp : S.cfg.redeemSys.Complete) (B : IhatReqBinding C Origin D)
@@ -813,7 +881,8 @@ theorem fastPath_no_polluting_dos_eq_zero [DecidableEq C.Nullifier] {N : ℕ}
     (hbad : ∀ pks nf,
       S.scheme.verifyRedeem (B.toEndorsementBinding.params (policy pks) (orig, sb))
         ⟨nf, badPf⟩ = none) :
-    Pr[(ihatReqGame S B pol orig policy .fastPath (fun dos _ => dos)).run
+    Pr[(ihatReqGame S B pol orig policy .fastPath
+        (fun dos st => dos || decide (st.rp.accepted.length ≠ 1))).run
       (pollutingDosAdv S B orig policy anchor req params sb badPf)] = 0 := by
   refine pr_eq_zero_of_forall_mem_support fun b hb => ?_
   rw [OracleGame.eval_run, PMF.mem_support_map_iff] at hb
@@ -821,9 +890,13 @@ theorem fastPath_no_polluting_dos_eq_zero [DecidableEq C.Nullifier] {N : ℕ}
   have ho := pollutingDos_outcome hsig hcomp B pol orig policy anchor hpol hchk badPf hbad
     .fastPath z hz
   simp only [reduceCtorEq, ↓reduceIte] at ho
-  exact ho.1
+  simp [ihatReqGame, ho.1, ho.2]
 
-/-- **Matching safety under `VerifyOrder.verifyFirst`:** immediate from `fastPath_equiv`. -/
+/-- **Matching safety under `VerifyOrder.verifyFirst`:** immediate from `fastPath_equiv` and
+`fastPath_no_polluting_dos_eq_zero` under the same premises (`hsig`, `hcomp`, `hchk`, `hpol` for
+**all** `pks` with singleton `anchorSet = [pks anchor]`, `WellFormed`, and both `withinCap`s, and
+a single fixed `badPf` rejected for **all** `pks` and `nf`), proving
+`Pr[dos || (accepted.length ≠ 1)] = 0`. -/
 theorem verifyFirst_no_polluting_dos_eq_zero [DecidableEq C.Nullifier] {N : ℕ}
     {S : Endorsement.IhatScheme C} (hsig : S.cfg.mint.sig.Correct)
     (hcomp : S.cfg.redeemSys.Complete) (B : IhatReqBinding C Origin D)
@@ -839,7 +912,8 @@ theorem verifyFirst_no_polluting_dos_eq_zero [DecidableEq C.Nullifier] {N : ℕ}
     (hbad : ∀ pks nf,
       S.scheme.verifyRedeem (B.toEndorsementBinding.params (policy pks) (orig, sb))
         ⟨nf, badPf⟩ = none) :
-    Pr[(ihatReqGame S B pol orig policy .verifyFirst (fun dos _ => dos)).run
+    Pr[(ihatReqGame S B pol orig policy .verifyFirst
+        (fun dos st => dos || decide (st.rp.accepted.length ≠ 1))).run
       (pollutingDosAdv S B orig policy anchor req params sb badPf)] = 0 := by
   rw [← fastPath_equiv]
   exact fastPath_no_polluting_dos_eq_zero hsig hcomp B pol orig policy anchor hpol hchk badPf hbad

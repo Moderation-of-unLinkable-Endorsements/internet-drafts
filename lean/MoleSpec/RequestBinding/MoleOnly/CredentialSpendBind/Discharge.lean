@@ -10,16 +10,21 @@ import CslibFrontier.Tactic.SuppCases
 # VOLE-ACT primitive discharge of `actBindAdv`
 
 This module discharges `actBindAdv` for `Credential.voleAct w .full P` in `SpendSignMode.honest`
-(for every width `w` with `1 < 2 ^ w` and every `P.sig.Correct`) directly to `cslib-frontier`
-primitives:
+(for every width `w` with `1 < 2 ^ w` and every `P.sig.Correct`) to `MoleSpec.Credential.Prims`'s
+multi-theorem adaptive `zkAdv`, this module's `crsSimExtractAdv` (bridged to `cslib-frontier`'s
+`MintPresent.simExtractFailExperiment`), and `cslib-frontier`'s `Signature.Scheme.eufCmaExperiment`,
+`Commitment.Scheme.bindingExperiment`, and `Commitment.Scheme.hidingExperiment`:
 
 1. **Zero-knowledge hop (`bindZkReduction`, `≤ q` queries):** replace honest `P.nizk.prove` with
-   `P.nizk.simProve` under `P.nizk.simSetup`, paying `Credential.zkAdv`.
+   `P.nizk.simProve` under `P.nizk.simSetup`, paying `Credential.zkAdv` (defined in
+   `MoleSpec.Credential.Prims`; multi-theorem adaptive ZK, strictly stronger than
+   `cslib-frontier`'s single-theorem `CRSNIZK.zkAdvantage`).
 2. **Joint simulation/extraction setup:** switch from `P.nizk.simSetup` to a joint
    `seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap)` with matching `(CRS, Trap)` marginal
    (`simExtOfSimSetup` handles single-trapdoor schemes).
-3. **Four-way case split on the first `SpendChangedAt` accepted spend** (no `q` factor on
-   simulation-extractability, signing, or tag-opening binding):
+3. **Four-way case split on the most recently accepted `SpendChangedAt` spend** (first in
+   `ρ.accepted`, which is prepended; no `q` factor on simulation-extractability, signing, or
+   tag-opening binding):
    * `bindSeReduction` (`≤ q` `simProve` queries, independent of `E`, `td`, `etd`): bounded by
      `crsSimExtractAdv`, bridged to `MintPresent.simExtractFailExperiment`.
    * `bindSigReduction` (`≤ q` signing queries): bounded by `sigUfAdv` (`eufCmaExperiment`).
@@ -32,20 +37,46 @@ primitives:
      query!). In the flipped world, extracting an opening of `c*` to `m*` collides with the
      planted opening to `flipMsg hw m*` (`bindOpenCollReduction`). Because `bindHideReduction`
      makes at most `1` query, `hideAdv_eq_mul_hidingExperiment` yields an overall factor of `q`
-     (not `q²`) against single-commitment `Commitment.Scheme.hidingExperiment`.
+     (not `q²`) multiplying **both** single-commitment `Commitment.Scheme.hidingExperiment` and
+     `Commitment.Scheme.bindingExperiment` on `bindOpenCollReduction` (`1 + q` binding terms
+     total, counting `bindCollReduction`).
 
-No `uniformTarget` assumption and no `q² / |Nf|` birthday term are needed, and adaptive
-`corruptClient` is supported on all other honest Credentials.
+No `uniformTarget` assumption is needed. There is no `q² / |Nf|` birthday term because
+`bindUnrevealed` and `bindChangedAt` (matching `UnrevealedHonestNf` and `SpendChangedAt` in
+`CredentialSpendBind.Game`) exclude any `(ctx, nf)` shared with a revealed or honestly matching
+note, so even `V.Nf = Unit` satisfies the theorem (corrupting one colliding note suppresses the
+other's win). Adaptive `corruptClient` is supported on all other currently `.live` honest
+Credential slots (never on `.pending` slots after `spendSign`).
 
 ## Scope boundaries
 
-* **`SpendSignMode.honest` is necessary:** in `voleAct` (and `draft-authors-mole-vole-act.md`
-  `{#issuance}`), `nf` is chosen directly by the Client inside `Com`, so `rawIssue` lets an
-  adversary shadow an observed honest `nf` using its own quota (see `Necessity`).
-* **Joint CRS simulation-extractability and ROM gap:** unlike plain `ksAdv`, `seSetup` must
-  simulate and extract under the *same* CRS (so `Prod.fst <$> seSetup` matches `P.nizk.simSetup`).
-  Concrete VOLE-ACT uses VOLEitH via Fiat–Shamir in the random-oracle model; bridging
-  straight-line CRS simulation-extractability to ROM/Fiat–Shamir is outside this module.
+* **`SpendSignMode.honest` and `rawIssue` shadowing:** in `voleAct` (and
+  `draft-authors-mole-vole-act.md` `{#issuance}`), `nf` is chosen directly by the Client inside
+  `Com`, so `rawIssue` lets an adversary shadow an observed honest `nf` using a fresh grant (even
+  with `c = 0, s = 0` in `voleAct`; see `rawIssue_shadows_spend_nf_eq_one`). That proves disabling
+  `rawIssue` is necessary for `UnrevealedHonestNf`-based binding; `corruptClient` + `submit` +
+  `refund` is a second (unmechanized) shadowing vector via an attacker-chosen `nf' := nf` in
+  `com'`, whereas disabling `refund` and `finalize` on unmodified honest `spendSign` outputs is a
+  modeling restriction (not separately shown necessary). In `.honest`, `spendSign` is terminal per
+  slot (leaving the slot in `.pending` and stranding change `bal - s`).
+* **Unbound `com'` and `π`:** `SpendChangedAt` checks only `B.spendDigest` and `s`, not the change
+  commitment `com'` or proof `π`; swapping `com'` is not flagged here even though `SpendStmt`
+  contains `com'`. See `CredentialSpendBind.Game` for the full list of game-level scope limits.
+* **Joint CRS simulation-extractability, weak SE, and ROM gap:** unlike plain `ksAdv` (which takes
+  a separate `extSetup` and allows dual-mode NIZKs; see `MoleSpec.Credential.Prims`), `seSetup`
+  must simulate and extract under the *same* CRS (`Prod.fst <$> seSetup` matches `P.nizk.simSetup`),
+  excluding dual-mode and statistically-ZK NIZKs. `crsSimExtractGame` is *fresh-statement* (weak)
+  simulation-extractability with a deterministic, stateless `Extractor` `E`, and allows `simProve`
+  queries on false statements. Concrete VOLE-ACT uses VOLEitH via Fiat–Shamir in the random-oracle
+  model; bridging straight-line CRS simulation-extractability to ROM/Fiat–Shamir is outside this
+  module.
+* **Unkeyed commitment and draft divergences:** see `MoleSpec.Credential.Prims` for the unkeyed
+  `CK = Unit` (`KP800`) binding caveat and `PKDigest(P)` / CRS-vs-ROM notes, and
+  `MoleSpec.Credential.VoleAct` for the five divergences between `voleAct` and
+  `draft-authors-mole-vole-act.md` (salted proof-free `is_init` vs. `IssueRelation`, unmodeled
+  `Tag` hash and inert `V.Salt`, `T_init = 0` permitted vs. rejected in `{#issuance}`,
+  `finalizeUpdate` overflow-check timing, and `spendRel` ignoring `st.chal`, which is bound here
+  only via fresh-statement `crsSimExtractAdv`).
 * **Extractor efficiency:** `bindSigReduction`, `bindCollReduction`, `bindHideReduction`, and
   `bindOpenCollReduction` invoke `seSetup`, `P.nizk.simProve`, and `E` internally, so those terms
   are computationally meaningful when `seSetup`, `simProve`, and `E` are efficient (no
@@ -101,7 +132,10 @@ def crsToPresentationSystem (N : CRSNIZK CRS Trap X W Pi) (Rel : W → X → Pro
   verify := N.verify crs
   simProve := N.simProve crs td
 
-/-- Fresh-statement CRS simulation-extractability `OracleGame` for a fixed `(crs, td, etd)`. -/
+/-- Fresh-statement (weak) CRS simulation-extractability `OracleGame` for a fixed `(crs, td, etd)`
+and a deterministic, stateless `Extractor` `E`. The adversary may query `N.simProve crs td` on
+arbitrary (including false) statements `x : X`, and wins only on a statement `x ∉ log` (not a fresh
+proof for a previously queried statement). -/
 def crsSimExtractGame [DecidableEq X] (N : CRSNIZK CRS Trap X W Pi)
     (E : Extractor CRS ExtTrap X W Pi) (Rel : W → X → Prop) [∀ w x, Decidable (Rel w x)]
     (crs : CRS) (td : Trap) (etd : ExtTrap) :
@@ -113,10 +147,11 @@ def crsSimExtractGame [DecidableEq X] (N : CRSNIZK CRS Trap X W Pi)
     | none => false
     | some xπ => decide (xπ.1 ∉ log) && Escapes N E Rel crs etd xπ.1 xπ.2
 
-/-- **Fresh-statement CRS simulation-extractability experiment** under a joint
-`seSetup : ProbComp ((CRS × Trap) × ExtTrap)`. The adversary sees `crs` (neither `td` nor `etd`),
-queries `N.simProve crs td` adaptively, and wins by returning `some (x, π)` with `x` never queried
-to `simProve` and `Escapes N E Rel crs etd x π = true`. -/
+/-- **Fresh-statement (weak) CRS simulation-extractability experiment** under a joint
+`seSetup : ProbComp ((CRS × Trap) × ExtTrap)` and deterministic, stateless `Extractor` `E`. The
+adversary sees `crs` (neither `td` nor `etd`), queries `N.simProve crs td` adaptively on arbitrary
+(including false) statements, and wins by returning `some (x, π)` with `x` never queried to
+`simProve` and `Escapes N E Rel crs etd x π = true`. -/
 def crsSimExtractExperiment [DecidableEq X] (N : CRSNIZK CRS Trap X W Pi)
     (seSetup : ProbComp ((CRS × Trap) × ExtTrap)) (E : Extractor CRS ExtTrap X W Pi)
     (Rel : W → X → Prop) [∀ w x, Decidable (Rel w x)]
@@ -211,8 +246,8 @@ end SimExtract
 
 /-! ### Commitment message flipper and single-query `simulateState` helper -/
 
-/-- Flip the committed credit of a `ComMsg w V` between `0` and `1` (using `1 < 2 ^ w`), producing
-a guaranteed distinct commitment message. -/
+/-- Change the committed credit of a `ComMsg w V` by mapping `0 ↦ 1` and any credit `≥ 1 ↦ 0`
+(using `1 < 2 ^ w`), producing a guaranteed distinct commitment message. -/
 def flipMsg {w : ℕ} (hw : 1 < 2 ^ w) {V : VoleActTypes} (m : ComMsg w V) : ComMsg w V :=
   (m.1, m.2.1, if m.2.2.val = 0 then ⟨1, hw⟩ else ⟨0, Nat.two_pow_pos w⟩)
 
@@ -748,7 +783,8 @@ variable {V : VoleActTypes} {SCtx Origin D : Type}
   [DecidableEq V.Ctx] [DecidableEq V.Nf] [DecidableEq Origin] [DecidableEq D]
 
 /-- Unified monadic simulated honest-mode oracle for `voleAct w .full P`. Instantiating `ops`
-yields the simulated game and all four post-ZK reductions (`SE`, `Sig`, `Hide`, `OpenColl`). -/
+yields the simulated game and all five post-ZK reductions (`SE`, `Sig`, `Coll`, `Hide`,
+`OpenColl`). -/
 noncomputable def bindOracleM {m : Type → Type} [Monad m] (w : ℕ) (P : VoleActPrims w V)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
     (ck : V.CK) (crs : V.CRS) (kn : BindKnobs) (ops : BindOps w V m) :
@@ -1537,7 +1573,8 @@ section Events
 
 variable [DecidableEq V.Chal] {ExtTrap : Type}
 
-/-- First accepted spend in `ρ.accepted` satisfying `bindChangedAt`. -/
+/-- Most recently accepted spend in `ρ.accepted` (first in list order, since entries are prepended)
+satisfying `bindChangedAt`. -/
 def BindState.firstChanged {w : ℕ} (B : SpendReqBinding SCtx Origin D V.Chal)
     (ρ : BindState w V SCtx Origin D) :
     Option (AcceptedSpend (voleActTypes V) SCtx Origin D) :=
@@ -2331,7 +2368,8 @@ theorem isQueryBounded_bindHideReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
       OracleComp.IsCostBounded.pure (z.2.openAtPlanted w P E ck s.1.1 s.2 B j.val) 0
     exact hb.mono (le_of_eq (Nat.add_zero 1))
 
-/-- Erase the stored opening of `id = j` in `clients`, `certs`, and `plantedOpn`. -/
+/-- Erase the stored opening of `id = j` in a single client slot (`eraseOpn` applies this to
+`clients` and `eraseCertOpn` to `certs` only). -/
 private def eraseSlotOpn (j : ℕ) :
     Option (ℕ × V.Ctx × VCred V) → Option (ℕ × V.Ctx × VCred V)
   | none => none
@@ -3269,14 +3307,20 @@ variable [DecidableEq V.CK] [DecidableEq V.SPK] [DecidableEq V.Chal] [DecidableE
 /-- **VOLE-ACT primitive discharge of `actBindAdv` (`mode = .honest`).** For `1 < 2 ^ w`,
 `P.sig.Correct`, a joint simulation/extraction setup `seSetup` whose `(CRS, Trap)` marginal matches
 `P.nizk.simSetup`, and any `q`-query-bounded adversary `A`, `actBindAdv` is bounded by:
-* `zkAdv` (`≤ q` queries, `bindZkReduction`),
-* `crsSimExtractAdv` (`≤ q` queries, `bindSeReduction`, no `E`/`td`/`etd`),
+* `MoleSpec.Credential.Prims`'s multi-theorem adaptive `zkAdv` (`≤ q` queries, `bindZkReduction`;
+  strictly stronger than `cslib-frontier`'s single-theorem `CRSNIZK.zkAdvantage`),
+* `crsSimExtractAdv` (`≤ q` queries, `bindSeReduction`, no `E`/`td`/`etd`; fresh-statement SE,
+  bridged to `MintPresent.simExtractFailExperiment`),
 * `sigUfAdv` (`≤ q` queries, `bindSigReduction`),
 * `bindAdv` (`bindCollReduction`), and
-* `q * (hideAdv + bindAdv)` (`bindHideReduction` makes `≤ 1` query; `bindOpenCollReduction`).
+* `q * (hideAdv + bindAdv)` (`bindHideReduction` makes `≤ 1` query; `bindOpenCollReduction` also
+  carries factor `q`).
 
-See the module docstring for scope notes (`mode = .honest` sharpness, joint CRS vs. ROM/VOLEitH,
-and internal use of `seSetup`/`simProve`/`E` by the last four reductions). -/
+See the module docstring for scope notes: in `mode = .honest`, `spendSign` is terminal per slot,
+`rawIssue_shadows_spend_nf_eq_one` shows disabling `rawIssue` is necessary (while disabling
+`refund`/`finalize` on honest `spendSign` outputs is a modeling restriction), joint-CRS `seSetup`
+excludes dual-mode/statistically-ZK NIZKs and leaves a ROM/Fiat–Shamir gap, `com'` and `π` are not
+bound, and the last four reductions invoke `seSetup`, `simProve`, and `E` internally. -/
 theorem actBindAdv_voleAct_le {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleActPrims w V)
     (hsig : P.sig.Correct) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
     (hse : ProbComp.eval (Prod.fst <$> seSetup) = ProbComp.eval P.nizk.simSetup)
@@ -3441,11 +3485,23 @@ theorem actBindAdv_voleAct_le {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleA
   dsimp only [hM] at hfour
   linarith
 
-/-- **VOLE-ACT `actBindAdv` directly against `cslib-frontier` single-instance experiments:**
-`Signature.Scheme.eufCmaExperiment`, `Commitment.Scheme.bindingExperiment`, and single-commitment
-`Commitment.Scheme.hidingExperiment` (with factor `q`, not `q²`, because `bindHideReduction` makes
-at most `1` query), plus `zkAdv` and `crsSimExtractAdv` (see
-`eval_crsSimExtractExperiment_eq_simExtractFail`). -/
+/-- **VOLE-ACT `actBindAdv` against single-instance primitive experiments (`mode = .honest`).**
+Assuming `1 < 2 ^ w`, `P.sig.Correct`, a joint-CRS `seSetup` whose `(CRS, Trap)` marginal matches
+`P.nizk.simSetup` (`hse`), and a `q`-query-bounded adversary `A` (`hA`), bounds `actBindAdv` by:
+`MoleSpec.Credential.Prims`'s multi-theorem adaptive `zkAdv` (strictly stronger than
+`cslib-frontier`'s single-theorem `CRSNIZK.zkAdvantage`), this module's fresh-statement
+`crsSimExtractAdv` (bridged to `MintPresent.simExtractFailExperiment` by
+`eval_crsSimExtractExperiment_eq_simExtractFail`), `cslib-frontier`'s
+`Signature.Scheme.eufCmaExperiment`, `Commitment.Scheme.bindingExperiment` on `bindCollReduction`,
+and `q * (hidingExperiment + bindingExperiment)` where the linear factor `q` (not `q²`, because
+`bindHideReduction` makes at most `1` query) multiplies **both** single-commitment
+`Commitment.Scheme.hidingExperiment` and `Commitment.Scheme.bindingExperiment` on
+`bindOpenCollReduction` (`1 + q` binding terms total).
+
+Scope: `bindSigReduction`, `bindCollReduction`, `bindHideReduction`, and `bindOpenCollReduction`
+invoke `seSetup`, `simProve`, and `E` internally (no running-time bound); joint-CRS `seSetup`
+excludes dual-mode/statistically-ZK NIZKs and bridging to ROM/Fiat–Shamir VOLEitH is external;
+`spendSign` is terminal per slot in `.honest`; and `com'`/`π` are not bound. -/
 theorem actBindAdv_voleAct_le_hiding {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleActPrims w V)
     (hsig : P.sig.Correct) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
     (hse : ProbComp.eval (Prod.fst <$> seSetup) = ProbComp.eval P.nizk.simSetup)

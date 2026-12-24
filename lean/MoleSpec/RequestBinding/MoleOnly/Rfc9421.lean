@@ -15,53 +15,114 @@ This module models the HTTP message layer for MOLE-only request binding, where a
 `challenge_digest` from the canonical RFC 9421 Section 2.5 signature base (and, for Credential
 spends, the `spend_context`).
 
-* **Requests and signature bases.** `HttpRequest` holds the method, canonical origin
-  (`@authority`), target URI (`@target-uri`), dedicated `Content-Type` and `Content-Digest` fields,
-  other non-reserved headers, and raw body octets. `SignatureParams` holds the covered
-  `ComponentId` list, metadata (`created`, `expires`, `alg`, `keyid`, `tag`, `nonce`), and
-  `carrier : CarrierMode` (`.header` vs. `.body`, modeling the `;body` parameter). `sigBase`
-  rejects duplicate or missing covered components and reserved-header shadowing, and produces the
-  canonical `SignatureBase`. `SignatureBase.formatRfc9421` renders the RFC 9421 Section 2.5
-  line-based text (without a trailing newline) and separates header-carried from body-carried
-  parameters (`SignatureParams.serialize_carrier_ne`); `SignatureBase.encodeBits` gives an
-  unconditionally injective, computable bit-string encoding, and
-  `digestCollAdv_le_collisionExperiment_on` bridges any serialization injective on supported
-  inputs (such as `formatRfc9421` on syntactically valid RFC 9421 inputs).
+* **Requests and signature bases.** `HttpRequest` holds the method, canonical authority
+  (`@authority`, `host[:port]` without a URI scheme under a fixed `https` scheme), target URI
+  (`@target-uri`), dedicated `Content-Type` and `Content-Digest` fields, other non-reserved
+  headers, and raw body octets. `SignatureParams` holds the covered `ComponentId` list, metadata
+  (`created`, `expires`, `alg`, `keyid`, `tag`, `nonce`), and `carrier : CarrierMode` (`.header`
+  vs. `.body`, modeling the candidate `;body` parameter). `sigBase` rejects duplicate or missing
+  covered components and any header name rejected by `isReservedHeader` (reserved fields, empty or
+  non-lowercase or non-`tchar` names, and `@`-prefixed derived-component names), producing the
+  canonical `SignatureBase`. `SignatureParams.serialize` escapes `\` and `"` per RFC 8941 / RFC 9651
+  Section 3.3.3 in a fixed-order, mandatory-field format and separates header-carried from
+  body-carried outputs (`SignatureParams.serialize_carrier_ne`). `SignatureBase.formatRfc9421`
+  renders the RFC 9421 Section 2.5 line-based text (without a trailing newline); no injectivity
+  theorem for `formatRfc9421` is proved here. `SignatureBase.encodeBits` gives a computable,
+  globally injective bit-string encoding (from injective `Origin` and `D` encodings), and
+  `digestCollAdv_le_collisionExperiment_on` bridges any serialization that is injective and valid on
+  a finder's supported outputs (see `Modeling scope` for the extra syntax conditions needed by
+  `formatRfc9421`).
 * **Header-carried vs. body-carried transport (`R_inner` vs. `R_wire`).** `wrapHeader` places a
   proof in the `Signature` header dictionary of `WireRequest`. `wrapBody` places a raw proof inside
-  a canonical `SignedBodyEnvelope` (`application/http-signed-body+cbor`) serialized by a strict
-  `DeterministicEnvelopeCodec` (abstracting RFC 8949 Section 4.2.1 deterministic CBOR, with keys
-  ordered by `cborKeyLt`), leaving `R_inner` distinct from `R_wire`. `extractHeader`,
-  `extractBody`, and `extractAny` prove round-trip reconstruction, **zero circularity** (the
-  reconstructed `R_inner` and its `sigBase` are independent of the proof and wire envelope),
-  strict header/body label bijection, and **downgrade rejection** (mismatched `carrier`, dual
-  placement, unlisted body labels, non-canonical envelopes, oversized bodies, and wire
-  `Content-Digest` mismatches are all rejected; flipping `carrier` also changes `SignatureBase`).
+  a canonical `SignedBodyEnvelope` using the candidate/prototype `;body` framing and media type
+  `application/http-signed-body+cbor` (not yet standardized in RFC 9421 or the core MOLE drafts),
+  serialized by a strict `DeterministicEnvelopeCodec` (abstracting RFC 8949 Section 4.2.1
+  deterministic CBOR, with keys ordered by `cborKeyLt`), leaving `R_inner` distinct from `R_wire`.
+  `canWrapByCarrier` and `wrapByCarrier` expose the carrier-indexed precondition and wrapper.
+  `extractHeader`, `extractBody`, `extractSigned`, and `extractAny` implement extraction, with
+  round-trip reconstruction, **zero circularity** (the reconstructed `R_inner` and its `sigBase` are
+  independent of the proof and wire envelope when `maxBodyBytes = none`), exact header/body label
+  bijection (`labelBijectionOk`, rejecting unlisted or dangling labels), and **downgrade rejection**
+  (mismatched `carrier`, dual placement, unlisted body labels, non-canonical envelopes, oversized
+  bodies, and wire `Content-Digest` mismatches are rejected; flipping `carrier` also changes
+  `SignatureBase`).
 * **Collision resistance (`HashCR`, `digestCollAdv`).** Concrete collision-finding advantages are
-  bridged cleanly to `Cslib.Crypto.collisionExperiment`, `Cslib.Crypto.collisionGameFor`, and
+  bridged to `Cslib.Crypto.collisionExperiment`, `Cslib.Crypto.collisionGameFor`, and
   `Cslib.Crypto.collisionGame` in `CslibFrontier.Crypto.Computational.CollisionResistant` (the
-  exact games underlying `CollisionResistantFor` and `CollisionResistant`), without Turing-machine
+  games underlying `CollisionResistantFor` and `CollisionResistant`), without Turing-machine
   running-time boilerplate.
 
 ## Modeling scope
 
-* **Structured request and canonicalization.** `HttpRequest` assumes header names and field values
-  are already normalized per RFC 9110 / RFC 9421 Section 2.1 (lowercased names, combined duplicate
-  fields, stripped obsolete whitespace), and omits dictionary-member (`;key=`) component
-  identifiers and HTTP/1.1 vs. HTTP/2 framing. `isReservedHeader` keeps `content-type`,
-  `content-digest`, `signature`, and `signature-input` out of `ComponentId.header` so neither
-  representation headers nor signature-carrier headers can be shadowed.
+* **Structured request, `@authority`, and canonicalization.** `HttpRequest` assumes header names,
+  field values, and `Content-Type` media types are already normalized per RFC 9110 / RFC 9421
+  Section 2.1 (lowercased names, combined duplicate fields, stripped obsolete whitespace, and
+  lowercased `type/subtype` without media-type parameters for `Content-Type`, since comparison with
+  `signedBodyMediaType` is exact and case-sensitive rather than case-insensitive as in RFC 9110
+  Section 8.3.1). `Origin` models a
+  canonicalized `host[:port]` authority (RFC 9421 Section 2.2.3, no scheme, default port stripped)
+  under a fixed `https` scheme; `@scheme` is omitted, so `http://` vs. `https://` and unnormalized
+  `:443` are not separated by `Origin` alone, and consistency between `req.origin` and
+  `req.targetUri` is assumed from pre-normalization. `isReservedHeader` (via `isValidHeaderName`)
+  excludes `content-type`, `content-digest`, `signature`, `signature-input`, empty names,
+  non-lowercase or non-RFC-9110-`tchar` names, and `@`-prefixed derived-component names (such as
+  `@method` and `@signature-params`) from `ComponentId.header` and `HttpRequest.FullyCovered`.
+* **Omitted HTTP, RFC 9421, RFC 9530, and `VerifyPolicy` details.** HTTP/1.1 vs. HTTP/2 framing,
+  derived components `@path`, `@query`, `@query-param`, `@scheme`, and `@request-target`, and
+  component parameters `;key=`, `;sf`, `;bs`, `;req`, and `;tr` are omitted. `content-length`,
+  `transfer-encoding`, `content-encoding`, and `repr-digest` are neither reserved nor stripped
+  across `wrapBody`/`reconstructInner` (which copy `headers` verbatim). `contentDigest : Option D`
+  collapses RFC 9530's multi-algorithm dictionary to a single `bodyHash`. `resolveComponent` uses
+  first-match `List.lookup` when `requireFullCoverage = false`; `FullyCovered` enforces strict
+  `String.<` header order and rejects uncovered proxy-added headers (such as `Via` or `Forwarded`).
+  `VerifyPolicy` omits `requireMethod`, `requireTargetUri`, `maxValidity`, `created ≤ expires` when
+  `now = none`, and `nonce` checks; `pol.now` is static across a game, and `VerifyPolicy.withOrigin`
+  overwrites `pol.expectedOrigin`. `;body` is not restricted by HTTP method (so `GET`/`HEAD` are
+  not rejected), `extractBody` permits an absent wire `Content-Digest`, and `wrapBody`/`extractBody`
+  permit nested envelopes (`env.contentType = some signedBodyMediaType`, unlike `wrapHeader`).
+  `extractSigned` and `extractAny` enforce `maxBodyBytes` on both `.header` and `.body` requests;
+  standalone `extractHeader` enforces no body-size cap.
+* **Bodyless `;body` requests and `BodyWellFormed`.** `reconstructInner` sets
+  `contentDigest = none` whenever `env.contentType = none`, so `VerifyPolicy`'s default
+  `requireContentDigest := true` rejects every bodyless `;body` request. Use
+  `requireContentDigest := false` with `requireStrictBodyBound := true` (or
+  `requireFullCoverage := true`) to accept and body-bind bodyless `;body` requests. Conversely, a
+  request with `contentType = none`, `contentDigest = some (bodyHash [])`, and `body = []` can pass
+  `checkReq` yet fail `BodyWellFormed` (so `wrapBody` returns `none`); `BodyWellFormed` also
+  excludes RFC 9110 requests with `body ≠ []` and `contentType = none`.
+* **Fixed-order text serializer (`formatRfc9421`).** `SignatureParams.serialize` mandates
+  `created`, `expires`, `alg`, `keyid`, and `tag` in a fixed order (`;tag` before `;nonce`,
+  trailing `;body` for `.body`), uses unbounded `ℕ` timestamps (rather than RFC 8941 15-digit
+  signed `sf-integer`s `≤ 999999999999999`), and does not model optional parameters, preserved
+  incoming `Signature-Input` order, `body=?0`, or non-boolean `body=`. `escapeSfString` escapes `\`
+  and `"` without rejecting non-printable-ASCII characters. `formatRfc9421` does not reject CR/LF
+  in rendered values and erases `ComponentValue` constructor tags; its injectivity (not mechanized
+  here, and not guaranteed by `VerifyPolicy.checkReq` alone) requires printable-ASCII `sf-string`s,
+  valid non-reserved lowercase `tchar+` header names, CR/LF-free values, and `lines` produced by
+  `sigBase`.
 * **Abstract deterministic CBOR codec.** `DeterministicEnvelopeCodec` specifies the round-trip,
   canonicality, and unique-encoding laws of RFC 8949 Section 4.2.1 rather than implementing a
-  byte-level CBOR parser; `MoleSpec.RequestBinding.MoleOnly.Witness` provides a concrete canonical
-  codec witness confirming consistency.
-* **Unkeyed vs. keyed hashing.** For a fixed unkeyed compressing function (`Param = Unit`, such as
-  SHA-256), `digestCollAdv` is a concrete reduction target for an explicit finder (a finder that
-  hardcodes a collision wins with probability `1`). The keyed bridges
-  `HashCR.keyedCollAdv_eq_collisionGameFor` and `HashCR.keyedCollAdv_eq_collisionGame` connect
-  parameterized families to `cslib-frontier`'s setup-parameterized and uniform-keyed games.
-* **No running-time bounds.** Like `MoleSpec.Games`, this module counts oracle queries and bounds
-  concrete probabilities without modeling Turing-machine running time.
+  byte-level CBOR parser. `SignedBodyEnvelope.Canonical` idealizes away RFC 8949 Section 4.2.1's
+  `< 2^64` definite-length bounds (indefinite-length items are forbidden), RFC 8941 `key` label
+  syntax, and unique `Proof` encoding; `cborKeyLt` matches RFC 8949 Section 4.2.1 for UTF-8
+  lengths `< 2^64`. `MoleSpec.RequestBinding.MoleOnly.Witness` provides a concrete canonical
+  (non-CBOR) codec witness confirming consistency.
+* **`HashCR`, global injectivity, and unkeyed vs. keyed hashing.** `HashCR.encode_injective`
+  requires **global** injectivity on all of `α`, so `HashCR` cannot directly wrap
+  `bytesToBitsBE ∘ utf8Octets ∘ formatRfc9421` (which collides on arbitrary `SignatureBase` values);
+  use `digestCollAdv_le_collisionExperiment_on` (fixed-parameter only; no keyed `collisionGameFor`
+  counterpart is provided) for domain-restricted encodings and custom `valid` predicates. The
+  `HashCR` bridges hardcode `valid := fun _ _ _ => true` (so they do not express FIPS 180-4
+  SHA-256's `< 2^64`-bit input limit) and a non-dependent `Digest := fun _ => Digest` (unlike
+  `CollisionResistantFor`'s `Digest : Param → Type`). For a fixed unkeyed compressing function
+  (`Param = Unit`, such as SHA-256) or a fixed `d : Param`, `digestCollAdv` is a concrete reduction
+  target for an explicit finder (an unbounded finder can hardcode a collision). Likewise, for any
+  fixed finite `Digest` (such as `ChallengeDigest = Octets 32`), asymptotic `CollisionResistantFor`
+  is false because `|Digest| + 1` is constant in `n`, so `keyedCollAdv_eq_collisionGameFor` is
+  meaningful only as a concrete single-`n` bound unless `Digest` is infinite (for example
+  `List Bool` with output length growing with `d`, as in `keyedCollAdv_eq_collisionGame`).
+* **No running-time bounds.** Like `MoleSpec.Games`, this module bounds concrete probabilities (and
+  its collision finders are non-oracle `ProbComp`s) without modeling Turing-machine running time.
 -/
 
 @[expose] public section
@@ -77,25 +138,47 @@ open scoped NNReal
 inductive CarrierMode where
   /-- Carried in the HTTP `Signature` header field (no `;body` parameter). -/
   | header
-  /-- Carried as raw bytes in an `application/http-signed-body+cbor` envelope (`;body` set). -/
+  /-- Carried as raw bytes in a candidate/prototype `application/http-signed-body+cbor` envelope
+  (`;body` set; not yet standardized in RFC 9421 or the core MOLE drafts). -/
   | body
   deriving DecidableEq, Repr
 
-/-- Media type of the deterministic CBOR envelope for body-carried signatures. -/
+/-- Candidate/prototype media type of the deterministic CBOR envelope for body-carried signatures
+(not yet standardized in RFC 9421 or the core MOLE drafts). Matched by exact, case-sensitive string
+equality, assuming pre-normalized lowercase `type/subtype` without parameters (RFC 9110 Section
+8.3.1). -/
 def signedBodyMediaType : String := "application/http-signed-body+cbor"
 
-/-- Header names reserved by the representation and signature-carrier layers. These cannot be
-addressed through `ComponentId.header`, preventing shadowing of `Content-Type` / `Content-Digest`
-and self-reference to `Signature` / `Signature-Input`. -/
+/-- Whether `c` is a lowercase RFC 9110 Section 5.6.2 token character (`tchar` with uppercase ASCII
+excluded). -/
+def isLowerTchar (c : Char) : Bool :=
+  ('a' ≤ c && c ≤ 'z') || ('0' ≤ c && c ≤ '9') ||
+    c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == '\'' ||
+    c == '*' || c == '+' || c == '-' || c == '.' || c == '^' || c == '_' ||
+    c == '`' || c == '|' || c == '~'
+
+/-- Whether `name` is a non-empty, lowercase RFC 9110 Section 5.6.2 HTTP field name (excluding
+empty names, uppercase letters, `@`-prefixed RFC 9421 derived-component names, quotes, backslashes,
+whitespace, and control characters). -/
+def isValidHeaderName (name : String) : Bool :=
+  !name.toList.isEmpty && name.toList.all isLowerTchar
+
+/-- Header names disallowed in `ComponentId.header` and `HttpRequest.FullyCovered`: any name failing
+`isValidHeaderName` (blocking empty, non-lowercase, non-`tchar`, and `@`-prefixed derived-component
+names such as `@method`, `@authority`, `@target-uri`, and `@signature-params`), plus the four
+representation and signature-carrier fields `content-type`, `content-digest`, `signature`, and
+`signature-input`. -/
 def isReservedHeader (name : String) : Bool :=
-  name == "content-type" || name == "content-digest" ||
+  !isValidHeaderName name ||
+    name == "content-type" || name == "content-digest" ||
     name == "signature" || name == "signature-input"
 
 /-- An RFC 9421 covered component identifier for a single-proof MOLE-only request. -/
 inductive ComponentId where
   /-- The `@method` derived component (RFC 9421 Section 2.2.1). -/
   | method
-  /-- The `@authority` derived component, holding the canonical origin (RFC 9421 Section 2.2.3). -/
+  /-- The `@authority` derived component (RFC 9421 Section 2.2.3): canonicalized `host[:port]`
+  without a URI scheme, under a fixed `https` scheme (`@scheme` is not modeled). -/
   | authority
   /-- The `@target-uri` derived component (RFC 9421 Section 2.2.2). -/
   | targetUri
@@ -149,11 +232,14 @@ view structurally free of its own proof. -/
 @[ext] structure HttpRequest (Origin D : Type) where
   /-- HTTP request method (for example `"GET"` or `"POST"`). -/
   method : String
-  /-- Canonical target origin / authority (`@authority`). -/
+  /-- Canonical target authority (`@authority`, RFC 9421 Section 2.2.3): `host[:port]` without a URI
+  scheme, under a fixed `https` scheme. Consistency with `targetUri` is assumed from
+  pre-normalization. -/
   origin : Origin
-  /-- Target URI (`@target-uri`). -/
+  /-- Target URI (`@target-uri`, RFC 9421 Section 2.2.2). -/
   targetUri : String
-  /-- Optional `Content-Type` header value. -/
+  /-- Optional pre-normalized `Content-Type` media type (lowercased `type/subtype`, no parameters).
+  -/
   contentType : Option String
   /-- Optional `Content-Digest` header value (RFC 9530). -/
   contentDigest : Option D
@@ -364,7 +450,10 @@ instance instDecidableStrictBodyBound [DecidableEq D] (bodyHash : OctetString �
 
 /-- Inner-request representation invariant for body-carried wrapping: either the request carries a
 `Content-Type` together with a matching `Content-Digest` of its body, or it is bodyless with
-neither header set. -/
+neither header set. Note that this excludes `contentType = none` with `contentDigest = some _`
+(even when `body = []`) and RFC 9110 requests with `body ≠ []` and `contentType = none`; also,
+bodyless `BodyWellFormed` requests are rejected when `VerifyPolicy.requireContentDigest = true`
+(use `requireStrictBodyBound = true` or `requireFullCoverage = true` instead). -/
 def HttpRequest.BodyWellFormed (bodyHash : OctetString → D) (req : HttpRequest Origin D) : Prop :=
   (req.contentType.isSome = true ∧ req.contentDigest = some (bodyHash req.body)) ∨
     (req.contentType = none ∧ req.contentDigest = none ∧ req.body = [])
@@ -408,9 +497,31 @@ theorem bodyHash_eq_of_sigBase_eq {bodyHash : OctetString → D}
   rw [hok₀ hcd, hok₁ (hp ▸ hcd)] at hdeq
   exact Option.some.inj hdeq
 
+/-- When both requests satisfy `StrictBodyBound` and produce the same `SignatureBase`, either their
+bodies are equal (including the strictly bodyless case with `content-digest` omitted) or their
+bodies are distinct and collide under `bodyHash`. -/
+theorem body_eq_or_coll_of_sigBase_eq {bodyHash : OctetString → D}
+    {req₀ req₁ : HttpRequest Origin D} {p₀ p₁ : SignatureParams} {sb : SignatureBase Origin D}
+    (h₀ : sigBase req₀ p₀ = some sb) (h₁ : sigBase req₁ p₁ = some sb)
+    (hsb₀ : req₀.StrictBodyBound bodyHash p₀) (hsb₁ : req₁.StrictBodyBound bodyHash p₁) :
+    req₀.body = req₁.body ∨ (req₀.body ≠ req₁.body ∧ bodyHash req₀.body = bodyHash req₁.body) := by
+  obtain ⟨rfl, -⟩ := eq_params_and_agree_of_sigBase_eq h₀ h₁
+  rcases hsb₀ with ⟨hcd, hd₀⟩ | ⟨hncd, -, hb₀⟩
+  · rcases hsb₁ with ⟨-, hd₁⟩ | ⟨hncd, -, -⟩
+    · have hdeq := contentDigest_eq_of_sigBase_eq h₀ h₁ hcd
+      have hbh : bodyHash req₀.body = bodyHash req₁.body :=
+        Option.some.inj (hd₀.symm.trans (hdeq.trans hd₁))
+      by_cases hb : req₀.body = req₁.body
+      · exact .inl hb
+      · exact .inr ⟨hb, hbh⟩
+    · exact absurd hcd hncd
+  · rcases hsb₁ with ⟨hcd, -⟩ | ⟨-, -, hb₁⟩
+    · exact absurd hcd hncd
+    · exact .inl (hb₀.trans hb₁.symm)
+
 /-- A successful `List.lookup` witnesses membership of `(k, v)` in the association list. -/
-private theorem mem_of_lookup_eq_some :
-    ∀ {l : List (String × String)} {k v : String}, l.lookup k = some v → (k, v) ∈ l
+private theorem mem_of_lookup_eq_some {β : Type} :
+    ∀ {l : List (String × β)} {k : String} {v : β}, l.lookup k = some v → (k, v) ∈ l
   | [], _, _, h => by cases h
   | (k', v') :: xs, k, v, h => by
     simp only [List.lookup] at h
@@ -467,8 +578,8 @@ private theorem eq_of_pairwise_lt_of_subset :
       · exact hx'
 
 /-- **Full-coverage signature-base binding.** If two `FullyCovered` requests produce the same
-`SignatureBase`, then either they are equal (and share `params`) or their bodies are distinct and
-collide under `bodyHash`. -/
+`SignatureBase`, then either `req₀ = req₁` or their bodies are distinct and collide under
+`bodyHash` (and `p₀ = p₁` follows separately from `eq_params_and_agree_of_sigBase_eq`). -/
 theorem eq_or_body_coll_of_sigBase_eq {bodyHash : OctetString → D}
     {req₀ req₁ : HttpRequest Origin D} {p₀ p₁ : SignatureParams} {sb : SignatureBase Origin D}
     (h₀ : sigBase req₀ p₀ = some sb) (h₁ : sigBase req₁ p₁ = some sb)
@@ -547,8 +658,15 @@ structure VerifyPolicy (Origin : Type) where
   now : Option ℕ := none
   /-- Require `@authority` to be a covered component. -/
   requireAuthority : Bool := true
-  /-- Require `content-digest` to be a covered component (and hence verified against `body`). -/
+  /-- Require `content-digest` to be a covered component (and hence verified against `body`).
+  Note: setting this to `true` rejects bodyless `;body` requests reconstructed by `extractBody`
+  (which sets `contentDigest = none`); set `false` and enable `requireStrictBodyBound` (or
+  `requireFullCoverage`) to accept and body-bind bodyless `;body` requests. -/
   requireContentDigest : Bool := true
+  /-- Require `HttpRequest.StrictBodyBound` (either `content-digest` is covered and verified, or it
+  is omitted and `contentDigest = none ∧ body = []`), supporting bodyless `;body` requests while
+  still permitting uncovered headers. -/
+  requireStrictBodyBound : Bool := false
   /-- Require `content-type` to be a covered component. -/
   requireContentType : Bool := false
   /-- Require `HttpRequest.FullyCovered` (no uncovered headers and strict body binding). -/
@@ -561,7 +679,7 @@ namespace VerifyPolicy
 
 variable {Origin D : Type}
 
-/-- Pin a policy's expected origin to `orig`. -/
+/-- Pin a policy's expected origin to `orig`, overwriting any prior `pol.expectedOrigin`. -/
 def withOrigin (pol : VerifyPolicy Origin) (orig : Origin) : VerifyPolicy Origin :=
   { pol with expectedOrigin := some orig }
 
@@ -577,6 +695,7 @@ def acceptsMeta [DecidableEq Origin] [DecidableEq D] (pol : VerifyPolicy Origin)
     pol.now.all (fun t => decide (params.created ≤ t ∧ t ≤ params.expires)) &&
     (!pol.requireAuthority || decide (ComponentId.authority ∈ params.components)) &&
     (!pol.requireContentDigest || decide (ComponentId.contentDigest ∈ params.components)) &&
+    (!pol.requireStrictBodyBound || decide (req.StrictBodyBound bodyHash params)) &&
     (!pol.requireContentType || decide (ComponentId.contentType ∈ params.components)) &&
     (!pol.requireFullCoverage || decide (req.FullyCovered bodyHash params)) &&
     pol.expectedCarrier.all (fun c => decide (params.carrier = c)) &&
@@ -611,7 +730,7 @@ theorem origin_eq_of_checkReq {orig : Origin} (ho : pol.expectedOrigin = some or
     (h : pol.checkReq bodyHash req params = some sb) : req.origin = orig := by
   have hm := (checkReq_eq_some_iff.mp h).1
   simp only [acceptsMeta, ho, Option.all_some, Bool.and_eq_true, decide_eq_true_eq] at hm
-  exact hm.1.1.1.1.1.1.1.1.1.1
+  exact hm.1.1.1.1.1.1.1.1.1.1.1
 
 /-- A request passing `checkReq` with `requireAuthority = true` covers `@authority`. -/
 theorem authority_mem_of_checkReq (ha : pol.requireAuthority = true)
@@ -620,7 +739,7 @@ theorem authority_mem_of_checkReq (ha : pol.requireAuthority = true)
   have hm := (checkReq_eq_some_iff.mp h).1
   simp only [acceptsMeta, ha, Bool.not_true, Bool.false_or, Bool.and_eq_true,
     decide_eq_true_eq] at hm
-  exact hm.1.1.1.1.1.2
+  exact hm.1.1.1.1.1.1.2
 
 /-- A request passing `checkReq` with `requireContentDigest = true` covers `content-digest`. -/
 theorem contentDigest_mem_of_checkReq (hcd : pol.requireContentDigest = true)
@@ -628,6 +747,16 @@ theorem contentDigest_mem_of_checkReq (hcd : pol.requireContentDigest = true)
     ComponentId.contentDigest ∈ params.components := by
   have hm := (checkReq_eq_some_iff.mp h).1
   simp only [acceptsMeta, hcd, Bool.not_true, Bool.false_or, Bool.and_eq_true,
+    decide_eq_true_eq] at hm
+  exact hm.1.1.1.1.1.2
+
+/-- A request passing `checkReq` with `requireStrictBodyBound = true` satisfies
+`StrictBodyBound`. -/
+theorem strictBodyBound_of_checkReq (hsbb : pol.requireStrictBodyBound = true)
+    (h : pol.checkReq bodyHash req params = some sb) :
+    req.StrictBodyBound bodyHash params := by
+  have hm := (checkReq_eq_some_iff.mp h).1
+  simp only [acceptsMeta, hsbb, Bool.not_true, Bool.false_or, Bool.and_eq_true,
     decide_eq_true_eq] at hm
   exact hm.1.1.1.1.2
 
@@ -640,9 +769,11 @@ theorem fullyCovered_of_checkReq (hfc : pol.requireFullCoverage = true)
     decide_eq_true_eq] at hm
   exact hm.1.1.2
 
-/-- When `content-digest` is not covered and neither `requireContentDigest` nor
-`requireFullCoverage` is set, swapping the body and `contentDigest` leaves `checkReq` unchanged. -/
+/-- When `content-digest` is not covered and none of `requireContentDigest`,
+`requireStrictBodyBound`, or `requireFullCoverage` is set, swapping the body and `contentDigest`
+leaves `checkReq` unchanged. -/
 theorem checkReq_eq_of_not_mem_contentDigest (hrcd : pol.requireContentDigest = false)
+    (hrsbb : pol.requireStrictBodyBound = false)
     (hrfc : pol.requireFullCoverage = false)
     (hcd : ComponentId.contentDigest ∉ params.components)
     (cd' : Option D) (body' : OctetString) :
@@ -651,7 +782,7 @@ theorem checkReq_eq_of_not_mem_contentDigest (hrcd : pol.requireContentDigest = 
   have hok₁ : ({ req with contentDigest := cd', body := body' } : HttpRequest Origin D)
       |>.ContentDigestOk bodyHash params := fun h => absurd h hcd
   have hok₀ : req.ContentDigestOk bodyHash params := fun h => absurd h hcd
-  simp only [checkReq, acceptsMeta, hrcd, hrfc, Bool.not_false, Bool.true_or,
+  simp only [checkReq, acceptsMeta, hrcd, hrsbb, hrfc, Bool.not_false, Bool.true_or,
     decide_eq_true hok₁, decide_eq_true hok₀,
     sigBase_eq_of_not_mem_contentDigest req params hcd cd' body']
 
@@ -714,7 +845,9 @@ theorem SignedBodyEnvelope.Canonical.nodup_labels {Proof : Type} {env : SignedBo
 /-- A strict deterministic envelope codec (abstracting RFC 8949 Section 4.2.1 deterministic CBOR):
 canonical envelopes round-trip, `decode` accepts only canonical envelopes, and every accepted byte
 string is the unique canonical encoding of its decoded envelope (rejecting non-minimal heads,
-unsorted or duplicate keys, and trailing bytes). -/
+unsorted or duplicate keys, and trailing bytes). Idealizes away RFC 8949 Section 4.2.1's `< 2^64`
+definite-length bounds (since `Canonical` leaves item lengths unbounded), RFC 8941 `key` label
+syntax, and unique `Proof` encoding. -/
 structure DeterministicEnvelopeCodec (Proof : Type) where
   /-- Encode an envelope to its canonical wire octets. -/
   encode : SignedBodyEnvelope Proof → OctetString
@@ -751,7 +884,8 @@ section Transport
 variable {Origin D Proof : Type}
 
 /-- Wrap a header-carried MOLE proof onto `rInner`. Requires `params.carrier = .header` and that
-`rInner` does not already claim the `application/http-signed-body+cbor` media type. -/
+`rInner.contentType` does not equal `some signedBodyMediaType` (exact, case-sensitive comparison;
+`contentType` is assumed pre-normalized). -/
 def wrapHeader (rInner : HttpRequest Origin D) (label : String) (params : SignatureParams)
     (pf : Proof) : Option (WireRequest Origin D Proof) :=
   if params.carrier = .header ∧ rInner.contentType ≠ some signedBodyMediaType then
@@ -770,9 +904,11 @@ theorem mkBodyEnvelope_canonical (rInner : HttpRequest Origin D) (label : String
   simp only [mkBodyEnvelope]
   cases rInner.contentType <;> rfl
 
-/-- Wrap a body-carried (`;body`) MOLE proof and `rInner` into a wire request `R_wire` with media
-type `application/http-signed-body+cbor` and a freshly computed wire `Content-Digest`. Requires
-`params.carrier = .body` and `rInner.BodyWellFormed bodyHash`. -/
+/-- Wrap a body-carried (`;body`) MOLE proof and `rInner` into a wire request `R_wire` with
+candidate/prototype media type `application/http-signed-body+cbor` and a freshly computed wire
+`Content-Digest`. Requires `params.carrier = .body` and `rInner.BodyWellFormed bodyHash`. Unlike
+`wrapHeader`, nested envelopes (`rInner.contentType = some signedBodyMediaType`) are not rejected,
+and `rInner.headers` is copied verbatim. -/
 def wrapBody [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
     (bodyHash : OctetString → D) (rInner : HttpRequest Origin D) (label : String)
     (params : SignatureParams) (pf : Proof) : Option (WireRequest Origin D Proof) :=
@@ -786,20 +922,54 @@ def wrapBody [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
     some ⟨rWire, [(label, params)], []⟩
   else none
 
-/-- Exact header/body label bijection check for a body-carried `WireRequest`: no label appears in
-both `headerSigs` and `env.signatures`; every `;body` entry of `sigInputs` lies in
-`env.signatures` and not `headerSigs`; every `.header` entry of `sigInputs` stays out of
-`env.signatures`; and every label in `env.signatures` is declared in `sigInputs` with
-`carrier = .body`. -/
+/-- Whether `(rInner, params)` satisfies the carrier-specific precondition of `wrapByCarrier`
+(`contentType ≠ some signedBodyMediaType` for `.header`; `BodyWellFormed bodyHash` for `.body`). -/
+def canWrapByCarrier [DecidableEq D] (bodyHash : OctetString → D)
+    (rInner : HttpRequest Origin D) (params : SignatureParams) : Bool :=
+  match params.carrier with
+  | .header => decide (rInner.contentType ≠ some signedBodyMediaType)
+  | .body => decide (rInner.BodyWellFormed bodyHash)
+
+/-- Wrap an honest `(req, params, pf)` into a `WireRequest` according to `params.carrier`. -/
+def wrapByCarrier [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (req : HttpRequest Origin D) (label : String)
+    (params : SignatureParams) (pf : Proof) : Option (WireRequest Origin D Proof) :=
+  match params.carrier with
+  | .header => wrapHeader req label params pf
+  | .body => wrapBody codec bodyHash req label params pf
+
+/-- `wrapByCarrier` succeeds iff `canWrapByCarrier` holds (independent of `label` and `pf`). -/
+theorem isSome_wrapByCarrier [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (req : HttpRequest Origin D) (label : String)
+    (params : SignatureParams) (pf : Proof) :
+    (wrapByCarrier codec bodyHash req label params pf).isSome =
+      canWrapByCarrier bodyHash req params := by
+  unfold wrapByCarrier canWrapByCarrier
+  cases hc : params.carrier with
+  | header =>
+    simp only [wrapHeader, hc, true_and]
+    split_ifs with h <;> simp [h]
+  | body =>
+    simp only [wrapBody, hc, true_and]
+    split_ifs with h <;> simp [h]
+
+/-- Exact header/body label bijection check for a `WireRequest` (RFC 9421 Sections 4.1–4.2, given
+duplicate-free key lists): every `.body` entry of `sigInputs` lies in `bodySigs` and not
+`headerSigs`; every `.header` entry of `sigInputs` lies in `headerSigs` and not `bodySigs`; every
+label in `headerSigs` is declared in `sigInputs` with `carrier = .header`; and every label in
+`bodySigs` is declared in `sigInputs` with `carrier = .body`. -/
 def labelBijectionOk (sigInputs : List (String × SignatureParams))
     (headerSigs bodySigs : List (String × Proof)) : Bool :=
   sigInputs.all (fun lp =>
     let inH := (headerSigs.lookup lp.1).isSome
     let inB := (bodySigs.lookup lp.1).isSome
-    !(inH && inB) &&
-      match lp.2.carrier with
-      | .body => inB && !inH
-      | .header => !inB) &&
+    match lp.2.carrier with
+    | .body => inB && !inH
+    | .header => inH && !inB) &&
+  headerSigs.all (fun lp =>
+    match sigInputs.lookup lp.1 with
+    | some p => decide (p.carrier = .header)
+    | none => false) &&
   bodySigs.all (fun lp =>
     match sigInputs.lookup lp.1 with
     | some p => decide (p.carrier = .body)
@@ -819,12 +989,16 @@ def reconstructInner (bodyHash : OctetString → D) (rWire : HttpRequest Origin 
     { rWire with contentType := none, contentDigest := none, body := [] }
 
 /-- Extract a header-carried MOLE-only `(R_inner, params, proof)` for `label`. Rejects duplicate
-dictionary keys, `application/http-signed-body+cbor` requests, and any `params` with
-`carrier = .body` (preventing body-to-header downgrade). -/
+dictionary keys, `application/http-signed-body+cbor` requests (exact, case-sensitive match assuming
+pre-normalized `contentType`), dangling/orphan labels or `;body` entries in `sigInputs` (via
+`labelBijectionOk wire.sigInputs wire.headerSigs []`), and any `params` with `carrier = .body`
+(preventing body-to-header downgrade). Standalone `extractHeader` imposes no body-size cap; use
+`extractSigned` or `extractAny` to enforce `maxBodyBytes` on both carriers. -/
 def extractHeader (label : String) (wire : WireRequest Origin D Proof) :
     Option (HttpRequest Origin D × SignatureParams × Proof) :=
   if (wire.sigInputs.map Prod.fst).Nodup ∧ (wire.headerSigs.map Prod.fst).Nodup ∧
-      wire.http.contentType ≠ some signedBodyMediaType then
+      wire.http.contentType ≠ some signedBodyMediaType ∧
+      labelBijectionOk wire.sigInputs wire.headerSigs [] = true then
     match wire.sigInputs.lookup label, wire.headerSigs.lookup label with
     | some params, some pf =>
       if params.carrier = .header then some (wire.http, params, pf) else none
@@ -832,9 +1006,12 @@ def extractHeader (label : String) (wire : WireRequest Origin D Proof) :
   else none
 
 /-- Extract a body-carried (`;body`) `(R_inner, params, proof)` for `label`. Enforces the optional
-body-size cap, `application/http-signed-body+cbor` media type, wire `Content-Digest` (when
-present), duplicate-free header dictionaries, strict deterministic envelope decoding, exact
-header/body label bijection, and `params.carrier = .body` (preventing header-to-body downgrade). -/
+body-size cap `maxBodyBytes`, exact case-sensitive `application/http-signed-body+cbor` media type
+(assuming pre-normalized `contentType`), wire `Content-Digest` (when present; absent wire
+`Content-Digest` is allowed), duplicate-free header dictionaries, strict deterministic envelope
+decoding, exact header/body label bijection (`labelBijectionOk`), and `params.carrier = .body`
+(preventing header-to-body downgrade). Nested inner envelopes
+(`env.contentType = some signedBodyMediaType`) are not rejected. -/
 def extractBody [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
     (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) (label : String)
     (wire : WireRequest Origin D Proof) :
@@ -857,17 +1034,22 @@ def extractBody [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
       else none
   else none
 
-/-- Extract a signed request in the caller-selected `CarrierMode`. -/
+/-- Extract a signed request in the caller-selected `CarrierMode`, enforcing `maxBodyBytes` on
+`wire.http.body.length` in both `.header` and `.body` modes. -/
 def extractSigned [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
     (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) (mode : CarrierMode)
     (label : String) (wire : WireRequest Origin D Proof) :
     Option (HttpRequest Origin D × SignatureParams × Proof) :=
   match mode with
-  | .header => extractHeader label wire
+  | .header =>
+    if maxBodyBytes.all (fun cap => decide (wire.http.body.length ≤ cap)) then
+      extractHeader label wire
+    else none
   | .body => extractBody codec bodyHash maxBodyBytes label wire
 
 /-- Extract a signed request accepting either carrier mode, dispatching on the declared
-`params.carrier` of `label` (which is itself bound inside `SignatureBase`). -/
+`params.carrier` of `label` (which is itself bound inside `SignatureBase`) and enforcing
+`maxBodyBytes` on `wire.http.body.length` in both modes. -/
 def extractAny [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
     (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) (label : String)
     (wire : WireRequest Origin D Proof) :
@@ -884,7 +1066,7 @@ theorem extractHeader_wrapHeader {rInner : HttpRequest Origin D} {label : String
   unfold wrapHeader at hw
   split_ifs at hw with h
   obtain rfl := Option.some.inj hw
-  simp [extractHeader, h.1, h.2, List.lookup]
+  simp [extractHeader, labelBijectionOk, h.1, h.2, List.lookup]
 
 /-- **Body-carried round-trip and zero-circularity.** Whenever `wrapBody` produces `wire` within
 `maxBodyBytes`, `extractBody` recovers the exact `rInner` (not `rWire`), `params`, and `pf`. -/
@@ -920,10 +1102,12 @@ theorem extractBody_wrapBody [DecidableEq D] (codec : DeterministicEnvelopeCodec
     List.nodup_singleton, List.nodup_nil, Bool.and_self, ↓reduceIte, hdec, hbij, List.lookup,
     beq_self_eq_true, hlookup, h.1, hrec]
 
-/-- **Zero-circularity for body-carried signing.** Wrapping the same `rInner` with two arbitrary
-proofs `pf₀` and `pf₁` yields wire requests whose extracted inner request and `SignatureBase` are
-identical and equal to `sigBase rInner params`, independent of the proof and of the wire envelope's
-`Content-Digest`. -/
+/-- **Zero-circularity for body-carried signing.** Assuming `params.carrier = .body` and
+`rInner.BodyWellFormed bodyHash`, with `maxBodyBytes = none` (no envelope-size cap; under
+`some cap`, variable-length proofs could differ on `some` vs. `none`), wrapping the same `rInner`
+with two arbitrary proofs `pf₀` and `pf₁` yields wire requests whose extracted inner request is
+identical and whose extracted `SignatureBase` equals `sigBase rInner params`, independent of the
+proof and of the wire envelope's `Content-Digest`. -/
 theorem wrapBody_zero_circularity [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
     (bodyHash : OctetString → D) (rInner : HttpRequest Origin D) (label : String)
     (params : SignatureParams) (hcar : params.carrier = .body)
@@ -955,17 +1139,19 @@ theorem wrapHeader_zero_circularity (rInner : HttpRequest Origin D) (label : Str
     by simp [wrapHeader, hcar, hct]
   simp [hw, extractHeader_wrapHeader hw]
 
-/-- `extractAny` round-trips `wrapHeader`. -/
+/-- `extractAny` round-trips `wrapHeader` within `maxBodyBytes`. -/
 theorem extractAny_wrapHeader [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
     (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) {rInner : HttpRequest Origin D}
     {label : String} {params : SignatureParams} {pf : Proof} {wire : WireRequest Origin D Proof}
-    (hw : wrapHeader rInner label params pf = some wire) :
+    (hw : wrapHeader rInner label params pf = some wire)
+    (hcap : maxBodyBytes.all (fun cap => decide (wire.http.body.length ≤ cap)) = true) :
     extractAny codec bodyHash maxBodyBytes label wire = some (rInner, params, pf) := by
   have he := extractHeader_wrapHeader hw
   unfold wrapHeader at hw
   split_ifs at hw with h
   obtain rfl := Option.some.inj hw
-  simp [extractAny, extractSigned, List.lookup, h.1, he]
+  dsimp only at hcap
+  simp [extractAny, extractSigned, List.lookup, h.1, hcap, he]
 
 /-- `extractAny` round-trips `wrapBody` within `maxBodyBytes`. -/
 theorem extractAny_wrapBody [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
@@ -1051,22 +1237,27 @@ theorem extractHeader_rejects_wrapBody [DecidableEq D] (codec : DeterministicEnv
   obtain rfl := Option.some.inj hw
   exact extractHeader_rejects_body_params (by simp [List.lookup]) h.1
 
-/-- **Dual-carrier rejection.** `extractBody` rejects any request in which some declared label
-appears in both the `Signature` header and the CBOR envelope's `signatures` map. -/
+/-- **Dual-carrier rejection.** `extractBody` rejects any request in which some label appears in
+both the `Signature` header and the CBOR envelope's `signatures` map. -/
 theorem extractBody_rejects_dual_carrier [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
     (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) (label : String)
-    {wire : WireRequest Origin D Proof} {env : SignedBodyEnvelope Proof}
-    {lbl : String} {p : SignatureParams}
+    {wire : WireRequest Origin D Proof} {env : SignedBodyEnvelope Proof} {lbl : String}
     (hdec : codec.decode wire.http.body = some env)
-    (hsi : (lbl, p) ∈ wire.sigInputs)
     (hinH : (wire.headerSigs.lookup lbl).isSome = true)
     (hinB : (env.signatures.lookup lbl).isSome = true) :
     extractBody codec bodyHash maxBodyBytes label wire = none := by
   have hbad : labelBijectionOk wire.sigInputs wire.headerSigs env.signatures = false := by
     rw [Bool.eq_false_iff]
     intro hok
-    have hall := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hok).1 (lbl, p) hsi
-    simp [hinH, hinB] at hall
+    obtain ⟨⟨hsiAll, -⟩, hbsAll⟩ := by
+      simpa only [labelBijectionOk, Bool.and_eq_true] using hok
+    obtain ⟨pf, hpf⟩ := Option.isSome_iff_exists.mp hinB
+    have hb := List.all_eq_true.mp hbsAll (lbl, pf) (mem_of_lookup_eq_some hpf)
+    cases hl : wire.sigInputs.lookup lbl with
+    | none => simp [hl] at hb
+    | some p =>
+      have hall := List.all_eq_true.mp hsiAll (lbl, p) (mem_of_lookup_eq_some hl)
+      cases hc : p.carrier <;> simp [hc, hinH, hinB] at hall
   unfold extractBody
   split_ifs
   · simp [hdec, hbad]
@@ -1124,29 +1315,44 @@ end Transport
 
 section Formatting
 
-/-- Serialize a `ComponentId` as an RFC 9421 quoted component identifier. -/
+/-- Escape `\` and `"` inside an RFC 8941 / RFC 9651 Section 3.3.3 `sf-string`. Does not reject
+characters outside printable ASCII (`0x20`–`0x7E`). -/
+def escapeSfString (s : String) : String :=
+  String.ofList <| s.toList.flatMap fun c =>
+    if c == '\\' || c == '"' then ['\\', c] else [c]
+
+/-- Serialize a `ComponentId` as an RFC 9421 quoted component identifier, escaping `\` and `"` in
+`ComponentId.header` via `escapeSfString` (the identity on valid lowercase `tchar+` names). -/
 def ComponentId.serialize : ComponentId → String
   | .method => "\"@method\""
   | .authority => "\"@authority\""
   | .targetUri => "\"@target-uri\""
   | .contentType => "\"content-type\""
   | .contentDigest => "\"content-digest\""
-  | .header name => "\"" ++ name ++ "\""
+  | .header name => "\"" ++ escapeSfString name ++ "\""
 
-/-- Serialize `SignatureParams` as the RFC 9421 Section 2.3 inner list (with trailing `;body` iff
-`carrier = .body`). -/
+/-- Serialize `SignatureParams` as a fixed-order, mandatory-field RFC 9421 Section 2.3 inner list,
+escaping `\` and `"` in `alg`, `keyid`, `tag`, and `nonce` via `escapeSfString` (RFC 8941 Section
+3.3.3), emitting `;tag` before `;nonce`, and appending `;body` iff `carrier = .body`. Unlike full
+RFC 9421 Section 2.3, `created`, `expires`, `alg`, `keyid`, and `tag` are always emitted in this
+fixed order (not preserving incoming `Signature-Input` order), timestamps are unbounded `ℕ` (not
+15-digit signed `sf-integer`s), and `body=?0` / non-boolean `body=` are not modeled. -/
 def SignatureParams.serialize (p : SignatureParams) : String :=
   "(" ++ String.intercalate " " (p.components.map ComponentId.serialize) ++ ")" ++
     ";created=" ++ toString p.created ++
     ";expires=" ++ toString p.expires ++
-    ";alg=\"" ++ p.alg ++ "\"" ++
-    ";keyid=\"" ++ p.keyid ++ "\"" ++
-    ";tag=\"" ++ p.tag ++ "\"" ++
-    (match p.nonce with | none => "" | some n => ";nonce=\"" ++ n ++ "\"") ++
+    ";alg=\"" ++ escapeSfString p.alg ++ "\"" ++
+    ";keyid=\"" ++ escapeSfString p.keyid ++ "\"" ++
+    ";tag=\"" ++ escapeSfString p.tag ++ "\"" ++
+    (match p.nonce with | none => "" | some n => ";nonce=\"" ++ escapeSfString n ++ "\"") ++
     (match p.carrier with | .header => "" | .body => ";body")
 
 /-- Render a `SignatureBase String String` in RFC 9421 Section 2.5 line format (no trailing
-newline). -/
+newline), using the fixed-order `SignatureParams.serialize`. Expects `Origin` to be a schemeless
+`host[:port]` authority (RFC 9421 Section 2.2.3). Does not reject CR/LF in rendered values or
+non-printable-ASCII `sf-string` characters, and erases `ComponentValue` tags (`.text`, `.origin`,
+`.digest`), so it is not globally injective; no injectivity-on-valid-inputs theorem is proved here.
+-/
 def SignatureBase.formatRfc9421 (sb : SignatureBase String String) : String :=
   let renderVal : ComponentValue String String → String
     | .text v => v
@@ -1155,8 +1361,11 @@ def SignatureBase.formatRfc9421 (sb : SignatureBase String String) : String :=
   let compLines := sb.lines.map fun cv => cv.1.serialize ++ ": " ++ renderVal cv.2
   String.intercalate "\n" (compLines ++ ["\"@signature-params\": " ++ sb.params.serialize])
 
-/-- The last character of `SignatureParams.serialize` is `'"'` for `.header` and `'y'` for
-`.body`, so RFC 9421 text formatting never confuses header-carried and body-carried parameters. -/
+/-- The last character of the fixed-order `SignatureParams.serialize` output is `'"'` for `.header`
+and `'y'` for `.body`, so `serialize` assigns distinct strings to `.header` and `.body` parameters.
+(Because `escapeSfString` escapes `\` and `"`, string-valued parameters cannot close a quoted
+`sf-string` to inject `;body`; `body=?0`, non-boolean `body=`, and arbitrary incoming parameter
+orders are outside this serializer.) -/
 theorem SignatureParams.serialize_carrier_ne {p₀ p₁ : SignatureParams}
     (h : p₀.carrier ≠ p₁.carrier) : p₀.serialize ≠ p₁.serialize := by
   have hget (s t : String) (c : Char) (ht : t.toList.getLast? = some c) :
@@ -1354,10 +1563,12 @@ theorem SignatureParams.encodeBits_injective : Function.Injective SignatureParam
     (stringBits_injective ha) (stringBits_injective hk) (stringBits_injective ht) hn'
     (CarrierMode.encodeBits_injective hm)
 
-/-- Computable, unconditionally injective bit-string encoding of `SignatureBase Origin D` from
-encodings of `Origin` and `D`. (Used as a canonical embedding into `List Bool` for `HashCR`;
-deployments hashing RFC 9421 Section 2.5 ASCII text directly use `HashCR` with their own
-serialization injective on syntactically valid inputs.) -/
+/-- Computable, globally injective bit-string encoding of `SignatureBase Origin D` from injective
+encodings of `Origin` and `D`. Used as a canonical embedding into `List Bool` for `HashCR` (which
+requires global injectivity). Deployments hashing RFC 9421 Section 2.5 ASCII text such as
+`SignatureBase.formatRfc9421` cannot wrap it in `HashCR` directly (it is not globally injective on
+`SignatureBase String String`); instead use `digestCollAdv_le_collisionExperiment_on` together with
+a proof that the serialization is injective and valid on the finder's supported outputs. -/
 def SignatureBase.encodeBits {Origin D : Type} (encO : Origin → List Bool) (encD : D → List Bool)
     (sb : SignatureBase Origin D) : List Bool :=
   pairBits
@@ -1428,10 +1639,15 @@ theorem digestCollAdv_comp_eq {α β γ : Type} [DecidableEq α] [DecidableEq β
   funext x
   simp only [Function.comp_apply, Prod.map_fst, Prod.map_snd, ne_eq, hf.eq_iff]
 
-/-- A parameterized hash family over a typed domain `α`, packaged with an injective bit-string
-encoding so that `digestCollAdv` bridges directly to `Cslib.Crypto.collisionExperiment`,
+/-- A parameterized hash family over a typed domain `α`, packaged with a **globally** injective
+bit-string encoding so that `digestCollAdv` bridges directly to `Cslib.Crypto.collisionExperiment`,
 `Cslib.Crypto.collisionGameFor`, and `Cslib.Crypto.collisionGame` (the games underlying
-`Cslib.Crypto.CollisionResistantFor` and `Cslib.Crypto.CollisionResistant`). -/
+`Cslib.Crypto.CollisionResistantFor` and `Cslib.Crypto.CollisionResistant`). Because
+`encode_injective` is global, `HashCR` cannot directly wrap `SignatureBase.formatRfc9421`; see
+`digestCollAdv_le_collisionExperiment_on` for domain-restricted encodings. Its bridges also fix
+`valid := fun _ _ _ => true` (no `< 2^64`-bit input-length limit) and a non-dependent `Digest` (for
+fixed finite `Digest` such as `Octets 32`, asymptotic `CollisionResistantFor` is false, so keyed
+bounds are meaningful only at a concrete `n` unless `Digest` is infinite). -/
 structure HashCR (Param α Digest : Type) where
   /-- Underlying parameterized bit-string hash family. -/
   evalBits : Param → List Bool → Digest
@@ -1469,7 +1685,9 @@ def ofSignatureBase {Param Origin D Digest : Type} (evalBits : Param → List Bo
   encode := SignatureBase.encodeBits encO encD
   encode_injective := SignatureBase.encodeBits_injective hO hD
 
-/-- Build a domain-separated `HashCR` over pairs `α × β` using `pairBits`. -/
+/-- Build a `HashCR` over pairs `α × β` using the injective, prefix-free-first-component pairing
+`pairBits`. (This separates `α` from `β` inside a pair; it does not add a domain-separation tag
+against `ofSignatureBase` or `ofOctets` sharing the same `evalBits`.) -/
 def ofProd {Param α β Digest : Type} (evalBits : Param → List Bool → Digest)
     (encA : α → List Bool) (hA : Function.Injective encA)
     (encB : β → List Bool) (hB : Function.Injective encB) :
@@ -1482,7 +1700,8 @@ def ofProd {Param α β Digest : Type} (evalBits : Param → List Bool → Diges
     exact Prod.ext (hA ha) (hB hb)
 
 /-- Wrap a bit-string-valued `HashCR` into a fixed `m`-octet digest (such as `m = 32` for
-`ChallengeDigest`) via `Cslib.Crypto.bitsToFixedBytesBE`. -/
+`ChallengeDigest`) via `Cslib.Crypto.bitsToFixedBytesBE`. Silently truncates or zero-pads outputs
+whose length is not `8 * m`; see `digestCollAdv_toFixedBytes_eq` for the exact-length condition. -/
 def toFixedBytes {Param α : Type} (m : ℕ) (H : HashCR Param α (List Bool)) :
     HashCR Param α (Octets m) where
   evalBits d bs := bitsToFixedBytesBE m (H.evalBits d bs)
@@ -1514,7 +1733,9 @@ theorem eval_collExperiment_eq {Param α Digest : Type} [DecidableEq α] [Decida
   rw [Bool.eq_iff_iff, decide_eq_true_eq, isCollisionFor_eq_true_iff]
   simp [eval, H.encode_injective.eq_iff]
 
-/-- **Concrete fixed-parameter bridge to `Cslib.Crypto.collisionExperiment`.** -/
+/-- **Concrete fixed-parameter bridge to `Cslib.Crypto.collisionExperiment`** at a single fixed
+`d : Param` (via `toConstFinder`, with `valid := fun _ _ _ => true` and non-dependent `Digest`; `n`
+is unused by `toConstFinder`). -/
 theorem digestCollAdv_eq_collisionExperiment {Param α Digest : Type} [DecidableEq α]
     [DecidableEq Digest] (H : HashCR Param α Digest) (B : ProbComp (α × α)) (n : ℕ) (d : Param) :
     digestCollAdv (H.eval d) B =
@@ -1523,8 +1744,11 @@ theorem digestCollAdv_eq_collisionExperiment {Param α Digest : Type} [Decidable
   unfold digestCollAdv Experiment.succProbability toConstFinder
   rw [H.eval_collExperiment_eq (fun _ _ => B) n d]
 
-/-- **Setup-parameterized bridge to `Cslib.Crypto.collisionGameFor`** (the exact game of
-`Cslib.Crypto.CollisionResistantFor`). -/
+/-- **Setup-parameterized bridge to `Cslib.Crypto.collisionGameFor`** (the game of
+`Cslib.Crypto.CollisionResistantFor`, specialized to `valid := fun _ _ _ => true` and non-dependent
+`Digest := fun _ => Digest`; for a fixed finite `Digest` such as `Octets 32`, asymptotic
+`CollisionResistantFor` is false, so this is meaningful only as a concrete single-`n` bound unless
+`Digest` is infinite and grows with `d`). -/
 theorem keyedCollAdv_eq_collisionGameFor {Param α Digest : Type} [DecidableEq α]
     [DecidableEq Digest] (H : HashCR Param α Digest) (setup : ℕ → PMF Param)
     (B : ℕ → Param → ProbComp (α × α)) (n : ℕ) :
@@ -1535,8 +1759,9 @@ theorem keyedCollAdv_eq_collisionGameFor {Param α Digest : Type} [DecidableEq �
   refine congrArg Game.succProbability (congrArg _ (funext fun d => ?_))
   exact H.eval_collExperiment_eq B n d
 
-/-- **Uniform-keyed bridge to `Cslib.Crypto.collisionGame`** (the exact game of
-`Cslib.Crypto.CollisionResistant`). -/
+/-- **Uniform-keyed bridge to `Cslib.Crypto.collisionGame`** (the game of
+`Cslib.Crypto.CollisionResistant`, specialized to `valid := fun _ _ => true`, with no input-length
+bound such as `< 2^64` bits). -/
 theorem keyedCollAdv_eq_collisionGame {α : Type} [DecidableEq α]
     (H : HashCR (List Bool) α (List Bool)) (B : ℕ → List Bool → ProbComp (α × α)) (n : ℕ) :
     Experiment.succProbability
@@ -1547,28 +1772,35 @@ theorem keyedCollAdv_eq_collisionGame {α : Type} [DecidableEq α]
   rw [collisionGameFor_sampleList_eq] at h
   simpa only [Experiment.succProbability, Game.withSetup, ProbComp.eval_bind] using h
 
-/-- When a bit-string hash family always outputs `8 * m` bits (for example `256` bits for
+/-- When `H.eval d x` has length `8 * m` for every `x : α` (for example `256` bits for
 `ChallengeDigest = Octets 32`), converting its output with `toFixedBytes m` introduces no new
-collisions. -/
+collisions at parameter `d`. -/
 theorem digestCollAdv_toFixedBytes_eq {Param α : Type} [DecidableEq α] (m : ℕ)
     (H : HashCR Param α (List Bool)) (d : Param)
-    (hlen : ∀ bs, (H.evalBits d bs).length = 8 * m) (B : ProbComp (α × α)) :
+    (hlen : ∀ x, (H.eval d x).length = 8 * m) (B : ProbComp (α × α)) :
     digestCollAdv ((H.toFixedBytes m).eval d) B = digestCollAdv (H.eval d) B := by
   unfold digestCollAdv collExperiment
   congr 2
   funext x
   refine decide_eq_decide.mpr (and_congr_right fun _ => ⟨fun heq => ?_, fun heq => ?_⟩)
   · have hbits := congrArg (fun y : Octets m => bytesToBitsBE y.toList) heq
-    simpa only [eval, toFixedBytes, bytesToBitsBE_bitsToFixedBytesBE m _ (hlen _)] using hbits
+    have h1 : (H.evalBits d (H.encode x.1)).length = 8 * m := hlen x.1
+    have h2 : (H.evalBits d (H.encode x.2)).length = 8 * m := hlen x.2
+    simpa only [eval, toFixedBytes, bytesToBitsBE_bitsToFixedBytesBE m _ h1,
+      bytesToBitsBE_bitsToFixedBytesBE m _ h2] using hbits
   · simp only [eval, toFixedBytes] at heq ⊢
     rw [heq]
 
 end HashCR
 
-/-- **Domain-restricted bridge to `Cslib.Crypto.collisionExperiment`.** When a concrete hash
-factors as `h x = H d (enc x)` and `enc` is injective on all inputs produced by `B` (for example,
-`bytesToBitsBE ∘ utf8Octets ∘ SignatureBase.formatRfc9421` on syntactically valid RFC 9421
-signature bases), `digestCollAdv h B` is bounded by `collisionExperiment` on `H`. -/
+/-- **Domain-restricted bridge to `Cslib.Crypto.collisionExperiment`** (fixed `d : Param`; no keyed
+`collisionGameFor` counterpart is provided). When `h x = H d (enc x)`, every pair `x` in
+`B.eval.support` has both encodings accepted by `valid n d` (`hvalid`, e.g. a `< 2^64`-bit length
+bound), and `enc` is injective on every supported pair (`hinj`), `digestCollAdv h B` is bounded by
+`collisionExperiment` on `H`. Note: applying this to
+`bytesToBitsBE ∘ utf8Octets ∘ SignatureBase.formatRfc9421` requires a separate proof of `hinj`
+(printable-ASCII `sf-string`s, valid non-reserved lowercase `tchar+` header names, CR/LF-free
+values, and `sigBase`-produced `lines`), which `VerifyPolicy.checkReq` alone does not enforce. -/
 theorem digestCollAdv_le_collisionExperiment_on {Param α Digest : Type}
     [DecidableEq α] [DecidableEq Digest]
     (H : Param → List Bool → Digest) (valid : ℕ → Param → List Bool → Bool)
