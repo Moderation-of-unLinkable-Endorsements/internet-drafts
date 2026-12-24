@@ -149,6 +149,9 @@ INCLUDE_RE = re.compile(r"\{include\s+0\s+(MoleSpec\.Book\.[A-Za-z0-9_.]+)\}")
 META_FILE_RE = re.compile(r'^\s*file\s*:=\s*"([^"]+)"', re.MULTILINE)
 META_TAG_RE = re.compile(r'^\s*tag\s*:=\s*"([^"]+)"', re.MULTILINE)
 DOCSTRING_RE = re.compile(r"\{docstring\s+([A-Za-z0-9_.']+)")
+OPEN_MOLESPEC_RE = re.compile(
+    r"^open\s+(?!scoped\b)(?:[A-Za-z0-9_.']+\s+)*MoleSpec(?:\s|$)", re.MULTILINE
+)
 
 
 @dataclass(frozen=True)
@@ -505,14 +508,28 @@ def _leading_meta_file(text: str, pos: int) -> str | None:
     return match.group(1) if match else None
 
 
-def _book_source_ids(text: str) -> set[str]:
-    ids = {name.replace(".", "___") for name in DOCSTRING_RE.findall(text)}
+def _book_source_ids(text: str, lean_idx: LeanIndex | None = None) -> set[str]:
+    ids: set[str] = set()
+    opens_molespec = bool(OPEN_MOLESPEC_RE.search(text))
+    for name in DOCSTRING_RE.findall(text):
+        qualified = f"MoleSpec.{name}"
+        if (
+            opens_molespec
+            and not name.startswith("MoleSpec.")
+            and (lean_idx is None or qualified in lean_idx.theorems)
+        ):
+            ids.add(qualified.replace(".", "___"))
+        else:
+            ids.add(name.replace(".", "___"))
     ids.update(META_TAG_RE.findall(text))
     return ids
 
 
 def build_book_index(
-    repo_root: Path, site_dir: Path | None, site_arg: Path | None
+    repo_root: Path,
+    site_dir: Path | None,
+    site_arg: Path | None,
+    lean_idx: LeanIndex | None = None,
 ) -> tuple[BookIndex | None, list[str]]:
     """Build a ``BookIndex`` from ``--site`` HTML or from ``Book/Contents.lean``."""
     if site_dir is not None:
@@ -534,7 +551,9 @@ def build_book_index(
     errors: list[str] = []
     pages = {p: set() for p in BUILTIN_BOOK_PAGES}
     texts = {p: "" for p in BUILTIN_BOOK_PAGES}
-    pages["index.html"] = _book_source_ids(raw_contents)
+    if lean_idx is None:
+        lean_idx = index_lean_declarations(repo_root)
+    pages["index.html"] = _book_source_ids(raw_contents, lean_idx)
     texts["index.html"] = raw_contents
 
     scanned, scan_errs = scan_markdown_lines(
@@ -552,7 +571,7 @@ def build_book_index(
             tail = "\n".join(lines[lineno:])
             slug = _leading_meta_file(tail, 0) or verso_slug(heading.group(2))
             page = f"{slug}/index.html"
-            pages[page] = _book_source_ids(raw_contents)
+            pages[page] = _book_source_ids(raw_contents, lean_idx)
             texts[page] = raw_contents
         for mod in INCLUDE_RE.findall(line):
             mod_path = repo_root / "lean" / (mod.replace(".", "/") + ".lean")
@@ -571,7 +590,7 @@ def build_book_index(
             meta_pos = after_arrow + 1 if after_arrow != -1 else len(mod_text)
             slug = _leading_meta_file(mod_text, meta_pos) or verso_slug(doc.group(1))
             page = f"{slug}/index.html"
-            pages[page] = _book_source_ids(mod_text)
+            pages[page] = _book_source_ids(mod_text, lean_idx)
             texts[page] = mod_text
     return BookIndex(pages, texts, "Book/Contents.lean"), errors
 
@@ -1140,7 +1159,7 @@ def main(argv: list[str] | None = None) -> int:
     errors.extend(hl_errs)
     lean_idx = index_lean_declarations(repo_root)
 
-    book, book_errs = build_book_index(repo_root, site_dir, args.site)
+    book, book_errs = build_book_index(repo_root, site_dir, args.site, lean_idx)
     errors.extend(book_errs)
 
     entry_count, thm_count, mod_count, page_count, draft_errs = check_draft_summaries(

@@ -10,13 +10,13 @@ layers (Endorsements, Credentials, and the authenticator, deployment and moderat
 layers), the composed three-layer protocol, and both request-binding modes in
 `MoleSpec/RequestBinding/` (Mode 1 MOLE-only HTTP request signing in `MoleOnly/` and Mode 2 sender
 binding in `Sender/`): 88 non-book modules, 15,247 audited declarations, 1,773 public theorems, and
-1,185 unique registered headline theorems. The interactive Verso book currently renders 14 HTML
-pages with 1,642 unique docstring embeds and 6 script-free figures, covering the shared chapters,
-the three individual layers (including their additive extensions), the three-layer composition
-chapter, the request-binding chapter (currently Mode 2), the assumption and axiom ledger, and the
-counterexample catalog (plus landing, summary, find, and search pages; 979 of 1,185 headlines, with
-the Mode 1 book update and any draft-summary updates queued next). Each of the five core MOLE
-drafts in the parent directory (`draft-jms-mole-architecture.md`,
+1,185 unique registered headline theorems. The interactive Verso book renders 14 HTML pages with
+1,940 unique docstring embeds and 6 script-free figures, covering the shared chapters, the three
+individual layers (including their additive extensions), the three-layer composition chapter, the
+request-binding chapter (both Mode 1 MOLE-only and Mode 2 with external sender authentication), the
+assumption and axiom ledger, and the counterexample catalog (plus landing, summary, find, and
+search pages; 1,185 of 1,185 headline theorems embedded). Each of the five core MOLE drafts in the
+parent directory (`draft-jms-mole-architecture.md`,
 `draft-authors-mole-anchor-protocol.md`, `draft-authors-mole-moderator-protocol.md`,
 `draft-authors-mole-vole-ihat.md`, and `draft-authors-mole-vole-act.md`) includes a non-normative
 `{#formal-verification-summary}` cross-reference list at the end of its Security Considerations
