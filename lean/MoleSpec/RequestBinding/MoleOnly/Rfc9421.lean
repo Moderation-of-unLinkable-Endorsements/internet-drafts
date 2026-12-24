@@ -1,0 +1,1593 @@
+module
+
+public import MoleSpec.Architecture
+public import MoleSpec.Games
+public import CslibFrontier.Crypto.Computational.CollisionResistant
+public import CslibFrontier.Crypto.Game.Order
+public import CslibFrontier.Probability.PMF.Bool
+import CslibFrontier.Probability.PMF.Bind
+
+/-!
+# HTTP requests, RFC 9421 signature bases, and collision resistance
+
+This module models the HTTP message layer for MOLE-only request binding, where a single MOLE proof
+(an Endorsement redemption or a Credential spend) directly signs an HTTP request by setting its
+`challenge_digest` from the canonical RFC 9421 Section 2.5 signature base (and, for Credential
+spends, the `spend_context`).
+
+* **Requests and signature bases.** `HttpRequest` holds the method, canonical origin
+  (`@authority`), target URI (`@target-uri`), dedicated `Content-Type` and `Content-Digest` fields,
+  other non-reserved headers, and raw body octets. `SignatureParams` holds the covered
+  `ComponentId` list, metadata (`created`, `expires`, `alg`, `keyid`, `tag`, `nonce`), and
+  `carrier : CarrierMode` (`.header` vs. `.body`, modeling the `;body` parameter). `sigBase`
+  rejects duplicate or missing covered components and reserved-header shadowing, and produces the
+  canonical `SignatureBase`. `SignatureBase.formatRfc9421` renders the RFC 9421 Section 2.5
+  line-based text (without a trailing newline) and separates header-carried from body-carried
+  parameters (`SignatureParams.serialize_carrier_ne`); `SignatureBase.encodeBits` gives an
+  unconditionally injective, computable bit-string encoding, and
+  `digestCollAdv_le_collisionExperiment_on` bridges any serialization injective on supported
+  inputs (such as `formatRfc9421` on syntactically valid RFC 9421 inputs).
+* **Header-carried vs. body-carried transport (`R_inner` vs. `R_wire`).** `wrapHeader` places a
+  proof in the `Signature` header dictionary of `WireRequest`. `wrapBody` places a raw proof inside
+  a canonical `SignedBodyEnvelope` (`application/http-signed-body+cbor`) serialized by a strict
+  `DeterministicEnvelopeCodec` (abstracting RFC 8949 Section 4.2.1 deterministic CBOR, with keys
+  ordered by `cborKeyLt`), leaving `R_inner` distinct from `R_wire`. `extractHeader`,
+  `extractBody`, and `extractAny` prove round-trip reconstruction, **zero circularity** (the
+  reconstructed `R_inner` and its `sigBase` are independent of the proof and wire envelope),
+  strict header/body label bijection, and **downgrade rejection** (mismatched `carrier`, dual
+  placement, unlisted body labels, non-canonical envelopes, oversized bodies, and wire
+  `Content-Digest` mismatches are all rejected; flipping `carrier` also changes `SignatureBase`).
+* **Collision resistance (`HashCR`, `digestCollAdv`).** Concrete collision-finding advantages are
+  bridged cleanly to `Cslib.Crypto.collisionExperiment`, `Cslib.Crypto.collisionGameFor`, and
+  `Cslib.Crypto.collisionGame` in `CslibFrontier.Crypto.Computational.CollisionResistant` (the
+  exact games underlying `CollisionResistantFor` and `CollisionResistant`), without Turing-machine
+  running-time boilerplate.
+
+## Modeling scope
+
+* **Structured request and canonicalization.** `HttpRequest` assumes header names and field values
+  are already normalized per RFC 9110 / RFC 9421 Section 2.1 (lowercased names, combined duplicate
+  fields, stripped obsolete whitespace), and omits dictionary-member (`;key=`) component
+  identifiers and HTTP/1.1 vs. HTTP/2 framing. `isReservedHeader` keeps `content-type`,
+  `content-digest`, `signature`, and `signature-input` out of `ComponentId.header` so neither
+  representation headers nor signature-carrier headers can be shadowed.
+* **Abstract deterministic CBOR codec.** `DeterministicEnvelopeCodec` specifies the round-trip,
+  canonicality, and unique-encoding laws of RFC 8949 Section 4.2.1 rather than implementing a
+  byte-level CBOR parser; `MoleSpec.RequestBinding.MoleOnly.Witness` provides a concrete canonical
+  codec witness confirming consistency.
+* **Unkeyed vs. keyed hashing.** For a fixed unkeyed compressing function (`Param = Unit`, such as
+  SHA-256), `digestCollAdv` is a concrete reduction target for an explicit finder (a finder that
+  hardcodes a collision wins with probability `1`). The keyed bridges
+  `HashCR.keyedCollAdv_eq_collisionGameFor` and `HashCR.keyedCollAdv_eq_collisionGame` connect
+  parameterized families to `cslib-frontier`'s setup-parameterized and uniform-keyed games.
+* **No running-time bounds.** Like `MoleSpec.Games`, this module counts oracle queries and bounds
+  concrete probabilities without modeling Turing-machine running time.
+-/
+
+@[expose] public section
+
+namespace MoleSpec.RequestBinding.MoleOnly
+
+open Cslib Cslib.Crypto Cslib.Probability
+open scoped NNReal
+
+/-! ### Carrier modes, covered components, and HTTP requests -/
+
+/-- How a MOLE proof is carried on an HTTP request. -/
+inductive CarrierMode where
+  /-- Carried in the HTTP `Signature` header field (no `;body` parameter). -/
+  | header
+  /-- Carried as raw bytes in an `application/http-signed-body+cbor` envelope (`;body` set). -/
+  | body
+  deriving DecidableEq, Repr
+
+/-- Media type of the deterministic CBOR envelope for body-carried signatures. -/
+def signedBodyMediaType : String := "application/http-signed-body+cbor"
+
+/-- Header names reserved by the representation and signature-carrier layers. These cannot be
+addressed through `ComponentId.header`, preventing shadowing of `Content-Type` / `Content-Digest`
+and self-reference to `Signature` / `Signature-Input`. -/
+def isReservedHeader (name : String) : Bool :=
+  name == "content-type" || name == "content-digest" ||
+    name == "signature" || name == "signature-input"
+
+/-- An RFC 9421 covered component identifier for a single-proof MOLE-only request. -/
+inductive ComponentId where
+  /-- The `@method` derived component (RFC 9421 Section 2.2.1). -/
+  | method
+  /-- The `@authority` derived component, holding the canonical origin (RFC 9421 Section 2.2.3). -/
+  | authority
+  /-- The `@target-uri` derived component (RFC 9421 Section 2.2.2). -/
+  | targetUri
+  /-- The `content-type` HTTP field. -/
+  | contentType
+  /-- The `content-digest` HTTP field (RFC 9530). -/
+  | contentDigest
+  /-- Any other normalized, non-reserved HTTP header field. -/
+  | header (name : String)
+  deriving DecidableEq, Repr
+
+/-- The resolved value of one covered component in a `SignatureBase`. -/
+inductive ComponentValue (Origin D : Type) where
+  /-- A textual derived-component or header-field value. -/
+  | text (val : String)
+  /-- A canonical origin (`@authority`). -/
+  | origin (val : Origin)
+  /-- A `Content-Digest` value. -/
+  | digest (val : D)
+  deriving DecidableEq, Repr
+
+/-- RFC 9421 Section 2.3 signature parameters (`@signature-params`), including the `carrier` flag
+representing the absence (`.header`) or presence (`.body`) of `;body`. -/
+@[ext] structure SignatureParams where
+  /-- Ordered list of covered component identifiers. -/
+  components : List ComponentId
+  /-- Creation timestamp (`created`, Unix seconds). -/
+  created : ℕ
+  /-- Expiration timestamp (`expires`, Unix seconds). -/
+  expires : ℕ
+  /-- Signature algorithm identifier (`alg`). -/
+  alg : String
+  /-- Key or policy identifier (`keyid`). -/
+  keyid : String
+  /-- Application-specific signature tag (`tag`). -/
+  tag : String
+  /-- Optional per-signature nonce (`nonce`). -/
+  nonce : Option String
+  /-- Carrier mode: `.header` (default) or `.body` (`;body` parameter). -/
+  carrier : CarrierMode
+  deriving DecidableEq, Repr
+
+/-- Default signature parameters (used only as a non-colliding fallback in reductions). -/
+instance instInhabitedSignatureParams : Inhabited SignatureParams :=
+  ⟨⟨[], 0, 0, "", "", "", none, .header⟩⟩
+
+/-- A normalized HTTP request (either `R_inner` before wrapping or `R_wire` on the wire), with
+`Origin` as the canonical authority type and `D` as the `Content-Digest` value type.
+`Signature-Input` and `Signature` live on `WireRequest`, never here, keeping the signed request
+view structurally free of its own proof. -/
+@[ext] structure HttpRequest (Origin D : Type) where
+  /-- HTTP request method (for example `"GET"` or `"POST"`). -/
+  method : String
+  /-- Canonical target origin / authority (`@authority`). -/
+  origin : Origin
+  /-- Target URI (`@target-uri`). -/
+  targetUri : String
+  /-- Optional `Content-Type` header value. -/
+  contentType : Option String
+  /-- Optional `Content-Digest` header value (RFC 9530). -/
+  contentDigest : Option D
+  /-- Other normalized HTTP header fields (excluding `isReservedHeader` names when canonical). -/
+  headers : List (String × String)
+  /-- Raw request body octets. -/
+  body : OctetString
+  deriving DecidableEq
+
+/-- A canonical RFC 9421 Section 2.5 signature base: the ordered `(component, value)` lines
+followed by the `@signature-params` metadata. -/
+@[ext] structure SignatureBase (Origin D : Type) where
+  /-- Resolved `(component, value)` lines in the order of `params.components`. -/
+  lines : List (ComponentId × ComponentValue Origin D)
+  /-- The `@signature-params` line attached to the signature base. -/
+  params : SignatureParams
+  deriving DecidableEq, Repr
+
+/-- Default empty signature base (used only as a non-colliding fallback in reductions). -/
+instance instInhabitedSignatureBase (Origin D : Type) : Inhabited (SignatureBase Origin D) :=
+  ⟨⟨[], default⟩⟩
+
+/-! ### Constructing and inverting signature bases -/
+
+section SigBase
+
+variable {Origin D : Type}
+
+/-- Resolve one covered component against an `HttpRequest`. Returns `none` when an optional field
+is absent or when `ComponentId.header` names a reserved header. -/
+def resolveComponent (req : HttpRequest Origin D) :
+    ComponentId → Option (ComponentValue Origin D)
+  | .method => some (.text req.method)
+  | .authority => some (.origin req.origin)
+  | .targetUri => some (.text req.targetUri)
+  | .contentType => req.contentType.map .text
+  | .contentDigest => req.contentDigest.map .digest
+  | .header name =>
+    if isReservedHeader name then none else (req.headers.lookup name).map .text
+
+/-- Resolve a single component into a `(component, value)` line. -/
+def resolveLine (req : HttpRequest Origin D) (c : ComponentId) :
+    Option (ComponentId × ComponentValue Origin D) :=
+  (resolveComponent req c).map fun v => (c, v)
+
+/-- Build the canonical RFC 9421 Section 2.5 `SignatureBase` of `req` under `params`. Rejects
+duplicate component identifiers (RFC 9421 Section 2.5, step 2) and missing or reserved
+components. -/
+def sigBase (req : HttpRequest Origin D) (params : SignatureParams) :
+    Option (SignatureBase Origin D) :=
+  if params.components.Nodup then
+    (params.components.mapM (resolveLine req)).map fun lines => ⟨lines, params⟩
+  else none
+
+/-- Two requests agree on every component in `cs`. -/
+def AgreeOnCovered (req₀ req₁ : HttpRequest Origin D) (cs : List ComponentId) : Prop :=
+  ∀ c ∈ cs, resolveComponent req₀ c = resolveComponent req₁ c
+
+/-- Decidability of `AgreeOnCovered`. -/
+instance instDecidableAgreeOnCovered [DecidableEq Origin] [DecidableEq D]
+    (req₀ req₁ : HttpRequest Origin D) (cs : List ComponentId) :
+    Decidable (AgreeOnCovered req₀ req₁ cs) :=
+  inferInstanceAs (Decidable (∀ c ∈ cs, resolveComponent req₀ c = resolveComponent req₁ c))
+
+/-- A successful `sigBase` records the exact `params` and verifies `params.components.Nodup`. -/
+theorem sigBase_eq_some_iff {req : HttpRequest Origin D} {params : SignatureParams}
+    {sb : SignatureBase Origin D} :
+    sigBase req params = some sb ↔
+      params.components.Nodup ∧ sb.params = params ∧
+        params.components.mapM (resolveLine req) = some sb.lines := by
+  unfold sigBase
+  split_ifs with hnd
+  · simp only [Option.map_eq_some_iff, hnd, true_and]
+    constructor
+    · rintro ⟨lines, hmap, rfl⟩
+      exact ⟨rfl, hmap⟩
+    · rintro ⟨hp, hmap⟩
+      cases sb
+      dsimp only at hp hmap
+      subst hp
+      exact ⟨_, hmap, rfl⟩
+  · simp [hnd]
+
+/-- Helper: if `mapM (resolveLine req)` yields the same list of lines on `req₀` and `req₁`, then
+both requests resolve every component in `cs` to the same value. -/
+private theorem agree_of_mapM_resolveLine_eq {req₀ req₁ : HttpRequest Origin D} :
+    ∀ {cs : List ComponentId} {lines : List (ComponentId × ComponentValue Origin D)},
+      cs.mapM (resolveLine req₀) = some lines →
+      cs.mapM (resolveLine req₁) = some lines →
+      AgreeOnCovered req₀ req₁ cs
+  | [], _, _, _, _, hc => by cases hc
+  | c :: cs, lines, h₀, h₁, x, hx => by
+    simp only [List.mapM_cons, Option.pure_def] at h₀ h₁
+    cases hl₀ : resolveLine req₀ c with
+    | none => simp [hl₀] at h₀
+    | some l₀ =>
+      cases hls₀ : cs.mapM (resolveLine req₀) with
+      | none => simp [hl₀, hls₀] at h₀
+      | some ls₀ =>
+        cases hl₁ : resolveLine req₁ c with
+        | none => simp [hl₁] at h₁
+        | some l₁ =>
+          cases hls₁ : cs.mapM (resolveLine req₁) with
+          | none => simp [hl₁, hls₁] at h₁
+          | some ls₁ =>
+            rw [hl₀, hls₀] at h₀
+            rw [hl₁, hls₁] at h₁
+            obtain ⟨rfl, rfl⟩ :=
+              List.cons.inj ((Option.some.inj h₀).trans (Option.some.inj h₁).symm)
+            rcases List.mem_cons.mp hx with rfl | hx
+            · simp only [resolveLine, Option.map_eq_some_iff] at hl₀ hl₁
+              obtain ⟨v₀, hv₀, rfl⟩ := hl₀
+              obtain ⟨v₁, hv₁, hv⟩ := hl₁
+              rw [hv₀, hv₁, (Prod.mk.inj hv).2]
+            · exact agree_of_mapM_resolveLine_eq hls₀ hls₁ x hx
+
+/-- Helper: `mapM (resolveLine req)` is unchanged when `resolveComponent` agrees on `cs`. -/
+private theorem mapM_resolveLine_congr {req₀ req₁ : HttpRequest Origin D} :
+    ∀ {cs : List ComponentId}, AgreeOnCovered req₀ req₁ cs →
+      cs.mapM (resolveLine req₀) = cs.mapM (resolveLine req₁)
+  | [], _ => rfl
+  | c :: cs, h => by
+    have hc : resolveLine req₀ c = resolveLine req₁ c := by
+      simp only [resolveLine, h c List.mem_cons_self]
+    have hcs := mapM_resolveLine_congr fun x hx => h x (List.mem_cons_of_mem _ hx)
+    simp only [List.mapM_cons, hc, hcs]
+
+/-- Equal signature bases force equal `SignatureParams` and agreement on all covered components. -/
+theorem eq_params_and_agree_of_sigBase_eq {req₀ req₁ : HttpRequest Origin D}
+    {p₀ p₁ : SignatureParams} {sb : SignatureBase Origin D}
+    (h₀ : sigBase req₀ p₀ = some sb) (h₁ : sigBase req₁ p₁ = some sb) :
+    p₀ = p₁ ∧ AgreeOnCovered req₀ req₁ p₀.components := by
+  obtain ⟨-, hp₀, hm₀⟩ := sigBase_eq_some_iff.mp h₀
+  obtain ⟨-, hp₁, hm₁⟩ := sigBase_eq_some_iff.mp h₁
+  have hp : p₀ = p₁ := hp₀.symm.trans hp₁
+  subst hp
+  exact ⟨rfl, agree_of_mapM_resolveLine_eq hm₀ hm₁⟩
+
+/-- **Header vs. body domain separation.** Signature bases produced under distinct carrier modes
+(`.header` vs. `.body`) are always distinct, regardless of the requests. -/
+theorem sigBase_carrier_ne {req₀ req₁ : HttpRequest Origin D} {p₀ p₁ : SignatureParams}
+    {sb₀ sb₁ : SignatureBase Origin D} (h₀ : sigBase req₀ p₀ = some sb₀)
+    (h₁ : sigBase req₁ p₁ = some sb₁) (hc : p₀.carrier ≠ p₁.carrier) : sb₀ ≠ sb₁ := by
+  intro heq
+  subst heq
+  exact hc (congrArg SignatureParams.carrier (eq_params_and_agree_of_sigBase_eq h₀ h₁).1)
+
+/-- Changing the body (or `Content-Digest`) of a request when `content-digest` is not covered
+leaves `sigBase` completely unchanged. -/
+theorem sigBase_eq_of_not_mem_contentDigest (req : HttpRequest Origin D) (params : SignatureParams)
+    (hcd : ComponentId.contentDigest ∉ params.components) (cd' : Option D) (body' : OctetString) :
+    sigBase { req with contentDigest := cd', body := body' } params = sigBase req params := by
+  unfold sigBase
+  split_ifs
+  · congr 1
+    refine mapM_resolveLine_congr fun c hc => ?_
+    cases c with
+    | contentDigest => exact absurd hc hcd
+    | _ => rfl
+  · rfl
+
+/-- If `@authority` is covered, equal signature bases force equal origins. -/
+theorem origin_eq_of_sigBase_eq {req₀ req₁ : HttpRequest Origin D} {p₀ p₁ : SignatureParams}
+    {sb : SignatureBase Origin D} (h₀ : sigBase req₀ p₀ = some sb)
+    (h₁ : sigBase req₁ p₁ = some sb) (hauth : ComponentId.authority ∈ p₀.components) :
+    req₀.origin = req₁.origin := by
+  have ha := (eq_params_and_agree_of_sigBase_eq h₀ h₁).2 .authority hauth
+  simpa [resolveComponent] using ha
+
+/-- If `content-digest` is covered, equal signature bases force equal `contentDigest` headers. -/
+theorem contentDigest_eq_of_sigBase_eq {req₀ req₁ : HttpRequest Origin D}
+    {p₀ p₁ : SignatureParams} {sb : SignatureBase Origin D}
+    (h₀ : sigBase req₀ p₀ = some sb) (h₁ : sigBase req₁ p₁ = some sb)
+    (hcd : ComponentId.contentDigest ∈ p₀.components) :
+    req₀.contentDigest = req₁.contentDigest := by
+  have ha := (eq_params_and_agree_of_sigBase_eq h₀ h₁).2 .contentDigest hcd
+  simp only [resolveComponent] at ha
+  cases hd₀ : req₀.contentDigest <;> cases hd₁ : req₁.contentDigest <;>
+    simp_all
+
+/-! ### `Content-Digest`, body well-formedness, and full coverage -/
+
+/-- RFC 9530 `Content-Digest` check when `content-digest` is covered: if `params` covers
+`content-digest`, `req.contentDigest` must equal `some (bodyHash req.body)`. -/
+def HttpRequest.ContentDigestOk (bodyHash : OctetString → D) (req : HttpRequest Origin D)
+    (params : SignatureParams) : Prop :=
+  ComponentId.contentDigest ∈ params.components → req.contentDigest = some (bodyHash req.body)
+
+/-- Decidability of `HttpRequest.ContentDigestOk`. -/
+instance instDecidableContentDigestOk [DecidableEq D] (bodyHash : OctetString → D)
+    (req : HttpRequest Origin D) (params : SignatureParams) :
+    Decidable (req.ContentDigestOk bodyHash params) :=
+  inferInstanceAs (Decidable (_ → _))
+
+/-- Strict body binding: either `content-digest` is covered and matches `bodyHash req.body`, or
+`content-digest` is omitted and the request is strictly bodyless (`contentDigest = none` and
+`body = []`). This blocks swapping a bodyless request for a bodied one. -/
+def HttpRequest.StrictBodyBound (bodyHash : OctetString → D) (req : HttpRequest Origin D)
+    (params : SignatureParams) : Prop :=
+  (ComponentId.contentDigest ∈ params.components ∧ req.contentDigest = some (bodyHash req.body)) ∨
+    (ComponentId.contentDigest ∉ params.components ∧ req.contentDigest = none ∧ req.body = [])
+
+/-- Decidability of `HttpRequest.StrictBodyBound`. -/
+instance instDecidableStrictBodyBound [DecidableEq D] (bodyHash : OctetString → D)
+    (req : HttpRequest Origin D) (params : SignatureParams) :
+    Decidable (req.StrictBodyBound bodyHash params) :=
+  inferInstanceAs (Decidable (_ ∨ _))
+
+/-- Inner-request representation invariant for body-carried wrapping: either the request carries a
+`Content-Type` together with a matching `Content-Digest` of its body, or it is bodyless with
+neither header set. -/
+def HttpRequest.BodyWellFormed (bodyHash : OctetString → D) (req : HttpRequest Origin D) : Prop :=
+  (req.contentType.isSome = true ∧ req.contentDigest = some (bodyHash req.body)) ∨
+    (req.contentType = none ∧ req.contentDigest = none ∧ req.body = [])
+
+/-- Decidability of `HttpRequest.BodyWellFormed`. -/
+instance instDecidableBodyWellFormed [DecidableEq D] (bodyHash : OctetString → D)
+    (req : HttpRequest Origin D) : Decidable (req.BodyWellFormed bodyHash) :=
+  inferInstanceAs (Decidable (_ ∨ _))
+
+/-- Full request coverage: `@method`, `@authority`, and `@target-uri` are covered; `content-type`
+is covered whenever present; `StrictBodyBound` holds; and `req.headers` is strictly sorted by
+name, contains no reserved headers, and has every header covered by `params`. Under `FullyCovered`,
+no field of `HttpRequest` can be altered without changing `SignatureBase` or colliding `bodyHash`.
+-/
+def HttpRequest.FullyCovered (bodyHash : OctetString → D) (req : HttpRequest Origin D)
+    (params : SignatureParams) : Prop :=
+  ComponentId.method ∈ params.components ∧
+    ComponentId.authority ∈ params.components ∧
+    ComponentId.targetUri ∈ params.components ∧
+    (req.contentType.isSome = true → ComponentId.contentType ∈ params.components) ∧
+    req.StrictBodyBound bodyHash params ∧
+    req.headers.Pairwise (fun a b => a.1 < b.1) ∧
+    ∀ h ∈ req.headers, isReservedHeader h.1 = false ∧ ComponentId.header h.1 ∈ params.components
+
+/-- Decidability of `HttpRequest.FullyCovered`. -/
+instance instDecidableFullyCovered [DecidableEq D] (bodyHash : OctetString → D)
+    (req : HttpRequest Origin D) (params : SignatureParams) :
+    Decidable (req.FullyCovered bodyHash params) :=
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ ∀ h ∈ req.headers, _))
+
+/-- When `content-digest` is covered and both requests pass `ContentDigestOk`, equal signature
+bases imply equal body hashes (so distinct bodies collide `bodyHash`). -/
+theorem bodyHash_eq_of_sigBase_eq {bodyHash : OctetString → D}
+    {req₀ req₁ : HttpRequest Origin D} {p₀ p₁ : SignatureParams} {sb : SignatureBase Origin D}
+    (h₀ : sigBase req₀ p₀ = some sb) (h₁ : sigBase req₁ p₁ = some sb)
+    (hcd : ComponentId.contentDigest ∈ p₀.components)
+    (hok₀ : req₀.ContentDigestOk bodyHash p₀) (hok₁ : req₁.ContentDigestOk bodyHash p₁) :
+    bodyHash req₀.body = bodyHash req₁.body := by
+  have hp : p₀ = p₁ := (eq_params_and_agree_of_sigBase_eq h₀ h₁).1
+  have hdeq := contentDigest_eq_of_sigBase_eq h₀ h₁ hcd
+  rw [hok₀ hcd, hok₁ (hp ▸ hcd)] at hdeq
+  exact Option.some.inj hdeq
+
+/-- A successful `List.lookup` witnesses membership of `(k, v)` in the association list. -/
+private theorem mem_of_lookup_eq_some :
+    ∀ {l : List (String × String)} {k v : String}, l.lookup k = some v → (k, v) ∈ l
+  | [], _, _, h => by cases h
+  | (k', v') :: xs, k, v, h => by
+    simp only [List.lookup] at h
+    cases hk : (k == k') with
+    | true =>
+      simp only [hk, Option.some.injEq] at h
+      obtain rfl := eq_of_beq hk
+      subst h
+      exact List.mem_cons_self
+    | false =>
+      simp only [hk] at h
+      exact List.mem_cons_of_mem _ (mem_of_lookup_eq_some h)
+
+/-- Lookup in a list with strictly increasing keys returns `some v` for every member `(k, v)`. -/
+private theorem lookup_eq_some_of_pairwise :
+    ∀ {l : List (String × String)} {k v : String},
+      l.Pairwise (fun a b => a.1 < b.1) → (k, v) ∈ l → l.lookup k = some v
+  | [], _, _, _, hm => by cases hm
+  | (k', v') :: xs, k, v, hp, hm => by
+    rw [List.pairwise_cons] at hp
+    rcases List.mem_cons.mp hm with heq | hm
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+      simp [List.lookup]
+    · have hlt : k' < k := hp.1 (k, v) hm
+      have hne : (k == k') = false :=
+        beq_false_of_ne fun heq => Std.lt_irrefl (heq ▸ hlt)
+      simp only [List.lookup, hne]
+      exact lookup_eq_some_of_pairwise hp.2 hm
+
+/-- Two lists strictly sorted by key that have the same elements are equal. -/
+private theorem eq_of_pairwise_lt_of_subset :
+    ∀ {l₀ l₁ : List (String × String)},
+      l₀.Pairwise (fun a b => a.1 < b.1) → l₁.Pairwise (fun a b => a.1 < b.1) →
+      (∀ x, x ∈ l₀ ↔ x ∈ l₁) → l₀ = l₁
+  | [], [], _, _, _ => rfl
+  | [], b :: _, _, _, h => by simpa using (h b).mpr List.mem_cons_self
+  | a :: _, [], _, _, h => by simpa using (h a).mp List.mem_cons_self
+  | a :: xs, b :: ys, hp₀, hp₁, h => by
+    rw [List.pairwise_cons] at hp₀ hp₁
+    have hab : a = b := by
+      rcases List.mem_cons.mp ((h a).mp List.mem_cons_self) with rfl | ha
+      · rfl
+      · rcases List.mem_cons.mp ((h b).mpr List.mem_cons_self) with hb | hb
+        · exact hb.symm
+        · exact absurd (Std.lt_trans (hp₀.1 b hb) (hp₁.1 a ha)) Std.lt_irrefl
+    subst hab
+    congr 1
+    refine eq_of_pairwise_lt_of_subset hp₀.2 hp₁.2 fun x => ⟨fun hx => ?_, fun hx => ?_⟩
+    · rcases List.mem_cons.mp ((h x).mp (List.mem_cons_of_mem _ hx)) with rfl | hx'
+      · exact absurd (hp₀.1 x hx) Std.lt_irrefl
+      · exact hx'
+    · rcases List.mem_cons.mp ((h x).mpr (List.mem_cons_of_mem _ hx)) with rfl | hx'
+      · exact absurd (hp₁.1 x hx) Std.lt_irrefl
+      · exact hx'
+
+/-- **Full-coverage signature-base binding.** If two `FullyCovered` requests produce the same
+`SignatureBase`, then either they are equal (and share `params`) or their bodies are distinct and
+collide under `bodyHash`. -/
+theorem eq_or_body_coll_of_sigBase_eq {bodyHash : OctetString → D}
+    {req₀ req₁ : HttpRequest Origin D} {p₀ p₁ : SignatureParams} {sb : SignatureBase Origin D}
+    (h₀ : sigBase req₀ p₀ = some sb) (h₁ : sigBase req₁ p₁ = some sb)
+    (hfc₀ : req₀.FullyCovered bodyHash p₀) (hfc₁ : req₁.FullyCovered bodyHash p₁) :
+    req₀ = req₁ ∨ (req₀.body ≠ req₁.body ∧ bodyHash req₀.body = bodyHash req₁.body) := by
+  obtain ⟨rfl, hagree⟩ := eq_params_and_agree_of_sigBase_eq h₀ h₁
+  obtain ⟨hm, ha, hu, hct₀, hsb₀, hpw₀, hhd₀⟩ := hfc₀
+  obtain ⟨-, -, -, hct₁, hsb₁, hpw₁, hhd₁⟩ := hfc₁
+  have hmethod : req₀.method = req₁.method := by
+    simpa [resolveComponent] using hagree .method hm
+  have horigin : req₀.origin = req₁.origin := by
+    simpa [resolveComponent] using hagree .authority ha
+  have huri : req₀.targetUri = req₁.targetUri := by
+    simpa [resolveComponent] using hagree .targetUri hu
+  have hct : req₀.contentType = req₁.contentType := by
+    by_cases hmem : ComponentId.contentType ∈ p₀.components
+    · have h := hagree .contentType hmem
+      simp only [resolveComponent] at h
+      cases c₀ : req₀.contentType <;> cases c₁ : req₁.contentType <;> simp_all
+    · cases c₀ : req₀.contentType with
+      | some _ => exact absurd (hct₀ (by simp [c₀])) hmem
+      | none =>
+        cases c₁ : req₁.contentType with
+        | some _ => exact absurd (hct₁ (by simp [c₁])) hmem
+        | none => rfl
+  have hheaders : req₀.headers = req₁.headers := by
+    refine eq_of_pairwise_lt_of_subset hpw₀ hpw₁ fun ⟨k, v⟩ => ⟨fun hx => ?_, fun hx => ?_⟩
+    · obtain ⟨hres, hcov⟩ := hhd₀ (k, v) hx
+      have hl := hagree (.header k) hcov
+      simp only [resolveComponent, hres, Bool.false_eq_true, ↓reduceIte,
+        lookup_eq_some_of_pairwise hpw₀ hx, Option.map_some] at hl
+      cases hl₁ : req₁.headers.lookup k with
+      | none => simp [hl₁] at hl
+      | some v' =>
+        simp only [hl₁, Option.map_some, Option.some.injEq, ComponentValue.text.injEq] at hl
+        exact hl ▸ mem_of_lookup_eq_some hl₁
+    · obtain ⟨hres, hcov⟩ := hhd₁ (k, v) hx
+      have hl := hagree (.header k) hcov
+      simp only [resolveComponent, hres, Bool.false_eq_true, ↓reduceIte,
+        lookup_eq_some_of_pairwise hpw₁ hx, Option.map_some] at hl
+      cases hl₀ : req₀.headers.lookup k with
+      | none => simp [hl₀] at hl
+      | some v' =>
+        simp only [hl₀, Option.map_some, Option.some.injEq, ComponentValue.text.injEq] at hl
+        exact hl ▸ mem_of_lookup_eq_some hl₀
+  rcases hsb₀ with ⟨hcd, hd₀⟩ | ⟨hncd, hd₀, hb₀⟩
+  · rcases hsb₁ with ⟨-, hd₁⟩ | ⟨hncd, -, -⟩
+    · have hdeq := contentDigest_eq_of_sigBase_eq h₀ h₁ hcd
+      have hbh : bodyHash req₀.body = bodyHash req₁.body :=
+        Option.some.inj (hd₀.symm.trans (hdeq.trans hd₁))
+      by_cases hb : req₀.body = req₁.body
+      · exact .inl (HttpRequest.ext hmethod horigin huri hct hdeq hheaders hb)
+      · exact .inr ⟨hb, hbh⟩
+    · exact absurd hcd hncd
+  · rcases hsb₁ with ⟨hcd, -⟩ | ⟨-, hd₁, hb₁⟩
+    · exact absurd hcd hncd
+    · exact .inl (HttpRequest.ext hmethod horigin huri hct (hd₀.trans hd₁.symm) hheaders
+        (hb₀.trans hb₁.symm))
+
+end SigBase
+
+/-! ### Verifier request policy -/
+
+/-- Request-level policy checked by a verifier (and by honest signers) before computing or
+checking a MOLE proof over an RFC 9421 signature base. -/
+structure VerifyPolicy (Origin : Type) where
+  /-- Expected canonical origin, when pinned to a single Relying Party. -/
+  expectedOrigin : Option Origin := none
+  /-- Expected `alg` parameter, when restricted. -/
+  expectedAlg : Option String := none
+  /-- Expected `keyid` parameter, when restricted. -/
+  expectedKeyId : Option String := none
+  /-- Expected `tag` parameter, when restricted. -/
+  expectedTag : Option String := none
+  /-- Verifier clock used to check `created ≤ now ∧ now ≤ expires`, when enforced. -/
+  now : Option ℕ := none
+  /-- Require `@authority` to be a covered component. -/
+  requireAuthority : Bool := true
+  /-- Require `content-digest` to be a covered component (and hence verified against `body`). -/
+  requireContentDigest : Bool := true
+  /-- Require `content-type` to be a covered component. -/
+  requireContentType : Bool := false
+  /-- Require `HttpRequest.FullyCovered` (no uncovered headers and strict body binding). -/
+  requireFullCoverage : Bool := false
+  /-- Expected carrier mode (`.header` or `.body`), when restricted to one transport. -/
+  expectedCarrier : Option CarrierMode := none
+  deriving DecidableEq
+
+namespace VerifyPolicy
+
+variable {Origin D : Type}
+
+/-- Pin a policy's expected origin to `orig`. -/
+def withOrigin (pol : VerifyPolicy Origin) (orig : Origin) : VerifyPolicy Origin :=
+  { pol with expectedOrigin := some orig }
+
+/-- Boolean check of all metadata, coverage, and `Content-Digest` constraints of `pol`. Whenever
+`content-digest` is listed in `params.components`, `req.contentDigest` is checked against
+`bodyHash req.body` even if `pol.requireContentDigest = false`. -/
+def acceptsMeta [DecidableEq Origin] [DecidableEq D] (pol : VerifyPolicy Origin)
+    (bodyHash : OctetString → D) (req : HttpRequest Origin D) (params : SignatureParams) : Bool :=
+  pol.expectedOrigin.all (fun o => decide (req.origin = o)) &&
+    pol.expectedAlg.all (fun a => decide (params.alg = a)) &&
+    pol.expectedKeyId.all (fun k => decide (params.keyid = k)) &&
+    pol.expectedTag.all (fun t => decide (params.tag = t)) &&
+    pol.now.all (fun t => decide (params.created ≤ t ∧ t ≤ params.expires)) &&
+    (!pol.requireAuthority || decide (ComponentId.authority ∈ params.components)) &&
+    (!pol.requireContentDigest || decide (ComponentId.contentDigest ∈ params.components)) &&
+    (!pol.requireContentType || decide (ComponentId.contentType ∈ params.components)) &&
+    (!pol.requireFullCoverage || decide (req.FullyCovered bodyHash params)) &&
+    pol.expectedCarrier.all (fun c => decide (params.carrier = c)) &&
+    decide (req.ContentDigestOk bodyHash params)
+
+/-- Validate `(req, params)` against `pol` and return its canonical `SignatureBase`. -/
+def checkReq [DecidableEq Origin] [DecidableEq D] (pol : VerifyPolicy Origin)
+    (bodyHash : OctetString → D) (req : HttpRequest Origin D) (params : SignatureParams) :
+    Option (SignatureBase Origin D) :=
+  if pol.acceptsMeta bodyHash req params then sigBase req params else none
+
+variable [DecidableEq Origin] [DecidableEq D] {pol : VerifyPolicy Origin}
+  {bodyHash : OctetString → D} {req : HttpRequest Origin D} {params : SignatureParams}
+  {sb : SignatureBase Origin D}
+
+/-- `checkReq` returns `some sb` iff `acceptsMeta` holds and `sigBase req params = some sb`. -/
+theorem checkReq_eq_some_iff :
+    pol.checkReq bodyHash req params = some sb ↔
+      pol.acceptsMeta bodyHash req params = true ∧ sigBase req params = some sb := by
+  unfold checkReq
+  split_ifs with h <;> simp [h]
+
+/-- A request passing `checkReq` satisfies `ContentDigestOk`. -/
+theorem contentDigestOk_of_checkReq (h : pol.checkReq bodyHash req params = some sb) :
+    req.ContentDigestOk bodyHash params := by
+  have hm := (checkReq_eq_some_iff.mp h).1
+  simp only [acceptsMeta, Bool.and_eq_true, decide_eq_true_eq] at hm
+  exact hm.2
+
+/-- A request passing `checkReq` with `expectedOrigin = some orig` has `req.origin = orig`. -/
+theorem origin_eq_of_checkReq {orig : Origin} (ho : pol.expectedOrigin = some orig)
+    (h : pol.checkReq bodyHash req params = some sb) : req.origin = orig := by
+  have hm := (checkReq_eq_some_iff.mp h).1
+  simp only [acceptsMeta, ho, Option.all_some, Bool.and_eq_true, decide_eq_true_eq] at hm
+  exact hm.1.1.1.1.1.1.1.1.1.1
+
+/-- A request passing `checkReq` with `requireAuthority = true` covers `@authority`. -/
+theorem authority_mem_of_checkReq (ha : pol.requireAuthority = true)
+    (h : pol.checkReq bodyHash req params = some sb) :
+    ComponentId.authority ∈ params.components := by
+  have hm := (checkReq_eq_some_iff.mp h).1
+  simp only [acceptsMeta, ha, Bool.not_true, Bool.false_or, Bool.and_eq_true,
+    decide_eq_true_eq] at hm
+  exact hm.1.1.1.1.1.2
+
+/-- A request passing `checkReq` with `requireContentDigest = true` covers `content-digest`. -/
+theorem contentDigest_mem_of_checkReq (hcd : pol.requireContentDigest = true)
+    (h : pol.checkReq bodyHash req params = some sb) :
+    ComponentId.contentDigest ∈ params.components := by
+  have hm := (checkReq_eq_some_iff.mp h).1
+  simp only [acceptsMeta, hcd, Bool.not_true, Bool.false_or, Bool.and_eq_true,
+    decide_eq_true_eq] at hm
+  exact hm.1.1.1.1.2
+
+/-- A request passing `checkReq` with `requireFullCoverage = true` is `FullyCovered`. -/
+theorem fullyCovered_of_checkReq (hfc : pol.requireFullCoverage = true)
+    (h : pol.checkReq bodyHash req params = some sb) :
+    req.FullyCovered bodyHash params := by
+  have hm := (checkReq_eq_some_iff.mp h).1
+  simp only [acceptsMeta, hfc, Bool.not_true, Bool.false_or, Bool.and_eq_true,
+    decide_eq_true_eq] at hm
+  exact hm.1.1.2
+
+/-- When `content-digest` is not covered and neither `requireContentDigest` nor
+`requireFullCoverage` is set, swapping the body and `contentDigest` leaves `checkReq` unchanged. -/
+theorem checkReq_eq_of_not_mem_contentDigest (hrcd : pol.requireContentDigest = false)
+    (hrfc : pol.requireFullCoverage = false)
+    (hcd : ComponentId.contentDigest ∉ params.components)
+    (cd' : Option D) (body' : OctetString) :
+    pol.checkReq bodyHash { req with contentDigest := cd', body := body' } params =
+      pol.checkReq bodyHash req params := by
+  have hok₁ : ({ req with contentDigest := cd', body := body' } : HttpRequest Origin D)
+      |>.ContentDigestOk bodyHash params := fun h => absurd h hcd
+  have hok₀ : req.ContentDigestOk bodyHash params := fun h => absurd h hcd
+  simp only [checkReq, acceptsMeta, hrcd, hrfc, Bool.not_false, Bool.true_or,
+    decide_eq_true hok₁, decide_eq_true hok₀,
+    sigBase_eq_of_not_mem_contentDigest req params hcd cd' body']
+
+end VerifyPolicy
+
+/-! ### Header-carried vs. body-carried transport (`R_inner` vs. `R_wire`) -/
+
+/-- UTF-8 bytes of a string as an `OctetString`. -/
+def utf8Octets (s : String) : OctetString :=
+  s.toUTF8.toList.map fun b => ⟨b.toNat, b.toNat_lt⟩
+
+/-- RFC 8949 Section 4.2.1 bytewise lexicographic order on deterministically encoded CBOR text
+string keys: shorter UTF-8 byte strings sort first, and equal-length strings sort
+lexicographically by byte value. -/
+def cborKeyLt (a b : String) : Prop :=
+  (utf8Octets a).length < (utf8Octets b).length ∨
+    ((utf8Octets a).length = (utf8Octets b).length ∧ utf8Octets a < utf8Octets b)
+
+/-- Decidability of `cborKeyLt`. -/
+instance instDecidableCborKeyLt (a b : String) : Decidable (cborKeyLt a b) :=
+  inferInstanceAs (Decidable (_ ∨ (_ ∧ _)))
+
+/-- `cborKeyLt` is irreflexive. -/
+theorem cborKeyLt_irrefl (a : String) : ¬cborKeyLt a a := by
+  rintro (h | ⟨-, h⟩) <;> exact lt_irrefl _ h
+
+/-- A `cborKeyLt`-ordered pair of keys consists of distinct strings. -/
+theorem ne_of_cborKeyLt {a b : String} (h : cborKeyLt a b) : a ≠ b := by
+  rintro rfl
+  exact cborKeyLt_irrefl a h
+
+/-- The `application/http-signed-body+cbor` envelope carrying an optional inner payload (with its
+inner `Content-Type`) and one or more raw binary MOLE proofs keyed by signature label. -/
+@[ext] structure SignedBodyEnvelope (Proof : Type) where
+  /-- Inner `Content-Type`, present iff `payload` is present. -/
+  contentType : Option String
+  /-- Inner application payload, present iff `contentType` is present. -/
+  payload : Option OctetString
+  /-- Non-empty map from signature label to raw proof, sorted by `cborKeyLt` when canonical. -/
+  signatures : List (String × Proof)
+  deriving DecidableEq
+
+/-- Canonicality of a `SignedBodyEnvelope`: `contentType` and `payload` are present together,
+`signatures` is non-empty, and signature labels are strictly sorted by `cborKeyLt`. -/
+def SignedBodyEnvelope.Canonical {Proof : Type} (env : SignedBodyEnvelope Proof) : Prop :=
+  env.contentType.isSome = env.payload.isSome ∧
+    env.signatures ≠ [] ∧
+    env.signatures.Pairwise fun a b => cborKeyLt a.1 b.1
+
+/-- Decidability of `SignedBodyEnvelope.Canonical`. -/
+instance instDecidableEnvelopeCanonical {Proof : Type} (env : SignedBodyEnvelope Proof) :
+    Decidable env.Canonical :=
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
+
+/-- A canonical envelope has no duplicate signature labels. -/
+theorem SignedBodyEnvelope.Canonical.nodup_labels {Proof : Type} {env : SignedBodyEnvelope Proof}
+    (h : env.Canonical) : (env.signatures.map Prod.fst).Nodup :=
+  List.pairwise_map.mpr (h.2.2.imp fun hab => ne_of_cborKeyLt hab)
+
+/-- A strict deterministic envelope codec (abstracting RFC 8949 Section 4.2.1 deterministic CBOR):
+canonical envelopes round-trip, `decode` accepts only canonical envelopes, and every accepted byte
+string is the unique canonical encoding of its decoded envelope (rejecting non-minimal heads,
+unsorted or duplicate keys, and trailing bytes). -/
+structure DeterministicEnvelopeCodec (Proof : Type) where
+  /-- Encode an envelope to its canonical wire octets. -/
+  encode : SignedBodyEnvelope Proof → OctetString
+  /-- Strictly decode canonical wire octets, rejecting any non-canonical encoding. -/
+  decode : OctetString → Option (SignedBodyEnvelope Proof)
+  /-- Every canonical envelope decodes back to itself. -/
+  decode_encode : ∀ env, env.Canonical → decode (encode env) = some env
+  /-- Every accepted byte string decodes to a canonical envelope. -/
+  canonical_of_decode : ∀ raw env, decode raw = some env → env.Canonical
+  /-- Strict determinism: every accepted byte string equals `encode` of its decoded envelope. -/
+  encode_of_decode : ∀ raw env, decode raw = some env → encode env = raw
+
+/-- Strict determinism implies that two accepted wire payloads decoding to the same envelope are
+byte-identical (no envelope-encoding malleability). -/
+theorem DeterministicEnvelopeCodec.decode_injective_on_some {Proof : Type}
+    (codec : DeterministicEnvelopeCodec Proof) {raw₀ raw₁ : OctetString}
+    {env : SignedBodyEnvelope Proof} (h₀ : codec.decode raw₀ = some env)
+    (h₁ : codec.decode raw₁ = some env) : raw₀ = raw₁ :=
+  (codec.encode_of_decode raw₀ env h₀).symm.trans (codec.encode_of_decode raw₁ env h₁)
+
+/-- An HTTP request on the wire (`R_wire`), pairing the HTTP request with its `Signature-Input` and
+`Signature` header dictionaries. -/
+@[ext] structure WireRequest (Origin D Proof : Type) where
+  /-- The wire-level HTTP request `R_wire`. -/
+  http : HttpRequest Origin D
+  /-- Parsed `Signature-Input` dictionary entries `(label, params)`. -/
+  sigInputs : List (String × SignatureParams)
+  /-- Parsed `Signature` header dictionary entries `(label, proof)`. -/
+  headerSigs : List (String × Proof)
+  deriving DecidableEq
+
+section Transport
+
+variable {Origin D Proof : Type}
+
+/-- Wrap a header-carried MOLE proof onto `rInner`. Requires `params.carrier = .header` and that
+`rInner` does not already claim the `application/http-signed-body+cbor` media type. -/
+def wrapHeader (rInner : HttpRequest Origin D) (label : String) (params : SignatureParams)
+    (pf : Proof) : Option (WireRequest Origin D Proof) :=
+  if params.carrier = .header ∧ rInner.contentType ≠ some signedBodyMediaType then
+    some ⟨rInner, [(label, params)], [(label, pf)]⟩
+  else none
+
+/-- Build the singleton `SignedBodyEnvelope` for `rInner` and `(label, pf)`. -/
+def mkBodyEnvelope (rInner : HttpRequest Origin D) (label : String) (pf : Proof) :
+    SignedBodyEnvelope Proof :=
+  ⟨rInner.contentType, rInner.contentType.map fun _ => rInner.body, [(label, pf)]⟩
+
+/-- Every singleton envelope produced by `mkBodyEnvelope` is canonical. -/
+theorem mkBodyEnvelope_canonical (rInner : HttpRequest Origin D) (label : String) (pf : Proof) :
+    (mkBodyEnvelope rInner label pf).Canonical := by
+  refine ⟨?_, List.cons_ne_nil _ _, List.pairwise_singleton _ _⟩
+  simp only [mkBodyEnvelope]
+  cases rInner.contentType <;> rfl
+
+/-- Wrap a body-carried (`;body`) MOLE proof and `rInner` into a wire request `R_wire` with media
+type `application/http-signed-body+cbor` and a freshly computed wire `Content-Digest`. Requires
+`params.carrier = .body` and `rInner.BodyWellFormed bodyHash`. -/
+def wrapBody [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (rInner : HttpRequest Origin D) (label : String)
+    (params : SignatureParams) (pf : Proof) : Option (WireRequest Origin D Proof) :=
+  if params.carrier = .body ∧ rInner.BodyWellFormed bodyHash then
+    let wireBody := codec.encode (mkBodyEnvelope rInner label pf)
+    let rWire : HttpRequest Origin D :=
+      { rInner with
+        contentType := some signedBodyMediaType
+        contentDigest := some (bodyHash wireBody)
+        body := wireBody }
+    some ⟨rWire, [(label, params)], []⟩
+  else none
+
+/-- Exact header/body label bijection check for a body-carried `WireRequest`: no label appears in
+both `headerSigs` and `env.signatures`; every `;body` entry of `sigInputs` lies in
+`env.signatures` and not `headerSigs`; every `.header` entry of `sigInputs` stays out of
+`env.signatures`; and every label in `env.signatures` is declared in `sigInputs` with
+`carrier = .body`. -/
+def labelBijectionOk (sigInputs : List (String × SignatureParams))
+    (headerSigs bodySigs : List (String × Proof)) : Bool :=
+  sigInputs.all (fun lp =>
+    let inH := (headerSigs.lookup lp.1).isSome
+    let inB := (bodySigs.lookup lp.1).isSome
+    !(inH && inB) &&
+      match lp.2.carrier with
+      | .body => inB && !inH
+      | .header => !inB) &&
+  bodySigs.all (fun lp =>
+    match sigInputs.lookup lp.1 with
+    | some p => decide (p.carrier = .body)
+    | none => false)
+
+/-- Reconstruct the inner request `R_inner` from `rWire` and a decoded `SignedBodyEnvelope`,
+recomputing the inner `Content-Digest` from the inner payload when present. -/
+def reconstructInner (bodyHash : OctetString → D) (rWire : HttpRequest Origin D)
+    (env : SignedBodyEnvelope Proof) : HttpRequest Origin D :=
+  match env.contentType, env.payload with
+  | some ct, some payload =>
+    { rWire with
+      contentType := some ct
+      contentDigest := some (bodyHash payload)
+      body := payload }
+  | _, _ =>
+    { rWire with contentType := none, contentDigest := none, body := [] }
+
+/-- Extract a header-carried MOLE-only `(R_inner, params, proof)` for `label`. Rejects duplicate
+dictionary keys, `application/http-signed-body+cbor` requests, and any `params` with
+`carrier = .body` (preventing body-to-header downgrade). -/
+def extractHeader (label : String) (wire : WireRequest Origin D Proof) :
+    Option (HttpRequest Origin D × SignatureParams × Proof) :=
+  if (wire.sigInputs.map Prod.fst).Nodup ∧ (wire.headerSigs.map Prod.fst).Nodup ∧
+      wire.http.contentType ≠ some signedBodyMediaType then
+    match wire.sigInputs.lookup label, wire.headerSigs.lookup label with
+    | some params, some pf =>
+      if params.carrier = .header then some (wire.http, params, pf) else none
+    | _, _ => none
+  else none
+
+/-- Extract a body-carried (`;body`) `(R_inner, params, proof)` for `label`. Enforces the optional
+body-size cap, `application/http-signed-body+cbor` media type, wire `Content-Digest` (when
+present), duplicate-free header dictionaries, strict deterministic envelope decoding, exact
+header/body label bijection, and `params.carrier = .body` (preventing header-to-body downgrade). -/
+def extractBody [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) (label : String)
+    (wire : WireRequest Origin D Proof) :
+    Option (HttpRequest Origin D × SignatureParams × Proof) :=
+  if maxBodyBytes.all (fun cap => decide (wire.http.body.length ≤ cap)) &&
+      decide (wire.http.contentType = some signedBodyMediaType) &&
+      wire.http.contentDigest.all (fun d => decide (d = bodyHash wire.http.body)) &&
+      decide ((wire.sigInputs.map Prod.fst).Nodup) &&
+      decide ((wire.headerSigs.map Prod.fst).Nodup) then
+    match codec.decode wire.http.body with
+    | none => none
+    | some env =>
+      if labelBijectionOk wire.sigInputs wire.headerSigs env.signatures then
+        match wire.sigInputs.lookup label, env.signatures.lookup label with
+        | some params, some pf =>
+          if params.carrier = .body then
+            some (reconstructInner bodyHash wire.http env, params, pf)
+          else none
+        | _, _ => none
+      else none
+  else none
+
+/-- Extract a signed request in the caller-selected `CarrierMode`. -/
+def extractSigned [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) (mode : CarrierMode)
+    (label : String) (wire : WireRequest Origin D Proof) :
+    Option (HttpRequest Origin D × SignatureParams × Proof) :=
+  match mode with
+  | .header => extractHeader label wire
+  | .body => extractBody codec bodyHash maxBodyBytes label wire
+
+/-- Extract a signed request accepting either carrier mode, dispatching on the declared
+`params.carrier` of `label` (which is itself bound inside `SignatureBase`). -/
+def extractAny [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) (label : String)
+    (wire : WireRequest Origin D Proof) :
+    Option (HttpRequest Origin D × SignatureParams × Proof) :=
+  match wire.sigInputs.lookup label with
+  | none => none
+  | some params => extractSigned codec bodyHash maxBodyBytes params.carrier label wire
+
+/-- Header-carried round-trip: `extractHeader` recovers `(rInner, params, pf)` from `wrapHeader`. -/
+theorem extractHeader_wrapHeader {rInner : HttpRequest Origin D} {label : String}
+    {params : SignatureParams} {pf : Proof} {wire : WireRequest Origin D Proof}
+    (hw : wrapHeader rInner label params pf = some wire) :
+    extractHeader label wire = some (rInner, params, pf) := by
+  unfold wrapHeader at hw
+  split_ifs at hw with h
+  obtain rfl := Option.some.inj hw
+  simp [extractHeader, h.1, h.2, List.lookup]
+
+/-- **Body-carried round-trip and zero-circularity.** Whenever `wrapBody` produces `wire` within
+`maxBodyBytes`, `extractBody` recovers the exact `rInner` (not `rWire`), `params`, and `pf`. -/
+theorem extractBody_wrapBody [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) {rInner : HttpRequest Origin D}
+    {label : String} {params : SignatureParams} {pf : Proof} {wire : WireRequest Origin D Proof}
+    (hw : wrapBody codec bodyHash rInner label params pf = some wire)
+    (hcap : maxBodyBytes.all (fun cap => decide (wire.http.body.length ≤ cap)) = true) :
+    extractBody codec bodyHash maxBodyBytes label wire = some (rInner, params, pf) := by
+  unfold wrapBody at hw
+  split_ifs at hw with h
+  obtain rfl := Option.some.inj hw
+  have hdec := codec.decode_encode _ (mkBodyEnvelope_canonical rInner label pf)
+  have hrec : reconstructInner bodyHash
+      { rInner with
+        contentType := some signedBodyMediaType
+        contentDigest := some (bodyHash (codec.encode (mkBodyEnvelope rInner label pf)))
+        body := codec.encode (mkBodyEnvelope rInner label pf) }
+      (mkBodyEnvelope rInner label pf) = rInner := by
+    rcases h.2 with ⟨hct, hcd⟩ | ⟨hct, hcd, hb⟩
+    · obtain ⟨ct, hct'⟩ := Option.isSome_iff_exists.mp hct
+      cases rInner
+      simp_all [reconstructInner, mkBodyEnvelope]
+    · cases rInner
+      simp_all [reconstructInner, mkBodyEnvelope]
+  dsimp only at hcap
+  have hbij : labelBijectionOk [(label, params)] ([] : List (String × Proof))
+      (mkBodyEnvelope rInner label pf).signatures = true := by
+    simp [labelBijectionOk, mkBodyEnvelope, h.1, List.lookup]
+  have hlookup : (mkBodyEnvelope rInner label pf).signatures.lookup label = some pf := by
+    simp [mkBodyEnvelope]
+  simp only [extractBody, hcap, decide_true, Option.all_some, List.map_cons, List.map_nil,
+    List.nodup_singleton, List.nodup_nil, Bool.and_self, ↓reduceIte, hdec, hbij, List.lookup,
+    beq_self_eq_true, hlookup, h.1, hrec]
+
+/-- **Zero-circularity for body-carried signing.** Wrapping the same `rInner` with two arbitrary
+proofs `pf₀` and `pf₁` yields wire requests whose extracted inner request and `SignatureBase` are
+identical and equal to `sigBase rInner params`, independent of the proof and of the wire envelope's
+`Content-Digest`. -/
+theorem wrapBody_zero_circularity [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (rInner : HttpRequest Origin D) (label : String)
+    (params : SignatureParams) (hcar : params.carrier = .body)
+    (hwf : rInner.BodyWellFormed bodyHash) (pf₀ pf₁ : Proof) :
+    (wrapBody codec bodyHash rInner label params pf₀).bind
+        (fun w => (extractBody codec bodyHash none label w).bind fun x => sigBase x.1 x.2.1) =
+      sigBase rInner params ∧
+    (wrapBody codec bodyHash rInner label params pf₀).bind
+        (fun w => (extractBody codec bodyHash none label w).map Prod.fst) =
+      (wrapBody codec bodyHash rInner label params pf₁).bind
+        (fun w => (extractBody codec bodyHash none label w).map Prod.fst) := by
+  have hwrap (pf : Proof) : ∃ w, wrapBody codec bodyHash rInner label params pf = some w := by
+    simp [wrapBody, hcar, hwf]
+  obtain ⟨w₀, hw₀⟩ := hwrap pf₀
+  obtain ⟨w₁, hw₁⟩ := hwrap pf₁
+  have he₀ := extractBody_wrapBody codec bodyHash none hw₀ rfl
+  have he₁ := extractBody_wrapBody codec bodyHash none hw₁ rfl
+  simp [hw₀, hw₁, he₀, he₁]
+
+/-- **Zero-circularity for header-carried signing.** Wrapping `rInner` with any proof leaves the
+extracted request and its `SignatureBase` equal to `sigBase rInner params`. -/
+theorem wrapHeader_zero_circularity (rInner : HttpRequest Origin D) (label : String)
+    (params : SignatureParams) (hcar : params.carrier = .header)
+    (hct : rInner.contentType ≠ some signedBodyMediaType) (pf : Proof) :
+    (wrapHeader rInner label params pf).bind
+        (fun w => (extractHeader label w).bind fun x => sigBase x.1 x.2.1) =
+      sigBase rInner params := by
+  have hw : wrapHeader rInner label params pf = some ⟨rInner, [(label, params)], [(label, pf)]⟩ :=
+    by simp [wrapHeader, hcar, hct]
+  simp [hw, extractHeader_wrapHeader hw]
+
+/-- `extractAny` round-trips `wrapHeader`. -/
+theorem extractAny_wrapHeader [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) {rInner : HttpRequest Origin D}
+    {label : String} {params : SignatureParams} {pf : Proof} {wire : WireRequest Origin D Proof}
+    (hw : wrapHeader rInner label params pf = some wire) :
+    extractAny codec bodyHash maxBodyBytes label wire = some (rInner, params, pf) := by
+  have he := extractHeader_wrapHeader hw
+  unfold wrapHeader at hw
+  split_ifs at hw with h
+  obtain rfl := Option.some.inj hw
+  simp [extractAny, extractSigned, List.lookup, h.1, he]
+
+/-- `extractAny` round-trips `wrapBody` within `maxBodyBytes`. -/
+theorem extractAny_wrapBody [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) {rInner : HttpRequest Origin D}
+    {label : String} {params : SignatureParams} {pf : Proof} {wire : WireRequest Origin D Proof}
+    (hw : wrapBody codec bodyHash rInner label params pf = some wire)
+    (hcap : maxBodyBytes.all (fun cap => decide (wire.http.body.length ≤ cap)) = true) :
+    extractAny codec bodyHash maxBodyBytes label wire = some (rInner, params, pf) := by
+  have he := extractBody_wrapBody codec bodyHash maxBodyBytes hw hcap
+  unfold wrapBody at hw
+  split_ifs at hw with h
+  obtain rfl := Option.some.inj hw
+  simp [extractAny, extractSigned, List.lookup, h.1, he]
+
+/-- Every inner request reconstructed by `extractBody` is `BodyWellFormed`. -/
+theorem bodyWellFormed_of_extractBody [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) {label : String}
+    {wire : WireRequest Origin D Proof} {rInner : HttpRequest Origin D}
+    {params : SignatureParams} {pf : Proof}
+    (h : extractBody codec bodyHash maxBodyBytes label wire = some (rInner, params, pf)) :
+    rInner.BodyWellFormed bodyHash := by
+  unfold extractBody at h
+  split_ifs at h
+  cases hdec : codec.decode wire.http.body with
+  | none => simp [hdec] at h
+  | some env =>
+    simp only [hdec] at h
+    split_ifs at h
+    cases hsi : wire.sigInputs.lookup label <;> cases hbs : env.signatures.lookup label <;>
+      simp only [hsi, hbs, reduceCtorEq] at h
+    split_ifs at h
+    obtain ⟨rfl, -, -⟩ := Prod.mk.inj (Option.some.inj h)
+    unfold reconstructInner HttpRequest.BodyWellFormed
+    cases env.contentType <;> cases env.payload <;> simp
+
+/-- **Downgrade rejection (body → header).** `extractHeader` rejects any label whose
+`Signature-Input` declares `;body`, even when a proof is placed in the `Signature` header. -/
+theorem extractHeader_rejects_body_params {label : String} {wire : WireRequest Origin D Proof}
+    {params : SignatureParams} (hl : wire.sigInputs.lookup label = some params)
+    (hb : params.carrier = .body) : extractHeader label wire = none := by
+  unfold extractHeader
+  split_ifs
+  · cases hs : wire.headerSigs.lookup label <;> simp [hl, hb]
+  · rfl
+
+/-- **Downgrade rejection (header → body).** `extractBody` rejects any label whose
+`Signature-Input` declares `.header`, even when a proof is placed inside a canonical envelope. -/
+theorem extractBody_rejects_header_params [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) {label : String}
+    {wire : WireRequest Origin D Proof} {params : SignatureParams}
+    (hl : wire.sigInputs.lookup label = some params) (hh : params.carrier = .header) :
+    extractBody codec bodyHash maxBodyBytes label wire = none := by
+  unfold extractBody
+  split_ifs
+  · cases hdec : codec.decode wire.http.body with
+    | none => rfl
+    | some env =>
+      dsimp only
+      split_ifs
+      · cases hbs : env.signatures.lookup label <;> simp [hl, hh]
+      · rfl
+  · rfl
+
+/-- `extractBody` rejects every header-carried request built by `wrapHeader`. -/
+theorem extractBody_rejects_wrapHeader [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) {rInner : HttpRequest Origin D}
+    {label : String} {params : SignatureParams} {pf : Proof} {wire : WireRequest Origin D Proof}
+    (hw : wrapHeader rInner label params pf = some wire) :
+    extractBody codec bodyHash maxBodyBytes label wire = none := by
+  unfold wrapHeader at hw
+  split_ifs at hw with h
+  obtain rfl := Option.some.inj hw
+  exact extractBody_rejects_header_params codec bodyHash maxBodyBytes (by simp [List.lookup]) h.1
+
+/-- `extractHeader` rejects every body-carried request built by `wrapBody`. -/
+theorem extractHeader_rejects_wrapBody [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) {rInner : HttpRequest Origin D} {label : String}
+    {params : SignatureParams} {pf : Proof} {wire : WireRequest Origin D Proof}
+    (hw : wrapBody codec bodyHash rInner label params pf = some wire) :
+    extractHeader label wire = none := by
+  unfold wrapBody at hw
+  split_ifs at hw with h
+  obtain rfl := Option.some.inj hw
+  exact extractHeader_rejects_body_params (by simp [List.lookup]) h.1
+
+/-- **Dual-carrier rejection.** `extractBody` rejects any request in which some declared label
+appears in both the `Signature` header and the CBOR envelope's `signatures` map. -/
+theorem extractBody_rejects_dual_carrier [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) (label : String)
+    {wire : WireRequest Origin D Proof} {env : SignedBodyEnvelope Proof}
+    {lbl : String} {p : SignatureParams}
+    (hdec : codec.decode wire.http.body = some env)
+    (hsi : (lbl, p) ∈ wire.sigInputs)
+    (hinH : (wire.headerSigs.lookup lbl).isSome = true)
+    (hinB : (env.signatures.lookup lbl).isSome = true) :
+    extractBody codec bodyHash maxBodyBytes label wire = none := by
+  have hbad : labelBijectionOk wire.sigInputs wire.headerSigs env.signatures = false := by
+    rw [Bool.eq_false_iff]
+    intro hok
+    have hall := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hok).1 (lbl, p) hsi
+    simp [hinH, hinB] at hall
+  unfold extractBody
+  split_ifs
+  · simp [hdec, hbad]
+  · rfl
+
+/-- **Unlisted body-label rejection.** `extractBody` rejects any envelope containing a signature
+label that is not declared in `Signature-Input` with `carrier = .body`. -/
+theorem extractBody_rejects_unlisted_body_label [DecidableEq D]
+    (codec : DeterministicEnvelopeCodec Proof) (bodyHash : OctetString → D)
+    (maxBodyBytes : Option ℕ) (label : String) {wire : WireRequest Origin D Proof}
+    {env : SignedBodyEnvelope Proof} {lbl : String} {pf : Proof}
+    (hdec : codec.decode wire.http.body = some env) (hmem : (lbl, pf) ∈ env.signatures)
+    (hnot : ∀ p, wire.sigInputs.lookup lbl = some p → p.carrier ≠ .body) :
+    extractBody codec bodyHash maxBodyBytes label wire = none := by
+  have hbad : labelBijectionOk wire.sigInputs wire.headerSigs env.signatures = false := by
+    rw [Bool.eq_false_iff]
+    intro hok
+    have hall := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hok).2 (lbl, pf) hmem
+    cases hl : wire.sigInputs.lookup lbl with
+    | none => simp [hl] at hall
+    | some p => simp [hl, hnot p hl] at hall
+  unfold extractBody
+  split_ifs
+  · simp [hdec, hbad]
+  · rfl
+
+/-- **Non-canonical envelope rejection.** `extractBody` rejects any wire body rejected by the
+strict deterministic codec. -/
+theorem extractBody_rejects_noncanonical [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (maxBodyBytes : Option ℕ) (label : String)
+    {wire : WireRequest Origin D Proof} (hdec : codec.decode wire.http.body = none) :
+    extractBody codec bodyHash maxBodyBytes label wire = none := by
+  unfold extractBody
+  split_ifs <;> simp [hdec]
+
+/-- **Wire `Content-Digest` mismatch rejection.** `extractBody` rejects any wire request whose
+present `Content-Digest` header disagrees with `bodyHash wire.http.body`. -/
+theorem extractBody_rejects_wire_digest_mismatch [DecidableEq D]
+    (codec : DeterministicEnvelopeCodec Proof) (bodyHash : OctetString → D)
+    (maxBodyBytes : Option ℕ) (label : String) {wire : WireRequest Origin D Proof} {d : D}
+    (hcd : wire.http.contentDigest = some d) (hne : d ≠ bodyHash wire.http.body) :
+    extractBody codec bodyHash maxBodyBytes label wire = none := by
+  simp [extractBody, hcd, hne]
+
+/-- **Oversized-body rejection.** `extractBody` rejects any wire body exceeding `cap`. -/
+theorem extractBody_rejects_oversized [DecidableEq D] (codec : DeterministicEnvelopeCodec Proof)
+    (bodyHash : OctetString → D) (cap : ℕ) (label : String)
+    {wire : WireRequest Origin D Proof} (hlt : cap < wire.http.body.length) :
+    extractBody codec bodyHash (some cap) label wire = none := by
+  simp [extractBody, Nat.not_le.mpr hlt]
+
+end Transport
+
+/-! ### RFC 9421 Section 2.5 text formatting and canonical bit-string encoding -/
+
+section Formatting
+
+/-- Serialize a `ComponentId` as an RFC 9421 quoted component identifier. -/
+def ComponentId.serialize : ComponentId → String
+  | .method => "\"@method\""
+  | .authority => "\"@authority\""
+  | .targetUri => "\"@target-uri\""
+  | .contentType => "\"content-type\""
+  | .contentDigest => "\"content-digest\""
+  | .header name => "\"" ++ name ++ "\""
+
+/-- Serialize `SignatureParams` as the RFC 9421 Section 2.3 inner list (with trailing `;body` iff
+`carrier = .body`). -/
+def SignatureParams.serialize (p : SignatureParams) : String :=
+  "(" ++ String.intercalate " " (p.components.map ComponentId.serialize) ++ ")" ++
+    ";created=" ++ toString p.created ++
+    ";expires=" ++ toString p.expires ++
+    ";alg=\"" ++ p.alg ++ "\"" ++
+    ";keyid=\"" ++ p.keyid ++ "\"" ++
+    ";tag=\"" ++ p.tag ++ "\"" ++
+    (match p.nonce with | none => "" | some n => ";nonce=\"" ++ n ++ "\"") ++
+    (match p.carrier with | .header => "" | .body => ";body")
+
+/-- Render a `SignatureBase String String` in RFC 9421 Section 2.5 line format (no trailing
+newline). -/
+def SignatureBase.formatRfc9421 (sb : SignatureBase String String) : String :=
+  let renderVal : ComponentValue String String → String
+    | .text v => v
+    | .origin v => v
+    | .digest v => v
+  let compLines := sb.lines.map fun cv => cv.1.serialize ++ ": " ++ renderVal cv.2
+  String.intercalate "\n" (compLines ++ ["\"@signature-params\": " ++ sb.params.serialize])
+
+/-- The last character of `SignatureParams.serialize` is `'"'` for `.header` and `'y'` for
+`.body`, so RFC 9421 text formatting never confuses header-carried and body-carried parameters. -/
+theorem SignatureParams.serialize_carrier_ne {p₀ p₁ : SignatureParams}
+    (h : p₀.carrier ≠ p₁.carrier) : p₀.serialize ≠ p₁.serialize := by
+  have hget (s t : String) (c : Char) (ht : t.toList.getLast? = some c) :
+      (s ++ t).toList.getLast? = some c := by
+    have hne : t.toList ≠ [] := fun hnil => by simp [hnil] at ht
+    rw [String.toList_append, List.getLast?_append_of_ne_nil _ hne, ht]
+  have hchar (p : SignatureParams) :
+      p.serialize.toList.getLast? =
+        some (match p.carrier with | .header => '"' | .body => 'y') := by
+    cases hc : p.carrier with
+    | body =>
+      simp only [SignatureParams.serialize, hc]
+      exact hget _ ";body" 'y' (by decide)
+    | header =>
+      cases hn : p.nonce with
+      | none =>
+        simp only [SignatureParams.serialize, hc, hn, String.append_empty]
+        exact hget _ "\"" '"' (by decide)
+      | some n =>
+        simp only [SignatureParams.serialize, hc, hn, String.append_empty, ← String.append_assoc]
+        exact hget _ "\"" '"' (by decide)
+  intro heq
+  have hlast := (hchar p₀).symm.trans ((congrArg (fun s : String => s.toList.getLast?) heq).trans
+    (hchar p₁))
+  cases hc₀ : p₀.carrier <;> cases hc₁ : p₁.carrier <;>
+    simp [hc₀, hc₁] at hlast h
+
+/-- Prefix-free bit-string delimiter: each bit `b` becomes `[true, b]`, terminated by `false`. -/
+def delimitBits : List Bool → List Bool
+  | [] => [false]
+  | b :: bs => true :: b :: delimitBits bs
+
+/-- `delimitBits` is prefix-free: equal concatenations force equal payloads and equal tails. -/
+theorem delimitBits_append_inj :
+    ∀ {xs ys r₀ r₁ : List Bool},
+      delimitBits xs ++ r₀ = delimitBits ys ++ r₁ → xs = ys ∧ r₀ = r₁
+  | [], [], _, _, h => ⟨rfl, List.cons.inj h |>.2⟩
+  | [], _ :: _, _, _, h => by simp [delimitBits] at h
+  | _ :: _, [], _, _, h => by simp [delimitBits] at h
+  | x :: xs, y :: ys, r₀, r₁, h => by
+    simp only [delimitBits, List.cons_append, List.cons.injEq, true_and] at h
+    obtain ⟨rfl, htail⟩ := h
+    obtain ⟨rfl, rfl⟩ := delimitBits_append_inj htail
+    exact ⟨rfl, rfl⟩
+
+/-- Injectively combine two bit strings. -/
+def pairBits (a b : List Bool) : List Bool := delimitBits a ++ b
+
+/-- `pairBits` is injective in both arguments. -/
+theorem pairBits_inj {a₀ b₀ a₁ b₁ : List Bool} (h : pairBits a₀ b₀ = pairBits a₁ b₁) :
+    a₀ = a₁ ∧ b₀ = b₁ :=
+  delimitBits_append_inj h
+
+/-- Injectively encode a list of bit strings. -/
+def listBits : List (List Bool) → List Bool
+  | [] => [false]
+  | x :: xs => true :: pairBits x (listBits xs)
+
+/-- `listBits` is injective. -/
+theorem listBits_injective : Function.Injective listBits := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro ys h
+    cases ys with
+    | nil => rfl
+    | cons _ _ => simp [listBits] at h
+  | cons x xs ih =>
+    intro ys h
+    cases ys with
+    | nil => simp [listBits] at h
+    | cons y ys =>
+      simp only [listBits, List.cons.injEq, true_and] at h
+      obtain ⟨rfl, htail⟩ := pairBits_inj h
+      exact congrArg (List.cons x) (ih htail)
+
+/-- Injectively encode an optional bit string. -/
+def optionBits : Option (List Bool) → List Bool
+  | none => [false]
+  | some x => true :: x
+
+/-- `optionBits` is injective. -/
+theorem optionBits_injective : Function.Injective optionBits := by
+  rintro (_ | x) (_ | y) h <;> simp_all [optionBits]
+
+/-- Encode `n` in little-endian binary using at most `fuel` bits. -/
+def natBitsAux : ℕ → ℕ → List Bool
+  | 0, _ => []
+  | fuel + 1, n => if n = 0 then [] else decide (n % 2 = 1) :: natBitsAux fuel (n / 2)
+
+/-- Helper: decode a little-endian binary bit list back to `ℕ`. -/
+private def natOfBits : List Bool → ℕ
+  | [] => 0
+  | b :: bs => (if b then 1 else 0) + 2 * natOfBits bs
+
+private theorem natOfBits_natBitsAux : ∀ (fuel n : ℕ), n < fuel →
+    natOfBits (natBitsAux fuel n) = n
+  | 0, _, h => by omega
+  | fuel + 1, n, h => by
+    unfold natBitsAux
+    split_ifs with hn
+    · exact hn.symm
+    · have ih := natOfBits_natBitsAux fuel (n / 2) (by omega)
+      simp only [natOfBits, ih]
+      split_ifs with hm
+      · have := of_decide_eq_true hm; omega
+      · have := of_decide_eq_false (Bool.eq_false_iff.mpr hm); omega
+
+/-- Computable, injective little-endian binary encoding of a natural number (no leading zeros). -/
+def natBits (n : ℕ) : List Bool := natBitsAux (n + 1) n
+
+/-- `natBits` is injective. -/
+theorem natBits_injective : Function.Injective natBits := fun a b h => by
+  have ha := natOfBits_natBitsAux (a + 1) a (Nat.lt_succ_self a)
+  have hb := natOfBits_natBitsAux (b + 1) b (Nat.lt_succ_self b)
+  exact ha.symm.trans ((congrArg natOfBits h).trans hb)
+
+/-- Computable, injective bit-string encoding of a `String` via Unicode scalar values. -/
+def stringBits (s : String) : List Bool :=
+  listBits (s.toList.map fun c => natBits c.toNat)
+
+/-- `stringBits` is injective. -/
+theorem stringBits_injective : Function.Injective stringBits := by
+  intro a b h
+  have hmap := listBits_injective h
+  have hchar : Function.Injective (fun c : Char => natBits c.toNat) := fun c₁ c₂ hc => by
+    rw [← Char.ofNat_toNat c₁, ← Char.ofNat_toNat c₂, natBits_injective hc]
+  exact String.toList_inj.mp (List.map_injective_iff.mpr hchar hmap)
+
+/-- Computable, injective bit-string encoding of a `CarrierMode`. -/
+def CarrierMode.encodeBits : CarrierMode → List Bool
+  | .header => [false]
+  | .body => [true]
+
+/-- `CarrierMode.encodeBits` is injective. -/
+theorem CarrierMode.encodeBits_injective : Function.Injective CarrierMode.encodeBits := by
+  rintro (_ | _) (_ | _) h <;> simp_all [CarrierMode.encodeBits]
+
+/-- Computable, injective bit-string encoding of a `ComponentId`. -/
+def ComponentId.encodeBits : ComponentId → List Bool
+  | .method => [false, false, false]
+  | .authority => [false, false, true]
+  | .targetUri => [false, true, false]
+  | .contentType => [false, true, true]
+  | .contentDigest => [true, false, false]
+  | .header name => true :: true :: stringBits name
+
+/-- `ComponentId.encodeBits` is injective. -/
+theorem ComponentId.encodeBits_injective : Function.Injective ComponentId.encodeBits := by
+  rintro (_ | _ | _ | _ | _ | a) (_ | _ | _ | _ | _ | b) h <;>
+    simp only [ComponentId.encodeBits, List.cons.injEq, true_and, reduceCtorEq, false_and,
+      and_false] at h
+  all_goals first | rfl | exact congrArg ComponentId.header (stringBits_injective h)
+
+/-- Computable, injective bit-string encoding of a `ComponentValue`. -/
+def ComponentValue.encodeBits {Origin D : Type} (encO : Origin → List Bool) (encD : D → List Bool) :
+    ComponentValue Origin D → List Bool
+  | .text v => false :: false :: stringBits v
+  | .origin o => false :: true :: encO o
+  | .digest d => true :: false :: encD d
+
+/-- `ComponentValue.encodeBits` is injective whenever `encO` and `encD` are injective. -/
+theorem ComponentValue.encodeBits_injective {Origin D : Type} {encO : Origin → List Bool}
+    {encD : D → List Bool} (hO : Function.Injective encO) (hD : Function.Injective encD) :
+    Function.Injective (ComponentValue.encodeBits encO encD) := by
+  rintro (_ | _ | _) (_ | _ | _) h <;>
+    simp only [ComponentValue.encodeBits, List.cons.injEq, true_and, reduceCtorEq, false_and] at h
+  · exact congrArg ComponentValue.text (stringBits_injective h)
+  · exact congrArg ComponentValue.origin (hO h)
+  · exact congrArg ComponentValue.digest (hD h)
+
+/-- Computable, injective bit-string encoding of `SignatureParams`. -/
+def SignatureParams.encodeBits (p : SignatureParams) : List Bool :=
+  pairBits (listBits (p.components.map ComponentId.encodeBits)) <|
+    pairBits (natBits p.created) <|
+      pairBits (natBits p.expires) <|
+        pairBits (stringBits p.alg) <|
+          pairBits (stringBits p.keyid) <|
+            pairBits (stringBits p.tag) <|
+              pairBits (optionBits (p.nonce.map stringBits)) p.carrier.encodeBits
+
+/-- `SignatureParams.encodeBits` is injective. -/
+theorem SignatureParams.encodeBits_injective : Function.Injective SignatureParams.encodeBits := by
+  rintro ⟨c₀, cr₀, ex₀, a₀, k₀, t₀, n₀, m₀⟩ ⟨c₁, cr₁, ex₁, a₁, k₁, t₁, n₁, m₁⟩ h
+  obtain ⟨hc, h⟩ := pairBits_inj h
+  obtain ⟨hcr, h⟩ := pairBits_inj h
+  obtain ⟨hex, h⟩ := pairBits_inj h
+  obtain ⟨ha, h⟩ := pairBits_inj h
+  obtain ⟨hk, h⟩ := pairBits_inj h
+  obtain ⟨ht, h⟩ := pairBits_inj h
+  obtain ⟨hn, hm⟩ := pairBits_inj h
+  have hc' := List.map_injective_iff.mpr ComponentId.encodeBits_injective (listBits_injective hc)
+  have hn' := Option.map_injective stringBits_injective (optionBits_injective hn)
+  exact SignatureParams.ext hc' (natBits_injective hcr) (natBits_injective hex)
+    (stringBits_injective ha) (stringBits_injective hk) (stringBits_injective ht) hn'
+    (CarrierMode.encodeBits_injective hm)
+
+/-- Computable, unconditionally injective bit-string encoding of `SignatureBase Origin D` from
+encodings of `Origin` and `D`. (Used as a canonical embedding into `List Bool` for `HashCR`;
+deployments hashing RFC 9421 Section 2.5 ASCII text directly use `HashCR` with their own
+serialization injective on syntactically valid inputs.) -/
+def SignatureBase.encodeBits {Origin D : Type} (encO : Origin → List Bool) (encD : D → List Bool)
+    (sb : SignatureBase Origin D) : List Bool :=
+  pairBits
+    (listBits (sb.lines.map fun cv =>
+      pairBits cv.1.encodeBits (cv.2.encodeBits encO encD)))
+    sb.params.encodeBits
+
+/-- `SignatureBase.encodeBits` is injective whenever `encO` and `encD` are injective. -/
+theorem SignatureBase.encodeBits_injective {Origin D : Type} {encO : Origin → List Bool}
+    {encD : D → List Bool} (hO : Function.Injective encO) (hD : Function.Injective encD) :
+    Function.Injective (SignatureBase.encodeBits encO encD) := by
+  rintro ⟨l₀, p₀⟩ ⟨l₁, p₁⟩ h
+  obtain ⟨hl, hp⟩ := pairBits_inj h
+  have hline : Function.Injective (fun cv : ComponentId × ComponentValue Origin D =>
+      pairBits cv.1.encodeBits (cv.2.encodeBits encO encD)) := by
+    rintro ⟨c₀, v₀⟩ ⟨c₁, v₁⟩ hcv
+    obtain ⟨hc, hv⟩ := pairBits_inj hcv
+    exact Prod.ext (ComponentId.encodeBits_injective hc)
+      (ComponentValue.encodeBits_injective hO hD hv)
+  exact SignatureBase.ext (List.map_injective_iff.mpr hline (listBits_injective hl))
+    (SignatureParams.encodeBits_injective hp)
+
+end Formatting
+
+/-! ### Collision resistance (`HashCR` and `digestCollAdv`) -/
+
+section CollisionResistance
+
+/-- Concrete collision-finding experiment for a fixed function `h : α → β` and explicit finder
+`B : ProbComp (α × α)`. -/
+def collExperiment {α β : Type} [DecidableEq α] [DecidableEq β] (h : α → β)
+    (B : ProbComp (α × α)) : Experiment :=
+  (fun x => decide (x.1 ≠ x.2 ∧ h x.1 = h x.2)) <$> B
+
+/-- Concrete collision-finding advantage of an explicit finder `B` against `h : α → β`. For a fixed
+unkeyed compressing function (such as SHA-256), this is a reduction target for the explicit `B`,
+not a bound over unbounded finders (which may hardcode a collision); see `HashCR` for the bridge to
+keyed `cslib-frontier` collision games. -/
+noncomputable def digestCollAdv {α β : Type} [DecidableEq α] [DecidableEq β] (h : α → β)
+    (B : ProbComp (α × α)) : ℝ≥0 :=
+  Experiment.succProbability (collExperiment h B)
+
+/-- As a real number, `digestCollAdv` is `Pr[collExperiment h B]`. -/
+@[simp] theorem coe_digestCollAdv {α β : Type} [DecidableEq α] [DecidableEq β] (h : α → β)
+    (B : ProbComp (α × α)) : ((digestCollAdv h B : ℝ≥0) : ℝ) = Pr[collExperiment h B] :=
+  rfl
+
+/-- An injective function has collision advantage zero against every finder. -/
+theorem digestCollAdv_eq_zero_of_injective {α β : Type} [DecidableEq α] [DecidableEq β]
+    {h : α → β} (hinj : Function.Injective h) (B : ProbComp (α × α)) :
+    digestCollAdv h B = 0 := by
+  have heval : (collExperiment h B).eval = PMF.pure false := by
+    have hf : (fun x : α × α => decide (x.1 ≠ x.2 ∧ h x.1 = h x.2)) =
+        Function.const (α × α) false := by
+      funext x
+      exact decide_eq_false fun ⟨hne, heq⟩ => hne (hinj heq)
+    rw [collExperiment, ProbComp.eval_map, hf, PMF.map_const]
+  simp [digestCollAdv, Experiment.succProbability, Game.succProbability, heval]
+
+/-- Pre-composing `h` with an injective encoding `f` preserves `digestCollAdv` by pushing the
+finder's output pair through `Prod.map f f`. -/
+theorem digestCollAdv_comp_eq {α β γ : Type} [DecidableEq α] [DecidableEq β] [DecidableEq γ]
+    (h : β → γ) {f : α → β} (hf : Function.Injective f) (B : ProbComp (α × α)) :
+    digestCollAdv (h ∘ f) B = digestCollAdv h (Prod.map f f <$> B) := by
+  unfold digestCollAdv collExperiment
+  rw [Functor.map_map]
+  congr 2
+  funext x
+  simp only [Function.comp_apply, Prod.map_fst, Prod.map_snd, ne_eq, hf.eq_iff]
+
+/-- A parameterized hash family over a typed domain `α`, packaged with an injective bit-string
+encoding so that `digestCollAdv` bridges directly to `Cslib.Crypto.collisionExperiment`,
+`Cslib.Crypto.collisionGameFor`, and `Cslib.Crypto.collisionGame` (the games underlying
+`Cslib.Crypto.CollisionResistantFor` and `Cslib.Crypto.CollisionResistant`). -/
+structure HashCR (Param α Digest : Type) where
+  /-- Underlying parameterized bit-string hash family. -/
+  evalBits : Param → List Bool → Digest
+  /-- Canonical bit-string encoding of domain elements. -/
+  encode : α → List Bool
+  /-- Injectivity of `encode`. -/
+  encode_injective : Function.Injective encode
+
+namespace HashCR
+
+/-- Evaluate a `HashCR` family at public parameter `d` and typed input `x`. -/
+def eval {Param α Digest : Type} (H : HashCR Param α Digest) (d : Param) (x : α) : Digest :=
+  H.evalBits d (H.encode x)
+
+/-- Build a `HashCR` over `OctetString` using `Cslib.Crypto.bytesToBitsBE`. -/
+def ofOctets {Param Digest : Type} (evalBits : Param → List Bool → Digest) :
+    HashCR Param OctetString Digest where
+  evalBits := evalBits
+  encode := bytesToBitsBE
+  encode_injective := bytesToBitsBE_injective
+
+/-- Pull a `HashCR` back along an injective map `f : α → β`. -/
+def comap {Param α β Digest : Type} (H : HashCR Param β Digest) (f : α → β)
+    (hf : Function.Injective f) : HashCR Param α Digest where
+  evalBits := H.evalBits
+  encode := H.encode ∘ f
+  encode_injective := H.encode_injective.comp hf
+
+/-- Build a `HashCR` over `SignatureBase Origin D` from injective encodings of `Origin` and `D`. -/
+def ofSignatureBase {Param Origin D Digest : Type} (evalBits : Param → List Bool → Digest)
+    (encO : Origin → List Bool) (hO : Function.Injective encO)
+    (encD : D → List Bool) (hD : Function.Injective encD) :
+    HashCR Param (SignatureBase Origin D) Digest where
+  evalBits := evalBits
+  encode := SignatureBase.encodeBits encO encD
+  encode_injective := SignatureBase.encodeBits_injective hO hD
+
+/-- Build a domain-separated `HashCR` over pairs `α × β` using `pairBits`. -/
+def ofProd {Param α β Digest : Type} (evalBits : Param → List Bool → Digest)
+    (encA : α → List Bool) (hA : Function.Injective encA)
+    (encB : β → List Bool) (hB : Function.Injective encB) :
+    HashCR Param (α × β) Digest where
+  evalBits := evalBits
+  encode p := pairBits (encA p.1) (encB p.2)
+  encode_injective := by
+    rintro ⟨a₀, b₀⟩ ⟨a₁, b₁⟩ h
+    obtain ⟨ha, hb⟩ := pairBits_inj h
+    exact Prod.ext (hA ha) (hB hb)
+
+/-- Wrap a bit-string-valued `HashCR` into a fixed `m`-octet digest (such as `m = 32` for
+`ChallengeDigest`) via `Cslib.Crypto.bitsToFixedBytesBE`. -/
+def toFixedBytes {Param α : Type} (m : ℕ) (H : HashCR Param α (List Bool)) :
+    HashCR Param α (Octets m) where
+  evalBits d bs := bitsToFixedBytesBE m (H.evalBits d bs)
+  encode := H.encode
+  encode_injective := H.encode_injective
+
+/-- Lift a typed, parameter-indexed finder family into a `Cslib.Crypto.CollisionFinderFor`. -/
+def toFinder {Param α Digest : Type} (H : HashCR Param α Digest)
+    (B : ℕ → Param → ProbComp (α × α)) : CollisionFinderFor Param :=
+  fun n d => (fun x => (H.encode x.1, H.encode x.2)) <$> B n d
+
+/-- Lift a single fixed-parameter typed finder into a `Cslib.Crypto.CollisionFinderFor`. -/
+def toConstFinder {Param α Digest : Type} (H : HashCR Param α Digest)
+    (B : ProbComp (α × α)) : CollisionFinderFor Param :=
+  H.toFinder fun _ _ => B
+
+/-- **Exact bridge to `Cslib.Crypto.collisionExperiment`.** At any security parameter `n` and
+public parameter `d`, `collExperiment (H.eval d)` has the exact same distribution as
+`collisionExperiment` against `H.toFinder B`. -/
+theorem eval_collExperiment_eq {Param α Digest : Type} [DecidableEq α] [DecidableEq Digest]
+    (H : HashCR Param α Digest) (B : ℕ → Param → ProbComp (α × α)) (n : ℕ) (d : Param) :
+    ProbComp.eval (collExperiment (H.eval d) (B n d)) =
+      ProbComp.eval (collisionExperiment (Digest := fun _ => Digest) H.evalBits
+        (fun _ _ _ => true) (H.toFinder B) n d) := by
+  simp only [collExperiment, collisionExperiment, toFinder, ProbComp.eval_map,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_map, Function.comp_def]
+  change (ProbComp.eval (B n d)).bind (fun x => PMF.pure _) = _
+  refine congrArg _ (funext fun x => congrArg PMF.pure ?_)
+  rw [Bool.eq_iff_iff, decide_eq_true_eq, isCollisionFor_eq_true_iff]
+  simp [eval, H.encode_injective.eq_iff]
+
+/-- **Concrete fixed-parameter bridge to `Cslib.Crypto.collisionExperiment`.** -/
+theorem digestCollAdv_eq_collisionExperiment {Param α Digest : Type} [DecidableEq α]
+    [DecidableEq Digest] (H : HashCR Param α Digest) (B : ProbComp (α × α)) (n : ℕ) (d : Param) :
+    digestCollAdv (H.eval d) B =
+      Experiment.succProbability (collisionExperiment (Digest := fun _ => Digest) H.evalBits
+        (fun _ _ _ => true) (H.toConstFinder B) n d) := by
+  unfold digestCollAdv Experiment.succProbability toConstFinder
+  rw [H.eval_collExperiment_eq (fun _ _ => B) n d]
+
+/-- **Setup-parameterized bridge to `Cslib.Crypto.collisionGameFor`** (the exact game of
+`Cslib.Crypto.CollisionResistantFor`). -/
+theorem keyedCollAdv_eq_collisionGameFor {Param α Digest : Type} [DecidableEq α]
+    [DecidableEq Digest] (H : HashCR Param α Digest) (setup : ℕ → PMF Param)
+    (B : ℕ → Param → ProbComp (α × α)) (n : ℕ) :
+    Game.succProbability (Game.withSetup (setup n) fun d => collExperiment (H.eval d) (B n d)) =
+      Game.succProbability (collisionGameFor (Digest := fun _ => Digest) setup H.evalBits
+        (fun _ _ _ => true) (H.toFinder B) n) := by
+  simp only [collisionGameFor, Game.withSetup]
+  refine congrArg Game.succProbability (congrArg _ (funext fun d => ?_))
+  exact H.eval_collExperiment_eq B n d
+
+/-- **Uniform-keyed bridge to `Cslib.Crypto.collisionGame`** (the exact game of
+`Cslib.Crypto.CollisionResistant`). -/
+theorem keyedCollAdv_eq_collisionGame {α : Type} [DecidableEq α]
+    (H : HashCR (List Bool) α (List Bool)) (B : ℕ → List Bool → ProbComp (α × α)) (n : ℕ) :
+    Experiment.succProbability
+        (BitString.sampleList n >>= fun k => collExperiment (H.eval k) (B n k)) =
+      Experiment.succProbability (collisionGame H.evalBits (fun _ _ => true) (H.toFinder B) n) := by
+  have h := H.keyedCollAdv_eq_collisionGameFor (fun m => ProbComp.eval (BitString.sampleList m))
+    B n
+  rw [collisionGameFor_sampleList_eq] at h
+  simpa only [Experiment.succProbability, Game.withSetup, ProbComp.eval_bind] using h
+
+/-- When a bit-string hash family always outputs `8 * m` bits (for example `256` bits for
+`ChallengeDigest = Octets 32`), converting its output with `toFixedBytes m` introduces no new
+collisions. -/
+theorem digestCollAdv_toFixedBytes_eq {Param α : Type} [DecidableEq α] (m : ℕ)
+    (H : HashCR Param α (List Bool)) (d : Param)
+    (hlen : ∀ bs, (H.evalBits d bs).length = 8 * m) (B : ProbComp (α × α)) :
+    digestCollAdv ((H.toFixedBytes m).eval d) B = digestCollAdv (H.eval d) B := by
+  unfold digestCollAdv collExperiment
+  congr 2
+  funext x
+  refine decide_eq_decide.mpr (and_congr_right fun _ => ⟨fun heq => ?_, fun heq => ?_⟩)
+  · have hbits := congrArg (fun y : Octets m => bytesToBitsBE y.toList) heq
+    simpa only [eval, toFixedBytes, bytesToBitsBE_bitsToFixedBytesBE m _ (hlen _)] using hbits
+  · simp only [eval, toFixedBytes] at heq ⊢
+    rw [heq]
+
+end HashCR
+
+/-- **Domain-restricted bridge to `Cslib.Crypto.collisionExperiment`.** When a concrete hash
+factors as `h x = H d (enc x)` and `enc` is injective on all inputs produced by `B` (for example,
+`bytesToBitsBE ∘ utf8Octets ∘ SignatureBase.formatRfc9421` on syntactically valid RFC 9421
+signature bases), `digestCollAdv h B` is bounded by `collisionExperiment` on `H`. -/
+theorem digestCollAdv_le_collisionExperiment_on {Param α Digest : Type}
+    [DecidableEq α] [DecidableEq Digest]
+    (H : Param → List Bool → Digest) (valid : ℕ → Param → List Bool → Bool)
+    (enc : α → List Bool) (n : ℕ) (d : Param) (B : ProbComp (α × α))
+    (hvalid : ∀ x ∈ B.eval.support,
+      valid n d (enc x.1) = true ∧ valid n d (enc x.2) = true)
+    (hinj : ∀ x ∈ B.eval.support, enc x.1 = enc x.2 → x.1 = x.2) :
+    digestCollAdv (fun a => H d (enc a)) B ≤
+      Experiment.succProbability (collisionExperiment (Digest := fun _ => Digest) H valid
+        (fun _ _ => (fun x => (enc x.1, enc x.2)) <$> B) n d) := by
+  apply Game.succProbability_mono
+  simp only [collExperiment, collisionExperiment, ProbComp.eval_map, ProbComp.eval_bind,
+    ProbComp.eval_pure, PMF.bind_map, Function.comp_def]
+  change (B.eval.map _ ) true ≤ (B.eval.map _) true
+  refine PMF.map_true_mono _ fun x hx hcol => ?_
+  obtain ⟨hne, heq⟩ := of_decide_eq_true hcol
+  obtain ⟨hv₁, hv₂⟩ := hvalid x hx
+  exact isCollisionFor_eq_true_iff.mpr ⟨hv₁, hv₂, fun he => hne (hinj x hx he), heq⟩
+
+end CollisionResistance
+
+end MoleSpec.RequestBinding.MoleOnly
