@@ -5,7 +5,7 @@ public import MoleSpec.Endorsement.Defs
 /-!
 # The Moderator's atomic replay check
 
-Anchor Protocol `#presentation-verification`, `#security-considerations`. At a fixed Moderator
+Anchor Protocol `{#presentation-verification}`, `{#security-considerations}`. At a fixed Moderator
 and policy, discard invalid proofs and replays. Keep the original requests as evidence, not just
 the count. The most recent attempt is at the head, so the tail is processed first.
 -/
@@ -23,7 +23,9 @@ abbrev Verify (T : Types) := OmufRedemption T → Option T.Nullifier
 
 /-- Records returned to the one-more game and the corresponding spent set. -/
 structure Ledger (T : Types) where
+  /-- Accepted redemption requests, most recent first. -/
   accepted : List (OmufRedemption T)
+  /-- Nullifiers of the accepted requests, in matching order and without duplicates. -/
   spent : List T.Nullifier
 
 /-- Verify before inserting. A failed verification cannot consume a nullifier. -/
@@ -52,6 +54,20 @@ theorem replay_invariant (check : Verify T) (rs : List (OmufRedemption T)) :
       · simpa only [record, h, hn, ↓reduceIte] using ih
       · simp [record, h, hn, ih.1, ih.2]
 
+/-- Replay checking never accepts more redemptions than were attempted. -/
+theorem replay_length_le (check : Verify T) (rs : List (OmufRedemption T)) :
+    (replay check rs).accepted.length ≤ rs.length := by
+  induction rs with
+  | nil => exact le_rfl
+  | cons r rs ih =>
+    change (record check r (replay check rs)).accepted.length ≤ rs.length + 1
+    cases h : check r with
+    | none => simpa only [record, h] using Nat.le_succ_of_le ih
+    | some nf =>
+      by_cases hn : nf ∈ (replay check rs).spent
+      · simpa only [record, h, hn, ↓reduceIte] using Nat.le_succ_of_le ih
+      · simpa only [record, h, hn, ↓reduceIte, List.length_cons] using Nat.succ_le_succ ih
+
 /-- Presentations reaching this Moderator, with challenges recomputed from request bytes. -/
 def candidates {C : MintPresent.IhatCarriers} {M R : Type} (H : Binding C M R) (m : M)
     (rs : Attempts C R) : List (OmufRedemption (MintPresent.ihatTypes C)) :=
@@ -64,6 +80,12 @@ def evidence (S : Scheme T) (p : EndorsementPolicy T.PK T.Context) (red : T.Cont
     S.verifyRedeem ⟨p.anchorSet, p.issuanceContext, red, r.chal, p.presentationLimit⟩ r.req
   ⟨p.anchorSet, p.issuanceContext, red, p.presentationLimit, (replay check rs).accepted⟩
 
+/-- The one-more evidence contains at most as many redemptions as the input attempt list. -/
+theorem evidence_length_le (S : Scheme T) (p : EndorsementPolicy T.PK T.Context)
+    (red : T.Context) (rs : List (OmufRedemption T)) :
+    (evidence S p red rs).redemptions.length ≤ rs.length :=
+  replay_length_le _ rs
+
 /-- For honest Anchor Sets, exceeding the policy budget supplies an IHAT one-more transcript. -/
 theorem oneMore_of_overflow [DecidableEq T.PK] [DecidableEq T.Context] {N : ℕ}
     (S : Scheme T) (p : EndorsementPolicy T.PK T.Context) (red : T.Context)
@@ -74,13 +96,10 @@ theorem oneMore_of_overflow [DecidableEq T.PK] [DecidableEq T.Context] {N : ℕ}
     omufAccept S pks st (evidence S p red rs) = true := by
   let check : Verify T := fun r =>
     S.verifyRedeem ⟨p.anchorSet, p.issuanceContext, red, r.chal, p.presentationLimit⟩ r.req
-  have hvalid : validAnchorSet p.anchorSet = true := by
-    have hn := List.ne_nil_of_length_pos hp.length_anchorSet_pos
-    simp [validAnchorSet, hp.nodup_anchorSet, hn]
   obtain ⟨hv, hd⟩ := replay_invariant check rs
   change p.presentationLimit * st.budgetOn pks p.anchorSet p.issuanceContext <
     (replay check rs).accepted.length at hover
-  simp only [omufAccept, evidence, OmufOutput.redeemParams, hvalid, hh,
+  simp only [omufAccept, evidence, OmufOutput.redeemParams, hp.validAnchorSet, hh,
     hp.one_le_presentationLimit, decide_true, Bool.and_self, Bool.not_true, Bool.false_eq_true,
     ↓reduceIte]
   dsimp only [check] at hv hd hover

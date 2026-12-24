@@ -12,35 +12,72 @@ challenges and the refunds that Relying Parties decide, and corrupts Relying Par
 
 There are two kinds of bound. Where the honest parties' own bookkeeping excludes the event, the
 probability is zero, for every authenticator. Where the event needs an honest party to accept a
-value that was not issued, the probability is at most the unforgeability advantage, against the
-authenticator in use, of the reduction that plays the protocol (`Deployment.reduction`). A key
-that a corrupted Relying Party holds is excluded from every statement that relies on it: with
-shared keys, corrupting one Relying Party corrupts all that share its key.
+value that was not issued, the probability is at most the unforgeability advantage (strong
+`ufAdv`, or existential `eufAdv` for payload-level receipt statements), against the authenticator
+in use, of the reduction that plays the protocol (`Deployment.reduction`). A key that a corrupted
+Relying Party holds is excluded from every statement that relies on it: with shared keys,
+corrupting one Relying Party corrupts all that share its key.
+
+## Shared-key vs. exact-origin and `sum` vs. `max` accounting
+
+The base authenticity and refund predicates (`spend_context_game`, `S7_game`, `S10_game`,
+`S10b_game`) attribute actions to *some Relying Party sharing the key index* (`D.keyOf`). Under
+`FIX_ORIGIN` or per-Relying-Party keys (`Function.Injective D.keyOf`), the `*_exact_game`
+variants upgrade attribution to the exact Relying Party. Similarly, `State.credited` sums the
+distinct update amounts recorded for a presentation (which relies on `Deployment.applyUpdate`'s
+unconditional `(presentation, amount)` idempotency, ignores duplication of the change balance
+`c - s`, and over-approximates single-nullifier VOLE-ACT/EC-ACT updates), while
+`State.maxCredited` takes the maximum update amount (matching single-nullifier ACT updates, where
+a Client can spend only one update per presentation) and `multiple_updates_game` directly tracks
+whether any presentation received more than one update.
 
 * `S5_game_eq_zero`: a Moderator never accepts a nullifier twice. Probability `0`.
-* `spend_context_game_le`: a Moderator accepts a presentation only for a challenge. At most
-  `ufAdv`.
-* `S7_game_le`: a Relying Party opens a session only on a presentation. At most `ufAdv`.
-* `S8_game_eq_zero`: under `FIX_SPEND_NONCE`, a Relying Party never opens two sessions on one
-  receipt. Probability `0`.
-* `S9_game_le`: under `FIX_ORIGIN`, or with a key for each Relying Party, two Relying Parties
-  do not open sessions on one receipt. At most `ufAdv`.
-* `S10_game_le`: under `FIX_ZERO_DEFAULT` and `FIX_ONE_UPDATE`, the refunds credited for a
-  presentation stay within the grants of its Relying Party. At most `ufAdv`.
-* `S10_game_nonce_le`: the same under `FIX_ZERO_DEFAULT` and `FIX_SPEND_NONCE`, when receipts
-  are bound to one origin by `FIX_ORIGIN` or by a key for each Relying Party. At most `ufAdv`.
-* `S10b_game_le`: a Moderator makes an update on a refund context only for a granted refund.
+* `spend_context_game_le`, `spend_context_exact_game_le`: a Moderator accepts a presentation only
+  for a challenge of a Relying Party sharing its key (or of `pr.origin` itself under origin
+  binding). At most `ufAdv`.
+* `S7_game_le`, `S7_exact_game_le`: *tag-exact* receipt authenticity (`pr.receipt = q.receipt`)
+  for a presentation sharing `q.rp`'s key (or with `pr.origin = q.rp` under origin binding). At
+  most `ufAdv`.
+* `S7_payload_game_le`: *payload-level* receipt authenticity (`pr.receipt.spent = q.receipt.spent`,
+  allowing a different receipt tag). At most `eufAdv`.
+* `S8_game_eq_zero`: under `FIX_SPEND_NONCE`, a Relying Party never opens two sessions on the same
+  `spent` receipt payload `(q.rp, q.receipt.spent)`. Probability `0`.
+* `S8_nullifier_game_le`: under `FIX_SPEND_NONCE`, a Relying Party with an uncorrupted key never
+  opens two sessions carrying the same nullifier `(q.rp, q.receipt.spent.nf)`. At most `eufAdv`.
+* `S9_game_le`, `S9_game_eq_zero`: under `FIX_ORIGIN` (probability `0`), or with a key for each
+  Relying Party (at most `ufAdv`), two Relying Parties do not open sessions on one receipt.
+* `S10_game_le`: under `FIX_ZERO_DEFAULT` and `FIX_ONE_UPDATE`, the refund credited for a
+  presentation is `0` or at most *some* grant of a Relying Party sharing its key (so `0` when
+  *every* grant for that receipt from any Relying Party sharing its key is zero, or none exists).
   At most `ufAdv`.
-* `refund_cap_game_eq_zero`: a refund never exceeds the spend or the top-up bound.
-  Probability `0`.
-* `credited_cap_game_eq_zero`, `refund_conservation_game_eq_zero`: under `FIX_ONE_UPDATE`, the
-  total refund credited to each presentation stays within its spend and top-up bound (and fits in
-  16 bits), and the sum of all refunds never exceeds the sum of all spends. Probability `0`.
-* `credited_cap_nonce_game_le`: under `FIX_ZERO_DEFAULT` and `FIX_SPEND_NONCE`, with receipts
-  bound to one origin, the total refund credited to each presentation under an uncorrupted key
-  stays within its spend and top-up bound. At most `ufAdv`.
+* `S10_game_nonce_le`: the same under `FIX_ZERO_DEFAULT` and `FIX_SPEND_NONCE`, with origin
+  binding (`FIX_ORIGIN` or injective `keyOf`), relying on `Deployment.applyUpdate`'s
+  `(presentation, amount)` idempotency. At most `ufAdv`.
+* `S10_exact_game_le`: exact-origin version of `S10` under `FIX_ZERO_DEFAULT`, origin binding, and
+  either `FIX_ONE_UPDATE` or `FIX_SPEND_NONCE`. At most `ufAdv`.
+* `strict_revocation_game_le`, `max_revocation_game_le`: under `FIX_ZERO_DEFAULT`,
+  `FIX_SPEND_NONCE`, and origin binding, both `State.credited` and `State.maxCredited` are at most
+  *every* grant by `pr.origin` for `pr.receipt` (so a zero grant enforces revocation). At most
+  `ufAdv`.
+* `S10b_game_le`, `S10b_exact_game_le`: a Moderator makes an update on a refund context only for a
+  refund granted by a Relying Party sharing its key (or by `pr.origin` itself under origin
+  binding). At most `ufAdv`.
+* `multiple_updates_game_eq_zero`: under `FIX_ONE_UPDATE`, no presentation receives more than one
+  update. Probability `0`.
+* `refund_cap_game_eq_zero`: every update is for an accepted presentation and satisfies
+  `amount.val ≤ spend.val + maxTopUp.val` (`Deployment.CapOk`). Probability `0`.
+* `credited_cap_game_eq_zero`, `refund_conservation_game_eq_zero`,
+  `refund_conservation_noTopUp_game_eq_zero`: under `FIX_ONE_UPDATE`, each presentation's credited
+  refund is at most `spend + maxTopUp` (and fits in 16 bits, `Inv.credited_lt_of_oneUpdate`), the
+  sum of all refunds is at most `∑ (spend + maxTopUp)`, and when every accepted presentation has
+  `maxTopUp = 0` (`State.NoTopUp`), at most `∑ spend`. Probability `0`.
+* `mod_refund_conservation_game_eq_zero`, `mod_refund_conservation_noTopUp_game_eq_zero`: the same
+  conservation bounds restricted to a single Moderator `m : M`. Probability `0`.
+* `credited_cap_nonce_game_le`: under `FIX_ZERO_DEFAULT`, `FIX_SPEND_NONCE`, and origin binding,
+  the sum of refunds credited to each presentation under an uncorrupted key stays within
+  `spend + maxTopUp` (relying on `(presentation, amount)` idempotency). At most `ufAdv`.
 
-`MoleSpec.Moderation.Necessity` shows that none of the rules named here can be dropped.
+`MoleSpec.Moderation.Necessity` proves sharpness counterexamples for these hypotheses.
 -/
 
 @[expose] public section
@@ -52,27 +89,127 @@ open Cslib Cslib.Crypto Cslib.Probability
 variable {I K P M R Nf T β : Type} [DecidableEq M] [DecidableEq R] [DecidableEq Nf]
   [DecidableEq T]
 
-/-! ### What must not happen -/
+/-! ### Credit accounting and 16-bit balance updates -/
 
-/-- The refund credited for a presentation: the sum of the refunds of its updates. -/
+/-- The sum of the refund amounts of all updates recorded for a presentation `pr`.
+
+Two caveats govern this additive metric when `FIX_ONE_UPDATE` is off:
+1. `Deployment.applyUpdate` unconditionally deduplicates identical `(presentation, amount)`
+   pairs, so replaying the same refund amount is counted once, and `credited` does not count
+   duplication of the change balance `c - s` when two distinct updates (such as `0` and `2`) are
+   recorded.
+2. In single-nullifier credential schemes such as VOLE-ACT and EC-ACT, a presentation commits to
+   one next-credential nullifier, so the Client can spend at most one update per presentation and
+   obtains `State.maxCredited`, not `State.credited`. Thus `credited` over-approximates
+   single-nullifier ACT updates; under `FIX_ONE_UPDATE`, the two coincide
+   (`Inv.maxCredited_eq_credited_of_oneUpdate`). -/
 def State.credited (s : State M R Nf T) (pr : Presentation M R Nf T) : ℕ :=
   ((s.updates.filter fun u => decide (u.presentation = pr)).map fun u => u.amount.val).sum
 
-omit [DecidableEq M] [DecidableEq R] in
-/-- **A capped refund never overflows a 16-bit balance.** Whenever a balance `c` covers the spend
-of `p` and `amount` passes `Deployment.CapOk`, the 16-bit update `c.update p.spend.val amount.val`
-succeeds and leaves a balance at most `c`. -/
-theorem Deployment.CapOk.exists_update_le {amount : U16} {p : SpendParams M R}
-    (hcap : Deployment.CapOk amount p) {c : U16} (hc : p.spend ≤ c) :
-    ∃ c' : U16, c.update p.spend.val amount.val = some c' ∧ c' ≤ c := by
-  have hs : p.spend.val ≤ c.val := hc
-  have ha : amount.val ≤ p.spend.val := hcap.1
-  have hlt : c.val - p.spend.val + amount.val < 2 ^ 16 := by
-    have := c.isLt
+/-- The largest refund amount among the updates recorded for a presentation `pr` (`0` if none).
+This matches single-nullifier credential schemes (VOLE-ACT, EC-ACT), where issuing multiple
+updates for one presentation lets the Client pick the largest refund rather than summing them. -/
+def State.maxCredited (s : State M R Nf T) (pr : Presentation M R Nf T) : ℕ :=
+  ((s.updates.filter fun u => decide (u.presentation = pr)).map fun u => u.amount.val).foldr max 0
+
+private theorem foldr_max_le_sum : ∀ l : List ℕ, l.foldr max 0 ≤ l.sum
+  | [] => by simp
+  | x :: xs => by
+    have ih := foldr_max_le_sum xs
+    simp only [List.foldr_cons, List.sum_cons]
     omega
+
+private theorem foldr_max_le {c : ℕ} : ∀ {l : List ℕ}, (∀ x ∈ l, x ≤ c) → l.foldr max 0 ≤ c
+  | [], _ => Nat.zero_le c
+  | x :: xs, h => by
+    have hx := h x List.mem_cons_self
+    have ih := foldr_max_le fun y hy => h y (List.mem_cons_of_mem _ hy)
+    simp only [List.foldr_cons]
+    omega
+
+private theorem sum_map_add {α : Type} (f g : α → ℕ) :
+    ∀ l : List α, (l.map fun x => f x + g x).sum = (l.map f).sum + (l.map g).sum
+  | [] => by simp
+  | x :: xs => by
+    have ih := sum_map_add f g xs
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
+/-- The maximum credited refund for a presentation never exceeds the sum of its updates. -/
+theorem State.maxCredited_le_credited (s : State M R Nf T) (pr : Presentation M R Nf T) :
+    s.maxCredited pr ≤ s.credited pr :=
+  foldr_max_le_sum _
+
+/-- Even when `FIX_ONE_UPDATE` is off, `State.maxCredited` always fits in 16 bits. -/
+theorem State.maxCredited_lt (s : State M R Nf T) (pr : Presentation M R Nf T) :
+    s.maxCredited pr < 2 ^ 16 := by
+  have hle : s.maxCredited pr ≤ 2 ^ 16 - 1 := by
+    refine foldr_max_le fun e he => ?_
+    obtain ⟨u, -, rfl⟩ := List.mem_map.mp he
+    have := u.amount.isLt
+    omega
+  omega
+
+/-- Every accepted presentation in `s` forbids net top-ups (`maxTopUp = 0`). -/
+def State.NoTopUp (s : State M R Nf T) : Prop :=
+  ∀ pr ∈ s.presented, pr.receipt.spent.params.maxTopUp = 0
+
+instance (s : State M R Nf T) : Decidable s.NoTopUp :=
+  inferInstanceAs (Decidable (∀ pr ∈ s.presented, _))
+
+/-- Every accepted presentation at Moderator `m` forbids net top-ups (`maxTopUp = 0`). -/
+def State.ModNoTopUp (s : State M R Nf T) (m : M) : Prop :=
+  ∀ pr ∈ s.presented, pr.receipt.spent.params.moderator = m →
+    pr.receipt.spent.params.maxTopUp = 0
+
+instance (s : State M R Nf T) (m : M) : Decidable (s.ModNoTopUp m) :=
+  inferInstanceAs (Decidable (∀ pr ∈ s.presented, _))
+
+/-- Total refund amount recorded across all updates at Moderator `m`. -/
+def State.modRefunded (s : State M R Nf T) (m : M) : ℕ :=
+  ((s.updates.filter fun u => decide (u.presentation.receipt.spent.params.moderator = m)).map
+    fun u => u.amount.val).sum
+
+/-- Total spend amount across all accepted presentations at Moderator `m`. -/
+def State.modSpent (s : State M R Nf T) (m : M) : ℕ :=
+  ((s.presented.filter fun pr => decide (pr.receipt.spent.params.moderator = m)).map
+    fun pr => pr.receipt.spent.params.spend.val).sum
+
+/-- Total `maxTopUp` allowance across all accepted presentations at Moderator `m`. -/
+def State.modTopUp (s : State M R Nf T) (m : M) : ℕ :=
+  ((s.presented.filter fun pr => decide (pr.receipt.spent.params.moderator = m)).map
+    fun pr => pr.receipt.spent.params.maxTopUp.val).sum
+
+omit [DecidableEq M] [DecidableEq R] in
+/-- **A capped refund respects 16-bit balance headroom.** Whenever a balance `c` covers the spend
+of `p`, has headroom `c.val + p.maxTopUp.val < 2 ^ 16` for the net top-up, and `amount` passes
+`Deployment.CapOk` (`amount.val ≤ p.spend.val + p.maxTopUp.val`), the 16-bit update
+`c.update p.spend.val amount.val` succeeds and leaves a balance at most
+`c.val + p.maxTopUp.val`. -/
+theorem Deployment.CapOk.exists_update_le {amount : U16} {p : SpendParams M R}
+    (hcap : Deployment.CapOk amount p) {c : U16} (hc : p.spend ≤ c)
+    (hhead : c.val + p.maxTopUp.val < 2 ^ 16) :
+    ∃ c' : U16, c.update p.spend.val amount.val = some c' ∧
+      c'.val ≤ c.val + p.maxTopUp.val := by
+  have hs : p.spend.val ≤ c.val := hc
+  have ha : amount.val ≤ p.spend.val + p.maxTopUp.val := hcap
+  have hlt : c.val - p.spend.val + amount.val < 2 ^ 16 := by omega
   exact ⟨⟨c.val - p.spend.val + amount.val, hlt⟩,
     Balance.update_eq_some_iff.mpr ⟨hs, hlt, rfl⟩,
-    show c.val - p.spend.val + amount.val ≤ c.val by omega⟩
+    show c.val - p.spend.val + amount.val ≤ c.val + p.maxTopUp.val by omega⟩
+
+omit [DecidableEq M] [DecidableEq R] in
+/-- **A capped refund with no top-up never increases or overflows a 16-bit balance.** When
+`p.maxTopUp = 0`, `c` covers `p.spend`, and `amount` passes `Deployment.CapOk`, the 16-bit update
+succeeds without any extra headroom hypothesis and leaves a balance at most `c`. -/
+theorem Deployment.CapOk.exists_update_le_of_noTopUp {amount : U16} {p : SpendParams M R}
+    (hcap : Deployment.CapOk amount p) (hzero : p.maxTopUp = 0) {c : U16} (hc : p.spend ≤ c) :
+    ∃ c' : U16, c.update p.spend.val amount.val = some c' ∧ c' ≤ c := by
+  have hz : p.maxTopUp.val = 0 := by simp [hzero]
+  obtain ⟨c', hupd, hle⟩ := hcap.exists_update_le hc (by have := c.isLt; omega)
+  exact ⟨c', hupd, show c'.val ≤ c.val by omega⟩
+
+/-! ### What must not happen -/
 
 section Violations
 
@@ -85,7 +222,7 @@ def NullifierReuse : Prop :=
 instance : Decidable (NullifierReuse s) := inferInstanceAs (Decidable (¬_))
 
 /-- A Moderator accepted, under an uncorrupted key, a presentation that answers no challenge of
-a Relying Party with that key. -/
+any Relying Party sharing that key index. -/
 def UnbackedPresentation : Prop :=
   ∃ pr ∈ s.presented, D.keyOf pr.origin ∉ a.corrupted ∧
     ¬∃ c ∈ s.challenges, D.keyOf c.rp = D.keyOf pr.origin ∧
@@ -94,8 +231,20 @@ def UnbackedPresentation : Prop :=
 instance : Decidable (UnbackedPresentation D s a) :=
   inferInstanceAs (Decidable (∃ pr ∈ s.presented, _))
 
-/-- A Relying Party with an uncorrupted key opened a session on a receipt that its Moderator
-did not issue for a presentation under that key. -/
+/-- A Moderator accepted, under an uncorrupted key, a presentation that answers no challenge issued
+by its exact origin `pr.origin` (not merely a Relying Party sharing its key). -/
+def UnbackedPresentationExact : Prop :=
+  ∃ pr ∈ s.presented, D.keyOf pr.origin ∉ a.corrupted ∧
+    ¬∃ c ∈ s.challenges, c.rp = pr.origin ∧
+      c.params = pr.receipt.spent.params ∧ c.ctx = pr.receipt.spent.ctx
+
+instance : Decidable (UnbackedPresentationExact D s a) :=
+  inferInstanceAs (Decidable (∃ pr ∈ s.presented, _))
+
+/-- *Tag-exact* unbacked session: a Relying Party with an uncorrupted key opened a session on a
+receipt whose exact `(spent, tag)` pair (`pr.receipt = q.receipt`) its Moderator did not issue for
+any presentation of a Relying Party sharing that key index. See `UnbackedSessionPayload` for the
+payload-level variant (`pr.receipt.spent = q.receipt.spent`). -/
 def UnbackedSession : Prop :=
   ∃ q ∈ s.sessions, D.keyOf q.rp ∉ a.corrupted ∧
     ¬∃ pr ∈ s.presented, D.keyOf pr.origin = D.keyOf q.rp ∧ pr.receipt = q.receipt
@@ -103,10 +252,40 @@ def UnbackedSession : Prop :=
 instance : Decidable (UnbackedSession D s a) :=
   inferInstanceAs (Decidable (∃ q ∈ s.sessions, _))
 
-/-- A Relying Party opened two sessions on what one receipt states: one spend, two sessions. -/
+/-- *Tag-exact, exact-origin* unbacked session: a Relying Party with an uncorrupted key opened a
+session on a receipt not equal to the receipt of any presentation made for `q.rp` itself. -/
+def UnbackedSessionExact : Prop :=
+  ∃ q ∈ s.sessions, D.keyOf q.rp ∉ a.corrupted ∧
+    ¬∃ pr ∈ s.presented, pr.origin = q.rp ∧ pr.receipt = q.receipt
+
+instance : Decidable (UnbackedSessionExact D s a) :=
+  inferInstanceAs (Decidable (∃ q ∈ s.sessions, _))
+
+/-- *Payload-level* unbacked session: a Relying Party with an uncorrupted key opened a session on
+a receipt whose `spent` payload (`pr.receipt.spent = q.receipt.spent`, ignoring the receipt tag)
+matches no presentation accepted under a Relying Party sharing that key index. -/
+def UnbackedSessionPayload : Prop :=
+  ∃ q ∈ s.sessions, D.keyOf q.rp ∉ a.corrupted ∧
+    ¬∃ pr ∈ s.presented, D.keyOf pr.origin = D.keyOf q.rp ∧ pr.receipt.spent = q.receipt.spent
+
+instance : Decidable (UnbackedSessionPayload D s a) :=
+  inferInstanceAs (Decidable (∃ q ∈ s.sessions, _))
+
+/-- A Relying Party opened two sessions on the same `spent` receipt payload
+`(q.rp, q.receipt.spent)`. Note that this checks equality of the whole `Spent` record rather than
+the nullifier `(q.rp, q.receipt.spent.nf)` alone; see `SessionNullifierReuse` for the nullifier
+variant (which also needs receipt-payload authenticity). -/
 def ReceiptReuse : Prop := ¬(s.sessions.map fun q => (q.rp, q.receipt.spent)).Nodup
 
 instance : Decidable (ReceiptReuse s) := inferInstanceAs (Decidable (¬_))
+
+/-- A Relying Party with an uncorrupted key opened two sessions carrying the same nullifier
+`(q.rp, q.receipt.spent.nf)`. -/
+def SessionNullifierReuse : Prop :=
+  ¬((s.sessions.filter fun q => decide (D.keyOf q.rp ∉ a.corrupted)).map
+    fun q => (q.rp, q.receipt.spent.nf)).Nodup
+
+instance : Decidable (SessionNullifierReuse D s a) := inferInstanceAs (Decidable (¬_))
 
 /-- Two different Relying Parties with uncorrupted keys opened sessions on what one receipt
 states: the receipt was not bound to one origin. -/
@@ -117,10 +296,12 @@ def SharedReceipt : Prop :=
 instance : Decidable (SharedReceipt D s a) :=
   inferInstanceAs (Decidable (∃ q ∈ s.sessions, _))
 
-/-- A presentation under an uncorrupted key was credited a positive refund that exceeds every
-refund a Relying Party with that key granted for its receipt. In particular, a presentation
-whose Relying Party granted nothing, or granted a refund of zero to revoke the Client, was
-credited something. -/
+/-- A presentation under an uncorrupted key was credited a positive refund (`State.credited`) that
+exceeds *every* refund granted for its receipt by any Relying Party sharing its key. Thus
+`¬ExcessRefund` gives `credited = 0` when *every* grant for that receipt (from any Relying Party
+sharing its key) is zero, or none exists; if two grants differ (e.g., `0` and `2`), `¬ExcessRefund`
+bounds `credited` by the larger grant. See `ExcessRefundExact` and `StrictRevocationViolation` for
+exact-origin and per-grant revocation. -/
 def ExcessRefund : Prop :=
   ∃ pr ∈ s.presented, D.keyOf pr.origin ∉ a.corrupted ∧ 0 < s.credited pr ∧
     ∀ g ∈ s.grants, D.keyOf g.rp = D.keyOf pr.origin → g.receipt = pr.receipt →
@@ -129,8 +310,38 @@ def ExcessRefund : Prop :=
 instance : Decidable (ExcessRefund D s a) :=
   inferInstanceAs (Decidable (∃ pr ∈ s.presented, _))
 
+/-- Exact-origin variant of `ExcessRefund`: a presentation under an uncorrupted key was credited a
+positive refund exceeding every refund granted for its receipt by `pr.origin` itself. -/
+def ExcessRefundExact : Prop :=
+  ∃ pr ∈ s.presented, D.keyOf pr.origin ∉ a.corrupted ∧ 0 < s.credited pr ∧
+    ∀ g ∈ s.grants, g.rp = pr.origin → g.receipt = pr.receipt →
+      g.amount.val < s.credited pr
+
+instance : Decidable (ExcessRefundExact D s a) :=
+  inferInstanceAs (Decidable (∃ pr ∈ s.presented, _))
+
+/-- Strict revocation violation (additive `State.credited`): for some presentation under an
+uncorrupted key, `pr.origin` granted some refund `g` for `pr.receipt` (for example `0` to revoke),
+yet `s.credited pr` exceeds `g.amount.val`. -/
+def StrictRevocationViolation : Prop :=
+  ∃ pr ∈ s.presented, D.keyOf pr.origin ∉ a.corrupted ∧
+    ∃ g ∈ s.grants, g.rp = pr.origin ∧ g.receipt = pr.receipt ∧ g.amount.val < s.credited pr
+
+instance : Decidable (StrictRevocationViolation D s a) :=
+  inferInstanceAs (Decidable (∃ pr ∈ s.presented, _))
+
+/-- Strict revocation violation (single-nullifier `State.maxCredited`): for some presentation under
+an uncorrupted key, `pr.origin` granted some refund `g` for `pr.receipt` (for example `0` to
+revoke), yet some update for `pr` exceeded `g.amount.val` (`g.amount.val < s.maxCredited pr`). -/
+def MaxRevocationViolation : Prop :=
+  ∃ pr ∈ s.presented, D.keyOf pr.origin ∉ a.corrupted ∧
+    ∃ g ∈ s.grants, g.rp = pr.origin ∧ g.receipt = pr.receipt ∧ g.amount.val < s.maxCredited pr
+
+instance : Decidable (MaxRevocationViolation D s a) :=
+  inferInstanceAs (Decidable (∃ pr ∈ s.presented, _))
+
 /-- A Moderator made, for a presentation under an uncorrupted key, an update that a refund
-context asked for, with a refund that no Relying Party with that key granted for the
+context asked for, with a refund that no Relying Party sharing that key index granted for the
 receipt. -/
 def UngrantedRefund : Prop :=
   ∃ u ∈ s.updates, u.byRP = true ∧ D.keyOf u.presentation.origin ∉ a.corrupted ∧
@@ -140,8 +351,23 @@ def UngrantedRefund : Prop :=
 instance : Decidable (UngrantedRefund D s a) :=
   inferInstanceAs (Decidable (∃ u ∈ s.updates, _))
 
-/-- A Moderator made an update for a presentation it has no record of, or with a refund above
-the spend amount or above the top-up bound of the presentation's spend parameters. -/
+/-- Exact-origin variant of `UngrantedRefund`: an update triggered by a refund context under an
+uncorrupted key carries a refund that `u.presentation.origin` itself did not grant. -/
+def UngrantedRefundExact : Prop :=
+  ∃ u ∈ s.updates, u.byRP = true ∧ D.keyOf u.presentation.origin ∉ a.corrupted ∧
+    ¬∃ g ∈ s.grants, g.rp = u.presentation.origin ∧
+      g.receipt = u.presentation.receipt ∧ g.amount = u.amount
+
+instance : Decidable (UngrantedRefundExact D s a) :=
+  inferInstanceAs (Decidable (∃ u ∈ s.updates, _))
+
+/-- A Moderator recorded more than one update for the same presentation. -/
+def MultipleUpdates : Prop := ¬(s.updates.map Update.presentation).Nodup
+
+instance : Decidable (MultipleUpdates s) := inferInstanceAs (Decidable (¬_))
+
+/-- A Moderator made an update for a presentation it has no record of, or with a refund exceeding
+`spend + maxTopUp` (`¬Deployment.CapOk`). -/
 def RefundOutOfBounds : Prop :=
   ∃ u ∈ s.updates, u.presentation ∉ s.presented ∨
     ¬Deployment.CapOk u.amount u.presentation.receipt.spent.params
@@ -149,32 +375,57 @@ def RefundOutOfBounds : Prop :=
 instance : Decidable (RefundOutOfBounds s) :=
   inferInstanceAs (Decidable (∃ u ∈ s.updates, _))
 
-/-- A presentation was credited, across all its updates together, more than its spend amount or
-more than its top-up bound. -/
+/-- A presentation was credited (`State.credited`), across all its updates together, more than
+`spend + maxTopUp`. -/
 def CreditedOutOfBounds : Prop :=
-  ∃ pr ∈ s.presented, pr.receipt.spent.params.spend.val < s.credited pr ∨
-    pr.receipt.spent.params.maxTopUp.val < s.credited pr
+  ∃ pr ∈ s.presented,
+    pr.receipt.spent.params.spend.val + pr.receipt.spent.params.maxTopUp.val < s.credited pr
 
 instance : Decidable (CreditedOutOfBounds s) :=
   inferInstanceAs (Decidable (∃ pr ∈ s.presented, _))
 
-/-- A presentation under an uncorrupted key was credited, across all its updates together, more
-than its spend amount or more than its top-up bound. -/
+/-- A presentation under an uncorrupted key was credited (`State.credited`), across all its updates
+together, more than `spend + maxTopUp`. -/
 def UncorruptedCreditedOutOfBounds : Prop :=
   ∃ pr ∈ s.presented, D.keyOf pr.origin ∉ a.corrupted ∧
-    (pr.receipt.spent.params.spend.val < s.credited pr ∨
-      pr.receipt.spent.params.maxTopUp.val < s.credited pr)
+    pr.receipt.spent.params.spend.val + pr.receipt.spent.params.maxTopUp.val < s.credited pr
 
 instance : Decidable (UncorruptedCreditedOutOfBounds D s a) :=
   inferInstanceAs (Decidable (∃ pr ∈ s.presented, _))
 
+/-- Across all updates together, the total refund credited exceeds the sum of `spend + maxTopUp`
+over all accepted presentations. -/
+def TotalRefundExceedsCap : Prop :=
+  (s.presented.map fun pr =>
+    pr.receipt.spent.params.spend.val + pr.receipt.spent.params.maxTopUp.val).sum <
+    (s.updates.map fun u => u.amount.val).sum
+
+instance : Decidable (TotalRefundExceedsCap s) :=
+  inferInstanceAs (Decidable (_ < _))
+
 /-- Across all updates together, the total refund credited exceeds the total spend of all accepted
-presentations. -/
+presentations (across all Moderators; see `ModRefundExceedsSpend` for one Moderator). -/
 def TotalRefundExceedsSpend : Prop :=
   (s.presented.map fun pr => pr.receipt.spent.params.spend.val).sum <
     (s.updates.map fun u => u.amount.val).sum
 
 instance : Decidable (TotalRefundExceedsSpend s) :=
+  inferInstanceAs (Decidable (_ < _))
+
+/-- At Moderator `m`, total refunds credited exceed total `spend` plus total `maxTopUp` of accepted
+presentations at `m`. -/
+def ModRefundExceedsCap (m : M) : Prop :=
+  s.modSpent m + s.modTopUp m < s.modRefunded m
+
+instance (m : M) : Decidable (ModRefundExceedsCap s m) :=
+  inferInstanceAs (Decidable (_ < _))
+
+/-- At Moderator `m`, total refunds credited exceed total `spend` of accepted presentations at
+`m`. -/
+def ModRefundExceedsSpend (m : M) : Prop :=
+  s.modSpent m < s.modRefunded m
+
+instance (m : M) : Decidable (ModRefundExceedsSpend s m) :=
   inferInstanceAs (Decidable (_ < _))
 
 end Violations
@@ -236,21 +487,81 @@ namespace Inv
 
 variable {D : Deployment I M R} {s : State M R Nf T} {a : AState I K M R Nf T}
 
+private theorem session_of_grant (h : Inv D s a) {g : Grant M R Nf T} (hg : g ∈ s.grants) :
+    (⟨g.rp, g.receipt⟩ : Session M R Nf T) ∈ s.sessions := by
+  have hpos : 0 < s.grantCount g.rp g.receipt :=
+    List.countP_pos_iff.mpr ⟨g, hg, by simp⟩
+  exact List.count_pos_iff.mp (hpos.trans_le (h.grant_count _ _))
+
 /-- The invariant excludes the reuse of a nullifier at a Moderator. -/
 theorem not_nullifierReuse (h : Inv D s a) : ¬NullifierReuse s := fun hbad =>
   hbad h.presented_nodup
 
-/-- Without a forgery, every presentation under an uncorrupted key answers a challenge. -/
+/-- Without a forgery, every presentation under an uncorrupted key answers a challenge of a
+Relying Party sharing that key. -/
 theorem not_unbackedPresentation (h : Inv D s a) (hf : a.forged = false) :
     ¬UnbackedPresentation D s a := fun ⟨pr, hpr, hk, hno⟩ =>
   hno (h.presented_auth hf pr hpr hk)
 
-/-- Without a forgery, every session under an uncorrupted key is on a presentation. -/
+/-- Under origin binding (`FIX_ORIGIN` or injective `keyOf`) and without a forgery, every
+presentation under an uncorrupted key answers a challenge issued by `pr.origin` itself. -/
+theorem presented_auth_exact (h : Inv D s a) (hf : a.forged = false)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf)
+    {pr : Presentation M R Nf T} (hpr : pr ∈ s.presented) (hk : D.keyOf pr.origin ∉ a.corrupted) :
+    ∃ c ∈ s.challenges, c.rp = pr.origin ∧
+      c.params = pr.receipt.spent.params ∧ c.ctx = pr.receipt.spent.ctx := by
+  obtain ⟨c, hc, hkey, hp, hctx⟩ := h.presented_auth hf pr hpr hk
+  refine ⟨c, hc, ?_, hp, hctx⟩
+  rcases hfix with ho | hinj
+  · have h₁ := h.challenge_origin ho c hc
+    have h₂ := h.presented_origin ho pr hpr
+    rw [hp] at h₁
+    exact Option.some.inj (h₁.symm.trans h₂)
+  · exact hinj hkey
+
+/-- Under origin binding and without a forgery, no presentation under an uncorrupted key lacks a
+challenge from its exact origin. -/
+theorem not_unbackedPresentationExact (h : Inv D s a) (hf : a.forged = false)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    ¬UnbackedPresentationExact D s a := fun ⟨_, hpr, hk, hno⟩ =>
+  hno (h.presented_auth_exact hf hfix hpr hk)
+
+/-- Without a strong forgery, every session under an uncorrupted key is on the exact receipt of a
+presentation under that key. -/
 theorem not_unbackedSession (h : Inv D s a) (hf : a.forged = false) :
     ¬UnbackedSession D s a := fun ⟨q, hq, hk, hno⟩ => hno (h.session_auth hf q hq hk)
 
-/-- Under `FIX_SPEND_NONCE`, a Relying Party never opens two sessions on one receipt: the
-sessions of a Relying Party are on challenges with different fresh values. -/
+/-- Under origin binding (`FIX_ORIGIN` or injective `keyOf`) and without a strong forgery, every
+session under an uncorrupted key is on the exact receipt of a presentation made for `q.rp`
+itself. -/
+theorem session_auth_exact (h : Inv D s a) (hf : a.forged = false)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf)
+    {q : Session M R Nf T} (hq : q ∈ s.sessions) (hk : D.keyOf q.rp ∉ a.corrupted) :
+    ∃ pr ∈ s.presented, pr.origin = q.rp ∧ pr.receipt = q.receipt := by
+  obtain ⟨pr, hpr, hkey, hrec⟩ := h.session_auth hf q hq hk
+  refine ⟨pr, hpr, ?_, hrec⟩
+  rcases hfix with ho | hinj
+  · have h₁ := h.presented_origin ho pr hpr
+    have h₂ := h.session_origin ho q hq
+    rw [hrec] at h₁
+    exact Option.some.inj (h₁.symm.trans h₂)
+  · exact hinj hkey
+
+/-- Under origin binding and without a strong forgery, no session under an uncorrupted key lacks an
+exact-origin, exact-tag presentation. -/
+theorem not_unbackedSessionExact (h : Inv D s a) (hf : a.forged = false)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    ¬UnbackedSessionExact D s a := fun ⟨_, hq, hk, hno⟩ =>
+  hno (h.session_auth_exact hf hfix hq hk)
+
+/-- Without an existential forgery, every session under an uncorrupted key carries the `spent`
+payload of a presentation accepted under that key. -/
+theorem not_unbackedSessionPayload [DecidableEq I] (h : Inv D s a) (he : a.eufForged = false) :
+    ¬UnbackedSessionPayload D s a := fun ⟨q, hq, hk, hno⟩ =>
+  hno (h.session_payload_auth (Auth.State.eufForged_eq_false_iff.mp he) q hq hk)
+
+/-- Under `FIX_SPEND_NONCE`, a Relying Party never opens two sessions on one `spent` receipt
+payload: the sessions of a Relying Party are on challenges with different nonces. -/
 theorem not_receiptReuse (h : Inv D s a) (hn : D.fixes.spendNonce = true) :
     ¬ReceiptReuse s := by
   intro hbad
@@ -262,6 +573,31 @@ theorem not_receiptReuse (h : Inv D s a) (hn : D.fixes.spendNonce = true) :
     rfl
   rw [hmap] at hnd
   exact hbad (hnd.of_map _)
+
+/-- Under `FIX_SPEND_NONCE` and without an existential forgery, no Relying Party with an
+uncorrupted key opens two sessions carrying the same nullifier: both sessions trace to
+presentations at the same Moderator with the same nullifier, hence the same `spent` payload, hence
+the same nonce. -/
+theorem not_sessionNullifierReuse [DecidableEq I] (h : Inv D s a) (he : a.eufForged = false)
+    (hn : D.fixes.spendNonce = true) : ¬SessionNullifierReuse D s a := by
+  intro hbad
+  apply hbad
+  have he' := Auth.State.eufForged_eq_false_iff.mp he
+  have hnd : (s.sessions.filter fun q => decide (D.keyOf q.rp ∉ a.corrupted)).Nodup :=
+    ((h.session_nonce hn).of_map _).filter _
+  refine hnd.map_on fun q hq q' hq' heq => ?_
+  obtain ⟨hqm, hqk⟩ := List.mem_filter.mp hq
+  obtain ⟨hq'm, hq'k⟩ := List.mem_filter.mp hq'
+  obtain ⟨hrp, hnf⟩ := Prod.mk.inj heq
+  obtain ⟨pr, hpr, hkey, hsp⟩ := h.session_payload_auth he' q hqm (of_decide_eq_true hqk)
+  obtain ⟨pr', hpr', hkey', hsp'⟩ := h.session_payload_auth he' q' hq'm (of_decide_eq_true hq'k)
+  have hmod : pr.receipt.spent.params.moderator = pr'.receipt.spent.params.moderator := by
+    rw [← h.presented_moderator pr hpr, ← h.presented_moderator pr' hpr', hkey, hkey', hrp]
+  have hpreq : pr = pr' := List.inj_on_of_nodup_map h.presented_nodup hpr hpr'
+    (Prod.ext hmod (by rw [hsp, hsp', hnf]))
+  have hspeq : q.receipt.spent = q'.receipt.spent := by rw [← hsp, ← hsp', hpreq]
+  exact List.inj_on_of_nodup_map (h.session_nonce hn) hqm hq'm
+    (Prod.ext hrp (by rw [hspeq]))
 
 /-- Under `FIX_ORIGIN`, two Relying Parties never have sessions on one receipt: each checked
 that the receipt names itself. -/
@@ -286,9 +622,40 @@ theorem not_sharedReceipt_of_injective (h : Inv D s a) (hf : a.forged = false)
   subst heq
   exact hne (hinj (hkey.symm.trans hkey'))
 
-/-- Without a forgery, every update that a refund context asked for carries a granted refund. -/
+/-- Without a forgery, every update that a refund context asked for carries a refund granted by a
+Relying Party sharing that key. -/
 theorem not_ungrantedRefund (h : Inv D s a) (hf : a.forged = false) :
     ¬UngrantedRefund D s a := fun ⟨u, hu, hb, hk, hno⟩ => hno (h.update_auth hf u hu hb hk)
+
+/-- Under origin binding (`FIX_ORIGIN` or injective `keyOf`) and without a forgery, every update
+triggered by a refund context under an uncorrupted key carries a refund granted by
+`u.presentation.origin` itself. -/
+theorem update_auth_exact (h : Inv D s a) (hf : a.forged = false)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf)
+    {u : Update M R Nf T} (hu : u ∈ s.updates) (hb : u.byRP = true)
+    (hk : D.keyOf u.presentation.origin ∉ a.corrupted) :
+    ∃ g ∈ s.grants, g.rp = u.presentation.origin ∧
+      g.receipt = u.presentation.receipt ∧ g.amount = u.amount := by
+  obtain ⟨g, hg, hkey, hrec, hamt⟩ := h.update_auth hf u hu hb hk
+  refine ⟨g, hg, ?_, hrec, hamt⟩
+  rcases hfix with ho | hinj
+  · have h₁ := h.session_origin ho _ (h.session_of_grant hg)
+    have h₂ := h.presented_origin ho _ (h.update_presented u hu)
+    dsimp only at h₁
+    rw [hrec] at h₁
+    exact Option.some.inj (h₁.symm.trans h₂)
+  · exact hinj hkey
+
+/-- Under origin binding and without a forgery, no update triggered by a refund context under an
+uncorrupted key lacks a grant from its presentation's exact origin. -/
+theorem not_ungrantedRefundExact (h : Inv D s a) (hf : a.forged = false)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    ¬UngrantedRefundExact D s a := fun ⟨_, hu, hb, hk, hno⟩ =>
+  hno (h.update_auth_exact hf hfix hu hb hk)
+
+/-- Under `FIX_ONE_UPDATE`, no presentation receives more than one update. -/
+theorem not_multipleUpdates (h : Inv D s a) (ho : D.fixes.oneUpdate = true) :
+    ¬MultipleUpdates s := fun hbad => hbad (h.update_one ho)
 
 /-- The invariant excludes an update out of bounds. -/
 theorem not_refundOutOfBounds (h : Inv D s a) : ¬RefundOutOfBounds s := by
@@ -297,7 +664,8 @@ theorem not_refundOutOfBounds (h : Inv D s a) : ¬RefundOutOfBounds s := by
   · exact hcap (h.update_cap u hu)
 
 /-- If every update of a presentation refunds either nothing or `c`, the presentation is
-credited at most `c`: its updates carry different refunds. -/
+credited at most `c`: its updates carry different refunds (`Inv.update_nodup`, from
+`Deployment.applyUpdate`'s unconditional `(presentation, amount)` idempotency). -/
 theorem credited_le (h : Inv D s a) (pr : Presentation M R Nf T) {c : ℕ}
     (hc : ∀ u ∈ s.updates, u.presentation = pr → u.amount.val = 0 ∨ u.amount.val = c) :
     s.credited pr ≤ c := by
@@ -315,6 +683,47 @@ theorem credited_le (h : Inv D s a) (pr : Presentation M R Nf T) {c : ℕ}
     have hu' := List.mem_filter.mp hu
     exact hc u hu'.1 (of_decide_eq_true hu'.2)
 
+/-- Under `FIX_ONE_UPDATE`, `State.maxCredited` and `State.credited` coincide because every
+presentation has at most one update. -/
+theorem maxCredited_eq_credited_of_oneUpdate (h : Inv D s a) (ho : D.fixes.oneUpdate = true)
+    (pr : Presentation M R Nf T) : s.maxCredited pr = s.credited pr := by
+  unfold State.maxCredited State.credited
+  have hsub : (s.updates.filter fun u => decide (u.presentation = pr)).Sublist s.updates :=
+    List.filter_sublist
+  have hnd : ((s.updates.filter fun u => decide (u.presentation = pr)).map
+      Update.presentation).Nodup :=
+    (hsub.map _).nodup (h.update_one ho)
+  cases hl : s.updates.filter fun u => decide (u.presentation = pr) with
+  | nil => simp
+  | cons u rest =>
+    cases rest with
+    | nil => simp
+    | cons v _ =>
+      have hum : u ∈ s.updates.filter fun u => decide (u.presentation = pr) := by
+        rw [hl]; exact List.mem_cons_self
+      have hvm : v ∈ s.updates.filter fun u => decide (u.presentation = pr) := by
+        rw [hl]; exact List.mem_cons_of_mem u List.mem_cons_self
+      have hu : u.presentation = pr := of_decide_eq_true (List.mem_filter.mp hum).2
+      have hv : v.presentation = pr := of_decide_eq_true (List.mem_filter.mp hvm).2
+      rw [hl] at hnd
+      simp [hu, hv] at hnd
+
+/-- Even when `FIX_ONE_UPDATE` is off and every Relying Party is corrupted, the largest refund
+recorded for any presentation is at most `spend + maxTopUp`. -/
+theorem maxCredited_le_cap (h : Inv D s a) (pr : Presentation M R Nf T) :
+    s.maxCredited pr ≤
+      pr.receipt.spent.params.spend.val + pr.receipt.spent.params.maxTopUp.val := by
+  refine foldr_max_le fun e he => ?_
+  obtain ⟨u, hu, rfl⟩ := List.mem_map.mp he
+  obtain ⟨hum, hup⟩ := List.mem_filter.mp hu
+  rw [← of_decide_eq_true hup]
+  exact h.update_cap u hum
+
+/-- Even when `FIX_ONE_UPDATE` is off, `State.maxCredited` always fits in 16 bits. -/
+theorem maxCredited_lt (_ : Inv D s a) (pr : Presentation M R Nf T) :
+    s.maxCredited pr < 2 ^ 16 :=
+  s.maxCredited_lt pr
+
 /-- Under `FIX_SPEND_NONCE`, with `FIX_ORIGIN` or a key for each Relying Party, the Relying
 Parties that share a key grant at most one refund for a receipt: only one of them has a session
 on the receipt, it has only one, and it decides once for each session. -/
@@ -322,15 +731,10 @@ theorem grant_unique (h : Inv D s a) (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) {g g' : Grant M R Nf T}
     (hg : g ∈ s.grants) (hg' : g' ∈ s.grants) (hkey : D.keyOf g.rp = D.keyOf g'.rp)
     (hrec : g.receipt = g'.receipt) : g = g' := by
-  have hs : ∀ g ∈ s.grants, (⟨g.rp, g.receipt⟩ : Session M R Nf T) ∈ s.sessions := by
-    intro g hg
-    have hpos : 0 < s.grantCount g.rp g.receipt :=
-      List.countP_pos_iff.mpr ⟨g, hg, by simp⟩
-    exact List.count_pos_iff.mp (hpos.trans_le (h.grant_count _ _))
   have hrp : g.rp = g'.rp := by
     rcases hfix with ho | hinj
-    · have h₁ := h.session_origin ho _ (hs g hg)
-      have h₂ := h.session_origin ho _ (hs g' hg')
+    · have h₁ := h.session_origin ho _ (h.session_of_grant hg)
+      have h₂ := h.session_origin ho _ (h.session_of_grant hg')
       rw [hrec] at h₁
       exact Option.some.inj (h₁.symm.trans h₂)
     · exact hinj hkey
@@ -339,15 +743,16 @@ theorem grant_unique (h : Inv D s a) (hn : D.fixes.spendNonce = true)
       (List.nodup_iff_count_le_one.mp ((h.session_nonce hn).of_map _) _)
   exact eq_of_countP_le_one hcount hg hg' (by simp) (by simp [hrp, hrec])
 
-/-- **Refunds stay within the grants.** Under `FIX_ZERO_DEFAULT`, and under either
+/-- **Refunds stay within some shared-key grant.** Under `FIX_ZERO_DEFAULT`, and under either
 `FIX_ONE_UPDATE` or `FIX_SPEND_NONCE` with receipts bound to one origin, and without a forgery,
-no presentation under an uncorrupted key is credited more than some refund granted for its
-receipt, and none is credited anything when nothing was granted.
+every presentation under an uncorrupted key is credited `0` or at most *some* refund granted for
+its receipt by a Relying Party sharing its key (hence `0` when every such grant is zero or none
+exists).
 
-A credited refund comes from an update that a refund context asked for, since the default
-refund is zero. Without a forgery that update carries a granted refund `c`. Under
-`FIX_ONE_UPDATE` it is the only update. Under `FIX_SPEND_NONCE` there is only one grant, so
-every update carries `c` or nothing, and updates do not repeat. -/
+A positive update comes from a refund context, since the default refund is zero. Without a forgery
+that update carries a granted refund `c`. Under `FIX_ONE_UPDATE` it is the only update. Under
+`FIX_SPEND_NONCE` there is only one grant, so every update carries `c` or `0`, and
+`Deployment.applyUpdate` deduplicates repeated `(presentation, amount)` pairs. -/
 theorem not_excessRefund (h : Inv D s a) (hf : a.forged = false)
     (hz : D.fixes.zeroDefault = true)
     (hfix : D.fixes.oneUpdate = true ∨ (D.fixes.spendNonce = true ∧
@@ -378,44 +783,137 @@ theorem not_excessRefund (h : Inv D s a) (hf : a.forged = false)
     · exact Or.inl (hdefault v hv (by simpa using hvb))
   exact absurd (hall g₀ hg₀ hkey₀ hrec₀) (by omega)
 
-/-- Under `FIX_ONE_UPDATE`, the total refund credited for any presentation is at most its spend
-amount and at most its top-up bound, even when every Relying Party is corrupted. -/
+/-- Exact-origin version of `Inv.not_excessRefund`: under `FIX_ZERO_DEFAULT`, origin binding, and
+either `FIX_ONE_UPDATE` or `FIX_SPEND_NONCE`, and without a forgery, every presentation under an
+uncorrupted key is credited `0` or at most some refund granted by `pr.origin` itself. -/
+theorem not_excessRefundExact (h : Inv D s a) (hf : a.forged = false)
+    (hz : D.fixes.zeroDefault = true)
+    (horig : D.fixes.origin = true ∨ Function.Injective D.keyOf)
+    (hupd : D.fixes.oneUpdate = true ∨ D.fixes.spendNonce = true) :
+    ¬ExcessRefundExact D s a := by
+  rintro ⟨pr, hpr, hk, hpos, hall⟩
+  refine h.not_excessRefund hf hz (hupd.imp_right fun hn => ⟨hn, horig⟩)
+    ⟨pr, hpr, hk, hpos, fun g hg hkey hrec => hall g hg ?_ hrec⟩
+  rcases horig with ho | hinj
+  · have h₁ := h.session_origin ho _ (h.session_of_grant hg)
+    have h₂ := h.presented_origin ho pr hpr
+    dsimp only at h₁
+    rw [hrec] at h₁
+    exact Option.some.inj (h₁.symm.trans h₂)
+  · exact hinj hkey
+
+/-- **Strict revocation (additive `State.credited`).** Under `FIX_ZERO_DEFAULT`, `FIX_SPEND_NONCE`,
+and origin binding, and without a forgery, the refund credited to a presentation under an
+uncorrupted key is at most *every* grant issued by `pr.origin` for `pr.receipt` (relying on
+`Deployment.applyUpdate`'s `(presentation, amount)` idempotency when `FIX_ONE_UPDATE` is off). -/
+theorem credited_le_all_grants (h : Inv D s a) (hf : a.forged = false)
+    (hz : D.fixes.zeroDefault = true) (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf)
+    (pr : Presentation M R Nf T) (hk : D.keyOf pr.origin ∉ a.corrupted) :
+    ∀ g ∈ s.grants, g.rp = pr.origin → g.receipt = pr.receipt →
+      s.credited pr ≤ g.amount.val := by
+  intro g hg hrp hrec
+  refine h.credited_le pr fun v hv hvp => ?_
+  by_cases hvb : v.byRP = true
+  · right
+    obtain ⟨g', hg', hkey', hrec', hamt'⟩ := h.update_auth hf v hv hvb (by rw [hvp]; exact hk)
+    rw [← hamt', h.grant_unique hn hfix hg' hg (by rw [hkey', hvp, hrp])
+      (by rw [hrec', hvp, hrec])]
+  · left
+    rw [h.update_default v hv (by simpa using hvb)]
+    simp [Deployment.defaultRefund, hz]
+
+/-- **Strict revocation (single-nullifier `State.maxCredited`).** Under `FIX_ZERO_DEFAULT`,
+`FIX_SPEND_NONCE`, and origin binding, and without a forgery, every update recorded for a
+presentation under an uncorrupted key is at most *every* grant issued by `pr.origin` for
+`pr.receipt` (so a zero grant cannot be upgraded to a positive update). -/
+theorem maxCredited_le_all_grants (h : Inv D s a) (hf : a.forged = false)
+    (hz : D.fixes.zeroDefault = true) (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf)
+    (pr : Presentation M R Nf T) (hk : D.keyOf pr.origin ∉ a.corrupted) :
+    ∀ g ∈ s.grants, g.rp = pr.origin → g.receipt = pr.receipt →
+      s.maxCredited pr ≤ g.amount.val :=
+  fun g hg hrp hrec =>
+    (s.maxCredited_le_credited pr).trans
+      (h.credited_le_all_grants hf hz hn hfix pr hk g hg hrp hrec)
+
+/-- Under `FIX_ONE_UPDATE`, the total refund credited for any presentation is at most
+`spend + maxTopUp`, even when every Relying Party is corrupted. -/
 theorem credited_le_cap_of_oneUpdate (h : Inv D s a) (ho : D.fixes.oneUpdate = true)
     (pr : Presentation M R Nf T) :
-    s.credited pr ≤ pr.receipt.spent.params.spend.val ∧
-      s.credited pr ≤ pr.receipt.spent.params.maxTopUp.val := by
-  by_cases hex : ∃ u ∈ s.updates, u.presentation = pr
-  · obtain ⟨u, hu, rfl⟩ := hex
-    have hle : s.credited u.presentation ≤ u.amount.val :=
-      h.credited_le _ fun v hv hvp =>
-        Or.inr (by rw [List.inj_on_of_nodup_map (h.update_one ho) hv hu hvp])
-    have hcap := h.update_cap u hu
-    exact ⟨hle.trans hcap.1, hle.trans hcap.2⟩
-  · have hle : s.credited pr ≤ 0 :=
-      h.credited_le pr fun u hu hup => absurd ⟨u, hu, hup⟩ hex
-    omega
+    s.credited pr ≤
+      pr.receipt.spent.params.spend.val + pr.receipt.spent.params.maxTopUp.val := by
+  rw [← h.maxCredited_eq_credited_of_oneUpdate ho pr]
+  exact h.maxCredited_le_cap pr
 
-/-- Under `FIX_ONE_UPDATE`, the total refund credited for any presentation fits in 16 bits. -/
+/-- Under `FIX_ONE_UPDATE`, the total refund credited for any presentation fits in 16 bits (even
+when `spend.val + maxTopUp.val ≥ 2 ^ 16`), because it is either `0` or a single `U16` update
+amount. -/
 theorem credited_lt_of_oneUpdate (h : Inv D s a) (ho : D.fixes.oneUpdate = true)
-    (pr : Presentation M R Nf T) : s.credited pr < 2 ^ 16 :=
-  (h.credited_le_cap_of_oneUpdate ho pr).1.trans_lt pr.receipt.spent.params.spend.isLt
+    (pr : Presentation M R Nf T) : s.credited pr < 2 ^ 16 := by
+  rw [← h.maxCredited_eq_credited_of_oneUpdate ho pr]
+  exact h.maxCredited_lt pr
 
 /-- Under `FIX_ONE_UPDATE`, the sum of all refunds credited across all updates is at most the sum
-of the spend amounts of all accepted presentations, even when every Relying Party is corrupted. -/
-theorem total_refund_le_total_spend (h : Inv D s a) (ho : D.fixes.oneUpdate = true) :
+of `spend + maxTopUp` over all accepted presentations, even when every Relying Party is
+corrupted. -/
+theorem total_refund_le_total_spend_add_topUp (h : Inv D s a) (ho : D.fixes.oneUpdate = true) :
     (s.updates.map fun u => u.amount.val).sum ≤
-      (s.presented.map fun pr => pr.receipt.spent.params.spend.val).sum :=
-  sum_map_le_of_nodup_map (h.update_one ho) h.update_presented fun u hu => (h.update_cap u hu).1
+      (s.presented.map fun pr =>
+        pr.receipt.spent.params.spend.val + pr.receipt.spent.params.maxTopUp.val).sum :=
+  sum_map_le_of_nodup_map (h.update_one ho) h.update_presented fun u hu => h.update_cap u hu
+
+/-- Under `FIX_ONE_UPDATE` and `State.NoTopUp` (every accepted presentation has `maxTopUp = 0`),
+the sum of all refunds credited across all updates is at most the sum of the spend amounts of all
+accepted presentations, even when every Relying Party is corrupted. -/
+theorem total_refund_le_total_spend (h : Inv D s a) (ho : D.fixes.oneUpdate = true)
+    (hnt : s.NoTopUp) :
+    (s.updates.map fun u => u.amount.val).sum ≤
+      (s.presented.map fun pr => pr.receipt.spent.params.spend.val).sum := by
+  refine sum_map_le_of_nodup_map (h.update_one ho) h.update_presented fun u hu => ?_
+  have hcap : u.amount.val ≤ u.presentation.receipt.spent.params.spend.val +
+      u.presentation.receipt.spent.params.maxTopUp.val := h.update_cap u hu
+  have hz : u.presentation.receipt.spent.params.maxTopUp.val = 0 := by
+    simp [hnt _ (h.update_presented u hu)]
+  omega
+
+/-- **Per-Moderator refund cap.** Under `FIX_ONE_UPDATE`, total refunds recorded at Moderator `m`
+are at most `s.modSpent m + s.modTopUp m`, even when every Relying Party is corrupted. -/
+theorem mod_refund_le_mod_spend_add_topUp (h : Inv D s a) (ho : D.fixes.oneUpdate = true)
+    (m : M) : s.modRefunded m ≤ s.modSpent m + s.modTopUp m := by
+  unfold State.modRefunded State.modSpent State.modTopUp
+  rw [← sum_map_add]
+  have hsub : (s.updates.filter fun u =>
+      decide (u.presentation.receipt.spent.params.moderator = m)).Sublist s.updates :=
+    List.filter_sublist
+  refine sum_map_le_of_nodup_map ((hsub.map Update.presentation).nodup (h.update_one ho))
+    (fun u hu => ?_) (fun u hu => h.update_cap u (List.mem_filter.mp hu).1)
+  obtain ⟨hum, hmod⟩ := List.mem_filter.mp hu
+  exact List.mem_filter.mpr ⟨h.update_presented u hum, hmod⟩
+
+/-- **Per-Moderator refund conservation without top-ups.** Under `FIX_ONE_UPDATE` and
+`s.ModNoTopUp m`, total refunds recorded at Moderator `m` are at most `s.modSpent m`, even when
+every Relying Party is corrupted. -/
+theorem mod_refund_le_mod_spend_of_noTopUp (h : Inv D s a) (ho : D.fixes.oneUpdate = true)
+    (m : M) (hnt : s.ModNoTopUp m) : s.modRefunded m ≤ s.modSpent m := by
+  have hle := h.mod_refund_le_mod_spend_add_topUp ho m
+  have hz : s.modTopUp m = 0 := by
+    refine List.sum_eq_zero fun e he => ?_
+    obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp he
+    obtain ⟨hprm, hmod⟩ := List.mem_filter.mp hpr
+    simp [hnt pr hprm (of_decide_eq_true hmod)]
+  omega
 
 /-- Under `FIX_ZERO_DEFAULT` and `FIX_SPEND_NONCE`, with receipts bound to one origin and without
-a forgery, the total refund credited for a presentation under an uncorrupted key is at most its
-spend amount and at most its top-up bound. -/
+a forgery, the sum of refunds credited for a presentation under an uncorrupted key is at most
+`spend + maxTopUp` (relying on `Deployment.applyUpdate`'s unconditional `(presentation, amount)`
+idempotency). -/
 theorem credited_le_cap_of_nonce (h : Inv D s a) (hf : a.forged = false)
     (hz : D.fixes.zeroDefault = true) (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf)
     (pr : Presentation M R Nf T) (hk : D.keyOf pr.origin ∉ a.corrupted) :
-    s.credited pr ≤ pr.receipt.spent.params.spend.val ∧
-      s.credited pr ≤ pr.receipt.spent.params.maxTopUp.val := by
+    s.credited pr ≤
+      pr.receipt.spent.params.spend.val + pr.receipt.spent.params.maxTopUp.val := by
   have hdefault : ∀ u ∈ s.updates, u.byRP = false → u.amount.val = 0 := by
     intro u hu hb
     rw [h.update_default u hu hb]
@@ -431,8 +929,7 @@ theorem credited_le_cap_of_nonce (h : Inv D s a) (hf : a.forged = false)
         rw [← hamt, ← hamt₀, h.grant_unique hn hfix hg hg₀ (by rw [hkey, hkey₀, hvp])
           (by rw [hrec, hrec₀, hvp])]
       · exact Or.inl (hdefault v hv (by simpa using hvb))
-    have hcap := h.update_cap u hu
-    exact ⟨hle.trans hcap.1, hle.trans hcap.2⟩
+    exact hle.trans (h.update_cap u hu)
   · have hle : s.credited pr ≤ 0 := h.credited_le pr fun u hu hup => by
       left
       refine hdefault u hu ?_
@@ -440,28 +937,30 @@ theorem credited_le_cap_of_nonce (h : Inv D s a) (hf : a.forged = false)
       exact hex ⟨u, hu, hup, by simpa using hb⟩
     omega
 
-/-- Under `FIX_ONE_UPDATE`, no presentation is credited beyond its spend or top-up bound. -/
+/-- Under `FIX_ONE_UPDATE`, no presentation is credited beyond `spend + maxTopUp`. -/
 theorem not_creditedOutOfBounds (h : Inv D s a) (ho : D.fixes.oneUpdate = true) :
     ¬CreditedOutOfBounds s := by
   rintro ⟨pr, -, hbad⟩
-  have hcap := h.credited_le_cap_of_oneUpdate ho pr
-  omega
+  exact not_lt.mpr (h.credited_le_cap_of_oneUpdate ho pr) hbad
 
-/-- Under `FIX_ONE_UPDATE`, total refunds never exceed total spends. -/
-theorem not_totalRefundExceedsSpend (h : Inv D s a) (ho : D.fixes.oneUpdate = true) :
-    ¬TotalRefundExceedsSpend s :=
-  not_lt.mpr (h.total_refund_le_total_spend ho)
+/-- Under `FIX_ONE_UPDATE`, total refunds never exceed `∑ (spend + maxTopUp)`. -/
+theorem not_totalRefundExceedsCap (h : Inv D s a) (ho : D.fixes.oneUpdate = true) :
+    ¬TotalRefundExceedsCap s :=
+  not_lt.mpr (h.total_refund_le_total_spend_add_topUp ho)
+
+/-- Under `FIX_ONE_UPDATE` and `State.NoTopUp`, total refunds never exceed total spends. -/
+theorem not_totalRefundExceedsSpend (h : Inv D s a) (ho : D.fixes.oneUpdate = true)
+    (hnt : s.NoTopUp) : ¬TotalRefundExceedsSpend s :=
+  not_lt.mpr (h.total_refund_le_total_spend ho hnt)
 
 /-- Under `FIX_ZERO_DEFAULT` and `FIX_SPEND_NONCE`, with receipts bound to one origin and without
-a forgery, no presentation under an uncorrupted key is credited beyond its spend or top-up
-bound. -/
+a forgery, no presentation under an uncorrupted key is credited beyond `spend + maxTopUp`. -/
 theorem not_uncorruptedCreditedOutOfBounds (h : Inv D s a) (hf : a.forged = false)
     (hz : D.fixes.zeroDefault = true) (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
     ¬UncorruptedCreditedOutOfBounds D s a := by
   rintro ⟨pr, -, hk, hbad⟩
-  have hcap := h.credited_le_cap_of_nonce hf hz hn hfix pr hk
-  omega
+  exact not_lt.mpr (h.credited_le_cap_of_nonce hf hz hn hfix pr hk) hbad
 
 end Inv
 
@@ -476,45 +975,105 @@ variable [DecidableEq I] (D : Deployment I M R) (auth : AuthScheme I K P (Msg M 
 def S5_game : Experiment := exp D auth (fun s _ => decide (NullifierReuse s)) A
 
 /-- The adversary wins when a Moderator accepts, under an uncorrupted key, a presentation that
-answers no challenge. -/
+answers no challenge of any Relying Party sharing that key. -/
 def spend_context_game : Experiment :=
   exp D auth (fun s a => decide (UnbackedPresentation D s a)) A
 
-/-- The adversary wins when a Relying Party with an uncorrupted key opens a session on a
-receipt that was not issued for a presentation. -/
+/-- The adversary wins when a Moderator accepts, under an uncorrupted key, a presentation that
+answers no challenge issued by its exact origin. -/
+def spend_context_exact_game : Experiment :=
+  exp D auth (fun s a => decide (UnbackedPresentationExact D s a)) A
+
+/-- *Tag-exact* S7 experiment: the adversary wins when a Relying Party with an uncorrupted key
+opens a session on a receipt whose exact `(spent, tag)` pair was not issued for a presentation
+under that key index. -/
 def S7_game : Experiment := exp D auth (fun s a => decide (UnbackedSession D s a)) A
 
-/-- The adversary wins when a Relying Party opens two sessions on one receipt. -/
+/-- *Tag-exact, exact-origin* S7 experiment: the adversary wins when a Relying Party with an
+uncorrupted key opens a session on a receipt not issued for a presentation of that exact Relying
+Party. -/
+def S7_exact_game : Experiment := exp D auth (fun s a => decide (UnbackedSessionExact D s a)) A
+
+/-- *Payload-level* S7 experiment: the adversary wins when a Relying Party with an uncorrupted key
+opens a session on a receipt whose `spent` payload matches no presentation under that key index. -/
+def S7_payload_game : Experiment := exp D auth (fun s a => decide (UnbackedSessionPayload D s a)) A
+
+/-- The adversary wins when a Relying Party opens two sessions on the same `spent` receipt
+payload `(q.rp, q.receipt.spent)`. -/
 def S8_game : Experiment := exp D auth (fun s _ => decide (ReceiptReuse s)) A
+
+/-- The adversary wins when a Relying Party with an uncorrupted key opens two sessions carrying the
+same nullifier `(q.rp, q.receipt.spent.nf)`. -/
+def S8_nullifier_game : Experiment :=
+  exp D auth (fun s a => decide (SessionNullifierReuse D s a)) A
 
 /-- The adversary wins when two Relying Parties with uncorrupted keys open sessions on one
 receipt. -/
 def S9_game : Experiment := exp D auth (fun s a => decide (SharedReceipt D s a)) A
 
-/-- The adversary wins when a presentation under an uncorrupted key is credited a refund beyond
-every refund granted for its receipt. -/
+/-- The adversary wins when a presentation under an uncorrupted key is credited a positive refund
+(`State.credited`) beyond every refund granted for its receipt by any Relying Party sharing its
+key. -/
 def S10_game : Experiment := exp D auth (fun s a => decide (ExcessRefund D s a)) A
 
+/-- Exact-origin S10 experiment: the adversary wins when a presentation under an uncorrupted key is
+credited a positive refund beyond every refund granted for its receipt by `pr.origin` itself. -/
+def S10_exact_game : Experiment := exp D auth (fun s a => decide (ExcessRefundExact D s a)) A
+
+/-- The adversary wins when `State.credited pr` exceeds *some* grant by `pr.origin` for
+`pr.receipt` under an uncorrupted key. -/
+def strict_revocation_game : Experiment :=
+  exp D auth (fun s a => decide (StrictRevocationViolation D s a)) A
+
+/-- The adversary wins when `State.maxCredited pr` exceeds *some* grant by `pr.origin` for
+`pr.receipt` under an uncorrupted key (for instance, upgrading a `0` revocation to a positive
+refund). -/
+def max_revocation_game : Experiment :=
+  exp D auth (fun s a => decide (MaxRevocationViolation D s a)) A
+
 /-- The adversary wins when a Moderator makes, on a refund context under an uncorrupted key, an
-update for a refund that was not granted. -/
+update for a refund that no Relying Party sharing that key granted. -/
 def S10b_game : Experiment := exp D auth (fun s a => decide (UngrantedRefund D s a)) A
 
-/-- The adversary wins when a Moderator makes an update out of bounds. -/
+/-- Exact-origin S10b experiment: the adversary wins when a Moderator makes, on a refund context
+under an uncorrupted key, an update for a refund that the presentation's exact origin did not
+grant. -/
+def S10b_exact_game : Experiment := exp D auth (fun s a => decide (UngrantedRefundExact D s a)) A
+
+/-- The adversary wins when some presentation receives more than one recorded update. -/
+def multiple_updates_game : Experiment := exp D auth (fun s _ => decide (MultipleUpdates s)) A
+
+/-- The adversary wins when a Moderator makes an update for an unknown presentation or exceeding
+`spend + maxTopUp`. -/
 def refund_cap_game : Experiment := exp D auth (fun s _ => decide (RefundOutOfBounds s)) A
 
-/-- The adversary wins when the total refund credited for some presentation exceeds its spend
-amount or its top-up bound. -/
+/-- The adversary wins when `State.credited` for some presentation exceeds `spend + maxTopUp`. -/
 def credited_cap_game : Experiment := exp D auth (fun s _ => decide (CreditedOutOfBounds s)) A
 
-/-- The adversary wins when the total refund credited for some presentation under an uncorrupted
-key exceeds its spend amount or its top-up bound. -/
+/-- The adversary wins when `State.credited` for some presentation under an uncorrupted key exceeds
+`spend + maxTopUp`. -/
 def credited_cap_nonce_game : Experiment :=
   exp D auth (fun s a => decide (UncorruptedCreditedOutOfBounds D s a)) A
 
-/-- The adversary wins when the sum of all refunds credited exceeds the sum of all spends of
-accepted presentations. -/
+/-- The adversary wins when the sum of all refunds credited exceeds the sum of `spend + maxTopUp`
+over all accepted presentations. -/
 def refund_conservation_game : Experiment :=
-  exp D auth (fun s _ => decide (TotalRefundExceedsSpend s)) A
+  exp D auth (fun s _ => decide (TotalRefundExceedsCap s)) A
+
+/-- The adversary wins when every accepted presentation has `maxTopUp = 0` (`State.NoTopUp`) yet
+the sum of all refunds credited exceeds the sum of all spends. -/
+def refund_conservation_noTopUp_game : Experiment :=
+  exp D auth (fun s _ => decide (s.NoTopUp ∧ TotalRefundExceedsSpend s)) A
+
+/-- The adversary wins when, at Moderator `m`, total refunds credited exceed
+`s.modSpent m + s.modTopUp m`. -/
+def mod_refund_conservation_game (m : M) : Experiment :=
+  exp D auth (fun s _ => decide (ModRefundExceedsCap s m)) A
+
+/-- The adversary wins when every accepted presentation at Moderator `m` has `maxTopUp = 0` yet
+total refunds credited at `m` exceed `s.modSpent m`. -/
+def mod_refund_conservation_noTopUp_game (m : M) : Experiment :=
+  exp D auth (fun s _ => decide (s.ModNoTopUp m ∧ ModRefundExceedsSpend s m)) A
 
 end Games
 
@@ -531,8 +1090,8 @@ theorem pr_exp_eq_zero_of_inv {bad : State M R Nf T → AState I K M R Nf T → 
     Pr[exp D auth (fun s a => decide (bad s a)) A] = 0 :=
   pr_exp_eq_zero fun _ hz => decide_eq_false (h _ _ (inv_of_mem_support hz))
 
-/-- An event that the invariant excludes as long as no forgery is accepted is at most as likely
-as a forgery by the reduction. -/
+/-- An event that the invariant excludes as long as no strong forgery is accepted is at most as
+likely as a strong forgery by the reduction. -/
 theorem pr_exp_le_ufAdv_of_inv {bad : State M R Nf T → AState I K M R Nf T → Prop}
     [∀ s a, Decidable (bad s a)] (h : ∀ s a, Inv D s a → a.forged = false → ¬bad s a) :
     Pr[exp D auth (fun s a => decide (bad s a)) A] ≤ auth.ufAdv (D.reduction A) :=
@@ -540,34 +1099,77 @@ theorem pr_exp_le_ufAdv_of_inv {bad : State M R Nf T → AState I K M R Nf T →
     by_contra hf
     exact h _ _ (inv_of_mem_support hz) (by simpa using hf) (of_decide_eq_true hbad)
 
+/-- An event that the invariant excludes as long as no existential (value-fresh) forgery is
+accepted is at most as likely as an existential forgery by the reduction. -/
+theorem pr_exp_le_eufAdv_of_inv {bad : State M R Nf T → AState I K M R Nf T → Prop}
+    [∀ s a, Decidable (bad s a)] (h : ∀ s a, Inv D s a → a.eufForged = false → ¬bad s a) :
+    Pr[exp D auth (fun s a => decide (bad s a)) A] ≤ auth.eufAdv (D.reduction A) :=
+  pr_exp_le_eufAdv fun z hz hbad => by
+    by_contra he
+    exact h _ _ (inv_of_mem_support hz) (by simpa using he) (of_decide_eq_true hbad)
+
 /-- **S5: a nullifier is accepted once by a Moderator.** For every authenticator and every
 adversary, with any rules in force, no Moderator accepts the same nullifier twice. -/
 theorem S5_game_eq_zero : Pr[S5_game D auth A] = 0 :=
   pr_exp_eq_zero_of_inv D auth A fun _ _ h => h.not_nullifierReuse
 
-/-- **Spend contexts are authentic.** A Moderator accepts a presentation, under an uncorrupted
-key, only for the parameters and the spend context of a challenge that a Relying Party with
-that key issued, except with the probability of a forgery. So a Client cannot have a Moderator
-count a spend for parameters that no Relying Party chose. -/
+/-- **Spend contexts are authentic (up to shared key).** A Moderator accepts a presentation, under
+an uncorrupted key, only for the parameters and spend context of a challenge that a Relying Party
+sharing its key issued, except with the probability of a strong forgery. For attribution to the
+exact origin `pr.origin`, see `spend_context_exact_game_le`. -/
 theorem spend_context_game_le :
     Pr[spend_context_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
   pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf => h.not_unbackedPresentation hf
 
-/-- **S7: receipts are authentic.** A Relying Party whose key is not corrupted opens a session
-only on a receipt that its Moderator issued for a presentation under that key, except with the
-probability of a forgery. The statement says nothing about a Relying Party that shares its key
-with a corrupted one. -/
+/-- **Spend contexts are authentic (exact origin).** Under `FIX_ORIGIN` or per-Relying-Party keys,
+a Moderator accepts a presentation under an uncorrupted key only for a challenge issued by
+`pr.origin` itself, except with the probability of a strong forgery. -/
+theorem spend_context_exact_game_le
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[spend_context_exact_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
+  pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf => h.not_unbackedPresentationExact hf hfix
+
+/-- **S7 (tag-exact, up to shared key): receipts are authentic.** A Relying Party whose key is not
+corrupted opens a session only on an exact receipt (`pr.receipt = q.receipt`, including its tag)
+that its Moderator issued for a presentation of a Relying Party sharing its key, except with the
+probability of a strong forgery (`ufAdv`). This says nothing about a Relying Party sharing its key
+with a corrupted one. See `S7_exact_game_le` for exact-origin attribution and `S7_payload_game_le`
+for the payload-level bound using only `eufAdv`. -/
 theorem S7_game_le : Pr[S7_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
   pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf => h.not_unbackedSession hf
 
-/-- **S8: one receipt, one session.** Under `FIX_SPEND_NONCE`, for every authenticator and every
-adversary, no Relying Party opens two sessions on one receipt. -/
+/-- **S7 (tag-exact, exact origin).** Under `FIX_ORIGIN` or per-Relying-Party keys, a Relying Party
+with an uncorrupted key opens a session only on the exact receipt of a presentation made for that
+Relying Party itself, except with the probability of a strong forgery. -/
+theorem S7_exact_game_le (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S7_exact_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
+  pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf => h.not_unbackedSessionExact hf hfix
+
+/-- **S7 (payload-level): receipt payloads require only existential unforgeability.** A Relying
+Party with an uncorrupted key opens a session only on a receipt whose `spent` payload matches a
+presentation of a Relying Party sharing its key (possibly with a mauled tag), except with the
+probability of an existential forgery (`eufAdv`). -/
+theorem S7_payload_game_le : Pr[S7_payload_game D auth A] ≤ auth.eufAdv (D.reduction A) :=
+  pr_exp_le_eufAdv_of_inv D auth A fun _ _ h he => h.not_unbackedSessionPayload he
+
+/-- **S8: one receipt payload, one session.** Under `FIX_SPEND_NONCE`, for every authenticator and
+every adversary, no Relying Party opens two sessions on the same `spent` receipt payload
+`(q.rp, q.receipt.spent)`. (This checks the full `Spent` record, not `(q.rp, q.receipt.spent.nf)`;
+see `S8_nullifier_game_le` for nullifier-level uniqueness.) -/
 theorem S8_game_eq_zero (hn : D.fixes.spendNonce = true) : Pr[S8_game D auth A] = 0 :=
   pr_exp_eq_zero_of_inv D auth A fun _ _ h => h.not_receiptReuse hn
 
+/-- **S8 (nullifier-level): one nullifier, one session per uncorrupted Relying Party.** Under
+`FIX_SPEND_NONCE`, no Relying Party with an uncorrupted key opens two sessions carrying the same
+nullifier, except with the probability of an existential forgery (`eufAdv`, hence also `ufAdv` by
+`AuthScheme.eufAdv_le_ufAdv`). -/
+theorem S8_nullifier_game_le (hn : D.fixes.spendNonce = true) :
+    Pr[S8_nullifier_game D auth A] ≤ auth.eufAdv (D.reduction A) :=
+  pr_exp_le_eufAdv_of_inv D auth A fun _ _ h he => h.not_sessionNullifierReuse he hn
+
 /-- **S9: a receipt is bound to one origin.** If either `FIX_ORIGIN` is in force or each Relying
 Party has its own key, two Relying Parties with uncorrupted keys do not open sessions on one
-receipt, except with the probability of a forgery. -/
+receipt, except with the probability of a strong forgery. -/
 theorem S9_game_le (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
     Pr[S9_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
   pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf => hfix.elim
@@ -578,49 +1180,110 @@ theorem S9_game_le (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf)
 theorem S9_game_eq_zero (ho : D.fixes.origin = true) : Pr[S9_game D auth A] = 0 :=
   pr_exp_eq_zero_of_inv D auth A fun _ _ h => h.not_sharedReceipt_of_origin ho
 
-/-- **S10: a Relying Party's refund decision is enforced.** Under `FIX_ZERO_DEFAULT` and
-`FIX_ONE_UPDATE`, a presentation under an uncorrupted key is credited at most a refund that a
-Relying Party with that key granted for its receipt, and nothing if none was granted or every
-grant was zero, except with the probability of a forgery. A Relying Party that revokes a Client
-by granting no refund is obeyed. -/
+/-- **S10 (up to shared key, with `FIX_ONE_UPDATE`).** Under `FIX_ZERO_DEFAULT` and
+`FIX_ONE_UPDATE`, a presentation under an uncorrupted key is credited `0` or at most *some* refund
+granted for its receipt by a Relying Party sharing its key, except with the probability of a strong
+forgery. In particular, it is credited `0` when *every* grant for that receipt (from any Relying
+Party sharing its key) is zero, or none exists. Without `FIX_ORIGIN` (with shared keys) or without
+`FIX_SPEND_NONCE`, a second positive grant can override a zero grant; see `S10_exact_game_le` and
+`strict_revocation_game_le`. -/
 theorem S10_game_le (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
     Pr[S10_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
   pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf => h.not_excessRefund hf hz (Or.inl ho)
 
-/-- **S10 without `FIX_ONE_UPDATE`.** The same holds under `FIX_ZERO_DEFAULT` and
-`FIX_SPEND_NONCE`, provided receipts are bound to one origin, by `FIX_ORIGIN` or by a key for
-each Relying Party: then one receipt has one session, one session has one refund decision, and
-the Moderator does not repeat an update. -/
+/-- **S10 without `FIX_ONE_UPDATE`.** Under `FIX_ZERO_DEFAULT` and `FIX_SPEND_NONCE`, with receipts
+bound to one origin (`FIX_ORIGIN` or injective `keyOf`), `S10_game` is bounded by `ufAdv`: one
+receipt has at most one session and one grant, so every update carries that grant or `0`.
+
+Caveats: (a) this critically relies on `Deployment.applyUpdate`'s unconditional
+`(presentation, amount)` idempotency (and ignores duplication of the change balance `c - s` if
+both a `0` default update and a positive update are recorded); (b) `State.credited` (`sum`)
+over-approximates single-nullifier VOLE-ACT/EC-ACT updates, which yield `State.maxCredited` (see
+`max_revocation_game_le` and `multiple_updates_game_eq_zero`). -/
 theorem S10_game_nonce_le (hz : D.fixes.zeroDefault = true)
     (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
     Pr[S10_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
   pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf => h.not_excessRefund hf hz (Or.inr ⟨hn, hfix⟩)
 
-/-- **S10b: refund contexts are authentic.** A Moderator makes an update on a refund context,
-for a presentation under an uncorrupted key, only with a refund that a Relying Party with that
-key granted for the receipt of that presentation, except with the probability of a forgery. -/
+/-- **S10 (exact origin).** Under `FIX_ZERO_DEFAULT`, origin binding, and either `FIX_ONE_UPDATE`
+or `FIX_SPEND_NONCE`, a presentation under an uncorrupted key is credited `0` or at most some
+refund granted for its receipt by `pr.origin` itself, except with the probability of a strong
+forgery. -/
+theorem S10_exact_game_le (hz : D.fixes.zeroDefault = true)
+    (horig : D.fixes.origin = true ∨ Function.Injective D.keyOf)
+    (hupd : D.fixes.oneUpdate = true ∨ D.fixes.spendNonce = true) :
+    Pr[S10_exact_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
+  pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf => h.not_excessRefundExact hf hz horig hupd
+
+/-- **Strict revocation (additive `State.credited`).** Under `FIX_ZERO_DEFAULT`, `FIX_SPEND_NONCE`,
+and origin binding, `State.credited pr` never exceeds *any* grant by `pr.origin` for `pr.receipt`
+(so a single zero grant enforces zero refund), except with the probability of a strong forgery.
+When `FIX_ONE_UPDATE` is off, this relies on `Deployment.applyUpdate`'s `(presentation, amount)`
+idempotency. -/
+theorem strict_revocation_game_le (hz : D.fixes.zeroDefault = true)
+    (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[strict_revocation_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
+  pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf ⟨pr, _, hk, g, hg, hrp, hrec, hlt⟩ =>
+    not_lt.mpr (h.credited_le_all_grants hf hz hn hfix pr hk g hg hrp hrec) hlt
+
+/-- **Strict revocation (single-nullifier `State.maxCredited`).** Under `FIX_ZERO_DEFAULT`,
+`FIX_SPEND_NONCE`, and origin binding, no update recorded for a presentation under an uncorrupted
+key exceeds *any* grant by `pr.origin` for `pr.receipt`, except with the probability of a strong
+forgery. -/
+theorem max_revocation_game_le (hz : D.fixes.zeroDefault = true)
+    (hn : D.fixes.spendNonce = true)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[max_revocation_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
+  pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf ⟨pr, _, hk, g, hg, hrp, hrec, hlt⟩ =>
+    not_lt.mpr (h.maxCredited_le_all_grants hf hz hn hfix pr hk g hg hrp hrec) hlt
+
+/-- **S10b (up to shared key): refund contexts are authentic.** A Moderator makes an update on a
+refund context, for a presentation under an uncorrupted key, only with a refund that a Relying
+Party sharing its key granted for the receipt of that presentation, except with the probability of
+a strong forgery. See `S10b_exact_game_le` for exact-origin attribution. -/
 theorem S10b_game_le : Pr[S10b_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
   pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf => h.not_ungrantedRefund hf
 
-/-- **Refunds are bounded by the spend.** For every authenticator and every adversary, even one
-that corrupts every Relying Party, every update is for a presentation the Moderator accepted,
-and its refund is at most the spend amount and at most the top-up bound of that presentation's
-spend parameters, as 16-bit integers. -/
+/-- **S10b (exact origin).** Under `FIX_ORIGIN` or per-Relying-Party keys, an update on a refund
+context under an uncorrupted key carries a refund granted by the presentation's exact origin,
+except with the probability of a strong forgery. -/
+theorem S10b_exact_game_le (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S10b_exact_game D auth A] ≤ auth.ufAdv (D.reduction A) :=
+  pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf => h.not_ungrantedRefundExact hf hfix
+
+/-- **At most one update per presentation.** Under `FIX_ONE_UPDATE`, for every authenticator and
+every adversary (even corrupting every Relying Party), no presentation receives more than one
+recorded update. -/
+theorem multiple_updates_game_eq_zero (ho : D.fixes.oneUpdate = true) :
+    Pr[multiple_updates_game D auth A] = 0 :=
+  pr_exp_eq_zero_of_inv D auth A fun _ _ h => h.not_multipleUpdates ho
+
+/-- **Refunds are bounded by `spend + maxTopUp`.** For every authenticator and every adversary,
+even one that corrupts every Relying Party, every update is for a presentation the Moderator
+accepted, and its 16-bit refund satisfies `amount.val ≤ spend.val + maxTopUp.val`
+(`Deployment.CapOk`). -/
 theorem refund_cap_game_eq_zero : Pr[refund_cap_game D auth A] = 0 :=
   pr_exp_eq_zero_of_inv D auth A fun _ _ h => h.not_refundOutOfBounds
 
 /-- **Per-presentation refund cap.** Under `FIX_ONE_UPDATE`, for every authenticator and every
 adversary, even one that corrupts every Relying Party, the total refund credited to each
-presentation is at most its spend amount and at most its top-up bound. -/
+presentation is at most `spend + maxTopUp` (and strictly below `2 ^ 16`, by
+`Inv.credited_lt_of_oneUpdate`). -/
 theorem credited_cap_game_eq_zero (ho : D.fixes.oneUpdate = true) :
     Pr[credited_cap_game D auth A] = 0 :=
   pr_exp_eq_zero_of_inv D auth A fun _ _ h => h.not_creditedOutOfBounds ho
 
 /-- **Per-presentation refund cap without `FIX_ONE_UPDATE`.** Under `FIX_ZERO_DEFAULT` and
-`FIX_SPEND_NONCE`, with receipts bound to one origin, the total refund credited to each
-presentation under an uncorrupted key stays within its spend amount and top-up bound, except with
-the probability of a forgery. -/
+`FIX_SPEND_NONCE`, with receipts bound to one origin, `State.credited` for each presentation under
+an uncorrupted key stays within `spend + maxTopUp`, except with the probability of a strong
+forgery.
+
+Caveats: (a) this relies on `Deployment.applyUpdate`'s unconditional `(presentation, amount)`
+idempotency (and ignores duplication of the change balance `c - s`); (b) `State.credited` (`sum`)
+over-approximates single-nullifier VOLE-ACT/EC-ACT updates, for which `State.maxCredited` is
+unconditionally at most `spend + maxTopUp` (`Inv.maxCredited_le_cap`). -/
 theorem credited_cap_nonce_game_le (hz : D.fixes.zeroDefault = true)
     (hn : D.fixes.spendNonce = true)
     (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
@@ -628,12 +1291,38 @@ theorem credited_cap_nonce_game_le (hz : D.fixes.zeroDefault = true)
   pr_exp_le_ufAdv_of_inv D auth A fun _ _ h hf =>
     h.not_uncorruptedCreditedOutOfBounds hf hz hn hfix
 
-/-- **Aggregate refund conservation.** Under `FIX_ONE_UPDATE`, for every authenticator and every
-adversary, even one that corrupts every Relying Party, the sum of all refunds credited never
-exceeds the sum of the spend amounts of all accepted presentations. -/
+/-- **Aggregate refund cap.** Under `FIX_ONE_UPDATE`, for every authenticator and every adversary,
+even one that corrupts every Relying Party, the sum of all refunds credited never exceeds the sum
+of `spend + maxTopUp` over all accepted presentations. (When `maxTopUp > 0`, a corrupted Relying
+Party can mint up to `maxTopUp` net credits per presentation; see
+`refund_conservation_noTopUp_game_eq_zero` for the `maxTopUp = 0` conservation bound.) -/
 theorem refund_conservation_game_eq_zero (ho : D.fixes.oneUpdate = true) :
     Pr[refund_conservation_game D auth A] = 0 :=
-  pr_exp_eq_zero_of_inv D auth A fun _ _ h => h.not_totalRefundExceedsSpend ho
+  pr_exp_eq_zero_of_inv D auth A fun _ _ h => h.not_totalRefundExceedsCap ho
+
+/-- **Aggregate refund conservation without top-ups.** Under `FIX_ONE_UPDATE`, whenever every
+accepted presentation has `maxTopUp = 0` (`State.NoTopUp`), the sum of all refunds credited never
+exceeds the sum of all spends, even when every Relying Party is corrupted. -/
+theorem refund_conservation_noTopUp_game_eq_zero (ho : D.fixes.oneUpdate = true) :
+    Pr[refund_conservation_noTopUp_game D auth A] = 0 :=
+  pr_exp_eq_zero_of_inv D auth A fun _ _ h ⟨hnt, hbad⟩ =>
+    h.not_totalRefundExceedsSpend ho hnt hbad
+
+/-- **Per-Moderator refund cap.** Under `FIX_ONE_UPDATE`, for every Moderator `m`, total refunds
+credited at `m` never exceed `s.modSpent m + s.modTopUp m`, even when every Relying Party is
+corrupted. -/
+theorem mod_refund_conservation_game_eq_zero (ho : D.fixes.oneUpdate = true) (m : M) :
+    Pr[mod_refund_conservation_game D auth A m] = 0 :=
+  pr_exp_eq_zero_of_inv D auth A fun _ _ h hbad =>
+    not_lt.mpr (h.mod_refund_le_mod_spend_add_topUp ho m) hbad
+
+/-- **Per-Moderator refund conservation without top-ups.** Under `FIX_ONE_UPDATE`, for every
+Moderator `m`, whenever every accepted presentation at `m` has `maxTopUp = 0`, total refunds
+credited at `m` never exceed `s.modSpent m`, even when every Relying Party is corrupted. -/
+theorem mod_refund_conservation_noTopUp_game_eq_zero (ho : D.fixes.oneUpdate = true) (m : M) :
+    Pr[mod_refund_conservation_noTopUp_game D auth A m] = 0 :=
+  pr_exp_eq_zero_of_inv D auth A fun _ _ h ⟨hnt, hbad⟩ =>
+    not_lt.mpr (h.mod_refund_le_mod_spend_of_noTopUp ho m hnt) hbad
 
 end Theorems
 

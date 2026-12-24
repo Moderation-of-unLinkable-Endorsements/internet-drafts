@@ -1,9 +1,12 @@
 module
 
 public import MoleSpec.Games
+public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
+public import CslibFrontier.Languages.Probabilistic.Oracle.Run
 public import CslibFrontier.Languages.Probabilistic.Oracle.SimulateState
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Map
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Reductions that keep state
@@ -31,8 +34,12 @@ the wrapped game is running the reduction against the game underneath.
 * `MoleSpec.Credential.Reduction.isQueryBounded_adv`: the reduction makes at most `k` queries per
   query of the adversary when each handler does.
 * `MoleSpec.OracleGame.eval_run_true_le_sum`: the union bound over events of one game.
-* `MoleSpec.OracleGame.toOuterMeasure_law_eq_of_identicalUntilBad`: games that are identical
-  until a bad event give the same probability to events that exclude it.
+* `MoleSpec.OracleGame.run_of_readOnly`: a game whose oracle procedures never modify the state
+  runs its adversary directly against the oracle for the initial state.
+* `MoleSpec.OracleGame.toOuterMeasure_law_eq_of_identicalUntilBad`,
+  `MoleSpec.OracleGame.toOuterMeasure_bad_eq_of_identicalUntilBad`: games that are identical
+  until a bad event agree on events excluding it and reach the bad event with the same
+  probability.
 * `MoleSpec.OracleGame.forall_mem_support_law`: invariants of the state hold on every run.
 * `MoleSpec.OracleGame.law_map_of_represent_of_invariant`: a perfect hop under an invariant.
 * `MoleSpec.OracleGame.law_eq_bind_of_kernel`, `MoleSpec.OracleGame.eval_run_eq_of_kernel`:
@@ -64,6 +71,34 @@ theorem eval_exec (G : OracleGame spec σ Pub Out) (A : Pub → ProbOracleComp s
     ProbComp.eval (G.exec A) = G.law A := by
   simp only [exec, law, ProbComp.eval_bind, ProbOracleComp.eval_runState]
   rfl
+
+/-- Against an oracle that answers from its state and never changes it, a stateful run is a run
+against the answers for the initial state, and it ends in the initial state. -/
+private theorem runState_run_of_readOnly {α : Type}
+    (O : (q : Query) → StateT σ ProbComp (spec q))
+    (impl : σ → (q : Query) → ProbComp (spec q))
+    (hO : ∀ q s, (O q).run s = (fun a => (a, s)) <$> impl s q)
+    (p : ProbOracleComp spec α) (s : σ) :
+    (p.runState O).run s = (fun a => (a, s)) <$> p.run (impl s) := by
+  induction p using ProbOracleComp.induction with
+  | pure a => rfl
+  | sample_bind n cont ih =>
+    simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, StateT.run_bind,
+      StateT.run_lift, ProbOracleComp.run_bind, ProbOracleComp.run_sample, bind_assoc, pure_bind,
+      ih, map_bind]
+  | query_bind q cont ih =>
+    simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_query, StateT.run_bind, hO,
+      ProbOracleComp.run_bind, ProbOracleComp.run_query, bind_map_left, ih, map_bind]
+
+/-- A game whose oracle procedures answer from the state and never change it runs its adversary
+against the answers for the initial state. -/
+theorem run_of_readOnly (G : OracleGame spec σ Pub Out)
+    (impl : σ → (q : Query) → ProbComp (spec q))
+    (hO : ∀ q s, (G.oracle q).run s = (fun a => (a, s)) <$> impl s q)
+    (B : Pub → ProbOracleComp spec Out) :
+    G.run B = G.init >>= fun ps =>
+      (B ps.1).run (impl ps.2) >>= fun out => pure (G.finish out ps.2) := by
+  simp only [OracleGame.run, runState_run_of_readOnly G.oracle impl hO, bind_map_left]
 
 end OracleGame
 
@@ -124,6 +159,37 @@ theorem isQueryBounded_adv (R : Reduction spec spec' ρ Pub Pub' Out Out') {k n 
   exact h
 
 end Reduction
+
+/-- A property holds for every outcome of a sequenced oracle program if, from every state the first
+part can reach, it holds for every outcome of the continuation. -/
+theorem forall_mem_support_runState_bind {α β : Type}
+    {A : ProbOracleComp spec α} {next : α → ProbOracleComp spec β}
+    {O : (q : Query) → StateT σ ProbComp (spec q)} {s : σ} {Q : β × σ → Prop}
+    (h : ∀ a s', (a, s') ∈ (ProbComp.eval ((A.runState O).run s)).support →
+      ∀ z ∈ (ProbComp.eval (((next a).runState O).run s')).support, Q z) :
+    ∀ z ∈ (ProbComp.eval (((A >>= next).runState O).run s)).support, Q z := by
+  intro z hz
+  rw [ProbOracleComp.runState_bind, StateT.run_bind, ProbComp.eval_bind,
+    PMF.mem_support_bind_iff] at hz
+  obtain ⟨⟨a, s'⟩, ha, hz⟩ := hz
+  exact h a s' ha z hz
+
+/-- A private sample in a stateful oracle run returns a supported value and keeps the state. -/
+theorem mem_support_runState_sample {α : Type} {p : ProbComp α}
+    {O : (q : Query) → StateT σ ProbComp (spec q)} {s s' : σ} {a : α}
+    (h : (a, s') ∈ (ProbComp.eval (((ProbOracleComp.sample (spec := spec) p).runState O).run
+      s)).support) : a ∈ (ProbComp.eval p).support ∧ s' = s := by
+  rw [ProbOracleComp.runState_sample, StateT.run_lift] at h
+  supp_cases h with ⟨a', ha, rfl, rfl⟩
+  exact ⟨ha, rfl⟩
+
+/-- Returning a pure value in a stateful oracle run keeps the state unchanged. -/
+theorem mem_support_runState_pure {α : Type} {a : α}
+    {O : (q : Query) → StateT σ ProbComp (spec q)} {s : σ} {z : α × σ}
+    (h : z ∈ (ProbComp.eval (((pure a : ProbOracleComp spec α).runState O).run s)).support) :
+    z = (a, s) := by
+  rwa [ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure,
+    PMF.mem_support_pure_iff] at h
 
 end Credential
 
@@ -198,9 +264,11 @@ of the same run. -/
 def withFinish (G : OracleGame spec σ Pub Out) (f : Out → σ → Bool) : OracleGame spec σ Pub Out :=
   { G with finish := f }
 
+/-- Replacing `finish` leaves a game's joint output-and-state law unchanged. -/
 @[simp] theorem law_withFinish (G : OracleGame spec σ Pub Out) (f : Out → σ → Bool)
     (A : Pub → ProbOracleComp spec Out) : (G.withFinish f).law A = G.law A := rfl
 
+/-- Replacing `finish` with the game's own `finish` returns the same game. -/
 @[simp] theorem withFinish_finish (G : OracleGame spec σ Pub Out) :
     G.withFinish G.finish = G := rfl
 
@@ -249,6 +317,16 @@ theorem toOuterMeasure_law_eq_of_identicalUntilBad (G₀ G₁ : OracleGame spec 
       PMF.bind_apply]
     exact tsum_congr fun ps => congrArg _ (h.run_apply (A ps.1) ps.2 z.1 z.2 (hevent z hz))
   · rw [Set.indicator_of_notMem hz, Set.indicator_of_notMem hz]
+
+/-- Two games that share their initialization and are identical until `bad` reach a bad state with
+the same probability. -/
+theorem toOuterMeasure_bad_eq_of_identicalUntilBad (G₀ G₁ : OracleGame spec σ Pub Out)
+    (bad : σ → Prop) (hinit : G₀.init = G₁.init)
+    (h : ProbOracleComp.IdenticalUntilBad G₀.oracleLaw G₁.oracleLaw bad)
+    (A : Pub → ProbOracleComp spec Out) :
+    (G₀.law A).toOuterMeasure {z | bad z.2} = (G₁.law A).toOuterMeasure {z | bad z.2} := by
+  simp only [law, hinit, PMF.toOuterMeasure_bind_apply]
+  exact tsum_congr fun ps => congrArg _ (h.bad_eq (A ps.1) ps.2)
 
 /-- **Invariants.** A property of the state that holds initially and that every oracle procedure
 preserves holds at the end of every run. -/

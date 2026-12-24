@@ -8,7 +8,7 @@ public import CslibFrontier.Probability.PMF.Uniform
 /-!
 # Fresh nullifiers on distinct show coordinates
 
-Anchor Protocol `#presentation-creation`. A coordinate is a token handle and a pair
+Anchor Protocol `{#presentation-creation}`. A coordinate is a token handle and a pair
 `(redemption_context, show_index)`. The embedding is the precise freshness condition. Uniform
 outputs need not be distinct: this is a random function, not a random permutation.
 -/

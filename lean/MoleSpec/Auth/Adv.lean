@@ -17,12 +17,16 @@ a protocol needs, where the two parties verify many values during a run and the 
 forgery already breaks the protocol. Tags are part of the record, so the notion is *strong*
 unforgeability: a new tag for an old value is a forgery.
 
-Forgeries are of two kinds. Either the tag was issued, under the same key, for a value of a
-different role, so that the adversary only moved a tag from one role to another; or it was not.
-The first kind is a failure of *role separation* and the second of *unforgeability within a
-role*. A third question, *binding*, is whether a tag issued for one value of a role is accepted
-for another value of that role. The three are measured on the same run of the same game, so the
-split of the unforgeability advantage is a union bound and needs no reduction.
+Forgeries are of two kinds. Either the exact same tag was issued, under the same key, for a value
+of a different role, so that the adversary replayed a tag from one role to another; or it was
+not. The first kind is a failure of *role separation* (`roleSepAdv`) and the second is measured
+by `ufRoleAdv` (which still runs the adversary in the full multi-role game with `issue` and
+`verify` access to all roles under the same key, so it excludes only exact-tag cross-role replays
+and is stronger than single-role-oracle unforgeability). A third question, *binding*, is whether
+a tag issued for one value of a role is accepted for another value of that role. The three are
+measured on the same run of the same game, so the split of the unforgeability advantage is a
+union bound and needs no reduction. Finally, `eufAdv` measures *existential* unforgeability on
+the same game: a forgery on a value that was never issued under that key with *any* tag.
 
 ## Main definitions
 
@@ -30,7 +34,8 @@ split of the unforgeability advantage is a union bound and needs no reduction.
   challenger's state, and the game.
 * `MoleSpec.Auth.exp`, `MoleSpec.Auth.law`: the experiment that runs an adversary and decides
   the outcome by a predicate of the final state, and the law of the final state.
-* `MoleSpec.AuthScheme.ufAdv`: the probability of a forgery.
+* `MoleSpec.AuthScheme.ufAdv`: the probability of a strong (pair-fresh) forgery.
+* `MoleSpec.AuthScheme.eufAdv`: the probability of an existential (value-fresh) forgery.
 * `MoleSpec.AuthScheme.ufRoleAdv`, `MoleSpec.AuthScheme.roleSepAdv`,
   `MoleSpec.AuthScheme.bindAdv`: the probabilities of a forgery within a role, of a forgery
   across roles, and of a forgery that breaks binding.
@@ -44,7 +49,8 @@ split of the unforgeability advantage is a union bound and needs no reduction.
 * `MoleSpec.AuthScheme.ufAdv_le_ufRoleAdv_add_roleSepAdv`: unforgeability is unforgeability
   within a role together with role separation.
 * `MoleSpec.AuthScheme.ufRoleAdv_le_ufAdv`, `MoleSpec.AuthScheme.roleSepAdv_le_ufAdv`,
-  `MoleSpec.AuthScheme.bindAdv_le_ufAdv`: each of the three is implied by unforgeability.
+  `MoleSpec.AuthScheme.bindAdv_le_ufAdv`, `MoleSpec.AuthScheme.eufAdv_le_ufAdv`: each is implied
+  by strong unforgeability.
 -/
 
 @[expose] public section
@@ -85,6 +91,11 @@ structure Forgery (I V T : Type) where
   /-- The records issued before the forgery was accepted. -/
   before : List (Issued I V T)
 
+/-- Whether a forgery is on a value that was never issued before under the same key, ignoring the
+tag (existential freshness). -/
+def Forgery.newValue [DecidableEq I] [DecidableEq V] (f : Forgery I V T) : Bool :=
+  !f.before.any fun y => decide (y.key = f.record.key) && decide (y.value = f.record.value)
+
 /-- The challenger's state in the unforgeability game. -/
 structure State (I K V T : Type) where
   /-- The key of every index. -/
@@ -101,57 +112,96 @@ namespace State
 /-- The state at the start of the game. -/
 def init (keys : I → K) : State I K V T := { keys := keys }
 
+/-- The initial state stores the sampled keys. -/
 @[simp] theorem keys_init (keys : I → K) : (init keys : State I K V T).keys = keys := rfl
 
+/-- The initial state has an empty issuance log. -/
 @[simp] theorem log_init (keys : I → K) : (init keys : State I K V T).log = [] := rfl
 
+/-- The initial state has no corrupted key indices. -/
 @[simp] theorem corrupted_init (keys : I → K) : (init keys : State I K V T).corrupted = [] := rfl
 
+/-- The initial state has no recorded forgeries. -/
 @[simp] theorem forgeries_init (keys : I → K) : (init keys : State I K V T).forgeries = [] := rfl
 
 /-- Whether a forgery has been accepted. -/
 def forged (a : State I K V T) : Bool := !a.forgeries.isEmpty
 
+/-- Whether an existential (value-fresh) forgery has been accepted. -/
+def eufForged [DecidableEq I] [DecidableEq V] (a : State I K V T) : Bool :=
+  a.forgeries.any Forgery.newValue
+
+/-- No forgery has been accepted in the initial state. -/
 @[simp] theorem forged_init (keys : I → K) : (init keys : State I K V T).forged = false := rfl
 
+/-- No existential forgery has been accepted in the initial state. -/
+@[simp] theorem eufForged_init [DecidableEq I] [DecidableEq V] (keys : I → K) :
+    (init keys : State I K V T).eufForged = false := rfl
+
+/-- `forged` is `false` exactly when the list of recorded forgeries is empty. -/
 theorem forged_eq_false_iff {a : State I K V T} : a.forged = false ↔ a.forgeries = [] := by
   simp [forged]
+
+/-- `eufForged` is `false` exactly when every recorded forgery reuses a value that had already been
+issued under the same key index. -/
+theorem eufForged_eq_false_iff [DecidableEq I] [DecidableEq V] {a : State I K V T} :
+    a.eufForged = false ↔
+      ∀ f ∈ a.forgeries, ∃ y ∈ f.before, y.key = f.record.key ∧ y.value = f.record.value := by
+  simp [eufForged, Forgery.newValue]
 
 /-- Record an issued value. -/
 def issued (a : State I K V T) (x : Issued I V T) : State I K V T :=
   { a with log := a.log ++ [x] }
 
+/-- Recording an issued value leaves the keys unchanged. -/
 @[simp] theorem keys_issued (a : State I K V T) (x : Issued I V T) :
     (a.issued x).keys = a.keys := rfl
 
+/-- Recording an issued value appends it to the issuance log. -/
 @[simp] theorem log_issued (a : State I K V T) (x : Issued I V T) :
     (a.issued x).log = a.log ++ [x] := rfl
 
+/-- Recording an issued value leaves the corrupted indices unchanged. -/
 @[simp] theorem corrupted_issued (a : State I K V T) (x : Issued I V T) :
     (a.issued x).corrupted = a.corrupted := rfl
 
+/-- Recording an issued value leaves the recorded forgeries unchanged. -/
 @[simp] theorem forgeries_issued (a : State I K V T) (x : Issued I V T) :
     (a.issued x).forgeries = a.forgeries := rfl
 
+/-- Recording an issued value leaves `forged` unchanged. -/
 @[simp] theorem forged_issued (a : State I K V T) (x : Issued I V T) :
     (a.issued x).forged = a.forged := rfl
+
+/-- Recording an issued value leaves `eufForged` unchanged. -/
+@[simp] theorem eufForged_issued [DecidableEq I] [DecidableEq V] (a : State I K V T)
+    (x : Issued I V T) : (a.issued x).eufForged = a.eufForged := rfl
 
 /-- Record a corruption. -/
 def corrupt (a : State I K V T) (i : I) : State I K V T :=
   { a with corrupted := i :: a.corrupted }
 
+/-- Recording a corruption leaves the keys unchanged. -/
 @[simp] theorem keys_corrupt (a : State I K V T) (i : I) : (a.corrupt i).keys = a.keys := rfl
 
+/-- Recording a corruption leaves the issuance log unchanged. -/
 @[simp] theorem log_corrupt (a : State I K V T) (i : I) : (a.corrupt i).log = a.log := rfl
 
+/-- Recording a corruption prepends the index to `corrupted`. -/
 @[simp] theorem corrupted_corrupt (a : State I K V T) (i : I) :
     (a.corrupt i).corrupted = i :: a.corrupted := rfl
 
+/-- Recording a corruption leaves the recorded forgeries unchanged. -/
 @[simp] theorem forgeries_corrupt (a : State I K V T) (i : I) :
     (a.corrupt i).forgeries = a.forgeries := rfl
 
+/-- Recording a corruption leaves `forged` unchanged. -/
 @[simp] theorem forged_corrupt (a : State I K V T) (i : I) :
     (a.corrupt i).forged = a.forged := rfl
+
+/-- Recording a corruption leaves `eufForged` unchanged. -/
+@[simp] theorem eufForged_corrupt [DecidableEq I] [DecidableEq V] (a : State I K V T) (i : I) :
+    (a.corrupt i).eufForged = a.eufForged := rfl
 
 variable [DecidableEq I] [DecidableEq V] [DecidableEq T]
 
@@ -167,18 +217,22 @@ forgery. -/
 def verified (a : State I K V T) (x : Issued I V T) (ok : Bool) : State I K V T :=
   if ok = true ∧ a.Fresh x then { a with forgeries := a.forgeries ++ [⟨x, a.log⟩] } else a
 
+/-- Recording a verification verdict leaves the keys unchanged. -/
 @[simp] theorem keys_verified (a : State I K V T) (x : Issued I V T) (ok : Bool) :
     (a.verified x ok).keys = a.keys := by
   unfold verified; split_ifs <;> rfl
 
+/-- Recording a verification verdict leaves the issuance log unchanged. -/
 @[simp] theorem log_verified (a : State I K V T) (x : Issued I V T) (ok : Bool) :
     (a.verified x ok).log = a.log := by
   unfold verified; split_ifs <;> rfl
 
+/-- Recording a verification verdict leaves the corrupted indices unchanged. -/
 @[simp] theorem corrupted_verified (a : State I K V T) (x : Issued I V T) (ok : Bool) :
     (a.verified x ok).corrupted = a.corrupted := by
   unfold verified; split_ifs <;> rfl
 
+/-- A rejected verification leaves the state unchanged. -/
 @[simp] theorem verified_false (a : State I K V T) (x : Issued I V T) :
     a.verified x false = a := by
   simp [verified]
@@ -221,6 +275,28 @@ theorem mem_log_of_forged_verified_eq_false {a : State I K V T} {x : Issued I V 
   rw [log_verified]
   rw [corrupted_verified] at hk
   exact (of_forged_verified_eq_false h).2 rfl hk
+
+/-- **Verification without existential forgery.** If no existential forgery has been accepted
+after a verification, none had been before, and an accepted record under an uncorrupted key has a
+value that was previously issued under that key (possibly with a different tag). -/
+theorem of_eufForged_verified_eq_false {a : State I K V T} {x : Issued I V T} {ok : Bool}
+    (h : (a.verified x ok).eufForged = false) :
+    a.eufForged = false ∧
+      (ok = true → x.key ∉ a.corrupted → ∃ y ∈ a.log, y.key = x.key ∧ y.value = x.value) := by
+  unfold verified at h
+  split_ifs at h with hc
+  · simp only [eufForged, List.any_append, List.any_cons, List.any_nil, Bool.or_false,
+      Bool.or_eq_false_iff] at h
+    refine ⟨h.1, fun _ _ => ?_⟩
+    have hnew := h.2
+    simp only [Forgery.newValue, Bool.not_eq_false', List.any_eq_true, Bool.and_eq_true,
+      decide_eq_true_eq] at hnew
+    exact hnew
+  · refine ⟨h, fun hok hkey => ?_⟩
+    have hx : x ∈ a.log := by
+      by_contra hnot
+      exact hc ⟨hok, hkey, hnot⟩
+    exact ⟨x, hx, rfl, rfl⟩
 
 end State
 
@@ -283,6 +359,7 @@ noncomputable def step (S : AuthScheme I K P V T) (q : Query I V T) :
     StateT (State I K V T) PMF (q.Resp K) :=
   fun a => ProbComp.eval (oracle S q a)
 
+/-- Unfold `law` as sampling keys from `S.keyGen` and running `A` against `step S`. -/
 theorem law_eq (S : AuthScheme I K P V T) (A : Adversary I K P V T β) :
     law S A = (ProbComp.eval S.keyGen).bind fun pk =>
       ProbOracleComp.runWith (step S) (A pk.1) (State.init pk.2) := by
@@ -424,10 +501,21 @@ variable {I K P V T β : Type} [DecidableEq I] [DecidableEq V] [DecidableEq T]
 def ufExp (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : Experiment :=
   exp S (fun _ a => a.forged) A
 
-/-- **Unforgeability.** The probability that the challenger accepts, under a key that is not
-corrupted, a value with a tag that it did not issue for that value under that key. -/
+/-- **Unforgeability (strong).** The probability that the challenger accepts, under a key that is
+not corrupted, a value with a tag that it did not issue for that value under that key. -/
 noncomputable def ufAdv (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : ℝ :=
   Pr[S.ufExp A]
+
+/-- The existential unforgeability experiment: the adversary wins when the challenger accepts,
+under an uncorrupted key, a value that was never issued under that key with any tag. -/
+def eufExp (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : Experiment :=
+  exp S (fun _ a => a.eufForged) A
+
+/-- **Existential unforgeability.** The probability that the challenger accepts, under a key that
+is not corrupted, a value that was never issued under that key with any tag. A new tag on an
+already-issued value does not count. -/
+noncomputable def eufAdv (S : AuthScheme I K P V T) (A : Adversary I K P V T β) : ℝ :=
+  Pr[S.eufExp A]
 
 end AuthScheme
 
@@ -465,9 +553,12 @@ noncomputable def roleSepAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
     (A : Adversary I K P V T β) : ℝ :=
   Pr[exp S (fun _ a => a.forgeries.any (Forgery.crossesRoles role)) A]
 
-/-- **Unforgeability within a role.** The probability that the challenger accepts a forgery
-whose tag it had not issued, under the same key, for a value of a different role. Such a forgery
-owes nothing to the other roles. -/
+/-- **Unforgeability excluding exact-tag cross-role replays.** The probability that the
+challenger accepts a forgery whose exact tag it had not previously issued, under the same key,
+for a value of a different role. The adversary `A` still queries `issue` and `verify` on *all*
+roles under the same key; `ufRoleAdv` excludes only exact-tag replays from another role (so, for
+example, mauling a tag issued for another role or exploiting a key leak from another role's
+`issue` oracle still counts) and is therefore stronger than single-role-oracle unforgeability. -/
 noncomputable def ufRoleAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
     (A : Adversary I K P V T β) : ℝ :=
   Pr[exp S (fun _ a => a.forgeries.any fun f => !Forgery.crossesRoles role f) A]
@@ -507,6 +598,13 @@ theorem roleSepAdv_le_ufAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
 /-- A forgery that rebinds a tag is a forgery. -/
 theorem bindAdv_le_ufAdv (S : AuthScheme I K P V T) (role : V → AuthRole)
     (A : Adversary I K P V T β) : S.bindAdv role A ≤ S.ufAdv A := by
+  refine pr_exp_mono fun z _ hz => ?_
+  obtain ⟨f, hf, -⟩ := List.any_eq_true.mp hz
+  simp [State.forged, List.ne_nil_of_mem hf]
+
+/-- An existential forgery is a strong forgery. -/
+theorem eufAdv_le_ufAdv (S : AuthScheme I K P V T) (A : Adversary I K P V T β) :
+    S.eufAdv A ≤ S.ufAdv A := by
   refine pr_exp_mono fun z _ hz => ?_
   obtain ⟨f, hf, -⟩ := List.any_eq_true.mp hz
   simp [State.forged, List.ne_nil_of_mem hf]

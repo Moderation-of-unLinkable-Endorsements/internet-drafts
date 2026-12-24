@@ -128,7 +128,9 @@ when the Moderator answers with a refund that `Balance.update` accepts, the Clie
 valid Credential of balance `c - s + r`. -/
 structure ActScheme.Correct {w : ℕ} {T : ActTypes} (S : ActScheme w T)
     (Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop) : Prop where
-  /-- Honest issuance completes. -/
+  /-- Honest issuance completes for every `c : Balance w`, including `c = 0`. Allowing `c = 0`
+  matches the Moderator Protocol's nonnegative `initial_balance` and the two-valued `blocked`
+  standing, whereas `draft-authors-mole-vole-act.md` (`{#issuance}`) rejects `T_init = 0`. -/
   issue : ∀ {pp pk sk ctx c st req o}, pp ∈ (ProbComp.eval S.setup).support →
     (pk, sk) ∈ (ProbComp.eval (S.keyGen pp)).support →
     (st, req) ∈ (ProbComp.eval (S.issueReq pp pk ctx c)).support →
@@ -171,11 +173,14 @@ variable {w : ℕ} {T : ActTypes}
 /-! ### The Moderator's books -/
 
 /-- What a Moderator records under one key: per credential context, the credits it granted at
-initial issuance, the credits it refunded, and the credits spent in presentations it accepted;
-the nullifiers it accepted; and the accepted presentations that still await their update. -/
+initial issuance, the number of completed initial issuances (including zero-balance ones), the
+credits it refunded, and the credits spent in presentations it accepted; the nullifiers it
+accepted; and the accepted presentations that still await their update. -/
 structure Ledger (T : ActTypes) where
   /-- Credits granted at initial issuance, per context. -/
   granted : T.Ctx → ℕ
+  /-- Number of completed initial issuances, per context, including issuances of balance zero. -/
+  issuedCount : T.Ctx → ℕ
   /-- Credits refunded in updates, per context. -/
   refunded : T.Ctx → ℕ
   /-- Credits spent in accepted presentations, per context. -/
@@ -189,13 +194,15 @@ structure Ledger (T : ActTypes) where
 namespace Ledger
 
 /-- The books of a Moderator that has done nothing yet. -/
-def empty : Ledger T := ⟨fun _ => 0, fun _ => 0, fun _ => 0, [], []⟩
+def empty : Ledger T := ⟨fun _ => 0, fun _ => 0, fun _ => 0, fun _ => 0, [], []⟩
 
 variable [DecidableEq T.Ctx]
 
-/-- Record an initial issuance of `c` credits. -/
+/-- Record an initial issuance of `c` credits, incrementing `issuedCount` even when `c = 0`. -/
 def grant (l : Ledger T) (ctx : T.Ctx) (c : ℕ) : Ledger T :=
-  { l with granted := Function.update l.granted ctx (l.granted ctx + c) }
+  { l with
+    granted := Function.update l.granted ctx (l.granted ctx + c)
+    issuedCount := Function.update l.issuedCount ctx (l.issuedCount ctx + 1) }
 
 /-- Record an accepted presentation: its nullifier, its amount, and the pending update. -/
 def accept (l : Ledger T) (ctx : T.Ctx) (nf : T.Nf) (s : ℕ) (pres : T.Pres) : Ledger T :=
@@ -216,6 +223,14 @@ def Conserved (l : Ledger T) (ctx : T.Ctx) : Prop := l.spent ctx ≤ l.granted c
 
 instance (l : Ledger T) (ctx : T.Ctx) : Decidable (l.Conserved ctx) :=
   inferInstanceAs (Decidable (_ ≤ _))
+
+/-- Whether the Moderator has accepted at least one presentation in context `ctx`, including a
+presentation spending zero credits. -/
+def HasAccepted (l : Ledger T) (ctx : T.Ctx) : Prop := ∃ nf, (ctx, nf) ∈ l.seen
+
+instance (l : Ledger T) (ctx : T.Ctx) : Decidable (l.HasAccepted ctx) :=
+  decidable_of_iff (∃ p ∈ l.seen, p.1 = ctx)
+    ⟨fun ⟨⟨_, nf⟩, hp, hc⟩ => ⟨nf, hc ▸ hp⟩, fun ⟨nf, h⟩ => ⟨(ctx, nf), h, rfl⟩⟩
 
 end Ledger
 
@@ -292,9 +307,13 @@ def consGame (S : ActScheme w T) (pp : T.PP) :
 
 /-- The operations of the game for revocation. One Moderator serves honest Clients. The
 adversary directs them, sees every message, may take any Client's Credential, and may submit
-presentations of its own. It cannot ask the Moderator to issue to it: an adversary that could
-would obtain a fresh Credential under a nullifier of its choice, which no scheme prevents and
-which credit conservation accounts for. -/
+presentations of its own.
+
+Three restrictions apply to this oracle interface: the adversary has no raw `issue` query (even
+with `c = 0`), because a raw issuance could choose an arbitrary nullifier and is accounted for in
+aggregate by `consGame`; `submit` never issues an `update` (even with `r = 0`), so a maliciously
+formed `s = 0` spend followed by an `r = 0` update is likewise left to `consGame`; and `present`
+refuses to run when `Balance.update s r = none`. -/
 inductive HonestQuery (w : ℕ) (T : ActTypes) where
   /-- A new honest Client obtains a Credential of balance `c` in context `ctx`. -/
   | issue (ctx : T.Ctx) (c : Balance w)
@@ -339,7 +358,9 @@ structure HonestState (T : ActTypes) where
   accepted : List (T.Ctx × T.Nf × ℕ)
 
 /-- A presentation of `s` credits under the nullifier `nf` in context `ctx` is covered when
-some honest Credential with that context and nullifier has a balance of at least `s`. -/
+some honest Credential in `notes` with that context and nullifier has a balance of at least `s`.
+In `honestGame` this is evaluated on the final `st.notes` at the end of the run, not when the
+presentation was submitted. -/
 def Covered (notes : List (Note T)) (ctx : T.Ctx) (nf : T.Nf) (s : ℕ) : Prop :=
   ∃ n ∈ notes, n.ctx = ctx ∧ n.nf = nf ∧ s ≤ n.bal
 
@@ -348,8 +369,12 @@ instance (notes : List (Note T)) (ctx : T.Ctx) (nf : T.Nf) (s : ℕ) :
   inferInstanceAs (Decidable (∃ n ∈ notes, _))
 
 /-- A presentation of `s` credits under the nullifier `nf` in context `ctx` spends from revoked
-Credentials when `s` is positive, some honest Credential with that context and nullifier has
-balance zero, and every honest Credential with that context and nullifier has balance zero. -/
+Credentials when `s` is positive, some honest Credential in `notes` with that context and
+nullifier has balance zero, and every honest Credential in `notes` with that context and nullifier
+has balance zero. Because `honestGame` evaluates this on the final `st.notes`, a nullifier
+collision with a positive-balance honest Credential in the same context (even one issued later)
+makes `SpendsRevoked` false; that is why bounds on `SpendsRevoked` carry no nullifier-collision
+birthday term. -/
 def SpendsRevoked (notes : List (Note T)) (ctx : T.Ctx) (nf : T.Nf) (s : ℕ) : Prop :=
   1 ≤ s ∧ (∃ n ∈ notes, n.ctx = ctx ∧ n.nf = nf) ∧
     ∀ n ∈ notes, n.ctx = ctx → n.nf = nf → n.bal = 0
@@ -378,8 +403,10 @@ An honest issuance runs the Client and the Moderator to completion. An honest pr
 run only when `Balance.update` accepts the spend and the refund, that is, when the balance
 covers the spend and the refund keeps the balance in range; the Moderator verifies it, checks
 and records the nullifier, and issues the update with the refund the adversary names, which the
-Client finalizes. A Client whose run fails at any point is left without a Credential. A submitted
-presentation is accepted as in `modOracle`, and no update is issued for it. -/
+Client finalizes. When `Balance.update s r = none`, `present` refuses and leaves the state
+unchanged. A Client whose run fails at any point is left without a Credential. A submitted
+presentation is accepted as in `modOracle`, and no update is issued for it (even with `r = 0`).
+There is no raw `issue` query (even with `c = 0`). -/
 def honestOracle (S : ActScheme w T) (pp : T.PP) :
     (q : HonestQuery w T) → StateT (HonestState T) ProbComp q.Reply
   | .issue ctx c => fun st => do
@@ -431,11 +458,13 @@ def honestOracle (S : ActScheme w T) (pp : T.PP) :
       else pure (false, st)
 
 /-- **The game for revocation** at one Moderator, for public parameters `pp`. The outcome is
-decided at the end, from the presentations the Moderator accepted from the adversary and the
-Credentials honest Clients have held. With `zero` set, the adversary wins when an accepted
-presentation spends at least one credit under the nullifier of honest Credentials that all have
-balance zero. Otherwise it wins when an accepted presentation is not covered by an honest
-Credential. -/
+decided at the end, evaluating `SpendsRevoked` or `Covered` against the *final* list `st.notes` of
+Credentials honest Clients have held (so a later honest note colliding on `(ctx, nf)` with
+positive balance, or balance at least `s`, falsifies the winning condition). With `zero` set, the
+adversary wins when an accepted submission spends at least one credit under the nullifier of
+honest Credentials in the same context that all have balance zero (fresh-nullifier forgeries are
+excluded). With `zero` unset, it wins when an accepted submission is not covered by any honest
+Credential in the same context and nullifier, covering fresh-nullifier forgeries and overspends. -/
 def honestGame (S : ActScheme w T) (pp : T.PP) (zero : Bool) :
     OracleGame (HonestQuery.Reply (w := w) (T := T)) (HonestState T) T.PK Unit where
   init := do
@@ -494,6 +523,7 @@ def okCount : Standing → ℕ
   | .ok => 1
   | .blocked => 0
 
+/-- The numeric value of a standing's 16-bit balance is `okCount`. -/
 @[simp] theorem val_toBalance (st : Standing) : st.toBalance.val = okCount st := by
   cases st <;> rfl
 

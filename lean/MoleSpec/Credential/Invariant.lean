@@ -26,12 +26,19 @@ rejected, and the check and the record must be atomic).
 
 * `MoleSpec.Credential.wellFormed_modOracle`: every operation of a Moderator preserves
   `Ledger.WellFormed`.
-* `MoleSpec.Credential.s5_single_use`: `S5`. At every Moderator of the many-Moderator game,
-  corrupted or not, every nullifier is accepted at most once per context, on every run.
-* `MoleSpec.Credential.s5_single_use_prob`: the probability that some Moderator accepts a
-  nullifier twice is zero.
-* `MoleSpec.Credential.nodup_seen_honestGame`: the same for the Moderator of the game for
-  revocation.
+* `MoleSpec.Credential.wellFormed_consGame`: the single-Moderator conservation game keeps
+  well-formed books on every run.
+* `MoleSpec.Credential.s5_single_use`: `S5`. At every Moderator's oracle-enforced `modOracle`
+  ledger in the many-Moderator `consGame` (including after `corrupt` leaks `sk`, since `multiGame`
+  still runs `modOracle`; a real-world malicious Moderator need not enforce its own nullifier
+  store), every nullifier is accepted at most once per context, on every run.
+* `MoleSpec.Credential.s5_single_use_prob`: for every fixed `pp`, the `ENNReal`
+  `PMF.toOuterMeasure` probability that some Moderator's modeled `consGame` ledger accepts a
+  nullifier twice in one context is zero.
+* `MoleSpec.Credential.s5_single_use_pr`: the same property as a `Pr[...] = 0` bound averaged over
+  `S.setup` in the many-Moderator `consGame`.
+* `MoleSpec.Credential.nodup_seen_honestGame`: the same nullifier-store uniqueness for the
+  single-Moderator game for revocation.
 * `MoleSpec.Credential.honestGame_finish_zero_imp`: in the game for revocation, an accepted
   presentation that spends from revoked Credentials is one that no honest Credential covers.
 -/
@@ -73,7 +80,7 @@ theorem wellFormed_modOracle (S : ActScheme w T) (pp : T.PP) (q : ModQuery w T) 
   intro z hz
   cases q with
   | issue ctx c req =>
-    -- An issuance changes only the credits granted.
+    -- An issuance changes only the credits granted and the issuance count.
     simp only [modOracle] at hz
     supp_cases hz with ⟨o, -, hz⟩
     cases o with
@@ -91,11 +98,12 @@ theorem wellFormed_modOracle (S : ActScheme w T) (pp : T.PP) (q : ModQuery w T) 
     · supp_cases hz
       exact h
     · split at hz
-      · rename_i hc
+      next hc =>
         supp_cases hz
         exact ⟨List.nodup_cons.mpr ⟨hc.2, h.nodup_seen⟩, by
           simp [Ledger.accept, h.length_seen]⟩
-      · supp_cases hz
+      next =>
+        supp_cases hz
         exact h
   | refund hd r =>
     -- An update clears a pending entry in place.
@@ -127,9 +135,11 @@ theorem wellFormed_consGame (S : ActScheme w T) (pp : T.PP)
   OracleGame.forall_mem_support_law (consGame S pp) (fun st => st.ledger.WellFormed)
     (wellFormed_init_consGame S pp) (fun q s hs => wellFormed_modOracle S pp q s hs) A
 
-/-- **`S5`: a nullifier is used once.** In the game with `n` Moderators and corruption, at every
-Moderator and on every run, each nullifier was accepted at most once in each context. This holds
-for every scheme and every adversary, with no error. -/
+/-- **`S5`: a nullifier is used once.** In the `n`-Moderator `consGame` with corruption, at every
+Moderator's oracle-enforced `modOracle` ledger and on every run, each nullifier was accepted at
+most once in each context. This holds even after `corrupt` leaks `sk` because `multiGame` keeps
+running `modOracle`; it does not constrain a real-world malicious Moderator that ignores its own
+nullifier store. It holds for every fixed `pp`, every scheme and every adversary, with no error. -/
 theorem s5_single_use (S : ActScheme w T) (pp : T.PP) (n : ℕ)
     (A : (Fin n → T.PK) → ProbOracleComp
       (MultiQuery.Reply (n := n) (ModQuery.Reply (w := w) (T := T)) T.SK) (Fin n × T.Ctx)) :
@@ -141,8 +151,9 @@ theorem s5_single_use (S : ActScheme w T) (pp : T.PP) (n : ℕ)
     (fun q s hs => wellFormed_modOracle S pp q s hs) A z hz m
   exact hwf.accepted_le_one ctx nf
 
-/-- `S5` as a probability: the event that some Moderator accepted some nullifier twice in one
-context has probability zero. -/
+/-- `S5` as an `ENNReal` `PMF.toOuterMeasure` probability for a fixed `pp`: in the `n`-Moderator
+`consGame`, the event that some Moderator's oracle-enforced ledger accepted some nullifier twice
+in one context has measure zero (including after `sk` leakage via `corrupt`). -/
 theorem s5_single_use_prob (S : ActScheme w T) (pp : T.PP) (n : ℕ)
     (A : (Fin n → T.PK) → ProbOracleComp
       (MultiQuery.Reply (n := n) (ModQuery.Reply (w := w) (T := T)) T.SK) (Fin n × T.Ctx)) :
@@ -151,6 +162,26 @@ theorem s5_single_use_prob (S : ActScheme w T) (pp : T.PP) (n : ℕ)
   rw [PMF.toOuterMeasure_apply_eq_zero_iff, Set.disjoint_left]
   rintro z hz ⟨m, ctx, nf, hlt⟩
   exact absurd (s5_single_use S pp n A z hz m ctx nf) (not_le.mpr hlt)
+
+/-- `S5` as a real experiment probability averaged over `S.setup`: in the `n`-Moderator `consGame`,
+the probability that some Moderator's oracle-enforced ledger contains a duplicate `(ctx, nf)`
+entry is zero. -/
+theorem s5_single_use_pr (S : ActScheme w T) (n : ℕ)
+    (A : T.PP → (Fin n → T.PK) → ProbOracleComp
+      (MultiQuery.Reply (n := n) (ModQuery.Reply (w := w) (T := T)) T.SK) (Fin n × T.Ctx)) :
+    Pr[S.setup >>= fun pp =>
+      ((multiGame n (consGame S pp) (·.sk)).withFinish fun _ st =>
+        decide (∃ m : Fin n, ¬(st.inst m).ledger.seen.Nodup)).run (A pp)] = 0 := by
+  refine pr_eq_zero_of_forall_mem_support fun b hb => ?_
+  rw [ProbComp.eval_bind, PMF.mem_support_bind_iff] at hb
+  obtain ⟨pp, -, hb⟩ := hb
+  rw [OracleGame.eval_run, OracleGame.law_withFinish, PMF.mem_support_map_iff] at hb
+  obtain ⟨z, hz, rfl⟩ := hb
+  simp only [OracleGame.withFinish, decide_eq_false_iff_not, not_exists, not_not]
+  intro m
+  exact (forall_mem_support_law_multiGame n (consGame S pp) (·.sk)
+    (fun st => st.ledger.WellFormed) (wellFormed_init_consGame S pp)
+    (fun q s hs => wellFormed_modOracle S pp q s hs) (A pp) z hz m).nodup_seen
 
 /-- Every operation of the game for revocation keeps the nullifier store free of repetition.
 Only an honest presentation and a submitted one extend the store, each with a nullifier that was
@@ -180,16 +211,17 @@ private theorem nodup_seen_honestOracle (S : ActScheme w T) (pp : T.PP) (q : Hon
           · supp_cases hz
             exact h
           · split at hz
-            · -- The presentation is accepted: its nullifier is new, and the update that
+            next hc =>
+              -- The presentation is accepted: its nullifier is new, and the update that
               -- follows does not touch the store.
-              rename_i hc
               have h' := List.nodup_cons.mpr ⟨hc.2, h⟩
               supp_cases hz with ⟨o', -, hz⟩
               split at hz
               · supp_cases hz
                 exact h'
               · split at hz <;> supp_cases hz <;> exact h'
-            · supp_cases hz
+            next =>
+              supp_cases hz
               exact h
       · supp_cases hz
         exact h
@@ -205,11 +237,12 @@ private theorem nodup_seen_honestOracle (S : ActScheme w T) (pp : T.PP) (q : Hon
     · supp_cases hz
       exact h
     · split at hz
-      · -- The presentation is accepted: its nullifier is new.
-        rename_i hc
+      next hc =>
+        -- The presentation is accepted: its nullifier is new.
         supp_cases hz
         exact List.nodup_cons.mpr ⟨hc.2, h⟩
-      · supp_cases hz
+      next =>
+        supp_cases hz
         exact h
 
 /-- The nullifier store of the game for revocation has no repetition, on every run. -/

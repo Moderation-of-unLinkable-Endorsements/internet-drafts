@@ -43,9 +43,9 @@ runs against one fixed oracle (`MoleSpec.OracleGame.run_of_readOnly`).
 ## Main results
 
 * `MoleSpec.Credential.advantage_real_hybrid_le`: the advantage in telling game 0 from game 1
-  is the zero-knowledge advantage of `zkReduction`.
+  is at most the zero-knowledge advantage of `zkReduction`.
 * `MoleSpec.Credential.advantage_hybrid_blind_dummy_le`: the advantage in telling game 1' from
-  game 2 is the hiding advantage of `hideReduction`.
+  game 2 is at most the hiding advantage of `hideReduction`.
 * `MoleSpec.Credential.isQueryBounded_zkReduction`,
   `MoleSpec.Credential.isQueryBounded_hideReduction`: each reduction makes at most twice as
   many queries as the adversary.
@@ -65,12 +65,11 @@ variable {V : VoleActTypes} [Inhabited V.Ctx] [DecidableEq V.Com] [Fintype V.Nf]
 section ClientOracle
 
 variable {w : ℕ} {T : ActTypes} {k : ℕ} [DecidableEq T.PK] [DecidableEq T.Ctx]
-  {m : Type → Type} [Monad m]
 
 /-- The Clients' side of the protocol for the scheme `S`, as `privRealOracle`, with the Client's
 two randomized algorithms replaced by the programs `issueReq` and `present` of a monad `m`. The
 Client's finalizations, the balance and the refund are those of `S`. -/
-def clientOracle (S : ActScheme w T) (pp : T.PP) (rule : PairRule)
+def clientOracle {m : Type → Type} [Monad m] (S : ActScheme w T) (pp : T.PP) (rule : PairRule)
     (issueReq : T.PK → T.Ctx → Balance w → m (T.IssueState × T.IssueReq))
     (present : T.PK → T.Ctx → T.Chal → T.Cred → ℕ → m (Option (T.PresState × T.Pres))) :
     (q : PrivQuery w T k) → StateT (RealState w T k) m q.Reply
@@ -145,20 +144,18 @@ def clientOracle (S : ActScheme w T) (pp : T.PP) (rule : PairRule)
       | _, _ => pure (false, { st with pair := none })
     | none => pure (false, st)
 
-omit [Monad m] in
 /-- With the Client's own algorithms, in the monad of probabilistic programs, the Clients' side
 over a monad is `privRealOracle`. -/
-theorem clientOracle_eq_privRealOracle (S : ActScheme w T) (pp : T.PP) (rule : PairRule) :
+private theorem clientOracle_eq_privRealOracle (S : ActScheme w T) (pp : T.PP) (rule : PairRule) :
     clientOracle (k := k) S pp rule (S.issueReq pp) (S.present pp) = privRealOracle S rule pp := by
   funext q
   cases q <;> rfl
 
 variable {Query' : Type} {spec' : Query' → Type}
 
-omit [Monad m] in
 /-- Running the Clients' side over programs with an oracle against an oracle `impl` gives the
 Clients' side over probabilistic programs, for the two algorithms run against `impl`. -/
-theorem run_clientOracle (S : ActScheme w T) (pp : T.PP) (rule : PairRule)
+private theorem run_clientOracle (S : ActScheme w T) (pp : T.PP) (rule : PairRule)
     (issueReq : T.PK → T.Ctx → Balance w → ProbOracleComp spec' (T.IssueState × T.IssueReq))
     (present : T.PK → T.Ctx → T.Chal → T.Cred → ℕ →
       ProbOracleComp spec' (Option (T.PresState × T.Pres)))
@@ -211,10 +208,9 @@ theorem run_clientOracle (S : ActScheme w T) (pp : T.PP) (rule : PairRule)
     repeat' split
     all_goals rfl
 
-omit [Monad m] in
 /-- The Clients' side makes at most two oracle queries for each query it answers, when each of
 the two algorithms makes at most one: a pair query makes two presentations. -/
-theorem isQueryBounded_clientOracle (S : ActScheme w T) (pp : T.PP) (rule : PairRule)
+private theorem isQueryBounded_clientOracle (S : ActScheme w T) (pp : T.PP) (rule : PairRule)
     {issueReq : T.PK → T.Ctx → Balance w → ProbOracleComp spec' (T.IssueState × T.IssueReq)}
     {present : T.PK → T.Ctx → T.Chal → T.Cred → ℕ →
       ProbOracleComp spec' (Option (T.PresState × T.Pres))}
@@ -265,53 +261,15 @@ theorem isQueryBounded_clientOracle (S : ActScheme w T) (pp : T.PP) (rule : Pair
 
 end ClientOracle
 
-/-! ### Games whose oracles keep their state -/
-
-section ReadOnly
-
-variable {Query : Type} {spec : Query → Type} {σ Pub Out α : Type}
-
-/-- Against an oracle that answers from its state and never changes it, a stateful run is a run
-against the answers for the initial state, and it ends in the initial state. -/
-theorem runState_run_of_readOnly (O : (q : Query) → StateT σ ProbComp (spec q))
-    (impl : σ → (q : Query) → ProbComp (spec q))
-    (hO : ∀ q s, (O q).run s = (fun a => (a, s)) <$> impl s q)
-    (p : ProbOracleComp spec α) (s : σ) :
-    (p.runState O).run s = (fun a => (a, s)) <$> p.run (impl s) := by
-  induction p using ProbOracleComp.induction with
-  | pure a => rfl
-  | sample_bind n cont ih =>
-    -- A private coin keeps the state, and the continuation runs from the same state.
-    simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, StateT.run_bind,
-      StateT.run_lift, ProbOracleComp.run_bind, ProbOracleComp.run_sample, bind_assoc, pure_bind,
-      ih, map_bind]
-  | query_bind q cont ih =>
-    -- An oracle call keeps the state by hypothesis, and the continuation runs from the same
-    -- state.
-    simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_query, StateT.run_bind, hO,
-      ProbOracleComp.run_bind, ProbOracleComp.run_query, bind_map_left, ih, map_bind]
-
-/-- A game whose oracle procedures answer from the state and never change it runs its adversary
-against the answers for the initial state. -/
-theorem _root_.MoleSpec.OracleGame.run_of_readOnly (G : OracleGame spec σ Pub Out)
-    (impl : σ → (q : Query) → ProbComp (spec q))
-    (hO : ∀ q s, (G.oracle q).run s = (fun a => (a, s)) <$> impl s q)
-    (B : Pub → ProbOracleComp spec Out) :
-    G.run B = G.init >>= fun ps =>
-      (B ps.1).run (impl ps.2) >>= fun out => pure (G.finish out ps.2) := by
-  simp only [OracleGame.run, runState_run_of_readOnly G.oracle impl hO, bind_map_left]
-
-end ReadOnly
-
 /-! ### Hybrid schemes -/
 
 section Hybrid
 
-variable {w : ℕ} {b : Binding} {P : VoleActPrims V} {k : ℕ}
+variable {w : ℕ} {b : Binding} {P : VoleActPrims w V} {k : ℕ}
 
 /-- The Clients' side of a hybrid scheme is the Clients' side over probabilistic programs for
 the finalizations of VOLE-ACT and the two randomized algorithms of the hybrid. -/
-theorem clientOracle_hybridScheme (td : Option V.Trap) (blind dummy : Bool) (rule : PairRule)
+private theorem clientOracle_hybridScheme (td : V.Trap) (blind dummy : Bool) (rule : PairRule)
     (pp : V.CK × V.CRS) :
     clientOracle (k := k) (voleAct w b P).toActScheme pp rule
         ((hybridScheme w b P td blind dummy).issueReq pp)
@@ -326,7 +284,7 @@ end Hybrid
 
 section ZeroKnowledge
 
-variable (w : ℕ) (b : Binding) (P : VoleActPrims V)
+variable (w : ℕ) (b : Binding) (P : VoleActPrims w V)
 
 /-- A presentation of VOLE-ACT whose proof comes from a proving oracle. The Client checks
 `spendOk`, draws a new nullifier and opening, commits to the change, and asks the oracle for a
@@ -339,47 +297,43 @@ noncomputable def zkPresent (ck : V.CK) (pk : V.SPK) (ctx : V.Ctx) (chal : V.Cha
   if h : spendOk w b P ck pk ctx cred s then
     ProbOracleComp.sample (ProbComp.uniform V.Nf) >>= fun nf' =>
       ProbOracleComp.sample P.com.openGen >>= fun o' =>
+        let c' := P.com.com ck (comMsg b nf' ctx ⟨cred.t + cred.x - s, h.2.change_lt⟩) o'
         ProbOracleComp.query (spec := fun _ : TrueStatement (spendRel w b P) => V.Pi)
-            ⟨(spendStmt ck pk ctx chal cred s
-                (P.com.com ck (comMsg b nf' ctx (cred.t + cred.x - s)) o'),
-              spendWit cred s nf' o'), spendRel_of_spendOk h chal nf' o'⟩ >>= fun π =>
+            ⟨(spendStmt ck pk ctx chal cred s c', spendWit cred s nf' o'),
+              spendRel_of_spendOk h chal nf' o'⟩ >>= fun π =>
           pure (some
-            (⟨nf', cred.t + cred.x - s, o',
-                P.com.com ck (comMsg b nf' ctx (cred.t + cred.x - s)) o',
-                (cred.nf, s, P.com.com ck (comMsg b nf' ctx (cred.t + cred.x - s)) o', π)⟩,
-              (cred.nf, s, P.com.com ck (comMsg b nf' ctx (cred.t + cred.x - s)) o', π)))
+            (⟨nf', cred.t + cred.x - s, o', c', (cred.nf, s, c', π)⟩,
+              (cred.nf, s, c', π)))
   else pure none
 
 omit [Inhabited V.Opn] [DecidableEq V.SPK] [DecidableEq V.Ctx] in
 /-- Against the honest prover, the presentation with a proving oracle is the presentation of
 VOLE-ACT. -/
-theorem run_zkPresent_prove (ck : V.CK) (crs : V.CRS) (pk : V.SPK) (ctx : V.Ctx)
+private theorem run_zkPresent_prove (ck : V.CK) (crs : V.CRS) (pk : V.SPK) (ctx : V.Ctx)
     (chal : V.Chal) (cred : VCred V) (s : ℕ) :
     (zkPresent w b P ck pk ctx chal cred s).run (fun q => P.nizk.prove crs q.val.1 q.val.2) =
       (voleAct w b P).present (ck, crs) pk ctx chal cred s := by
   by_cases h : spendOk w b P ck pk ctx cred s
-  · simp only [zkPresent, voleAct, dite_eq_left h, ite_eq_left h, ProbOracleComp.run_bind,
+  · simp only [zkPresent, voleAct, dite_eq_left h, ProbOracleComp.run_bind,
       ProbOracleComp.run_sample, ProbOracleComp.run_query, ProbOracleComp.run_pure]
-  · simp only [zkPresent, voleAct, dite_eq_right h, ite_eq_right h, ProbOracleComp.run_pure]
+  · simp only [zkPresent, voleAct, dite_eq_right h, ProbOracleComp.run_pure]
 
 omit [DecidableEq V.SPK] [DecidableEq V.Ctx] in
 /-- Against the simulator, the presentation with a proving oracle is the presentation of the
 hybrid scheme with simulated proofs. -/
-theorem run_zkPresent_simProve (ck : V.CK) (crs : V.CRS) (td : V.Trap) (pk : V.SPK)
+private theorem run_zkPresent_simProve (ck : V.CK) (crs : V.CRS) (td : V.Trap) (pk : V.SPK)
     (ctx : V.Ctx) (chal : V.Chal) (cred : VCred V) (s : ℕ) :
     (zkPresent w b P ck pk ctx chal cred s).run (fun q => P.nizk.simProve crs td q.val.1) =
-      (hybridScheme w b P (some td) false false).present (ck, crs) pk ctx chal cred s := by
+      (hybridScheme w b P td false false).present (ck, crs) pk ctx chal cred s := by
   by_cases h : spendOk w b P ck pk ctx cred s
-  · have h' : (false = true ∨ cred.com = P.com.com ck (comMsg b cred.nf ctx cred.t) cred.opn) ∧
-        credOk w b P pk ctx cred s := ⟨Or.inr h.1, h.2⟩
-    simp only [zkPresent, hybridScheme, dite_eq_left h, ite_eq_left h', ProbOracleComp.run_bind,
+  · have h' : (false = true ∨ credOpens w b P ck ctx cred) ∧ credOk w b P pk ctx cred s :=
+      ⟨Or.inr h.1, h.2⟩
+    simp only [zkPresent, hybridScheme, dite_eq_left h, dite_eq_left h', ProbOracleComp.run_bind,
       ProbOracleComp.run_sample, ProbOracleComp.run_query, ProbOracleComp.run_pure]
     rfl
-  · have h' : ¬((false = true ∨
-        cred.com = P.com.com ck (comMsg b cred.nf ctx cred.t) cred.opn) ∧
-          credOk w b P pk ctx cred s) :=
+  · have h' : ¬((false = true ∨ credOpens w b P ck ctx cred) ∧ credOk w b P pk ctx cred s) :=
       fun h' => h ⟨h'.1.resolve_left Bool.false_ne_true, h'.2⟩
-    simp only [zkPresent, hybridScheme, dite_eq_right h, ite_eq_right h', ProbOracleComp.run_pure]
+    simp only [zkPresent, hybridScheme, dite_eq_right h, dite_eq_right h', ProbOracleComp.run_pure]
 
 variable (rule : PairRule) (k : ℕ)
 
@@ -396,7 +350,7 @@ noncomputable def zkHandler (pp : V.CK × V.CRS) :
 omit [Inhabited V.Opn] in
 /-- Against the honest prover, the reduction answers a query to the Clients as VOLE-ACT
 does. -/
-theorem run_zkHandler_prove (ck : V.CK) (crs : V.CRS) :
+private theorem run_zkHandler_prove (ck : V.CK) (crs : V.CRS) :
     (fun q st => ((zkHandler w b P rule k (ck, crs) q).run st).run fun q' =>
         P.nizk.prove crs q'.val.1 q'.val.2) =
       privRealOracle (voleAct w b P).toActScheme rule (ck, crs) := by
@@ -407,14 +361,14 @@ theorem run_zkHandler_prove (ck : V.CK) (crs : V.CRS) :
 
 /-- Against the simulator, the reduction answers a query to the Clients as the hybrid scheme
 with simulated proofs does. -/
-theorem run_zkHandler_simProve (ck : V.CK) (crs : V.CRS) (td : V.Trap) :
+private theorem run_zkHandler_simProve (ck : V.CK) (crs : V.CRS) (td : V.Trap) :
     (fun q st => ((zkHandler w b P rule k (ck, crs) q).run st).run fun q' =>
         P.nizk.simProve crs td q'.val.1) =
-      privRealOracle (hybridScheme w b P (some td) false false) rule (ck, crs) := by
+      privRealOracle (hybridScheme w b P td false false) rule (ck, crs) := by
   funext q st
   rw [zkHandler, run_clientOracle]
   simp only [ProbOracleComp.run_sample, run_zkPresent_simProve]
-  exact congrFun (congrFun (clientOracle_hybridScheme (some td) false false rule (ck, crs)) q) st
+  exact congrFun (congrFun (clientOracle_hybridScheme td false false rule (ck, crs)) q) st
 
 variable (A : PrivAdversary w (voleActTypes V) k)
 
@@ -469,7 +423,8 @@ theorem eval_hybridExperiment_eq_zkSimGame :
   exact PMF.bind_comm _ _ _
 
 /-- **From game 0 to game 1.** The advantage in telling the real experiment of VOLE-ACT from
-the hybrid with simulated proofs is the zero-knowledge advantage of `zkReduction`. -/
+the hybrid with simulated proofs is at most (in fact equal to) the zero-knowledge advantage of
+`zkReduction`. -/
 theorem advantage_real_hybrid_le :
     Adv[privRealExperiment (voleAct w b P) rule k A, hybridExperiment w b P rule k false false A] ≤
       zkAdv P.nizk (spendRel w b P) (zkReduction w b P rule k A) := by
@@ -484,9 +439,10 @@ theorem isQueryBounded_zkReduction {n : ℕ} (hA : ∀ pp, (A pp).IsQueryBounded
       (zkPresent w b P ck pk ctx chal cred s).IsQueryBounded 1 := by
     unfold zkPresent
     split
-    · exact (ProbOracleComp.IsQueryBounded.sample _).bind fun _ =>
-        (ProbOracleComp.IsQueryBounded.sample _).bind fun _ =>
-          (ProbOracleComp.IsQueryBounded.query _).bind fun _ => OracleComp.IsCostBounded.pure _ 0
+    · exact ProbOracleComp.isCostBounded_sample_bind fun _ =>
+        ProbOracleComp.isCostBounded_sample_bind fun _ =>
+          ProbOracleComp.isCostBounded_query_bind (n := 0) fun _ =>
+            OracleComp.IsCostBounded.pure _ 0
     · exact OracleComp.IsCostBounded.pure _ 1
   have hhandler (ck : V.CK) (q : PrivQuery w (voleActTypes V) k)
       (st : RealState w (voleActTypes V) k) :
@@ -495,12 +451,9 @@ theorem isQueryBounded_zkReduction {n : ℕ} (hA : ∀ pp, (A pp).IsQueryBounded
       (fun _ _ _ => (ProbOracleComp.IsQueryBounded.sample _).mono (Nat.zero_le 1))
       (hpresent ck) q st
   -- Sampling the key asks nothing, and the handler asks at most twice per query of `A`.
-  have h := (ProbOracleComp.IsQueryBounded.sample
-      (spec := fun _ : TrueStatement (spendRel w b P) => V.Pi) P.com.keyGen).bind fun ck =>
+  exact ProbOracleComp.isCostBounded_sample_bind fun ck =>
     (ProbOracleComp.simulateState_isQueryBounded _ (hhandler ck) (hA (ck, crs))
-      ⟨fun _ => .idle, none⟩).bind fun z => OracleComp.IsCostBounded.pure z.1 0
-  rw [Nat.zero_add, Nat.add_zero] at h
-  exact h
+      ⟨fun _ => .idle, none⟩).bind_pure
 
 end ZeroKnowledge
 
@@ -508,16 +461,16 @@ end ZeroKnowledge
 
 section Hiding
 
-variable (w : ℕ) (b : Binding) (P : VoleActPrims V)
+variable (w : ℕ) (b : Binding) (P : VoleActPrims w V)
 
 /-- An issuance request of VOLE-ACT whose commitment comes from a commitment oracle. The Client
 draws a nullifier and asks the oracle for a commitment to one of two messages: the nullifier
 with the context and the credit zero, or the fixed message. It learns no opening. -/
 noncomputable def hideIssueReq (ctx : V.Ctx) :
-    ProbOracleComp (fun _ : ComMsg V × ComMsg V => V.Com) (VIssueState V × V.Com) :=
+    ProbOracleComp (fun _ : ComMsg w V × ComMsg w V => V.Com) (VIssueState V × V.Com) :=
   ProbOracleComp.sample (ProbComp.uniform V.Nf) >>= fun nf =>
-    ProbOracleComp.query (spec := fun _ : ComMsg V × ComMsg V => V.Com)
-        (comMsg b nf ctx 0, dummyMsg V) >>= fun c =>
+    ProbOracleComp.query (spec := fun _ : ComMsg w V × ComMsg w V => V.Com)
+        (comMsg b nf ctx ⟨0, Nat.two_pow_pos w⟩, dummyMsg w V) >>= fun c =>
       pure (⟨nf, default, c⟩, c)
 
 /-- A presentation of VOLE-ACT with a simulated proof whose commitment comes from a commitment
@@ -526,11 +479,11 @@ one of two messages, the new nullifier with the context and the change or the fi
 and simulates the proof from the trapdoor `td`. It learns no opening. -/
 noncomputable def hidePresent (td : V.Trap) (pp : V.CK × V.CRS) (pk : V.SPK) (ctx : V.Ctx)
     (chal : V.Chal) (cred : VCred V) (s : ℕ) :
-    ProbOracleComp (fun _ : ComMsg V × ComMsg V => V.Com) (Option (VPresState V × VPres V)) :=
-  if credOk w b P pk ctx cred s then
+    ProbOracleComp (fun _ : ComMsg w V × ComMsg w V => V.Com) (Option (VPresState V × VPres V)) :=
+  if h : credOk w b P pk ctx cred s then
     ProbOracleComp.sample (ProbComp.uniform V.Nf) >>= fun nf' =>
-      ProbOracleComp.query (spec := fun _ : ComMsg V × ComMsg V => V.Com)
-          (comMsg b nf' ctx (cred.t + cred.x - s), dummyMsg V) >>= fun c' =>
+      ProbOracleComp.query (spec := fun _ : ComMsg w V × ComMsg w V => V.Com)
+          (comMsg b nf' ctx ⟨cred.t + cred.x - s, h.change_lt⟩, dummyMsg w V) >>= fun c' =>
         ProbOracleComp.sample
             (P.nizk.simProve pp.2 td (spendStmt pp.1 pk ctx chal cred s c')) >>= fun π =>
           pure (some
@@ -542,8 +495,8 @@ omit [DecidableEq V.SPK] [DecidableEq V.Ctx] in
 /-- Against the commitment oracle of the hiding game with bit `d`, the issuance request with a
 commitment oracle is the issuance request of the hybrid scheme without openings, with
 commitments to the fixed message when `d` is set. -/
-theorem run_hideIssueReq (d : Bool) (td : Option V.Trap) (ck : V.CK) (crs : V.CRS) :
-    (fun (_ : V.SPK) (ctx : V.Ctx) (_ : Balance w) => (hideIssueReq b ctx).run fun mm =>
+private theorem run_hideIssueReq (d : Bool) (td : V.Trap) (ck : V.CK) (crs : V.CRS) :
+    (fun (_ : V.SPK) (ctx : V.Ctx) (_ : Balance w) => (hideIssueReq w b ctx).run fun mm =>
         P.com.openGen >>= fun o => pure (P.com.com ck (if d then mm.2 else mm.1) o)) =
       (hybridScheme w b P td true d).issueReq (ck, crs) := by
   funext pk ctx c
@@ -555,16 +508,21 @@ omit [DecidableEq V.SPK] [DecidableEq V.Ctx] in
 /-- Against the commitment oracle of the hiding game with bit `d`, the presentation with a
 commitment oracle is the presentation of the hybrid scheme with simulated proofs and without
 openings, with commitments to the fixed message when `d` is set. -/
-theorem run_hidePresent (d : Bool) (td : V.Trap) (ck : V.CK) (crs : V.CRS) (pk : V.SPK)
+private theorem run_hidePresent (d : Bool) (td : V.Trap) (ck : V.CK) (crs : V.CRS) (pk : V.SPK)
     (ctx : V.Ctx) (chal : V.Chal) (cred : VCred V) (s : ℕ) :
     (hidePresent w b P td (ck, crs) pk ctx chal cred s).run (fun mm =>
         P.com.openGen >>= fun o => pure (P.com.com ck (if d then mm.2 else mm.1) o)) =
-      (hybridScheme w b P (some td) true d).present (ck, crs) pk ctx chal cred s := by
+      (hybridScheme w b P td true d).present (ck, crs) pk ctx chal cred s := by
   by_cases h : credOk w b P pk ctx cred s
-  · simp only [hidePresent, hybridScheme, h, true_or, and_self, ite_true,
+  · have h' : (True ∨ credOpens w b P ck ctx cred) ∧ credOk w b P pk ctx cred s :=
+      ⟨Or.inl trivial, h⟩
+    simp only [hidePresent, hybridScheme, dite_eq_left h, dite_eq_left h', ite_true,
       ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbOracleComp.run_query,
       ProbOracleComp.run_pure, bind_assoc, pure_bind]
-  · simp only [hidePresent, hybridScheme, h, and_false, ite_false, ProbOracleComp.run_pure]
+  · have h' : ¬((True ∨ credOpens w b P ck ctx cred) ∧ credOk w b P pk ctx cred s) :=
+      fun h' => h h'.2
+    simp only [hidePresent, hybridScheme, dite_eq_right h, dite_eq_right h',
+      ProbOracleComp.run_pure]
 
 variable (rule : PairRule) (k : ℕ)
 
@@ -574,21 +532,21 @@ oracle. -/
 noncomputable def hideHandler (td : V.Trap) (pp : V.CK × V.CRS) :
     (q : PrivQuery w (voleActTypes V) k) →
       StateT (RealState w (voleActTypes V) k)
-        (ProbOracleComp (fun _ : ComMsg V × ComMsg V => V.Com)) q.Reply :=
-  clientOracle (voleAct w b P).toActScheme pp rule (fun _ ctx _ => hideIssueReq b ctx)
+        (ProbOracleComp (fun _ : ComMsg w V × ComMsg w V => V.Com)) q.Reply :=
+  clientOracle (voleAct w b P).toActScheme pp rule (fun _ ctx _ => hideIssueReq w b ctx)
     (hidePresent w b P td pp)
 
 /-- Against the commitment oracle of the hiding game with bit `d`, the reduction answers a
 query to the Clients as the hybrid scheme with simulated proofs and without openings does, with
 commitments to the fixed message when `d` is set. -/
-theorem run_hideHandler (d : Bool) (td : V.Trap) (ck : V.CK) (crs : V.CRS) :
+private theorem run_hideHandler (d : Bool) (td : V.Trap) (ck : V.CK) (crs : V.CRS) :
     (fun q st => ((hideHandler w b P rule k td (ck, crs) q).run st).run fun mm =>
         P.com.openGen >>= fun o => pure (P.com.com ck (if d then mm.2 else mm.1) o)) =
-      privRealOracle (hybridScheme w b P (some td) true d) rule (ck, crs) := by
+      privRealOracle (hybridScheme w b P td true d) rule (ck, crs) := by
   funext q st
-  rw [hideHandler, run_clientOracle, run_hideIssueReq w b P d (some td) ck crs]
+  rw [hideHandler, run_clientOracle, run_hideIssueReq w b P d td ck crs]
   simp only [run_hidePresent]
-  exact congrFun (congrFun (clientOracle_hybridScheme (some td) true d rule (ck, crs)) q) st
+  exact congrFun (congrFun (clientOracle_hybridScheme td true d rule (ck, crs)) q) st
 
 variable (A : PrivAdversary w (voleActTypes V) k)
 
@@ -598,7 +556,7 @@ plays the Clients of the hybrid scheme with simulated proofs and without opening
 it obtains every commitment from its commitment oracle, on the pair of the message the Client
 would commit to and the fixed message. It outputs the adversary's bit. -/
 noncomputable def hideReduction :
-    V.CK → ProbOracleComp (fun _ : ComMsg V × ComMsg V => V.Com) Bool := fun ck =>
+    V.CK → ProbOracleComp (fun _ : ComMsg w V × ComMsg w V => V.Com) Bool := fun ck =>
   ProbOracleComp.sample P.nizk.simSetup >>= fun ct =>
     (ProbOracleComp.simulateState (hideHandler w b P rule k ct.2 (ck, ct.1)) (A (ck, ct.1))).run
       ⟨fun _ => .idle, none⟩ >>= fun z => pure z.1
@@ -623,8 +581,8 @@ theorem eval_hybridExperiment_eq_hideGame (d : Bool) :
     ProbOracleComp.run_simulateState, run_hideHandler, bind_assoc, pure_bind]
 
 /-- **From game 1' to game 2.** The advantage in telling the hybrid that commits to the Clients'
-states from the hybrid that commits to the fixed message is the hiding advantage of
-`hideReduction`. -/
+states from the hybrid that commits to the fixed message is at most (in fact equal to) the hiding
+advantage of `hideReduction`. -/
 theorem advantage_hybrid_blind_dummy_le :
     Adv[hybridExperiment w b P rule k true false A, hybridExperiment w b P rule k true true A] ≤
       hideAdv P.com (hideReduction w b P rule k A) := by
@@ -633,16 +591,16 @@ theorem advantage_hybrid_blind_dummy_le :
 /-- The reduction to hiding asks for at most two commitments for each query of the adversary. -/
 theorem isQueryBounded_hideReduction {n : ℕ} (hA : ∀ pp, (A pp).IsQueryBounded n) (ck : V.CK) :
     (hideReduction w b P rule k A ck).IsQueryBounded (2 * n) := by
-  have hissue (ctx : V.Ctx) : (hideIssueReq b ctx).IsQueryBounded 1 :=
-    (ProbOracleComp.IsQueryBounded.sample _).bind fun _ =>
-      (ProbOracleComp.IsQueryBounded.query _).bind fun _ => OracleComp.IsCostBounded.pure _ 0
+  have hissue (ctx : V.Ctx) : (hideIssueReq w b ctx).IsQueryBounded 1 :=
+    ProbOracleComp.isCostBounded_sample_bind fun _ =>
+      ProbOracleComp.isCostBounded_query_bind (n := 0) fun _ => OracleComp.IsCostBounded.pure _ 0
   have hpresent (td : V.Trap) (pp : V.CK × V.CRS) (pk : V.SPK) (ctx : V.Ctx) (chal : V.Chal)
       (cred : VCred V) (s : ℕ) : (hidePresent w b P td pp pk ctx chal cred s).IsQueryBounded 1 := by
     unfold hidePresent
     split
-    · exact (ProbOracleComp.IsQueryBounded.sample _).bind fun _ =>
-        (ProbOracleComp.IsQueryBounded.query _).bind fun _ =>
-          (ProbOracleComp.IsQueryBounded.sample _).bind fun _ => OracleComp.IsCostBounded.pure _ 0
+    · exact ProbOracleComp.isCostBounded_sample_bind fun _ =>
+        ProbOracleComp.isCostBounded_query_bind (n := 0) fun _ =>
+          ProbOracleComp.isCostBounded_sample_bind fun _ => OracleComp.IsCostBounded.pure _ 0
     · exact OracleComp.IsCostBounded.pure _ 1
   have hhandler (ct : V.CRS × V.Trap) (q : PrivQuery w (voleActTypes V) k)
       (st : RealState w (voleActTypes V) k) :
@@ -650,12 +608,9 @@ theorem isQueryBounded_hideReduction {n : ℕ} (hA : ∀ pp, (A pp).IsQueryBound
     isQueryBounded_clientOracle _ _ _ (fun _ ctx _ => hissue ctx) (hpresent ct.2 (ck, ct.1)) q st
   -- Sampling the reference string asks nothing, and the handler asks at most twice per query
   -- of `A`.
-  have h := (ProbOracleComp.IsQueryBounded.sample
-      (spec := fun _ : ComMsg V × ComMsg V => V.Com) P.nizk.simSetup).bind fun ct =>
+  exact ProbOracleComp.isCostBounded_sample_bind fun ct =>
     (ProbOracleComp.simulateState_isQueryBounded _ (hhandler ct) (hA (ck, ct.1))
-      ⟨fun _ => .idle, none⟩).bind fun z => OracleComp.IsCostBounded.pure z.1 0
-  rw [Nat.zero_add, Nat.add_zero] at h
-  exact h
+      ⟨fun _ => .idle, none⟩).bind_pure
 
 end Hiding
 

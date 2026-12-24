@@ -6,9 +6,20 @@ public import Mathlib.Data.Fin.Tuple.Basic
 /-!
 # Reserving a verification coordinate
 
-The Moderator Protocol (`#moderator-configuration-format`) gives `L ≤ 65535` and each real
-show has `show_index < L`. Thus the final 16-bit index is always available for an internal key
-check, even after the Client has spent its entire allowance. No extra presentation is sent.
+The Moderator Protocol (`{#moderator-configuration-format}`) gives `L ≤ 65535` and each real
+show has `show_index < L`. Thus the final 16-bit index `65535` is always distinct from every
+scheduled show, even after the Client has spent its entire allowance. No extra presentation is
+sent.
+
+## PRF domain requirement
+
+`Schedule.reserve` queries `deriveAt` at `(P.epoch j, 65535)`. This index exceeds every valid wire
+show index (`≤ 65534`) and is disallowed by `S.cfg.maxShowsCap` whenever `maxShowsCap = some c`
+with `c ≤ 65535` (so `65535` is not `< c`; `none` is unbounded); it also places the *issuance*
+context `P.epoch j` in the `ctx_red` slot. Discharging a bound that
+uses `Schedule.reserve` (such as `H1_discharge`) therefore requires `deriveNf` to be a PRF across
+the full `Domain C = C.Context × Fin 65536`, including index `65535` (for example, a scheme with
+`maxShowsCap = some 256` that encodes `show_index` in a single octet would not satisfy this).
 -/
 
 @[expose] public section
@@ -20,8 +31,12 @@ open Cslib.Crypto.AnonymousToken.MintPresent
 variable {C : IhatCarriers} [DecidableEq C.PK] {M R : Type} {u v : ℕ}
   {S : IhatScheme C} {H : Binding C M R} (P : Schedule S H u v)
 
-/-- Reserve an unused PRF coordinate for any target handle. The context here is an arbitrary
-public input; it is never used as a Moderator origin or transmitted. -/
+/-- Reserve the unused PRF coordinate `(P.epoch j, 65535)` for target handle `j`. The point is
+never transmitted as a presentation, but it puts an issuance context in the `ctx_red` slot and
+uses index `65535` (above every valid show index `≤ 65534`, and outside `S.cfg.maxShowsCap`
+whenever `maxShowsCap = some c` with `c ≤ 65535`, so `65535` is not `< c`), so callers discharging
+through `deriveAt` require PRF security on the full `C.Context × Fin 65536` domain including
+`65535`. -/
 def Schedule.reserve (b : Bool) (j : Fin u) : Layout P b (v + 1) := by
   let x : Fin u × Domain C := (j, P.epoch j, ⟨65535, by decide⟩)
   have fresh : x ∉ Set.range (P.coords b) := by

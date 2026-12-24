@@ -1,0 +1,696 @@
+module
+
+public import MoleSpec.Moderation.Necessity
+public import MoleSpec.Deploy.MultiKey
+
+/-!
+# Bridging `Moderation.Msg` to `Deploy.WireMsg`
+
+This module connects the abstract moderation protocol (`MoleSpec.Moderation`) to the byte-level
+authenticator deployments (`MoleSpec.Deploy.Instances`) and their Turing-machine-free single-key
+reductions (`MoleSpec.Deploy.MultiKey`).
+
+Given bounded, injective octet-string encodings of Moderator URLs `M`, non-empty Relying Party
+origins `R`, nullifiers `Nf`, and authenticator tags `T` (`WireCodec`), `WireCodec.toWire` maps
+`Msg M R Nf T` injectively into `Deploy.WireMsg` (`WireCodec.toWire_injective`), preserving roles
+(`WireCodec.toWire_role`) and landing in `WireMsg.IsU16Nonempty` (`WireCodec.toWire_isU16Nonempty`).
+Bounding `SpendParams.nonce` to the 32-octet `Nonce = Fin (2 ^ 256)` makes `encodeOptNonce`
+injective into `Deploy.Field` (`none ↦ []`, `some n ↦ I2OSP(n, 32)`).
+
+## Gap between `Msg.receipt` and `{#receipts}`
+
+In `Moderation.Defs`, `Msg.receipt` authenticates the full `Spent` triple `(params, ctx, nf)`. In
+`Deploy.WireMsg.receipt` and the Moderator Protocol (`{#spend-context}`, `{#receipts}`), the
+receipt MAC covers only `(spend_context, nullifier)` where `spend_context = nonce || HMAC(k, input)`
+omits plaintext `params`; the Relying Party recovers `params` from its stored challenge via
+`nonce`. `WireCodec.encSpendCtx` packs the serialized `params` together with `ctx` into the
+`spendContext` field of `WireMsg.receipt` (and `WireCodec.encReceipt` packs `encSpendCtx`, `nf`,
+and `tag` into `WireMsg.refund`'s `receipt` field) so that `toWire` is unconditionally injective.
+Deployments that omit plaintext `params` from `spend_context` rely on the Relying Party's
+challenge-table lookup (`State.Issued`) and `HMAC` binding of `ctx` to `params`, rather than on
+`WireCodec.toWire` alone.
+
+## Main definitions
+
+* `MoleSpec.Moderation.encodeOptNonce`: injective encoding of `Option Nonce` into `Deploy.Field`.
+* `MoleSpec.Moderation.WireCodec`: bounded injective encodings of `M`, `R`, `Nf`, `T`, with
+  `toWire`, `macTaggedAuth`, `macPerRoleAuth`, `sigTaggedAuth`, and `sigAsymAuth`.
+* `MoleSpec.Moderation.exampleCodec`: concrete realistic `WireCodec Unit Bool (Octets 24)
+  (Octets 32)` using the draft's `https://` Moderator URL and two distinct `https://` origins.
+
+## Main results
+
+* `MoleSpec.Moderation.WireCodec.toWire_injective`, `toWire_isU16Nonempty`,
+  `draftEnc_comp_toWire_injective`.
+* `MoleSpec.Moderation.WireCodec.macTaggedAuth_ufAdv`, `macPerRoleAuth_ufAdv`,
+  `sigTaggedAuth_ufAdv`, `sigTaggedAuth_eufAdv`, `sigAsymAuth_ufAdv`, and the instantiated
+  `S7`/`S7_payload`/`S9`/`S10`/`S10b` bounds.
+* `MoleSpec.Moderation.WireCodec.ufAdv_macTaggedAuth_le_vqForge` (loss `N`),
+  `ufAdv_macPerRoleAuth_le_vqForge` (loss `3 * N`), `ufAdv_sigTaggedAuth_le_sufCma` (loss `N`),
+  `ufAdv_sigAsymAuth_le_sufCma` (loss `2 * N`), with end-to-end `S7`/`S10` corollaries and
+  `IsQueryBounded` lemmas for the composed reductions.
+* `MoleSpec.Moderation.WireCodec.crossRP_macTagged_eq_one`: `crossRP_game_eq_one` instantiated over
+  any deterministic MAC `Deploy.Mac.ofDet tag` (such as HMAC), including with `spendNonce = true`.
+-/
+
+@[expose] public section
+
+namespace MoleSpec.Moderation
+
+open Cslib Cslib.Crypto Cslib.Probability Deploy
+
+/-! ### Encoding optional 32-octet nonces -/
+
+/-- Encode an optional 32-octet nonce as a `Deploy.Field`: `none` is empty (0 octets) and `some n`
+is `I2OSP(n, 32)` (32 octets). -/
+def encodeOptNonce : Option Nonce → Field
+  | none => Field.empty
+  | some n => ⟨Deploy.i2osp 32 n.val, by simp⟩
+
+/-- `encodeOptNonce` produces at most 32 octets. -/
+theorem length_encodeOptNonce_le (n : Option Nonce) : (encodeOptNonce n).val.length ≤ 32 := by
+  cases n <;> simp [encodeOptNonce, Field.empty]
+
+/-- `encodeOptNonce` is injective because `none` has length `0`, `some _` has length `32`, and
+`2 ^ 256 = 256 ^ 32`. -/
+theorem encodeOptNonce_injective : Function.Injective encodeOptNonce := by
+  have hpow : (2 : ℕ) ^ 256 = 256 ^ 32 := by
+    change (2 : ℕ) ^ (8 * 32) = (2 ^ 8) ^ 32
+    rw [pow_mul]
+  intro a b h
+  cases a with
+  | none =>
+    cases b with
+    | none => rfl
+    | some _ =>
+      have hl := congrArg (fun f : Field => f.val.length) h
+      simp [encodeOptNonce, Field.empty] at hl
+  | some a =>
+    cases b with
+    | none =>
+      have hl := congrArg (fun f : Field => f.val.length) h
+      simp [encodeOptNonce, Field.empty] at hl
+    | some b =>
+      have hv : Deploy.i2osp 32 a.val = Deploy.i2osp 32 b.val := congrArg Subtype.val h
+      exact congrArg some (Fin.ext (i2osp_inj (a.isLt.trans_eq hpow) (b.isLt.trans_eq hpow) hv))
+
+/-! ### Bounded injective codec from `Msg` to `WireMsg` -/
+
+/-- Bounded, injective octet-string encodings of the carrier types of `Moderation.Msg`. Each
+component is capped at `12000` octets so that both `encSpendCtx` (at most `36048` octets) and
+`encReceipt` (at most `60054` octets) fit strictly below the two-octet `Field` limit `65536`. -/
+structure WireCodec (M R Nf T : Type) where
+  /-- Encode a Moderator identifier (e.g. `moderator_url`) as a `Field`. -/
+  encMod : M → Field
+  /-- Encode a Relying Party origin as a non-empty `Field`. -/
+  encOrigin : R → Field
+  /-- Encode a presentation nullifier as a `Field`. -/
+  encNf : Nf → Field
+  /-- Encode an authenticator tag as a `Field`. -/
+  encTag : T → Field
+  /-- `encMod` is injective. -/
+  encMod_injective : Function.Injective encMod
+  /-- `encOrigin` is injective. -/
+  encOrigin_injective : Function.Injective encOrigin
+  /-- `encNf` is injective. -/
+  encNf_injective : Function.Injective encNf
+  /-- `encTag` is injective. -/
+  encTag_injective : Function.Injective encTag
+  /-- Every encoded origin is non-empty, separating `some r` from `none` (`Field.empty`). -/
+  encOrigin_nonempty : ∀ r, 0 < (encOrigin r).val.length
+  /-- Encoded Moderator identifiers are at most `12000` octets. -/
+  encMod_len : ∀ m, (encMod m).val.length ≤ 12000
+  /-- Encoded origins are at most `12000` octets. -/
+  encOrigin_len : ∀ r, (encOrigin r).val.length ≤ 12000
+  /-- Encoded nullifiers are at most `12000` octets. -/
+  encNf_len : ∀ nf, (encNf nf).val.length ≤ 12000
+  /-- Encoded tags are at most `12000` octets. -/
+  encTag_len : ∀ t, (encTag t).val.length ≤ 12000
+
+namespace WireCodec
+
+section Encoding
+
+variable {M R Nf T : Type} (c : WireCodec M R Nf T)
+
+/-- Encode an optional origin: `none` maps to `Field.empty`, `some r` maps to `c.encOrigin r`. -/
+def encOptOrigin : Option R → Field
+  | none => Field.empty
+  | some r => c.encOrigin r
+
+/-- `encOptOrigin` produces at most `12000` octets. -/
+theorem length_encOptOrigin_le (o : Option R) : (c.encOptOrigin o).val.length ≤ 12000 := by
+  cases o with
+  | none => simp [encOptOrigin, Field.empty]
+  | some r => exact c.encOrigin_len r
+
+/-- `encOptOrigin` is injective because every encoded origin is non-empty. -/
+theorem encOptOrigin_injective : Function.Injective c.encOptOrigin := by
+  intro a b h
+  cases a with
+  | none =>
+    cases b with
+    | none => rfl
+    | some r =>
+      have hl := congrArg (fun f : Field => f.val.length) h
+      have hpos := c.encOrigin_nonempty r
+      simp only [encOptOrigin, Field.empty, List.length_nil] at hl
+      omega
+  | some r =>
+    cases b with
+    | none =>
+      have hl := congrArg (fun f : Field => f.val.length) h
+      have hpos := c.encOrigin_nonempty r
+      simp only [encOptOrigin, Field.empty, List.length_nil] at hl
+      omega
+    | some r' => exact congrArg some (c.encOrigin_injective h)
+
+/-- Pack serialized `SpendParams` together with the spend-context tag `ctx` into a single `Field`
+for `WireMsg.receipt.spendContext`. (See the module docstring for the gap relative to `{#receipts}`,
+where `spend_context` omits plaintext `params` and the Relying Party recovers them via `nonce`.) -/
+def encSpendCtx (p : SpendParams M R) (ctx : T) : Field :=
+  ⟨Deploy.i2osp 4 (u16ToU32 p.spend).val ++
+    (Deploy.i2osp 4 (u16ToU32 p.maxTopUp).val ++
+      (lp (c.encMod p.moderator) ++
+        (lp (c.encOptOrigin p.origin) ++
+          (lp (encodeOptNonce p.nonce) ++ lp (c.encTag ctx))))), by
+    have hm := c.encMod_len p.moderator
+    have ho := c.length_encOptOrigin_le p.origin
+    have hn := length_encodeOptNonce_le p.nonce
+    have ht := c.encTag_len ctx
+    simp only [List.length_append, length_i2osp, length_lp]
+    omega⟩
+
+/-- `encSpendCtx` is always non-empty (at least 16 octets). -/
+theorem length_encSpendCtx_pos (p : SpendParams M R) (ctx : T) :
+    0 < (c.encSpendCtx p ctx).val.length := by
+  simp only [encSpendCtx, List.length_append, length_i2osp, length_lp]
+  omega
+
+/-- `encSpendCtx` is at most `36048` octets. -/
+theorem length_encSpendCtx_le (p : SpendParams M R) (ctx : T) :
+    (c.encSpendCtx p ctx).val.length ≤ 36048 := by
+  have hm := c.encMod_len p.moderator
+  have ho := c.length_encOptOrigin_le p.origin
+  have hn := length_encodeOptNonce_le p.nonce
+  have ht := c.encTag_len ctx
+  simp only [encSpendCtx, List.length_append, length_i2osp, length_lp]
+  omega
+
+/-- `encSpendCtx` uniquely determines both `p` and `ctx`. -/
+theorem encSpendCtx_inj {p p' : SpendParams M R} {ctx ctx' : T}
+    (h : c.encSpendCtx p ctx = c.encSpendCtx p' ctx') : p = p' ∧ ctx = ctx' := by
+  have hv := congrArg Subtype.val h
+  dsimp only [encSpendCtx] at hv
+  obtain ⟨hs, h₁⟩ := amount_append_inj hv
+  obtain ⟨ht, h₂⟩ := amount_append_inj h₁
+  obtain ⟨hm, h₃⟩ := lp_append_inj h₂
+  obtain ⟨ho, h₄⟩ := lp_append_inj h₃
+  obtain ⟨hn, h₅⟩ := lp_append_inj h₄
+  have hctx := c.encTag_injective (lp_inj h₅)
+  cases p; cases p'
+  simp only [SpendParams.mk.injEq]
+  exact ⟨⟨c.encMod_injective hm, u16ToU32_injective hs, u16ToU32_injective ht,
+    c.encOptOrigin_injective ho, encodeOptNonce_injective hn⟩, hctx⟩
+
+/-- Pack a `Receipt` into a single `Field` for `WireMsg.refund.receipt`. -/
+def encReceipt (x : Receipt M R Nf T) : Field :=
+  ⟨lp (c.encSpendCtx x.spent.params x.spent.ctx) ++
+    (lp (c.encNf x.spent.nf) ++ lp (c.encTag x.tag)), by
+    have hsc := c.length_encSpendCtx_le x.spent.params x.spent.ctx
+    have hnf := c.encNf_len x.spent.nf
+    have ht := c.encTag_len x.tag
+    simp only [List.length_append, length_lp]
+    omega⟩
+
+/-- `encReceipt` is injective. -/
+theorem encReceipt_injective : Function.Injective c.encReceipt := by
+  rintro ⟨⟨p, ctx, nf⟩, tag⟩ ⟨⟨p', ctx', nf'⟩, tag'⟩ h
+  have hv := congrArg Subtype.val h
+  dsimp only [encReceipt] at hv
+  obtain ⟨hsc, h₁⟩ := lp_append_inj hv
+  obtain ⟨hnf, h₂⟩ := lp_append_inj h₁
+  obtain ⟨rfl, rfl⟩ := c.encSpendCtx_inj hsc
+  rw [c.encNf_injective hnf, c.encTag_injective (lp_inj h₂)]
+
+/-- Map an abstract protocol message `Msg M R Nf T` to a byte-level `Deploy.WireMsg`. -/
+def toWire : Msg M R Nf T → WireMsg
+  | .spend p => .spend (u16ToU32 p.spend) (u16ToU32 p.maxTopUp)
+      (c.encMod p.moderator) (c.encOptOrigin p.origin) (encodeOptNonce p.nonce)
+  | .receipt x => .receipt (c.encSpendCtx x.params x.ctx) (c.encNf x.nf)
+  | .refund amount x => .refund (u16ToU32 amount) (c.encReceipt x)
+
+/-- `toWire` preserves the authenticator role of every message. -/
+@[simp] theorem toWire_role (v : Msg M R Nf T) : (c.toWire v).role = v.role := by
+  cases v <;> rfl
+
+/-- **`toWire` is injective** across all three roles. -/
+theorem toWire_injective : Function.Injective c.toWire := by
+  intro u v h
+  cases u with
+  | spend p =>
+    cases v with
+    | spend p' =>
+      simp only [toWire, WireMsg.spend.injEq] at h
+      obtain ⟨hs, ht, hm, ho, hn⟩ := h
+      cases p; cases p'
+      exact congrArg Msg.spend (by
+        simp only [SpendParams.mk.injEq]
+        exact ⟨c.encMod_injective hm, u16ToU32_injective hs, u16ToU32_injective ht,
+          c.encOptOrigin_injective ho, encodeOptNonce_injective hn⟩)
+    | receipt _ => cases h
+    | refund _ _ => cases h
+  | receipt x =>
+    cases v with
+    | spend _ => cases h
+    | receipt x' =>
+      simp only [toWire, WireMsg.receipt.injEq] at h
+      obtain ⟨hsc, hnf⟩ := h
+      rcases x with ⟨p, ctx, nf⟩
+      rcases x' with ⟨p', ctx', nf'⟩
+      dsimp only at hsc hnf
+      obtain ⟨rfl, rfl⟩ := c.encSpendCtx_inj hsc
+      rw [c.encNf_injective hnf]
+    | refund _ _ => cases h
+  | refund a x =>
+    cases v with
+    | spend _ => cases h
+    | receipt _ => cases h
+    | refund a' x' =>
+      simp only [toWire, WireMsg.refund.injEq] at h
+      rw [u16ToU32_injective h.1, c.encReceipt_injective h.2]
+
+/-- Every message produced by `toWire` has 16-bit amounts and (for receipts) a non-empty
+`spendContext`. -/
+theorem toWire_isU16Nonempty (v : Msg M R Nf T) : (c.toWire v).IsU16Nonempty := by
+  cases v with
+  | spend p => exact ⟨p.spend.isLt, p.maxTopUp.isLt⟩
+  | receipt x => exact c.length_encSpendCtx_pos x.params x.ctx
+  | refund a _ => exact a.isLt
+
+/-- Composing `Deploy.draftEnc` with `toWire` is injective. **Fragility warning:** this holds only
+because `Moderation` restricts amounts to `U16`, `encSpendCtx` is non-empty, and `draftEnc` uses
+two-octet length prefixes (`Deploy.draftEnc_injective_of_u16`). It breaks as soon as amounts reach
+`2 ^ 16` (`Deploy.draftEnc_realistic_collision`) or `len(...)` is four octets
+(`Deploy.draftEnc4_u16_collision`); prefer `Deploy.taggedEnc` or per-role keys. -/
+theorem draftEnc_comp_toWire_injective : Function.Injective (draftEnc ∘ c.toWire) :=
+  fun u v h => c.toWire_injective
+    (draftEnc_injective_of_u16 (c.toWire_isU16Nonempty u) (c.toWire_isU16Nonempty v) h)
+
+end Encoding
+
+/-! ### Instantiating `Moderation` over `Deploy` authenticators -/
+
+section Instantiations
+
+variable {I K SK VK M R Nf T β : Type} (c : WireCodec M R Nf T)
+
+/-- `Deploy.macTagged` pulled back to `Msg M R Nf T` via `c.toWire`. -/
+def macTaggedAuth (mac : Mac K OctetString T) (keyGen : ProbComp (I → K)) :
+    AuthScheme I K Unit (Msg M R Nf T) T :=
+  (macTagged mac keyGen).comap c.toWire
+
+/-- `Deploy.macPerRole` pulled back to `Msg M R Nf T` via `c.toWire`. -/
+def macPerRoleAuth (mac : Mac K OctetString T) (keyGen : ProbComp (I → AuthRole → K)) :
+    AuthScheme I (AuthRole → K) Unit (Msg M R Nf T) T :=
+  (macPerRole mac keyGen).comap c.toWire
+
+/-- `Deploy.sigTagged` (shared key pair per index) pulled back to `Msg M R Nf T` via `c.toWire`. -/
+def sigTaggedAuth (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK)) :
+    AuthScheme I (SK × VK) (I → VK) (Msg M R Nf T) T :=
+  (sigTagged sig keyGen).comap c.toWire
+
+/-- `Deploy.sigAsym` (separate Relying Party and Moderator key pairs per index) pulled back to
+`Msg M R Nf T` via `c.toWire`. -/
+def sigAsymAuth (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → AuthIssuer → SK × VK)) :
+    AuthScheme I (AuthIssuer → SK × VK) (I → AuthIssuer → VK) (Msg M R Nf T) T :=
+  (sigAsym sig keyGen).comap c.toWire
+
+variable [DecidableEq M] [DecidableEq R] [DecidableEq Nf] [DecidableEq T]
+
+/-- Composing `D.reduction A` with `c.toWire` preserves the `2 * n` query bound. -/
+theorem isQueryBounded_wireReduction {P : Type} (D : Deployment I M R)
+    {A : Adversary K P M R Nf T β} {n : ℕ} (hA : ∀ pub, (A pub).IsQueryBounded n) (pub : P) :
+    ((D.reduction A).comap c.toWire pub).IsQueryBounded (2 * n) :=
+  Auth.Adversary.isQueryBounded_comap c.toWire (D.isQueryBounded_reduction hA) pub
+
+/-- Composing `D.reduction A` with `c.toWire` and `taggedEnc` preserves the `2 * n` query bound. -/
+theorem isQueryBounded_taggedReduction {P : Type} (D : Deployment I M R)
+    {A : Adversary K P M R Nf T β} {n : ℕ} (hA : ∀ pub, (A pub).IsQueryBounded n) (pub : P) :
+    (((D.reduction A).comap c.toWire).comap taggedEnc pub).IsQueryBounded (2 * n) :=
+  Auth.Adversary.isQueryBounded_comap taggedEnc (c.isQueryBounded_wireReduction D hA) pub
+
+variable [DecidableEq I]
+
+/-- Strong unforgeability of `macTaggedAuth` equals `Mac.sufAdv` on encoded queries. -/
+theorem macTaggedAuth_ufAdv (mac : Mac K OctetString T) (keyGen : ProbComp (I → K))
+    (B : Auth.Adversary I K Unit (Msg M R Nf T) T β) :
+    (c.macTaggedAuth mac keyGen).ufAdv B =
+      mac.sufAdv keyGen ((B.comap c.toWire).comap taggedEnc) := by
+  rw [macTaggedAuth, AuthScheme.ufAdv_comap _ c.toWire_injective, macTagged_ufAdv]
+
+/-- Strong unforgeability of `macPerRoleAuth` equals `Mac.sufAdv` over `I × AuthRole`. -/
+theorem macPerRoleAuth_ufAdv (mac : Mac K OctetString T) (keyGen : ProbComp (I → AuthRole → K))
+    (B : Auth.Adversary I (AuthRole → K) Unit (Msg M R Nf T) T β) :
+    (c.macPerRoleAuth mac keyGen).ufAdv B =
+      mac.sufAdv (Function.uncurry <$> keyGen)
+        (Mac.uncurryAdversary ((B.comap c.toWire).comap fun x => (x.role, draftEnc x))) := by
+  rw [macPerRoleAuth, AuthScheme.ufAdv_comap _ c.toWire_injective, macPerRole_ufAdv_eq_sufAdv]
+
+/-- Strong unforgeability of `sigTaggedAuth` equals `Sig.sufAdv` on encoded queries. -/
+theorem sigTaggedAuth_ufAdv (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK))
+    (B : Auth.Adversary I (SK × VK) (I → VK) (Msg M R Nf T) T β) :
+    (c.sigTaggedAuth sig keyGen).ufAdv B =
+      sig.sufAdv keyGen ((B.comap c.toWire).comap taggedEnc) := by
+  rw [sigTaggedAuth, AuthScheme.ufAdv_comap _ c.toWire_injective, sig_suf_ufAdv]
+
+/-- Existential unforgeability of `sigTaggedAuth` equals `Sig.eufAdv` on encoded queries. -/
+theorem sigTaggedAuth_eufAdv (sig : Sig SK VK OctetString T) (keyGen : ProbComp (I → SK × VK))
+    (B : Auth.Adversary I (SK × VK) (I → VK) (Msg M R Nf T) T β) :
+    (c.sigTaggedAuth sig keyGen).eufAdv B =
+      sig.eufAdv keyGen ((B.comap c.toWire).comap taggedEnc) := by
+  rw [sigTaggedAuth, AuthScheme.eufAdv_comap _ c.toWire_injective, sig_euf_eufAdv]
+
+/-- Strong unforgeability of `sigAsymAuth` equals `Sig.sufAdv` over `I × AuthIssuer`. -/
+theorem sigAsymAuth_ufAdv (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthIssuer → SK × VK))
+    (B : Auth.Adversary I (AuthIssuer → SK × VK) (I → AuthIssuer → VK) (Msg M R Nf T) T β) :
+    (c.sigAsymAuth sig keyGen).ufAdv B =
+      sig.sufAdv (Function.uncurry <$> keyGen)
+        (Sig.uncurryIssuerAdversary
+          ((B.comap c.toWire).comap fun x => (AuthIssuer.ofRole x.role, taggedEnc x))) := by
+  rw [sigAsymAuth, AuthScheme.ufAdv_comap _ c.toWire_injective, sigAsym_ufAdv_eq_sufAdv]
+
+/-- Tag-exact `S7` over `macTaggedAuth`. -/
+theorem S7_macTagged_le (D : Deployment I M R) (mac : Mac K OctetString T)
+    (keyGen : ProbComp (I → K)) (A : Adversary K Unit M R Nf T β) :
+    Pr[S7_game D (c.macTaggedAuth mac keyGen) A] ≤
+      mac.sufAdv keyGen (((D.reduction A).comap c.toWire).comap taggedEnc) :=
+  (S7_game_le D _ A).trans_eq (c.macTaggedAuth_ufAdv mac keyGen _)
+
+/-- `S9` over `macTaggedAuth`. -/
+theorem S9_macTagged_le (D : Deployment I M R) (mac : Mac K OctetString T)
+    (keyGen : ProbComp (I → K)) (A : Adversary K Unit M R Nf T β)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S9_game D (c.macTaggedAuth mac keyGen) A] ≤
+      mac.sufAdv keyGen (((D.reduction A).comap c.toWire).comap taggedEnc) :=
+  (S9_game_le D _ A hfix).trans_eq (c.macTaggedAuth_ufAdv mac keyGen _)
+
+/-- `S10` over `macTaggedAuth` (under `FIX_ZERO_DEFAULT` and `FIX_ONE_UPDATE`). -/
+theorem S10_macTagged_le (D : Deployment I M R) (mac : Mac K OctetString T)
+    (keyGen : ProbComp (I → K)) (A : Adversary K Unit M R Nf T β)
+    (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D (c.macTaggedAuth mac keyGen) A] ≤
+      mac.sufAdv keyGen (((D.reduction A).comap c.toWire).comap taggedEnc) :=
+  (S10_game_le D _ A hz ho).trans_eq (c.macTaggedAuth_ufAdv mac keyGen _)
+
+/-- `S10b` over `macTaggedAuth`. -/
+theorem S10b_macTagged_le (D : Deployment I M R) (mac : Mac K OctetString T)
+    (keyGen : ProbComp (I → K)) (A : Adversary K Unit M R Nf T β) :
+    Pr[S10b_game D (c.macTaggedAuth mac keyGen) A] ≤
+      mac.sufAdv keyGen (((D.reduction A).comap c.toWire).comap taggedEnc) :=
+  (S10b_game_le D _ A).trans_eq (c.macTaggedAuth_ufAdv mac keyGen _)
+
+/-- Tag-exact `S7` over `macPerRoleAuth`. -/
+theorem S7_macPerRole_le (D : Deployment I M R) (mac : Mac K OctetString T)
+    (keyGen : ProbComp (I → AuthRole → K)) (A : Adversary (AuthRole → K) Unit M R Nf T β) :
+    Pr[S7_game D (c.macPerRoleAuth mac keyGen) A] ≤
+      mac.sufAdv (Function.uncurry <$> keyGen)
+        (Mac.uncurryAdversary
+          (((D.reduction A).comap c.toWire).comap fun x => (x.role, draftEnc x))) :=
+  (S7_game_le D _ A).trans_eq (c.macPerRoleAuth_ufAdv mac keyGen _)
+
+/-- `S9` over `macPerRoleAuth`. -/
+theorem S9_macPerRole_le (D : Deployment I M R) (mac : Mac K OctetString T)
+    (keyGen : ProbComp (I → AuthRole → K)) (A : Adversary (AuthRole → K) Unit M R Nf T β)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S9_game D (c.macPerRoleAuth mac keyGen) A] ≤
+      mac.sufAdv (Function.uncurry <$> keyGen)
+        (Mac.uncurryAdversary
+          (((D.reduction A).comap c.toWire).comap fun x => (x.role, draftEnc x))) :=
+  (S9_game_le D _ A hfix).trans_eq (c.macPerRoleAuth_ufAdv mac keyGen _)
+
+/-- `S10` over `macPerRoleAuth` (under `FIX_ZERO_DEFAULT` and `FIX_ONE_UPDATE`). -/
+theorem S10_macPerRole_le (D : Deployment I M R) (mac : Mac K OctetString T)
+    (keyGen : ProbComp (I → AuthRole → K)) (A : Adversary (AuthRole → K) Unit M R Nf T β)
+    (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D (c.macPerRoleAuth mac keyGen) A] ≤
+      mac.sufAdv (Function.uncurry <$> keyGen)
+        (Mac.uncurryAdversary
+          (((D.reduction A).comap c.toWire).comap fun x => (x.role, draftEnc x))) :=
+  (S10_game_le D _ A hz ho).trans_eq (c.macPerRoleAuth_ufAdv mac keyGen _)
+
+/-- `S10b` over `macPerRoleAuth`. -/
+theorem S10b_macPerRole_le (D : Deployment I M R) (mac : Mac K OctetString T)
+    (keyGen : ProbComp (I → AuthRole → K)) (A : Adversary (AuthRole → K) Unit M R Nf T β) :
+    Pr[S10b_game D (c.macPerRoleAuth mac keyGen) A] ≤
+      mac.sufAdv (Function.uncurry <$> keyGen)
+        (Mac.uncurryAdversary
+          (((D.reduction A).comap c.toWire).comap fun x => (x.role, draftEnc x))) :=
+  (S10b_game_le D _ A).trans_eq (c.macPerRoleAuth_ufAdv mac keyGen _)
+
+/-- Tag-exact `S7` over `sigTaggedAuth` (bounded by `Sig.sufAdv`). -/
+theorem S7_sigTagged_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → SK × VK)) (A : Adversary (SK × VK) (I → VK) M R Nf T β) :
+    Pr[S7_game D (c.sigTaggedAuth sig keyGen) A] ≤
+      sig.sufAdv keyGen (((D.reduction A).comap c.toWire).comap taggedEnc) :=
+  (S7_game_le D _ A).trans_eq (c.sigTaggedAuth_ufAdv sig keyGen _)
+
+/-- **Payload-level `S7` over `sigTaggedAuth` needs only EUF-CMA (`Sig.eufAdv`).** Contrast with
+`malleable_sig_game_eq_one`, which breaks only tag-exact `S7_game`. -/
+theorem S7_payload_sigTagged_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → SK × VK)) (A : Adversary (SK × VK) (I → VK) M R Nf T β) :
+    Pr[S7_payload_game D (c.sigTaggedAuth sig keyGen) A] ≤
+      sig.eufAdv keyGen (((D.reduction A).comap c.toWire).comap taggedEnc) :=
+  (S7_payload_game_le D _ A).trans_eq (c.sigTaggedAuth_eufAdv sig keyGen _)
+
+/-- `S9` over `sigTaggedAuth`. -/
+theorem S9_sigTagged_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → SK × VK)) (A : Adversary (SK × VK) (I → VK) M R Nf T β)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S9_game D (c.sigTaggedAuth sig keyGen) A] ≤
+      sig.sufAdv keyGen (((D.reduction A).comap c.toWire).comap taggedEnc) :=
+  (S9_game_le D _ A hfix).trans_eq (c.sigTaggedAuth_ufAdv sig keyGen _)
+
+/-- `S10` over `sigTaggedAuth` (under `FIX_ZERO_DEFAULT` and `FIX_ONE_UPDATE`). -/
+theorem S10_sigTagged_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → SK × VK)) (A : Adversary (SK × VK) (I → VK) M R Nf T β)
+    (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D (c.sigTaggedAuth sig keyGen) A] ≤
+      sig.sufAdv keyGen (((D.reduction A).comap c.toWire).comap taggedEnc) :=
+  (S10_game_le D _ A hz ho).trans_eq (c.sigTaggedAuth_ufAdv sig keyGen _)
+
+/-- `S10b` over `sigTaggedAuth`. -/
+theorem S10b_sigTagged_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → SK × VK)) (A : Adversary (SK × VK) (I → VK) M R Nf T β) :
+    Pr[S10b_game D (c.sigTaggedAuth sig keyGen) A] ≤
+      sig.sufAdv keyGen (((D.reduction A).comap c.toWire).comap taggedEnc) :=
+  (S10b_game_le D _ A).trans_eq (c.sigTaggedAuth_ufAdv sig keyGen _)
+
+/-- Tag-exact `S7` over `sigAsymAuth`. -/
+theorem S7_sigAsym_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthIssuer → SK × VK))
+    (A : Adversary (AuthIssuer → SK × VK) (I → AuthIssuer → VK) M R Nf T β) :
+    Pr[S7_game D (c.sigAsymAuth sig keyGen) A] ≤
+      sig.sufAdv (Function.uncurry <$> keyGen)
+        (Sig.uncurryIssuerAdversary
+          (((D.reduction A).comap c.toWire).comap fun x =>
+            (AuthIssuer.ofRole x.role, taggedEnc x))) :=
+  (S7_game_le D _ A).trans_eq (c.sigAsymAuth_ufAdv sig keyGen _)
+
+/-- `S9` over `sigAsymAuth`. -/
+theorem S9_sigAsym_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthIssuer → SK × VK))
+    (A : Adversary (AuthIssuer → SK × VK) (I → AuthIssuer → VK) M R Nf T β)
+    (hfix : D.fixes.origin = true ∨ Function.Injective D.keyOf) :
+    Pr[S9_game D (c.sigAsymAuth sig keyGen) A] ≤
+      sig.sufAdv (Function.uncurry <$> keyGen)
+        (Sig.uncurryIssuerAdversary
+          (((D.reduction A).comap c.toWire).comap fun x =>
+            (AuthIssuer.ofRole x.role, taggedEnc x))) :=
+  (S9_game_le D _ A hfix).trans_eq (c.sigAsymAuth_ufAdv sig keyGen _)
+
+/-- `S10` over `sigAsymAuth` (under `FIX_ZERO_DEFAULT` and `FIX_ONE_UPDATE`). -/
+theorem S10_sigAsym_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthIssuer → SK × VK))
+    (A : Adversary (AuthIssuer → SK × VK) (I → AuthIssuer → VK) M R Nf T β)
+    (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D (c.sigAsymAuth sig keyGen) A] ≤
+      sig.sufAdv (Function.uncurry <$> keyGen)
+        (Sig.uncurryIssuerAdversary
+          (((D.reduction A).comap c.toWire).comap fun x =>
+            (AuthIssuer.ofRole x.role, taggedEnc x))) :=
+  (S10_game_le D _ A hz ho).trans_eq (c.sigAsymAuth_ufAdv sig keyGen _)
+
+/-- `S10b` over `sigAsymAuth`. -/
+theorem S10b_sigAsym_le (D : Deployment I M R) (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (I → AuthIssuer → SK × VK))
+    (A : Adversary (AuthIssuer → SK × VK) (I → AuthIssuer → VK) M R Nf T β) :
+    Pr[S10b_game D (c.sigAsymAuth sig keyGen) A] ≤
+      sig.sufAdv (Function.uncurry <$> keyGen)
+        (Sig.uncurryIssuerAdversary
+          (((D.reduction A).comap c.toWire).comap fun x =>
+            (AuthIssuer.ofRole x.role, taggedEnc x))) :=
+  (S10b_game_le D _ A).trans_eq (c.sigAsymAuth_ufAdv sig keyGen _)
+
+/-- **Cross-RP replay over any deterministic MAC (such as HMAC).** Because `Mac.ofDet tag` is both
+complete and deterministic, `crossRP_game_eq_one` holds over `c.macTaggedAuth (Mac.ofDet tag)`
+whenever `FIX_ORIGIN` is off and two distinct Relying Parties share a key, for any setting of
+`FIX_SPEND_NONCE` (including `true`, using `Deployment.nextParams`'s per-RP counter nonces; under
+`nonce = random(32)` two Relying Parties collide with probability `2 ^ (-256)`). -/
+theorem crossRP_macTagged_eq_one (D : Deployment I M R) (tag : K → OctetString → T)
+    (keyGen : ProbComp (I → K)) (ho : D.fixes.origin = false) {r₁ r₂ : R}
+    (hne : r₁ ≠ r₂) (hkey : D.keyOf r₁ = D.keyOf r₂) (spend maxTopUp : U16) (nf : Nf) :
+    Pr[crossRP_game D (c.macTaggedAuth (Mac.ofDet tag) keyGen) r₁ r₂ spend maxTopUp nf] = 1 :=
+  crossRP_game_eq_one
+    ((((Mac.complete_ofDet tag).auth keyGen).comap taggedEnc).comap c.toWire)
+    ho (fun _ => ((Mac.deterministic_ofDet tag keyGen).comap taggedEnc).comap c.toWire)
+    hne hkey spend maxTopUp nf
+
+end Instantiations
+
+/-! ### Single-key `cslib-frontier` reductions over `Fin N` -/
+
+section SingleKey
+
+variable {K SK VK M R Nf T β : Type} [DecidableEq M] [DecidableEq R] [DecidableEq Nf]
+  [DecidableEq T] [Inhabited T] (c : WireCodec M R Nf T)
+
+/-- `macTaggedAuth` with `N` i.i.d. keys reduces to single-key `vqForgeExperiment` (loss `N`). -/
+theorem ufAdv_macTaggedAuth_le_vqForge (mac : Mac K OctetString T) (keyGen : ProbComp K) (N : ℕ)
+    (B : Auth.Adversary (Fin N) K Unit (Msg M R Nf T) T β) :
+    (c.macTaggedAuth mac (OracleComp.replicateFin N keyGen)).ufAdv B ≤
+      (N : ℝ) * Pr[vqForgeExperiment (((), ·) <$> keyGen) (Signer.ofSign mac.tag)
+        (fun () => mac.verify)
+        (mac.toVqForger keyGen N ((B.comap c.toWire).comap taggedEnc))] := by
+  rw [macTaggedAuth, AuthScheme.ufAdv_comap _ c.toWire_injective]
+  exact macTagged_ufAdv_le_vqForge mac keyGen N (B.comap c.toWire)
+
+/-- `macPerRoleAuth` with `3 * N` i.i.d. keys reduces to single-key `vqForgeExperiment`
+(loss `3 * N`). -/
+theorem ufAdv_macPerRoleAuth_le_vqForge (mac : Mac K OctetString T) (keyGen : ProbComp K) (N : ℕ)
+    (B : Auth.Adversary (Fin N) (AuthRole → K) Unit (Msg M R Nf T) T β) :
+    (c.macPerRoleAuth mac (iidPerRoleKeyGen N keyGen)).ufAdv B ≤
+      ((3 * N : ℕ) : ℝ) * Pr[vqForgeExperiment (((), ·) <$> keyGen) (Signer.ofSign mac.tag)
+        (fun () => mac.verify) (macPerRoleVqForger mac keyGen N (B.comap c.toWire))] := by
+  rw [macPerRoleAuth, AuthScheme.ufAdv_comap _ c.toWire_injective]
+  exact macPerRole_ufAdv_le_vqForge mac keyGen N (B.comap c.toWire)
+
+/-- `sigTaggedAuth` with `N` i.i.d. key pairs reduces to single-key `sufCmaExperiment`
+(loss `N`). -/
+theorem ufAdv_sigTaggedAuth_le_sufCma (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (SK × VK)) (N : ℕ)
+    (B : Auth.Adversary (Fin N) (SK × VK) (Fin N → VK) (Msg M R Nf T) T β) :
+    (c.sigTaggedAuth sig (OracleComp.replicateFin N keyGen)).ufAdv B ≤
+      (N : ℝ) * Pr[(sig.toScheme keyGen).sufCmaExperiment
+        (sig.toSufForger keyGen N ((B.comap c.toWire).comap taggedEnc))] := by
+  rw [sigTaggedAuth, AuthScheme.ufAdv_comap _ c.toWire_injective]
+  exact sigTagged_ufAdv_le_sufCma sig keyGen N (B.comap c.toWire)
+
+/-- `sigAsymAuth` with `2 * N` i.i.d. key pairs reduces to single-key `sufCmaExperiment`
+(loss `2 * N`). -/
+theorem ufAdv_sigAsymAuth_le_sufCma (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (SK × VK)) (N : ℕ)
+    (B : Auth.Adversary (Fin N) (AuthIssuer → SK × VK) (Fin N → AuthIssuer → VK)
+      (Msg M R Nf T) T β) :
+    (c.sigAsymAuth sig (iidPerIssuerKeyGen N keyGen)).ufAdv B ≤
+      ((2 * N : ℕ) : ℝ) * Pr[(sig.toScheme keyGen).sufCmaExperiment
+        (sigAsymSufForger sig keyGen N (B.comap c.toWire))] := by
+  rw [sigAsymAuth, AuthScheme.ufAdv_comap _ c.toWire_injective]
+  exact sigAsym_ufAdv_le_sufCma sig keyGen N (B.comap c.toWire)
+
+/-- Query bound (`2 * n`) for the single-key `macTaggedAuth` reduction of a protocol adversary. -/
+theorem isQueryBounded_macTaggedVqForger (mac : Mac K OctetString T) (keyGen : ProbComp K)
+    {N : ℕ} (D : Deployment (Fin N) M R) {A : Adversary K Unit M R Nf T β} {n : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded n) (pk : Unit) :
+    (mac.toVqForger keyGen N (((D.reduction A).comap c.toWire).comap taggedEnc)
+      pk).IsQueryBounded (2 * n) :=
+  mac.isQueryBounded_toVqForger keyGen N (c.isQueryBounded_taggedReduction D hA) pk
+
+/-- Query bound (`3 * (2 * n)`) for the single-key `macPerRoleAuth` reduction of a protocol
+adversary. -/
+theorem isQueryBounded_macPerRoleVqForger (mac : Mac K OctetString T) (keyGen : ProbComp K)
+    {N : ℕ} (D : Deployment (Fin N) M R) {A : Adversary (AuthRole → K) Unit M R Nf T β} {n : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded n) (pk : Unit) :
+    (macPerRoleVqForger mac keyGen N ((D.reduction A).comap c.toWire)
+      pk).IsQueryBounded (3 * (2 * n)) :=
+  Deploy.isQueryBounded_macPerRoleVqForger mac keyGen N (c.isQueryBounded_wireReduction D hA) pk
+
+/-- Query bound (`2 * n`) for the single-key `sigTaggedAuth` reduction of a protocol adversary. -/
+theorem isQueryBounded_sigTaggedSufForger (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (SK × VK)) {N : ℕ} (D : Deployment (Fin N) M R)
+    {A : Adversary (SK × VK) (Fin N → VK) M R Nf T β} {n : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded n) (vk : VK) :
+    (sig.toSufForger keyGen N (((D.reduction A).comap c.toWire).comap taggedEnc)
+      vk).IsQueryBounded (2 * n) :=
+  sig.isQueryBounded_toSufForger keyGen N (c.isQueryBounded_taggedReduction D hA) vk
+
+/-- Query bound (`2 * (2 * n)`) for the single-key `sigAsymAuth` reduction of a protocol
+adversary. -/
+theorem isQueryBounded_sigAsymSufForger (sig : Sig SK VK OctetString T)
+    (keyGen : ProbComp (SK × VK)) {N : ℕ} (D : Deployment (Fin N) M R)
+    {A : Adversary (AuthIssuer → SK × VK) (Fin N → AuthIssuer → VK) M R Nf T β} {n : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded n) (vk : VK) :
+    (sigAsymSufForger sig keyGen N ((D.reduction A).comap c.toWire)
+      vk).IsQueryBounded (2 * (2 * n)) :=
+  Deploy.isQueryBounded_sigAsymSufForger sig keyGen N (c.isQueryBounded_wireReduction D hA) vk
+
+/-- End-to-end `S10` bound over `macTaggedAuth` with `N` i.i.d. keys (loss `N` to single-key
+`vqForgeExperiment`). -/
+theorem S10_macTagged_le_vqForge {N : ℕ} (D : Deployment (Fin N) M R)
+    (mac : Mac K OctetString T) (keyGen : ProbComp K) (A : Adversary K Unit M R Nf T β)
+    (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D (c.macTaggedAuth mac (OracleComp.replicateFin N keyGen)) A] ≤
+      (N : ℝ) * Pr[vqForgeExperiment (((), ·) <$> keyGen) (Signer.ofSign mac.tag)
+        (fun () => mac.verify)
+        (mac.toVqForger keyGen N (((D.reduction A).comap c.toWire).comap taggedEnc))] :=
+  (S10_game_le D _ A hz ho).trans (c.ufAdv_macTaggedAuth_le_vqForge mac keyGen N _)
+
+/-- End-to-end `S10` bound over `sigAsymAuth` with `2 * N` i.i.d. key pairs (loss `2 * N` to
+single-key `Signature.Scheme.sufCmaExperiment`). -/
+theorem S10_sigAsym_le_sufCma {N : ℕ} (D : Deployment (Fin N) M R)
+    (sig : Sig SK VK OctetString T) (keyGen : ProbComp (SK × VK))
+    (A : Adversary (AuthIssuer → SK × VK) (Fin N → AuthIssuer → VK) M R Nf T β)
+    (hz : D.fixes.zeroDefault = true) (ho : D.fixes.oneUpdate = true) :
+    Pr[S10_game D (c.sigAsymAuth sig (iidPerIssuerKeyGen N keyGen)) A] ≤
+      ((2 * N : ℕ) : ℝ) * Pr[(sig.toScheme keyGen).sufCmaExperiment
+        (sigAsymSufForger sig keyGen N ((D.reduction A).comap c.toWire))] :=
+  (S10_game_le D _ A hz ho).trans (c.ufAdv_sigAsymAuth_le_sufCma sig keyGen N _)
+
+end SingleKey
+
+end WireCodec
+
+/-! ### Concrete realistic `WireCodec` witness -/
+
+/-- A second example Relying Party origin (`"https://other.example"`, 21 octets), distinct from
+`Deploy.exampleOrigin` (22 octets). -/
+def exampleOtherOrigin : Field :=
+  ⟨asciiOctets "https://other.example", by decide⟩
+
+/-- A concrete realistic `WireCodec` for one Moderator (`Deploy.exampleModeratorUrl`), two Relying
+Party origins (`Deploy.exampleOrigin` and `exampleOtherOrigin`), 24-octet nullifiers, and 32-octet
+tags (such as HMAC-SHA-256). -/
+def exampleCodec : WireCodec Unit Bool (Octets 24) (Octets 32) where
+  encMod _ := exampleModeratorUrl
+  encOrigin
+    | false => exampleOrigin
+    | true => exampleOtherOrigin
+  encNf nf := ⟨nf.toList, by simp⟩
+  encTag t := ⟨t.toList, by simp⟩
+  encMod_injective _ _ _ := rfl
+  encOrigin_injective a b h := by
+    cases a <;> cases b
+    · rfl
+    · exact absurd (congrArg (fun f : Field => f.val.length) h) (by decide)
+    · exact absurd (congrArg (fun f : Field => f.val.length) h) (by decide)
+    · rfl
+  encNf_injective _ _ h := List.ofFn_inj.mp (congrArg Subtype.val h)
+  encTag_injective _ _ h := List.ofFn_inj.mp (congrArg Subtype.val h)
+  encOrigin_nonempty r := by cases r <;> decide
+  encMod_len _ := by decide
+  encOrigin_len r := by cases r <;> decide
+  encNf_len _ := by simp
+  encTag_len _ := by simp
+
+end MoleSpec.Moderation

@@ -12,22 +12,34 @@ The privacy goal *Credential Issuances and Presentations are Unlinkable* (archit
 `{#privacy-properties}`) asks that a Moderator, which sees every message and holds the key,
 cannot tell which Client a presentation in such a chain comes from.
 
-This module states that goal as a game. The adversary plays the Moderator against `k` honest
-Clients. It issues Credentials under keys of its choosing, asks Clients to present, and answers
-their requests for a replacement as it likes. In a *pair* query two Clients present at once, and
-a hidden bit decides the order in which the adversary receives the two presentations. The
-adversary wins by guessing the bit.
+This module states that goal as a game under honestly generated public parameters `pp` (sampled
+from `P.setup`). The adversary plays the Moderator against `k` honest Clients, with no `reveal`
+query (in particular, no post-pair `reveal`). It issues Credentials under keys of its choosing,
+asks Clients to present, and answers their requests for a replacement as it likes. In a *pair*
+query (`presentPair`), two distinct Clients present at once, and a hidden bit decides the order in
+which the adversary receives the two presentations. The game permits at most one pending pair at a
+time (sequential, not concurrent, pairs), and requires both Clients of a pair to hold Credentials
+under the same `pk` and `ctx` and to present with the same spend `s` and the same challenge `chal`
+(a modeling restriction: in practice two distinct presentations usually carry distinct
+challenges). The adversary wins by guessing the bit.
 
-How the two Clients of a pair treat the adversary's answers matters. A Moderator can answer one
+How the experiment handles the adversary's answers to a pair matters. A Moderator can answer one
 request for a replacement correctly and the other not, and afterwards observe which of the two
-Clients still holds a Credential: this selective failure links the Clients to their
-presentations with certainty. The game therefore has three rules.
+Clients still holds a Credential: this selective failure links the Clients to their presentations
+with certainty. Likewise, unequal refunds (`r₁ ≠ r₂`) or a shared refund `r` that overflows only
+one Client's balance (`bal₁ - s + r < 2 ^ w ≤ bal₂ - s + r`) would distinguish the two Clients.
+The game therefore has three rules:
 
-* `PairRule.joint`: the two Clients keep their replacements only if both updates are accepted
-  and grant the same refund; otherwise both are left without a Credential.
+* `PairRule.joint`: a **game-level admissibility restriction** (not a local Client rule and not a
+  mechanism in `draft-authors-mole-moderator-protocol.md`, since two independent anonymous Clients
+  cannot observe whether the other's update succeeded, overflowed, or carried the same refund).
+  The two Clients keep their replacements only if both updates finalize to live Credentials and
+  satisfy `sameRefund`; otherwise both are reset to `idle`. This suppresses selective failure,
+  differential-refund tagging, and differential-overflow probing.
 * `PairRule.retire`: the two presentations are the last use of their Credentials; no update is
   accepted.
-* `PairRule.individual`: each Client decides for itself. This is the rule the attack breaks.
+* `PairRule.individual`: each Client decides for itself. This is the rule the selective failure
+  attack breaks.
 
 The theorem reduces the game, under the first two rules, to the simulation advantage of the
 scheme: the advantage in telling the real Clients from a simulator that never sees a Credential
@@ -41,19 +53,25 @@ or a Client's identity.
 * `MoleSpec.Credential.actSimAdv`: the simulation advantage.
 * `MoleSpec.Credential.lrHandler`, `MoleSpec.Credential.pCredAdv`: the game with the hidden bit
   and the adversary's advantage in it.
-* `MoleSpec.Credential.selectiveFailureAdv`: the Moderator that answers one of two requests for
-  a replacement.
+* `MoleSpec.Credential.selectiveFailureSpendAdv`, `MoleSpec.Credential.selectiveFailureAdv`: the
+  Moderator that answers the first of two replacement requests (with refund `s` for spend `s`, or
+  `s = 0` in `selectiveFailureAdv`) and withholds the second (`none`).
 
 ## Main results
 
-* `MoleSpec.Credential.eval_privIdealExperiment_lrAdv`: under the joint rule or for retiring
-  presentations, the simulated Clients behave the same for both values of the hidden bit.
-* `MoleSpec.Credential.pCredAdv_le`: under the joint rule or for retiring presentations, the
-  advantage in `P_CRED` is at most the sum of two simulation advantages.
-* `MoleSpec.Credential.pCredAdv_le_two_mul`: so it is at most twice any bound on the simulation
-  advantage.
-* `MoleSpec.Credential.selective_failure_links`: without the joint rule, the selective failure
-  attack has advantage one against every correct scheme.
+* `MoleSpec.Credential.eval_privIdealExperiment_lrAdv`: under `PairRule.joint` or
+  `PairRule.retire`, the simulated Clients behave the same for both values of the hidden bit.
+* `MoleSpec.Credential.pCredAdv_le`: under `PairRule.joint` or `PairRule.retire`, the advantage in
+  `P_CRED` is at most the sum of the simulation advantages of `lrAdv false A` and `lrAdv true A`
+  (concrete reduction, applicable to computational schemes).
+* `MoleSpec.Credential.pCredAdv_le_two_mul_of_class`: uniform `2 * ε` bound over any adversary
+  class `Adm` closed under `lrAdv`.
+* `MoleSpec.Credential.pCredAdv_le_two_mul`: information-theoretic specialization quantifying over
+  all (computationally unbounded) `n`-query adversaries.
+* `MoleSpec.Credential.selective_failure_links_spend`,
+  `MoleSpec.Credential.selective_failure_links`: under `PairRule.individual` (not `PairRule.joint`
+  or `PairRule.retire`), the selective failure attack has advantage one against every correct
+  scheme, for any `s ≤ c.val` (including `s = 1` when `1 ≤ c.val`, and `s = 0`).
 -/
 
 @[expose] public section
@@ -67,13 +85,17 @@ variable {w : ℕ} {T : ActTypes} {k : ℕ}
 
 /-! ### The Clients' side -/
 
-/-- How the two Clients of a pair query treat the Moderator's answers. -/
+/-- How the privacy experiment resolves the Moderator's answers to a pair query. -/
 inductive PairRule where
-  /-- Both Clients keep their replacements, or neither does. -/
+  /-- Game-level admissibility restriction (not a local Client rule or in
+  `draft-authors-mole-moderator-protocol.md`): both Clients keep their replacements only if both
+  updates finalize to live Credentials and satisfy `sameRefund`; otherwise both become `idle`.
+  Suppresses selective failure, differential-refund tagging (`r₁ ≠ r₂`), and differential-overflow
+  probing (`bal₁ - s + r < 2 ^ w ≤ bal₂ - s + r`). -/
   | joint
   /-- The Clients do not ask for replacements: the presentations retire their Credentials. -/
   | retire
-  /-- Each Client accepts or rejects its own update. -/
+  /-- Each Client accepts or rejects its own update independently. -/
   | individual
   deriving DecidableEq
 
@@ -88,7 +110,8 @@ inductive PrivQuery (w : ℕ) (T : ActTypes) (k : ℕ) where
   | present (i : Fin k) (chal : T.Chal) (s : ℕ)
   /-- Answer Client `i`'s request for a replacement, or decline to. -/
   | update (i : Fin k) (upd : Option T.Upd)
-  /-- Have Clients `i` and `j` present, spending `s` each. -/
+  /-- Have distinct Clients `i` and `j` present under the same `chal`, spending `s` each (only
+  answered when no pair is currently pending and both share `pk` and `ctx`). -/
   | presentPair (i j : Fin k) (chal : T.Chal) (s : ℕ)
   /-- Answer the two requests for a replacement of the last pair query, in the order in which
   the presentations were received. -/
@@ -149,9 +172,10 @@ variable [DecidableEq T.PK] [DecidableEq T.Ctx]
 
 A Client accepts an issuance response when it finalizes to a Credential of the balance it asked
 for (Moderator Protocol, "Issuance": the Client checks the balance against the published
-`initial_balance`). It presents only within its balance. A pair query is answered when no pair
-is pending and the two Clients are distinct and hold Credentials under the same key and context
-whose balances both cover the spend. -/
+`initial_balance`). It presents only within its balance. A pair query is answered only when no
+pair is pending (sequential, not concurrent, pairs) and the two Clients are distinct and hold
+Credentials under the same `pk` and `ctx` whose balances both cover `s`; both present with the
+same `s` and the same `chal`. There is no `reveal` query. -/
 def privRealOracle (S : ActScheme w T) (rule : PairRule) (pp : T.PP) :
     (q : PrivQuery w T k) → StateT (RealState w T k) ProbComp q.Reply
   | .issue i pk ctx c => fun st =>
@@ -655,11 +679,12 @@ theorem eval_pCredExperiment (P : ActPrivScheme w T) (rule : PairRule) (k : ℕ)
   simp only [pCredExperiment, privRealExperiment, ProbComp.eval_bind]
   exact congrArg _ (funext fun pp => OracleGame.eval_run_comap _ _ _)
 
-/-- **`P_CRED`: update chains are unlinkable.** Under the joint rule, or when the pair
-presentations retire their Credentials, the advantage of a Moderator in linking the Clients of
-pair queries to their presentations is at most the sum of the simulation advantages of the two
-adversaries `lrAdv false A` and `lrAdv true A`, each of which makes exactly the queries of
-`A`. -/
+/-- **`P_CRED`: update chains are unlinkable.** Under `PairRule.joint` (a game-level admissibility
+restriction; see `PairRule`) or `PairRule.retire`, with honest `pp`, sequential single-pending
+pairs, same `pk`/`ctx`/`s`/`chal` per pair, and no `reveal` query, the advantage of a Moderator in
+linking the Clients of pair queries to their presentations is at most the sum of the simulation
+advantages of `lrAdv false A` and `lrAdv true A`. Each makes at most the same number of queries as
+`A` (`lrAdv true A` swaps `i` and `j` on `presentPair`). -/
 theorem pCredAdv_le (P : ActPrivScheme w T) (rule : PairRule) (hrule : rule ≠ .individual)
     (k : ℕ) (A : PrivAdversary w T k) :
     pCredAdv P rule k A ≤
@@ -690,29 +715,46 @@ theorem isQueryBounded_lrAdv (b : Bool) {A : PrivAdversary w T k} {n : ℕ}
     · exact ProbOracleComp.IsQueryBounded.query _
   | _ => exact ProbOracleComp.IsQueryBounded.query _
 
-/-- `P_CRED` in one bound: if no adversary making at most `n` queries has simulation advantage
-more than `ε`, no adversary making at most `n` queries has advantage more than `2 * ε` in
-`P_CRED`. -/
+/-- `P_CRED` in one bound over an adversary class `Adm` closed under `lrAdv`: if every `B` in
+`Adm` making at most `n` queries has simulation advantage at most `ε`, then every `A` in `Adm`
+making at most `n` queries has advantage at most `2 * ε` in `P_CRED`. -/
+theorem pCredAdv_le_two_mul_of_class (P : ActPrivScheme w T) (rule : PairRule)
+    (hrule : rule ≠ .individual) (k n : ℕ) (Adm : PrivAdversary w T k → Prop)
+    (hclosed : ∀ b B, Adm B → Adm (lrAdv b B)) (ε : ℝ≥0)
+    (hsim : ∀ B, Adm B → (∀ pp, (B pp).IsQueryBounded n) → actSimAdv P rule k B ≤ ε)
+    (A : PrivAdversary w T k) (hAdm : Adm A) (hA : ∀ pp, (A pp).IsQueryBounded n) :
+    pCredAdv P rule k A ≤ 2 * ε :=
+  calc pCredAdv P rule k A
+      ≤ actSimAdv P rule k (lrAdv false A) + actSimAdv P rule k (lrAdv true A) :=
+        pCredAdv_le P rule hrule k A
+    _ ≤ ε + ε := add_le_add
+        (hsim _ (hclosed false A hAdm) (isQueryBounded_lrAdv false hA))
+        (hsim _ (hclosed true A hAdm) (isQueryBounded_lrAdv true hA))
+    _ = 2 * ε := (two_mul ε).symm
+
+/-- `P_CRED` in one bound (information-theoretic): if every computationally unbounded adversary
+making at most `n` queries has simulation advantage at most `ε`, then every adversary making at
+most `n` queries has advantage at most `2 * ε` in `P_CRED`. Because `hsim` quantifies over all
+`PrivAdversary` programs without a complexity restriction, it holds with small `ε` only for
+statistically private schemes; for computational schemes use `pCredAdv_le` or
+`pCredAdv_le_two_mul_of_class`. -/
 theorem pCredAdv_le_two_mul (P : ActPrivScheme w T) (rule : PairRule)
     (hrule : rule ≠ .individual) (k n : ℕ) (ε : ℝ≥0)
     (hsim : ∀ B : PrivAdversary w T k, (∀ pp, (B pp).IsQueryBounded n) → actSimAdv P rule k B ≤ ε)
     (A : PrivAdversary w T k) (hA : ∀ pp, (A pp).IsQueryBounded n) :
     pCredAdv P rule k A ≤ 2 * ε :=
-  calc pCredAdv P rule k A
-      ≤ actSimAdv P rule k (lrAdv false A) + actSimAdv P rule k (lrAdv true A) :=
-        pCredAdv_le P rule hrule k A
-    _ ≤ ε + ε :=
-        add_le_add (hsim _ (isQueryBounded_lrAdv false hA)) (hsim _ (isQueryBounded_lrAdv true hA))
-    _ = 2 * ε := (two_mul ε).symm
+  pCredAdv_le_two_mul_of_class P rule hrule k n (fun _ => True) (fun _ _ _ => trivial) ε
+    (fun B _ => hsim B) A trivial hA
 
 /-! ### The selective failure attack -/
 
-/-- **The selective failure attack.** The Moderator issues a Credential of balance `c` to
-Clients `0` and `1`, has them present together without spending, and answers the first request
-for a replacement honestly and the second not at all. It then asks Client `0` to present again,
-and outputs whether Client `0` still can. -/
-def selectiveFailureAdv (S : ActScheme w T) (ctx : T.Ctx) (chal : T.Chal) (c : Balance w)
-    (k : ℕ) : PrivAdversary w T (k + 2) := fun pp => do
+/-- **The selective failure attack with spend `s` and refund `s`.** The Moderator issues a
+Credential of balance `c` to Clients `0` and `1`, has them present together spending `s` each,
+answers the first request for a replacement honestly with refund `s`, and withholds the second
+update (`none`). It then asks Client `0` to present again spending `s`, and outputs whether Client
+`0` still can. Taking `s = 1` (with `1 ≤ c.val`) covers deployments that forbid `s = 0`. -/
+def selectiveFailureSpendAdv (S : ActScheme w T) (ctx : T.Ctx) (chal : T.Chal) (c : Balance w)
+    (s k : ℕ) : PrivAdversary w T (k + 2) := fun pp => do
   let (pk, sk) ← ProbOracleComp.sample (S.keyGen pp)
   let some req₀ ← ProbOracleComp.query (PrivQuery.issue 0 pk ctx c) | pure false
   let some resp₀ ← ProbOracleComp.sample (S.issue pp sk ctx c req₀) | pure false
@@ -720,88 +762,58 @@ def selectiveFailureAdv (S : ActScheme w T) (ctx : T.Ctx) (chal : T.Chal) (c : B
   let some req₁ ← ProbOracleComp.query (PrivQuery.issue 1 pk ctx c) | pure false
   let some resp₁ ← ProbOracleComp.sample (S.issue pp sk ctx c req₁) | pure false
   let _ ← ProbOracleComp.query (PrivQuery.issueDone (w := w) 1 resp₁)
-  let some (pres, _) ← ProbOracleComp.query (PrivQuery.presentPair (w := w) 0 1 chal 0)
+  let some (pres, _) ← ProbOracleComp.query (PrivQuery.presentPair (w := w) 0 1 chal s)
     | pure false
-  let upd ← ProbOracleComp.sample (S.update pp sk ctx pres 0)
+  let upd ← ProbOracleComp.sample (S.update pp sk ctx pres s)
   let _ ← ProbOracleComp.query (PrivQuery.updatePair (w := w) (k := k + 2) upd none)
-  let again ← ProbOracleComp.query (PrivQuery.present (w := w) (0 : Fin (k + 2)) chal 0)
+  let again ← ProbOracleComp.query (PrivQuery.present (w := w) (0 : Fin (k + 2)) chal s)
   pure again.isSome
 
-/-- A private sample before a program keeps its query budget. -/
-private theorem isQueryBounded_sample_bind {Query α β : Type} {spec : Query → Type}
-    {p : ProbComp α} {next : α → ProbOracleComp spec β} {n : ℕ}
-    (h : ∀ a, (next a).IsQueryBounded n) :
-    (ProbOracleComp.sample p >>= next).IsQueryBounded n := by
-  simpa only [Nat.zero_add] using (ProbOracleComp.IsQueryBounded.sample p).bind h
-
-/-- A query before a program adds one to its query budget. -/
-private theorem isQueryBounded_query_bind {Query β : Type} {spec : Query → Type} {q : Query}
-    {next : spec q → ProbOracleComp spec β} {n : ℕ} (h : ∀ r, (next r).IsQueryBounded n) :
-    (ProbOracleComp.query q >>= next).IsQueryBounded (n + 1) := by
-  rw [Nat.add_comm]
-  exact (ProbOracleComp.IsQueryBounded.query q).bind h
+/-- **The selective failure attack** at `s = 0, r = 0`: issues balance `c` to Clients `0` and `1`,
+has them present together spending `0`, answers the first replacement honestly with refund `0`,
+withholds the second update (`none`), and probes Client `0` with a `0`-credit presentation. See
+`selectiveFailureSpendAdv` for positive spend amounts such as `s = 1`. -/
+def selectiveFailureAdv (S : ActScheme w T) (ctx : T.Ctx) (chal : T.Chal) (c : Balance w)
+    (k : ℕ) : PrivAdversary w T (k + 2) :=
+  selectiveFailureSpendAdv S ctx chal c 0 k
 
 omit [DecidableEq T.PK] [DecidableEq T.Ctx] in
-/-- The selective failure attack makes seven queries. -/
-theorem isQueryBounded_selectiveFailureAdv (S : ActScheme w T) (ctx : T.Ctx) (chal : T.Chal)
-    (c : Balance w) (k : ℕ) (pp : T.PP) :
-    (selectiveFailureAdv S ctx chal c k pp).IsQueryBounded 7 := by
-  unfold selectiveFailureAdv
-  refine isQueryBounded_sample_bind fun ks => ?_
-  refine isQueryBounded_query_bind (n := 6) fun r => ?_
+/-- `selectiveFailureSpendAdv` makes at most seven queries. -/
+theorem isQueryBounded_selectiveFailureSpendAdv (S : ActScheme w T) (ctx : T.Ctx) (chal : T.Chal)
+    (c : Balance w) (s k : ℕ) (pp : T.PP) :
+    (selectiveFailureSpendAdv S ctx chal c s k pp).IsQueryBounded 7 := by
+  unfold selectiveFailureSpendAdv
+  refine ProbOracleComp.isCostBounded_sample_bind fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 6) fun r => ?_
   rcases r with _ | req₀
   · exact .pure false 6
-  refine isQueryBounded_sample_bind fun r => ?_
+  refine ProbOracleComp.isCostBounded_sample_bind fun r => ?_
   rcases r with _ | resp₀
   · exact .pure false 6
-  refine isQueryBounded_query_bind (n := 5) fun _ => ?_
-  refine isQueryBounded_query_bind (n := 4) fun r => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 5) fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 4) fun r => ?_
   rcases r with _ | req₁
   · exact .pure false 4
-  refine isQueryBounded_sample_bind fun r => ?_
+  refine ProbOracleComp.isCostBounded_sample_bind fun r => ?_
   rcases r with _ | resp₁
   · exact .pure false 4
-  refine isQueryBounded_query_bind (n := 3) fun _ => ?_
-  refine isQueryBounded_query_bind (n := 2) fun r => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 3) fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 2) fun r => ?_
   rcases r with _ | ⟨pres, _⟩
   · exact .pure false 2
-  refine isQueryBounded_sample_bind fun upd => ?_
-  refine isQueryBounded_query_bind (n := 1) fun _ => ?_
-  refine isQueryBounded_query_bind (n := 0) fun again => ?_
+  refine ProbOracleComp.isCostBounded_sample_bind fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 1) fun _ => ?_
+  refine ProbOracleComp.isCostBounded_query_bind (n := 0) fun _ => ?_
   exact .pure _ 0
 
+omit [DecidableEq T.PK] [DecidableEq T.Ctx] in
+/-- The selective failure attack makes at most seven queries. -/
+theorem isQueryBounded_selectiveFailureAdv (S : ActScheme w T) (ctx : T.Ctx) (chal : T.Chal)
+    (c : Balance w) (k : ℕ) (pp : T.PP) :
+    (selectiveFailureAdv S ctx chal c k pp).IsQueryBounded 7 :=
+  isQueryBounded_selectiveFailureSpendAdv S ctx chal c 0 k pp
+
 /-! ### Honest steps of the real Clients -/
-
-/-- A property holds for every outcome of a sequenced program if, from every state the first
-part can reach, it holds for every outcome of the continuation. -/
-private theorem forall_mem_support_runState_bind {Query σ α β : Type} {spec : Query → Type}
-    {A : ProbOracleComp spec α} {next : α → ProbOracleComp spec β}
-    {O : (q : Query) → StateT σ ProbComp (spec q)} {s : σ} {Q : β × σ → Prop}
-    (h : ∀ a s', (a, s') ∈ (ProbComp.eval ((A.runState O).run s)).support →
-      ∀ z ∈ (ProbComp.eval (((next a).runState O).run s')).support, Q z) :
-    ∀ z ∈ (ProbComp.eval (((A >>= next).runState O).run s)).support, Q z := by
-  intro z hz
-  rw [ProbOracleComp.runState_bind, StateT.run_bind, ProbComp.eval_bind,
-    PMF.mem_support_bind_iff] at hz
-  obtain ⟨⟨a, s'⟩, ha, hz⟩ := hz
-  exact h a s' ha z hz
-
-/-- A private sample returns a possible value and keeps the state. -/
-private theorem mem_support_runState_sample {Query σ α : Type} {spec : Query → Type}
-    {p : ProbComp α} {O : (q : Query) → StateT σ ProbComp (spec q)} {s s' : σ} {a : α}
-    (h : (a, s') ∈ (ProbComp.eval (((ProbOracleComp.sample (spec := spec) p).runState O).run
-      s)).support) : a ∈ (ProbComp.eval p).support ∧ s' = s := by
-  rw [ProbOracleComp.runState_sample, StateT.run_lift] at h
-  supp_cases h with ⟨a', ha, rfl, rfl⟩
-  exact ⟨ha, rfl⟩
-
-/-- Returning a value keeps the state. -/
-private theorem mem_support_runState_pure {Query σ α : Type} {spec : Query → Type}
-    {a : α} {O : (q : Query) → StateT σ ProbComp (spec q)} {s : σ} {z : α × σ}
-    (h : z ∈ (ProbComp.eval (((pure a : ProbOracleComp spec α).runState O).run s)).support) :
-    z = (a, s) := by
-  rwa [ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure,
-    PMF.mem_support_pure_iff] at h
 
 /-- A query to the real Clients behind the wrapper runs the wrapper's handler. -/
 private theorem oracle_comap_lrHandler (S : ActScheme w T) (rule : PairRule) (pp : T.PP)
@@ -902,18 +914,18 @@ private theorem privRealOracle_present_of_idle (S : ActScheme w T) (rule : PairR
   supp_cases h with ⟨rfl, -⟩
   rfl
 
-/-- Against a correct scheme, the selective failure attack outputs the negation of the hidden
-bit on every run. -/
-private theorem selectiveFailureAdv_output {S : ActScheme w T}
+/-- Against a correct scheme, the selective failure attack with spend `amt ≤ c.val` outputs the
+negation of the hidden bit on every run. -/
+private theorem selectiveFailureSpendAdv_output {S : ActScheme w T}
     {Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop} (hS : S.Correct Valid) (ctx : T.Ctx)
-    (chal : T.Chal) (c : Balance w) (k : ℕ) {pp : T.PP}
+    (chal : T.Chal) (c : Balance w) (amt : ℕ) (hamt : amt ≤ c.val) (k : ℕ) {pp : T.PP}
     (hpp : pp ∈ (ProbComp.eval S.setup).support) (b : Bool) :
-    ∀ z ∈ (ProbComp.eval (((selectiveFailureAdv S ctx chal c k pp).runState
+    ∀ z ∈ (ProbComp.eval (((selectiveFailureSpendAdv S ctx chal c amt k pp).runState
         ((privRealGame S .individual (k + 2) pp).comap (lrHandler b)).oracle).run
           ⟨fun _ => .idle, none⟩)).support, z.1 = !b := by
   have h01 : (0 : Fin (k + 2)) ≠ 1 := Fin.zero_ne_one
   have h10 : (1 : Fin (k + 2)) ≠ 0 := h01.symm
-  unfold selectiveFailureAdv
+  unfold selectiveFailureSpendAdv
   -- The Moderator generates its key.
   refine forall_mem_support_runState_bind fun ks s h => ?_
   obtain ⟨hks, rfl⟩ := mem_support_runState_sample h
@@ -952,13 +964,16 @@ private theorem selectiveFailureAdv_output {S : ActScheme w T}
     simp only [Bool.false_eq_true, ite_false, ProbOracleComp.runState_query] at h
     obtain ⟨ps₀, pres₀, ps₁, pres₁, hpres₀, -, rfl, rfl⟩ :=
       privRealOracle_presentPair_of_live hS (by decide) rfl (by simp [h01]) (by simp) h01 hv₀ hv₁
-        (Nat.zero_le _) (Nat.zero_le _) h
+        (hbal₀ ▸ hamt) (hbal₁ ▸ hamt) h
     dsimp only
     -- The Moderator answers the first request, which is that of Client `0`.
     refine forall_mem_support_runState_bind fun o s h => ?_
     obtain ⟨ho, rfl⟩ := mem_support_runState_sample h
-    obtain ⟨u, cred', rfl, -, hfin', hv', -⟩ :=
-      hS.update hv₀ hpres₀ (Balance.update_zero_zero _) ho
+    have hupd : (S.balance cred₀).update amt amt = some c := by
+      rw [hbal₀, Balance.update_eq_some_iff]
+      exact ⟨hamt, by rw [Nat.sub_add_cancel hamt]; exact c.isLt, (Nat.sub_add_cancel hamt).symm⟩
+    obtain ⟨u, cred', rfl, -, hfin', hv', hbal'⟩ :=
+      hS.update hv₀ hpres₀ hupd ho
     refine forall_mem_support_runState_bind fun r s h => ?_
     simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
     have hs := privRealOracle_updatePair_of_paired S pp (a := 0) (b := 1) (pk := pk) (ctx := ctx)
@@ -968,7 +983,7 @@ private theorem selectiveFailureAdv_output {S : ActScheme w T}
     refine forall_mem_support_runState_bind fun r s h => ?_
     simp only [ProbOracleComp.runState_query, oracle_comap_lrHandler, lrHandler] at h
     have hr := privRealOracle_present_of_live hS (cred := cred')
-      (by simp [h01, realFinalize, hfin']) hv' (Nat.zero_le _) h
+      (by simp [h01, realFinalize, hfin']) hv' (hbal' ▸ hamt) h
     intro z hz
     rw [mem_support_runState_pure hz, hr]
     rfl
@@ -976,7 +991,7 @@ private theorem selectiveFailureAdv_output {S : ActScheme w T}
     simp only [ite_true, ProbOracleComp.runState_query] at h
     obtain ⟨ps₁, pres₁, ps₀, pres₀, -, -, rfl, rfl⟩ :=
       privRealOracle_presentPair_of_live hS (by decide) rfl (by simp) (by simp [h01]) h10 hv₁ hv₀
-        (Nat.zero_le _) (Nat.zero_le _) h
+        (hbal₁ ▸ hamt) (hbal₀ ▸ hamt) h
     dsimp only
     -- The Moderator answers the first request, which is that of Client `1`.
     refine forall_mem_support_runState_bind fun o s h => ?_
@@ -994,25 +1009,38 @@ private theorem selectiveFailureAdv_output {S : ActScheme w T}
     rw [mem_support_runState_pure hz, hr]
     rfl
 
-/-- **Selective failure links with certainty.** If each Client of a pair decides for itself
-whether to accept its update, then against every correct scheme the selective failure attack
-tells the two values of the hidden bit apart with advantage one. -/
-theorem selective_failure_links (P : ActPrivScheme w T)
+/-- **Selective failure links with certainty for any spend `s ≤ c.val`.** Under
+`PairRule.individual` (where each Client accepts or rejects its own update, unlike
+`PairRule.joint` and `PairRule.retire`), against every correct scheme, `selectiveFailureSpendAdv`
+(spending `s`, refunding `s` on the first presentation, and withholding the second update as
+`none`) distinguishes the two values of the hidden bit with advantage one. -/
+theorem selective_failure_links_spend (P : ActPrivScheme w T)
     {Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop} (hP : P.toActScheme.Correct Valid)
-    (ctx : T.Ctx) (chal : T.Chal) (c : Balance w) (k : ℕ) :
-    pCredAdv P .individual (k + 2) (selectiveFailureAdv P.toActScheme ctx chal c k) = 1 := by
+    (ctx : T.Ctx) (chal : T.Chal) (c : Balance w) (s : ℕ) (hs : s ≤ c.val) (k : ℕ) :
+    pCredAdv P .individual (k + 2)
+      (selectiveFailureSpendAdv P.toActScheme ctx chal c s k) = 1 := by
   -- With hidden bit `b`, every run of the game outputs the negation of `b`.
   have hout (b : Bool) : ∀ o ∈ (ProbComp.eval (pCredExperiment P .individual (k + 2) b
-      (selectiveFailureAdv P.toActScheme ctx chal c k))).support, o = !b := by
+      (selectiveFailureSpendAdv P.toActScheme ctx chal c s k))).support, o = !b := by
     intro o ho
     unfold pCredExperiment OracleGame.run at ho
     supp_cases ho with ⟨pp, hpp, ps, hps, z, hz, rfl⟩
     simp only [OracleGame.init_comap, privRealGame, ProbComp.eval_pure,
       PMF.mem_support_pure_iff] at hps
     subst hps
-    exact selectiveFailureAdv_output hP ctx chal c k hpp b z hz
+    exact selectiveFailureSpendAdv_output hP ctx chal c s hs k hpp b z hz
   rw [← NNReal.coe_inj, NNReal.coe_one, pCredAdv, MoleSpec.coe_advantage,
     pr_eq_one_of_forall_mem_support (hout false), pr_eq_zero_of_forall_mem_support (hout true),
     sub_zero, abs_one]
+
+/-- **Selective failure links with certainty (`s = 0, r = 0`).** Under `PairRule.individual`
+(unlike `PairRule.joint` and `PairRule.retire`), against every correct scheme,
+`selectiveFailureAdv` (using `s = 0, r = 0` and withholding the second update as `none`)
+distinguishes the two values of the hidden bit with advantage one. -/
+theorem selective_failure_links (P : ActPrivScheme w T)
+    {Valid : T.PP → T.PK → T.SK → T.Ctx → T.Cred → Prop} (hP : P.toActScheme.Correct Valid)
+    (ctx : T.Ctx) (chal : T.Chal) (c : Balance w) (k : ℕ) :
+    pCredAdv P .individual (k + 2) (selectiveFailureAdv P.toActScheme ctx chal c k) = 1 :=
+  selective_failure_links_spend P hP ctx chal c 0 (Nat.zero_le _) k
 
 end MoleSpec.Credential

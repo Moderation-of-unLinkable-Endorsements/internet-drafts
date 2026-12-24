@@ -38,10 +38,11 @@ bounded by the unforgeability advantage of an explicit adversary, with nothing l
   reachable by the requests of the adversary.
 * `MoleSpec.Moderation.law_invariant`: a property that every request preserves holds of every
   reachable final state.
-* `MoleSpec.Moderation.pr_exp_le_ufAdv`, `MoleSpec.Moderation.pr_exp_eq_zero`,
-  `MoleSpec.Moderation.pr_exp_eq_one`: an outcome that implies a forgery is at most as likely
-  as a forgery; an outcome no reachable state produces has probability zero; an outcome every
-  reachable state produces has probability one.
+* `MoleSpec.Moderation.pr_exp_le_ufAdv`, `MoleSpec.Moderation.pr_exp_le_eufAdv`,
+  `MoleSpec.Moderation.pr_exp_eq_zero`, `MoleSpec.Moderation.pr_exp_eq_one`: an outcome that
+  implies a strong (resp. existential) forgery is at most as likely as one; an outcome no
+  reachable state produces has probability zero; an outcome every reachable state produces has
+  probability one.
 -/
 
 @[expose] public section
@@ -57,25 +58,27 @@ variable {I K P M R Nf T β : Type}
 /-- The requests of the adversary to the honest Relying Parties and Moderators. -/
 inductive Query (M R Nf T : Type) where
   /-- Ask the Relying Party `r` for a spend challenge with the given amounts
-  (`{#spend-challenge}`). -/
+  ("Spend Challenge"). -/
   | challenge (r : R) (spend maxTopUp : U16)
   /-- Present, for the origin `origin`, the nullifier `nf` to the Moderator that the spend
-  parameters `p` name, with the spend context `ctx` (`{#presentation}`). With `immediate` the
+  parameters `p` name, with the spend context `ctx` ("Presentation"). With `immediate` the
   Moderator returns an update together with the receipt. -/
   | present (origin : R) (p : SpendParams M R) (ctx : T) (nf : Nf) (immediate : Bool)
-  /-- Deliver the receipt `x` to the Relying Party `r`, to open a session
-  (`{#presentation}`). -/
+  /-- Deliver the receipt `x` to the Relying Party `r`, to open a session ("Presentation"). -/
   | deliver (r : R) (x : Receipt M R Nf T)
   /-- Have the Relying Party `r` decide the refund `amount` for a session it opened on the
   receipt `x`, and return the refund context (`{#rp-initiated-update}`). -/
   | authorize (r : R) (x : Receipt M R Nf T) (amount : U16)
   /-- Ask the Moderator for the update of the presentation with receipt `x`: with a refund and
   its refund context when a Relying Party started the update, and without when the Client
-  did (`{#update}`). -/
+  did ("Update"). -/
   | finalize (x : Receipt M R Nf T) (refund : Option (U16 × T))
-  /-- Corrupt the Relying Party `r`: learn the key it shares with its Moderator. -/
+  /-- Corrupt the Relying Party `r`: learn the key it shares with its Moderator. (All Moderators
+  remain honest in this layer; there is no `CorruptModerator` query.) -/
   | corrupt (r : R)
-  /-- Have the corrupted Relying Party `r` authenticate the value `v` under its key. -/
+  /-- Have the corrupted Relying Party `r` authenticate any value `v` under its key (including
+  `.receipt`, which is exact for a shared-key MAC and conservative — stronger for the adversary —
+  for asymmetric signatures or per-issuer lookup; also covers keyless `Deploy.lookup`). -/
   | forge (r : R) (v : Msg M R Nf T)
 
 /-- The answer to a request: a spend challenge; a receipt, if the presentation is accepted;
@@ -319,6 +322,15 @@ theorem pr_exp_le_ufAdv {D : Deployment I M R} {auth : AuthScheme I K P (Msg M R
     (h : ∀ z ∈ (Auth.law auth (D.reduction A)).support,
       bad z.1.2 z.2 = true → z.2.forged = true) :
     Pr[exp D auth bad A] ≤ auth.ufAdv (D.reduction A) :=
+  Auth.pr_exp_mono h
+
+/-- An outcome that, on every reachable final state, implies that an existential (value-fresh)
+forgery was accepted is at most as likely as an existential forgery by the reduction. -/
+theorem pr_exp_le_eufAdv {D : Deployment I M R} {auth : AuthScheme I K P (Msg M R Nf T) T}
+    {bad : State M R Nf T → AState I K M R Nf T → Bool} {A : Adversary K P M R Nf T β}
+    (h : ∀ z ∈ (Auth.law auth (D.reduction A)).support,
+      bad z.1.2 z.2 = true → z.2.eufForged = true) :
+    Pr[exp D auth bad A] ≤ auth.eufAdv (D.reduction A) :=
   Auth.pr_exp_mono h
 
 /-- An outcome that no reachable final state produces has probability zero. -/

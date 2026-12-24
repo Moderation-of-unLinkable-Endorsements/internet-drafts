@@ -30,6 +30,8 @@ to Relying Parties as a parameter.
 * `MoleSpec.Issued`: the record of one issued value.
 * `MoleSpec.AuthScheme`: an authenticator.
 * `MoleSpec.AuthScheme.Complete`: every tag the authenticator issues verifies.
+* `MoleSpec.AuthScheme.Deterministic`: issuing for the same index and value always yields the same
+  tag.
 -/
 
 @[expose] public section
@@ -82,10 +84,13 @@ variable {I V W T : Type}
 /-- Re-encode the value of a record. -/
 def map (f : V → W) (x : Issued I V T) : Issued I W T := ⟨x.key, f x.value, x.tag⟩
 
+/-- Re-encoding preserves the key index of a record. -/
 @[simp] theorem map_key (f : V → W) (x : Issued I V T) : (x.map f).key = x.key := rfl
 
+/-- Re-encoding applies `f` to the value of a record. -/
 @[simp] theorem map_value (f : V → W) (x : Issued I V T) : (x.map f).value = f x.value := rfl
 
+/-- Re-encoding preserves the tag of a record. -/
 @[simp] theorem map_tag (f : V → W) (x : Issued I V T) : (x.map f).tag = x.tag := rfl
 
 /-- Re-encoding with an injective function loses nothing. -/
@@ -127,6 +132,16 @@ structure Complete (S : AuthScheme I K P V T) : Prop where
     ∀ t ∈ (ProbComp.eval (S.issue (pk.2 i) log i v)).support,
     ∀ log' : List (Issued I V T), ⟨i, v, t⟩ ∈ log' →
     ∀ ok ∈ (ProbComp.eval (S.verify (pk.2 i) log' i v t)).support, ok = true
+
+/-- An authenticator issues deterministically (independently of the log and of internal coins)
+when, for every key assignment `keyGen` can produce, two calls to `issue` on the same index and
+value always return the same tag. Deterministic MACs (such as HMAC) satisfy this; randomized
+signatures and counter-based lookups do not. -/
+def Deterministic (S : AuthScheme I K P V T) : Prop :=
+  ∀ pk ∈ (ProbComp.eval S.keyGen).support,
+    ∀ (log₁ log₂ : List (Issued I V T)) (i : I) (v : V),
+    ∀ t₁ ∈ (ProbComp.eval (S.issue (pk.2 i) log₁ i v)).support,
+    ∀ t₂ ∈ (ProbComp.eval (S.issue (pk.2 i) log₂ i v)).support, t₁ = t₂
 
 end AuthScheme
 

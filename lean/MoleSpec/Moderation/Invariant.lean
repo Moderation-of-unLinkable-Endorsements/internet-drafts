@@ -13,18 +13,23 @@ parts.
   receipt for a presentation, a refund context for a grant. Only a corrupted Relying Party can
   have anything else issued, and only under its own, corrupted, key.
 * **Bookkeeping.** What the honest parties check before they write to their memory: a nullifier
-  is presented once to a Moderator; under `FIX_ORIGIN` a session is on a receipt for its own
-  Relying Party; under `FIX_SPEND_NONCE` the sessions of a Relying Party are on different
-  challenges; a Relying Party grants at most one refund for each session; an update is for a
-  presentation on record, within the bounds of its spend parameters, and not a repetition;
-  under `FIX_ONE_UPDATE` a presentation has at most one update.
-* **Authenticity.** As long as no forgery has been accepted, what an honest party accepted
+  is presented once to a Moderator; each presentation names the Moderator holding its origin's
+  key; under `FIX_ORIGIN` every challenge, presentation and session carries its own Relying
+  Party's origin; under `FIX_SPEND_NONCE` every session answers an issued challenge (matching
+  both `params` and `ctx`) and the sessions of a Relying Party have distinct nonces; a Relying
+  Party grants at most one refund for each session; an update is for a presentation on record,
+  within `Deployment.CapOk`, and not a repetition; under `FIX_ONE_UPDATE` a presentation has at
+  most one update.
+* **Authenticity.** As long as no strong forgery has been accepted, what an honest party accepted
   under an uncorrupted key was issued, and so, by provenance, was produced by an honest party:
-  a presentation answers a challenge, a session is on the receipt of a presentation, and an
-  update that a refund context asked for carries a refund that was granted.
+  a presentation answers a challenge, a session is on the exact receipt of a presentation, and an
+  update that a refund context asked for carries a refund that was granted. As long as no
+  *existential* forgery has been accepted, a session under an uncorrupted key matches the `spent`
+  payload of a presentation (possibly with a different tag).
 
 The first two parts hold in every reachable state. The third is the only place where the
-authenticator's security enters, through `Auth.State.mem_log_of_forged_verified_eq_false`.
+authenticator's security enters, through `Auth.State.mem_log_of_forged_verified_eq_false` and
+`Auth.State.of_eufForged_verified_eq_false`.
 
 ## Main definitions
 
@@ -80,9 +85,9 @@ private theorem nodup_map_append {α γ : Type} {f : α → γ} {l : List α} {x
 /-! ### The invariant -/
 
 /-- The invariant of the joint state of the honest parties (`s`) and the authenticator's
-challenger (`a`). The first four fields are about corruption and provenance, the next nine
-about the honest parties' bookkeeping, and the last three hold as long as no forgery has been
-accepted. -/
+challenger (`a`). The first four fields are about corruption and provenance, the next thirteen
+about the honest parties' bookkeeping, and the last four hold as long as no (strong or
+existential) forgery has been accepted. -/
 structure Inv (D : Deployment I M R) (s : State M R Nf T) (a : AState I K M R Nf T) : Prop where
   /-- The key index of a corrupted Relying Party is corrupted. -/
   corrupted : ∀ r ∈ s.corrupted, D.keyOf r ∈ a.corrupted
@@ -98,12 +103,25 @@ structure Inv (D : Deployment I M R) (s : State M R Nf T) (a : AState I K M R Nf
   Party with that key. -/
   log_refund : ∀ x ∈ a.log, x.key ∉ a.corrupted → ∀ amount y, x.value = .refund amount y →
     ∃ g ∈ s.grants, D.keyOf g.rp = x.key ∧ g.receipt = y ∧ g.amount = amount ∧ g.ctx = x.tag
+  /-- Under `FIX_ORIGIN`, every challenge names the Relying Party that issued it. -/
+  challenge_origin : D.fixes.origin = true →
+    ∀ c ∈ s.challenges, c.params.origin = some c.rp
   /-- No nullifier was presented twice to one Moderator. -/
   presented_nodup : (s.presented.map fun pr =>
     (pr.receipt.spent.params.moderator, pr.receipt.spent.nf)).Nodup
+  /-- Under `FIX_ORIGIN`, every accepted presentation names the origin it was made for. -/
+  presented_origin : D.fixes.origin = true →
+    ∀ pr ∈ s.presented, pr.receipt.spent.params.origin = some pr.origin
+  /-- Every accepted presentation names the Moderator holding its origin's key index. -/
+  presented_moderator :
+    ∀ pr ∈ s.presented, D.moderatorOf (D.keyOf pr.origin) = pr.receipt.spent.params.moderator
   /-- Under `FIX_ORIGIN`, a session is on a receipt for the Relying Party that opened it. -/
   session_origin : D.fixes.origin = true →
     ∀ q ∈ s.sessions, q.receipt.spent.params.origin = some q.rp
+  /-- Under `FIX_SPEND_NONCE`, every session answers a challenge (matching both `params` and
+  `ctx`) that its Relying Party issued. -/
+  session_issued : D.fixes.spendNonce = true →
+    ∀ q ∈ s.sessions, s.Issued q.rp q.receipt.spent.params q.receipt.spent.ctx
   /-- Under `FIX_SPEND_NONCE`, the sessions of a Relying Party are on challenges with different
   fresh values. -/
   session_nonce : D.fixes.spendNonce = true →
@@ -128,10 +146,18 @@ structure Inv (D : Deployment I M R) (s : State M R Nf T) (a : AState I K M R Nf
   presented_auth : a.forged = false → ∀ pr ∈ s.presented, D.keyOf pr.origin ∉ a.corrupted →
     ∃ c ∈ s.challenges, D.keyOf c.rp = D.keyOf pr.origin ∧
       c.params = pr.receipt.spent.params ∧ c.ctx = pr.receipt.spent.ctx
-  /-- Without a forgery, a session of a Relying Party with an uncorrupted key is on the receipt
-  of a presentation accepted under that key. -/
+  /-- Without a strong forgery, a session of a Relying Party with an uncorrupted key is on the
+  exact receipt of a presentation accepted under that key. -/
   session_auth : a.forged = false → ∀ q ∈ s.sessions, D.keyOf q.rp ∉ a.corrupted →
     ∃ pr ∈ s.presented, D.keyOf pr.origin = D.keyOf q.rp ∧ pr.receipt = q.receipt
+  /-- Without an existential forgery (equivalently, when every recorded forgery reuses a value
+  previously issued under the same key; see `Auth.State.eufForged_eq_false_iff`), a session of a
+  Relying Party with an uncorrupted key carries the `spent` payload of a presentation accepted
+  under that key (possibly with a different receipt tag). -/
+  session_payload_auth :
+    (∀ f ∈ a.forgeries, ∃ y ∈ f.before, y.key = f.record.key ∧ y.value = f.record.value) →
+    ∀ q ∈ s.sessions, D.keyOf q.rp ∉ a.corrupted →
+    ∃ pr ∈ s.presented, D.keyOf pr.origin = D.keyOf q.rp ∧ pr.receipt.spent = q.receipt.spent
   /-- Without a forgery, an update that a refund context asked for, for a presentation under an
   uncorrupted key, carries a refund granted for its receipt by a Relying Party with that
   key. -/
@@ -148,9 +174,10 @@ theorem init (D : Deployment I M R) (keys : I → K) :
   constructor <;> simp [State.init, State.grantCount, State.sessionCount]
 
 /-- The invariant reads the challenger's state only through its records, its corruptions, and
-whether a forgery was accepted; accepting a forgery can only weaken what it asks. -/
-theorem congr_auth (h : Inv D s a) (hlog : a'.log = a.log) (hcor : a'.corrupted = a.corrupted)
-    (hf : a'.forged = false → a.forged = false) : Inv D s a' :=
+its recorded forgeries; accepting a forgery can only weaken what it asks. -/
+theorem congr_auth (h : Inv D s a) (hlog : a'.log = a.log)
+    (hcor : a'.corrupted = a.corrupted) (hf : a'.forged = false → a.forged = false)
+    (hsub : ∀ f ∈ a.forgeries, f ∈ a'.forgeries) : Inv D s a' :=
   { h with
     corrupted := by rw [hcor]; exact h.corrupted
     log_spend := by rw [hlog, hcor]; exact h.log_spend
@@ -158,13 +185,20 @@ theorem congr_auth (h : Inv D s a) (hlog : a'.log = a.log) (hcor : a'.corrupted 
     log_refund := by rw [hlog, hcor]; exact h.log_refund
     presented_auth := fun hf' => by rw [hcor]; exact h.presented_auth (hf hf')
     session_auth := fun hf' => by rw [hcor]; exact h.session_auth (hf hf')
+    session_payload_auth := fun he' => by
+      rw [hcor]; exact h.session_payload_auth fun f hf' => he' f (hsub f hf')
     update_auth := fun hf' => by rw [hcor]; exact h.update_auth (hf hf') }
 
 /-- Recording the verdict of a verification preserves the invariant. -/
 theorem verified [DecidableEq I] (h : Inv D s a) (x : Issued I (Msg M R Nf T) T) (ok : Bool) :
     Inv D s (a.verified x ok) :=
   h.congr_auth (Auth.State.log_verified a x ok) (Auth.State.corrupted_verified a x ok)
-    fun hf => (Auth.State.of_forged_verified_eq_false hf).1
+    (fun hf => (Auth.State.of_forged_verified_eq_false hf).1)
+    (fun f hf => by
+      unfold Auth.State.verified
+      split_ifs
+      · exact List.mem_append_left _ hf
+      · exact hf)
 
 /-- A corruption preserves the invariant: fewer keys are uncorrupted. -/
 theorem corrupt (h : Inv D s a) (r : R) :
@@ -181,6 +215,8 @@ theorem corrupt (h : Inv D s a) (r : R) :
       h.presented_auth hf pr hpr fun hk' => hk (List.mem_cons_of_mem _ hk')
     session_auth := fun hf q hq hk =>
       h.session_auth hf q hq fun hk' => hk (List.mem_cons_of_mem _ hk')
+    session_payload_auth := fun he q hq hk =>
+      h.session_payload_auth he q hq fun hk' => hk (List.mem_cons_of_mem _ hk')
     update_auth := fun hf u hu hb hk =>
       h.update_auth hf u hu hb fun hk' => hk (List.mem_cons_of_mem _ hk') }
 
@@ -205,8 +241,9 @@ theorem forge (h : Inv D s a) {r : R} (hr : r ∈ s.corrupted) (v : Msg M R Nf T
       · rw [List.mem_singleton.mp hx] at hk
         exact absurd (h.corrupted r hr) hk }
 
-/-- A challenge preserves the invariant. -/
-theorem challenge (h : Inv D s a) (r : R) (p : SpendParams M R) (t : T) :
+/-- A challenge preserves the invariant, given that under `FIX_ORIGIN` its parameters name `r`. -/
+theorem challenge (h : Inv D s a) (r : R) (p : SpendParams M R) (t : T)
+    (horig : D.fixes.origin = true → p.origin = some r) :
     Inv D (s.addChallenge ⟨r, p, t⟩) (a.issued ⟨D.keyOf r, .spend p, t⟩) :=
   { h with
     log_spend := fun x hx hk q hv => by
@@ -225,6 +262,8 @@ theorem challenge (h : Inv D s a) (r : R) (p : SpendParams M R) (t : T) :
       · exact h.log_refund x hx hk amount y hv
       · obtain rfl := List.mem_singleton.mp hx
         cases hv
+    challenge_origin := fun ho => forall_mem_append (h.challenge_origin ho) (horig ho)
+    session_issued := fun hn q hq => exists_mem_append _ (h.session_issued hn q hq)
     presented_auth := fun hf pr hpr hk => exists_mem_append _ (h.presented_auth hf pr hpr hk) }
 
 /-- An accepted presentation, without an immediate update, preserves the invariant, given that
@@ -255,25 +294,38 @@ theorem present (h : Inv D s a) {o : R} {p : SpendParams M R} {ctx : T} {nf : Nf
         cases hv
     presented_nodup := nodup_map_append h.presented_nodup fun y hy heq =>
       hc.2.2 ⟨y, hy, (Prod.mk.inj heq).1, (Prod.mk.inj heq).2⟩
+    presented_origin := fun ho => forall_mem_append (h.presented_origin ho) (hc.2.1 ho)
+    presented_moderator := forall_mem_append h.presented_moderator hc.1
     update_presented := fun u hu => List.mem_append_left _ (h.update_presented u hu)
     presented_auth := fun hf => forall_mem_append (h.presented_auth hf) fun hk =>
       h.log_spend _ (hctx hf hk) hk p rfl
-    session_auth := fun hf q hq hk => exists_mem_append _ (h.session_auth hf q hq hk) }
+    session_auth := fun hf q hq hk => exists_mem_append _ (h.session_auth hf q hq hk)
+    session_payload_auth := fun he q hq hk =>
+      exists_mem_append _ (h.session_payload_auth he q hq hk) }
 
 /-- An opened session preserves the invariant, given that the Relying Party's checks passed and
-that the receipt, if its key is uncorrupted and no forgery was accepted, was issued. -/
+that the receipt (resp. its `spent` payload) was issued when its key is uncorrupted and no strong
+(resp. existential) forgery was accepted. -/
 theorem deliver (h : Inv D s a) {r : R} {x : Receipt M R Nf T} (hc : D.DeliverOk s r x)
     (hrec : a.forged = false → D.keyOf r ∉ a.corrupted →
-      (⟨D.keyOf r, .receipt x.spent, x.tag⟩ : Issued I (Msg M R Nf T) T) ∈ a.log) :
+      (⟨D.keyOf r, .receipt x.spent, x.tag⟩ : Issued I (Msg M R Nf T) T) ∈ a.log)
+    (hpay : (∀ f ∈ a.forgeries, ∃ y ∈ f.before, y.key = f.record.key ∧ y.value = f.record.value) →
+      D.keyOf r ∉ a.corrupted →
+      ∃ y ∈ a.log, y.key = D.keyOf r ∧ y.value = .receipt x.spent) :
     Inv D (s.addSession ⟨r, x⟩) a :=
   { h with
     session_origin := fun ho => forall_mem_append (h.session_origin ho) (hc.1 ho)
+    session_issued := fun hn => forall_mem_append (h.session_issued hn) (hc.2 hn).1
     session_nonce := fun hn => nodup_map_append (h.session_nonce hn) fun q hq heq =>
       (hc.2 hn).2 ⟨q, hq, (Prod.mk.inj heq).1, (Prod.mk.inj heq).2⟩
     grant_count := fun r' x' =>
       (h.grant_count r' x').trans ((List.sublist_append_left _ _).count_le _)
     session_auth := fun hf => forall_mem_append (h.session_auth hf) fun hk =>
-      h.log_receipt _ (hrec hf hk) hk x.spent rfl }
+      h.log_receipt _ (hrec hf hk) hk x.spent rfl
+    session_payload_auth := fun he => forall_mem_append (h.session_payload_auth he) fun hk => by
+      obtain ⟨y, hy, hyk, hyv⟩ := hpay he hk
+      obtain ⟨pr, hpr, hkey, hprrec⟩ := h.log_receipt y hy (hyk.symm ▸ hk) x.spent hyv
+      exact ⟨pr, hpr, hkey.trans hyk, by rw [hprrec]⟩ }
 
 /-- A granted refund preserves the invariant, given that the Relying Party had a session
 awaiting a decision. -/
@@ -349,7 +401,7 @@ theorem step [DecidableEq I] (h : Inv D s a) {q : Query M R Nf T} {resp : q.Resp
   cases q with
   | challenge r spend maxTopUp =>
     obtain ⟨t, -, -, rfl, rfl⟩ := step_challenge hstep
-    exact h.challenge r _ t
+    exact h.challenge r _ t fun ho => by simp [Deployment.nextParams, ho]
   | present o p ctx nf immediate =>
     rcases step_present hstep with ⟨-, rfl, rfl, -⟩ | ⟨hc, -, rt, -, -, rfl, rfl⟩
     · exact h
@@ -367,7 +419,12 @@ theorem step [DecidableEq I] (h : Inv D s a) {q : Query M R Nf T} {resp : q.Resp
     rcases step_deliver hstep with ⟨-, rfl, rfl, -⟩ | ⟨hc, -, -, rfl, rfl⟩
     · exact h
     · exact (h.verified ⟨D.keyOf r, .receipt x.spent, x.tag⟩ true).deliver hc
-        fun hf hk => Auth.State.mem_log_of_forged_verified_eq_false hf hk
+        (fun hf hk => Auth.State.mem_log_of_forged_verified_eq_false hf hk)
+        (fun he hk => by
+          rw [Auth.State.log_verified]
+          rw [Auth.State.corrupted_verified] at hk
+          exact (Auth.State.of_eufForged_verified_eq_false
+            (Auth.State.eufForged_eq_false_iff.mpr he)).2 rfl hk)
   | authorize r x amount =>
     rcases step_authorize hstep with ⟨-, rfl, rfl, -⟩ | ⟨hc, t, -, -, rfl, rfl⟩
     · exact h

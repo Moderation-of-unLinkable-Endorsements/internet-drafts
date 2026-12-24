@@ -8,11 +8,22 @@ public import CslibFrontier.Crypto.Game.Linear
 /-!
 # H1: endorsement key secrecy
 
-Anchor Protocol `#privacy-considerations`. A PRF distinguisher cannot inspect the challenger's
+Anchor Protocol `{#privacy-considerations}`. A PRF distinguisher cannot inspect the challenger's
 key. It can, however, check a claimed key at a **fresh** coordinate. Reserve the first coordinate
 for that check; only the tail is disclosed. A correct key always passes, whereas in Game 3
 the check succeeds with probability at most `1 / |Nullifier|`. A guessing probability, unlike
 a distinguishing advantage, must include its baseline.
+
+`H1` and `H1_discharge` expose the unconditional `1 / |Nullifier|` baseline (so they still apply
+when `|NfKey| > |Nullifier|`, such as a 256-bit key paired with a 192-bit nullifier);
+`H1_of_card_le` and `H1_discharge_of_card_le` weaken it to `1 / |NfKey|` when
+`|NfKey| ≤ |Nullifier|`. Because `H1_discharge` instantiates `Schedule.reserve` at
+`(P.epoch j, 65535)`, it requires `deriveNf` to be a PRF on the full `C.Context × Fin 65536`
+domain including index `65535` (even when `maxShowsCap = some c` with `c ≤ 65535`, so `65535` is
+not `< c`), and places an
+issuance context in the `ctx_red` slot; callers with an unused coordinate inside `maxShowsCap`
+may apply `H1` directly with a custom `Layout`. As in `Schedule`, the game is a static batch with
+all-or-nothing issuance abort.
 -/
 
 @[expose] public section
@@ -34,7 +45,7 @@ def keyTest [DecidableEq C.Nullifier] (ys : Fin (v + 1) → C.Nullifier) (view :
   return decide (deriveAt S.toIhatScheme guess (L.query 0).2 = ys 0)
 
 /-- The success event is exact equality with the real secret of the designated token. -/
-noncomputable def keyGame [DecidableEq C.NfKey] (j : Fin u) : Experiment := do
+def keyGame [DecidableEq C.NfKey] (j : Fin u) : Experiment := do
   let z ← realView S P A b
   let guess ← G z.2
   return decide (guess = z.1 j)
@@ -87,32 +98,59 @@ theorem keyTest_ideal (hidden : L.visible = Fin.succ) :
   unfold game3 afterHiding afterProofs keyTest
   simpa only [hidden, Function.comp_def, predict, bind_assoc, pure_bind] using uniform_head predict
 
-/-- **H1.** A joint Anchor/Moderator key guess costs one extra PRF query. When the output
-space is at least as large as the key space, the ideal check costs at most `1 / |Key|`.
-The simulation gap is bounded by `simGap_le`, with `w = v + 1`. -/
-theorem H1 [DecidableEq C.NfKey] (hidden : L.visible = Fin.succ)
-    (size : Fintype.card C.NfKey ≤ Fintype.card C.Nullifier) :
+/-- **H1.** A joint Anchor/Moderator key guess in the static batch game (with all-or-nothing
+abort) is bounded by the unconditional `1 / |Nullifier|` baseline plus the simulation gap for any
+layout reserving one hidden check coordinate (`w = v + 1`). No `|NfKey| ≤ |Nullifier|` assumption
+is needed; see `H1_of_card_le` for the `1 / |NfKey|` corollary and `simGap_le` to discharge the
+gap. -/
+theorem H1 [DecidableEq C.NfKey] (hidden : L.visible = Fin.succ) :
     Experiment.succProbability (keyGame S P A b G (L.query 0).1) ≤
-      1 / (Fintype.card C.NfKey : ℝ≥0) + simGap S P A b L (keyTest S P b L G) := by
+      1 / (Fintype.card C.Nullifier : ℝ≥0) + simGap S P A b L (keyTest S P b L G) := by
   refine (keyGame_le_check S P A b L G).trans ?_
   unfold simGap
   refine (Game.succProbability_le_add_of_advantage_le
     (g₁ := (game3 S P A b L (keyTest S P b L G)).eval) le_rfl).trans (add_le_add ?_ le_rfl)
-  refine (keyTest_ideal S P A b L G hidden).trans ?_
-  rw [← one_div]
-  exact one_div_le_one_div_of_le (by exact_mod_cast Fintype.card_pos (α := C.NfKey))
-    (by exact_mod_cast size)
+  rw [one_div]
+  exact keyTest_ideal S P A b L G hidden
 
-/-- **H1, primitive bound for any grant.** The upper limit on wire show indices supplies the
-extra check point automatically. The bound does not require the observer to leave a show unused. -/
+/-- Optional corollary of `H1` weakening the `1 / |Nullifier|` baseline to `1 / |NfKey|` when the
+nullifier space is at least as large as the key space. -/
+theorem H1_of_card_le [DecidableEq C.NfKey] (hidden : L.visible = Fin.succ)
+    (size : Fintype.card C.NfKey ≤ Fintype.card C.Nullifier) :
+    Experiment.succProbability (keyGame S P A b G (L.query 0).1) ≤
+      1 / (Fintype.card C.NfKey : ℝ≥0) + simGap S P A b L (keyTest S P b L G) :=
+  (H1 S P A b L G hidden).trans <| add_le_add
+    (one_div_le_one_div_of_le (by exact_mod_cast Fintype.card_pos (α := C.NfKey))
+      (by exact_mod_cast size)) le_rfl
+
+/-- **H1, primitive bound for any grant.** Uses `Schedule.reserve` to place the hidden check at
+`(P.epoch j, 65535)` without requiring an unused show or `|NfKey| ≤ |Nullifier|`. Because index
+`65535` lies above every valid show index (and outside `S.cfg.maxShowsCap` whenever
+`maxShowsCap = some c` with `c ≤ 65535`, so `65535` is not `< c`) and `P.epoch j` is an issuance
+context in the `ctx_red` slot, this
+requires `deriveNf` to be a PRF on the full `C.Context × Fin 65536` domain including `65535`. It
+also reuses `primitiveCost` over all `u` slots (a factor-`u` looseness compared with sampling the
+other `u - 1` keys locally). -/
 theorem H1_discharge [DecidableEq C.NfKey] [DecidableEq C.Com]
+    [Nontrivial (IhatComMsg C.NfKey C.Context)] [Fintype C.Context] [DecidableEq C.Context]
+    (j : Fin u) :
+    Experiment.succProbability (keyGame S P A b G j) ≤
+      1 / (Fintype.card C.Nullifier : ℝ≥0) +
+        primitiveCost S P A b (P.reserve b j) (keyTest S P b (P.reserve b j) G) := by
+  have h := H1 S P A b (P.reserve b j) G rfl
+  rw [P.reserve_slot] at h
+  exact h.trans (add_le_add le_rfl (simGap_le _ _ _ _ _ _))
+
+/-- Optional corollary of `H1_discharge` weakening the `1 / |Nullifier|` baseline to `1 / |NfKey|`
+when `|NfKey| ≤ |Nullifier|`, under the same full `C.Context × Fin 65536` PRF domain requirement. -/
+theorem H1_discharge_of_card_le [DecidableEq C.NfKey] [DecidableEq C.Com]
     [Nontrivial (IhatComMsg C.NfKey C.Context)] [Fintype C.Context] [DecidableEq C.Context]
     (j : Fin u) (size : Fintype.card C.NfKey ≤ Fintype.card C.Nullifier) :
     Experiment.succProbability (keyGame S P A b G j) ≤
       1 / (Fintype.card C.NfKey : ℝ≥0) +
-        primitiveCost S P A b (P.reserve b j) (keyTest S P b (P.reserve b j) G) := by
-  have h := H1 S P A b (P.reserve b j) G rfl size
-  rw [P.reserve_slot] at h
-  exact h.trans (add_le_add le_rfl (simGap_le _ _ _ _ _ _))
+        primitiveCost S P A b (P.reserve b j) (keyTest S P b (P.reserve b j) G) :=
+  (H1_discharge S P A b G j).trans <| add_le_add
+    (one_div_le_one_div_of_le (by exact_mod_cast Fintype.card_pos (α := C.NfKey))
+      (by exact_mod_cast size)) le_rfl
 
 end MoleSpec.Endorsement

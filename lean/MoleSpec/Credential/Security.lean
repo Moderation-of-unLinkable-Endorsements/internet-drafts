@@ -12,39 +12,58 @@ accepted again unless the Moderator issues a replacement). This module states it
 deployment with many Moderators, any of which the adversary may corrupt, and reduces it to
 properties of the scheme at a single Moderator.
 
-The properties of the scheme are the two advantages below. They are assumptions about an
-abstract scheme here; `MoleSpec.Credential.Discharge` bounds them for VOLE-ACT.
+The properties of the scheme are the single-Moderator advantages below. They are assumptions about
+an abstract scheme here; `MoleSpec.Credential.Discharge` bounds them for VOLE-ACT.
 
 * `actConservationAdv`: the probability that an adversary playing every Client of one Moderator
-  spends more credits in some credential context than the Moderator granted and refunded there.
-* `actHonestZeroForgeAdv`: the probability that an adversary holding the Credentials of honest
-  Clients has a presentation accepted that spends from Credentials of balance zero.
+  spends more credits in the credential context it names than the Moderator granted and refunded
+  there.
+* `actForgeAdv`: the probability that an adversary playing every Client of one Moderator has at
+  least one presentation accepted (including `s = 0`) in a named context where the Moderator
+  completed zero initial issuances (`issuedCount ctx = 0`).
+* `actHonestZeroForgeAdv` (and the stronger `actHonestForgeAdv`): in `honestGame` (no raw `issue`
+  even for `c = 0`, no `update` on `submit` even for `r = 0`, and `present` gated on
+  `Balance.update`), the probability that an accepted submission satisfies `SpendsRevoked` (resp.
+  `¬Covered`) against the *final* list of honest Credentials `st.notes`.
+
+Every `n`-Moderator experiment below uses `multiGame`, which tests only the single `(m, out)`
+named by the adversary at the end of the run (checking `m ∉ corrupted`). In `consGame`,
+`forgeGame` and `binGame`, the adversary sees every ledger change, so naming `(m, ctx)` is
+equivalent up to output bookkeeping; in `honestGame`, the adversary may not know which `m`
+triggered `SpendsRevoked` without calling `reveal`, and `SpendsRevoked`/`Covered` are evaluated on
+the final `st.notes` rather than at `submit` time.
 
 ## Main definitions
 
 * `MoleSpec.Credential.consExperiment`, `MoleSpec.Credential.actConservationAdv`: credit
   conservation at one Moderator.
+* `MoleSpec.Credential.forgeGame`, `MoleSpec.Credential.forgeExperiment`,
+  `MoleSpec.Credential.actForgeAdv`: unissued-context unforgeability at one Moderator.
 * `MoleSpec.Credential.honestExperiment`, `MoleSpec.Credential.actHonestZeroForgeAdv`,
-  `MoleSpec.Credential.actHonestForgeAdv`: revocation at one Moderator.
+  `MoleSpec.Credential.actHonestForgeAdv`: revocation and coverage at one Moderator.
 * `MoleSpec.Credential.multiConsExperiment`, `MoleSpec.Credential.multiForgeExperiment`,
   `MoleSpec.Credential.multiHonestExperiment`, `MoleSpec.Credential.multiBinExperiment`: the same
   games with `n` Moderators and corruption.
 
 ## Main results
 
-* `MoleSpec.Credential.s4_credit_conservation`: `S4`. At every Moderator that is not corrupted,
-  and in every credential context, the credits spent do not exceed the credits granted and
-  refunded, except with probability at most the sum of `n` conservation advantages.
-* `MoleSpec.Credential.h2_unforgeability`: `H2`. At a Moderator that is not corrupted, no
-  presentation is accepted in a context in which the Moderator issued nothing.
-* `MoleSpec.Credential.s6_revocation_sticks`: `S6`. At a Moderator that is not corrupted, a
-  Credential that an honest Client received with balance zero cannot be presented for a
-  positive amount, except with probability at most the sum of `n` advantages
-  `actHonestZeroForgeAdv`.
+* `MoleSpec.Credential.s4_credit_conservation`: `S4`. At the adversary-named Moderator (if
+  uncorrupted) and named context at the end of the run, spent credits exceed granted plus refunded
+  credits with probability at most the sum of `n` conservation advantages.
+* `MoleSpec.Credential.h2_unforgeability`: `H2`. At the adversary-named Moderator (if uncorrupted)
+  and named context with `issuedCount ctx = 0`, the probability that any presentation is accepted
+  (including `s = 0` and subsequent `refund` bootstrapping) is at most the sum of `n` advantages
+  `actForgeAdv`. Contexts with `issuedCount ctx > 0` are not covered by `H2`.
+* `MoleSpec.Credential.s6_revocation_sticks`: `S6` (`zero = true`). At the adversary-named
+  Moderator (if uncorrupted) in `honestGame`, the probability that an accepted positive-amount
+  submission shares `(ctx, nf)` with honest Credentials in the final `st.notes` that *all* have
+  balance zero (excluding nullifier collisions with positive-balance honest notes, even issued
+  later) is at most the sum of `n` advantages `actHonestZeroForgeAdv`. Fresh-nullifier forgeries
+  and overspends are bounded instead by `s6_honest_credentials_cover` (`zero = false`).
 * `MoleSpec.Credential.pr_binExperiment`, `MoleSpec.Credential.s4_binary`: the two-valued
-  specialization. The number of accepted presentations does not exceed the number of
-  Credentials issued as `ok`, with exactly the conservation advantage of the translated
-  adversary; issuances as `blocked` add nothing.
+  specialization. At the named uncorrupted Moderator and named context, accepted presentations
+  exceed Credentials issued as `ok` (at initial issuance or as a replacement) with probability at
+  most the sum of the translated 16-bit conservation advantages; `blocked` issuances add nothing.
 -/
 
 @[expose] public section
@@ -96,6 +115,26 @@ Moderator accepted presentations spending more credits than it granted and refun
 noncomputable def actConservationAdv (S : ActScheme w T) (A : ConsAdversary w T) : ℝ :=
   Pr[consExperiment S A]
 
+/-- **The unissued-context forgery game** at one Moderator, for public parameters `pp`. It runs
+`consGame`, and the adversary wins when, in the context it names at the end, the Moderator
+completed no initial issuance (`issuedCount ctx = 0`, including zero-balance issuances) yet
+accepted at least one presentation (including `s = 0`, so `s = 0` followed by `refund`
+bootstrapping also counts as a win). -/
+def forgeGame (S : ActScheme w T) (pp : T.PP) :
+    OracleGame (ModQuery.Reply (w := w) (T := T)) (ModState T) T.PK T.Ctx :=
+  (consGame S pp).withFinish fun ctx st =>
+    decide (st.ledger.issuedCount ctx = 0 ∧ st.ledger.HasAccepted ctx)
+
+/-- The unissued-context forgery experiment: sample the public parameters and play `forgeGame`. -/
+def forgeExperiment (S : ActScheme w T) (A : ConsAdversary w T) : Experiment :=
+  S.setup >>= fun pp => (forgeGame S pp).run (A pp)
+
+/-- **The unissued-context forgery advantage** of `A`: the probability that, in the context it
+names, the Moderator completed no initial issuance yet accepted at least one presentation
+(including `s = 0`). -/
+noncomputable def actForgeAdv (S : ActScheme w T) (A : ConsAdversary w T) : ℝ :=
+  Pr[forgeExperiment S A]
+
 /-- An adversary in the game for revocation at one Moderator. -/
 abbrev HonestAdversary (w : ℕ) (T : ActTypes) : Type :=
   T.PP → T.PK → ProbOracleComp (HonestQuery.Reply (w := w) (T := T)) Unit
@@ -104,15 +143,18 @@ abbrev HonestAdversary (w : ℕ) (T : ActTypes) : Type :=
 def honestExperiment (S : ActScheme w T) (zero : Bool) (A : HonestAdversary w T) : Experiment :=
   S.setup >>= fun pp => (honestGame S pp zero).run (A pp)
 
-/-- **The zero-balance forgery advantage** of `A`: the probability that the Moderator accepts a
-presentation, submitted by `A`, that spends at least one credit under the nullifier of honest
-Credentials that all have balance zero. -/
+/-- **The zero-balance forgery advantage** of `A`: in `honestGame` (evaluated on the final
+`st.notes`), the probability that the Moderator accepts a presentation submitted by `A` that
+spends at least one credit under the nullifier of honest Credentials in the same context that all
+have balance zero (so a collision with a positive-balance honest note, even issued later, does not
+count as a win). -/
 noncomputable def actHonestZeroForgeAdv (S : ActScheme w T) (A : HonestAdversary w T) : ℝ :=
   Pr[honestExperiment S true A]
 
-/-- The honest-Credential forgery advantage of `A`: the probability that the Moderator accepts a
-presentation, submitted by `A`, that is not covered by an honest Credential with the same
-context and nullifier and a balance of at least the amount spent. -/
+/-- The honest-Credential forgery advantage of `A`: in `honestGame` (evaluated on the final
+`st.notes`), the probability that the Moderator accepts a presentation submitted by `A` that is
+not covered by any honest Credential with the same context and nullifier and a balance of at least
+the amount spent. -/
 noncomputable def actHonestForgeAdv (S : ActScheme w T) (A : HonestAdversary w T) : ℝ :=
   Pr[honestExperiment S false A]
 
@@ -145,51 +187,39 @@ def multiConsReduction (S : ActScheme w T) (n : ℕ) (m : Fin n) (A : MultiConsA
     ConsAdversary w T :=
   fun pp => (multiReduction n (consGame S pp) (·.sk) m).adv (A pp)
 
-/-- **`S4`: credit is conserved at every Moderator that is not corrupted.** In a deployment with
-`n` Moderators, an adversary that plays every Client and corrupts Moderators as it likes makes
-some uncorrupted Moderator accept, in some credential context, presentations spending more than
-that Moderator granted at initial issuance plus what it refunded in updates, with probability at
-most the sum over the Moderators of the conservation advantage of `multiConsReduction`. -/
+/-- **`S4`: credit conservation at an adversary-named uncorrupted Moderator.** In a deployment
+with `n` Moderators, an adversary that plays every Client and adaptively corrupts Moderators
+outputs `(m, ctx)` at the end of the run; the probability that `m` is uncorrupted and, in `ctx`,
+accepted presentations spending more than it granted at initial issuance plus what it refunded in
+updates is at most the sum over `m : Fin n` of `actConservationAdv` of `multiConsReduction`. -/
 theorem s4_credit_conservation (S : ActScheme w T) (n : ℕ) (A : MultiConsAdversary w T n) :
     Pr[multiConsExperiment S n A] ≤
       ∑ m : Fin n, actConservationAdv S (multiConsReduction S n m A) :=
   pr_bind_multiGame_le S.setup n (fun pp => consGame S pp) (·.sk) A
 
-/-- The reductions of `s4_credit_conservation` make at most as many queries as `A`. -/
+/-- The reductions of `s4_credit_conservation` and `h2_unforgeability` make at most as many
+queries as `A`. -/
 theorem isQueryBounded_multiConsReduction (S : ActScheme w T) (n : ℕ) (m : Fin n)
     {A : MultiConsAdversary w T n} {q : ℕ} (hA : ∀ pp pks, (A pp pks).IsQueryBounded q)
     (pp : T.PP) (pk : T.PK) : (multiConsReduction S n m A pp pk).IsQueryBounded q :=
   isQueryBounded_multiReduction n (consGame S pp) (·.sk) m (hA pp) pk
 
-/-- The experiment for `H2` with `n` Moderators: the adversary wins when the Moderator it names
-is not corrupted and accepted a presentation spending a positive amount in the context it names,
-although it never granted or refunded a credit in that context. -/
+/-- The experiment for `H2` with `n` Moderators: the adversary wins when the Moderator `m` it
+names at the end is not corrupted, completed no initial issuance in the named context `ctx`
+(`issuedCount ctx = 0`, including zero-balance issuances), and accepted at least one presentation
+in `ctx` (including `s = 0`, catching `s = 0` followed by `refund` bootstrapping). -/
 def multiForgeExperiment (S : ActScheme w T) (n : ℕ) (A : MultiConsAdversary w T n) : Experiment :=
-  S.setup >>= fun pp =>
-    (multiGame n ((consGame S pp).withFinish fun ctx st =>
-      decide (st.ledger.granted ctx = 0 ∧ st.ledger.refunded ctx = 0 ∧ 0 < st.ledger.spent ctx))
-      (·.sk)).run (A pp)
+  S.setup >>= fun pp => (multiGame n (forgeGame S pp) (·.sk)).run (A pp)
 
-/-- **`H2`: only the Moderator's own Credentials are accepted.** A Moderator that is not
-corrupted accepts no presentation of a positive amount in a context in which it issued nothing,
-except with probability at most the bound of `s4_credit_conservation`. -/
+/-- **`H2`: no presentation is accepted in an unissued context.** For the `(m, ctx)` named by `A`
+at the end of the run, the probability that `m` is uncorrupted, has `issuedCount ctx = 0`, and
+accepted at least one presentation in `ctx` (including `s = 0` or `s = 0` followed by `refund`) is
+at most the sum over `m : Fin n` of `actForgeAdv` of `multiConsReduction`. This does not constrain
+contexts with `issuedCount ctx > 0` (which are covered by `s4_credit_conservation` and `S6`). -/
 theorem h2_unforgeability (S : ActScheme w T) (n : ℕ) (A : MultiConsAdversary w T n) :
     Pr[multiForgeExperiment S n A] ≤
-      ∑ m : Fin n, actConservationAdv S (multiConsReduction S n m A) := by
-  refine le_trans (pr_bind_le S.setup fun pp _ => ?_) (s4_credit_conservation S n A)
-  -- Both experiments measure an event of the same many-Moderator game. A Moderator that
-  -- granted and refunded nothing in a context but accepted a positive spend there did not
-  -- conserve credit there.
-  refine OracleGame.eval_run_true_le_of_imp (multiGame n (consGame S pp) (·.sk))
-    (fun out st => decide (out.1 ∉ st.corrupted) &&
-      decide ((st.inst out.1).ledger.granted out.2 = 0 ∧
-        (st.inst out.1).ledger.refunded out.2 = 0 ∧ 0 < (st.inst out.1).ledger.spent out.2))
-    (multiGame n (consGame S pp) (·.sk)).finish (A pp) fun z _ hz => ?_
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hz
-  obtain ⟨hcorrupt, hgranted, hrefunded, hspent⟩ := hz
-  simp only [multiGame, consGame, Ledger.Conserved, Bool.and_eq_true, decide_eq_true_eq,
-    Bool.not_eq_true']
-  exact ⟨hcorrupt, decide_eq_false (by omega)⟩
+      ∑ m : Fin n, actForgeAdv S (multiConsReduction S n m A) :=
+  pr_bind_multiGame_le S.setup n (fun pp => forgeGame S pp) (·.sk) A
 
 /-- An adversary in the game for revocation at `n` Moderators. -/
 abbrev MultiHonestAdversary (w : ℕ) (T : ActTypes) (n : ℕ) : Type :=
@@ -208,26 +238,34 @@ def multiHonestReduction (S : ActScheme w T) (n : ℕ) (zero : Bool) (m : Fin n)
     (A : MultiHonestAdversary w T n) : HonestAdversary w T :=
   fun pp => (multiReduction n (honestGame S pp zero) (·.sk) m).adv (A pp)
 
-/-- **`S6`: revocation sticks.** If an honest Client's replacement Credential is issued with
-balance zero, then no adversary, even one that holds that Credential and the Credentials of
-every other honest Client and corrupts other Moderators, has a presentation of a positive amount
-accepted under that Credential's nullifier at a Moderator that is not corrupted, except with
-probability at most the sum over the Moderators of `actHonestZeroForgeAdv`. -/
+/-- **`S6`: revocation sticks (`zero = true`).** At the single Moderator `m` named by `A` at the
+end of the `n`-Moderator `honestGame` (no raw `issue` even for `c = 0`, no `update` on `submit`
+even for `r = 0`, `present` gated on `Balance.update`), the probability that `m` is uncorrupted
+and accepted a positive-amount submission under a `(ctx, nf)` that appears in `m`'s *final*
+`st.notes` and whose matching honest Credentials *all* have balance zero is at most the sum over
+`m : Fin n` of `actHonestZeroForgeAdv`. Nullifier collisions with a positive-balance honest
+Credential in the same context (even issued later) are excluded by `SpendsRevoked`, `A` may not
+know which `m` won without calling `reveal`, and fresh-nullifier forgeries are covered instead by
+`s6_honest_credentials_cover`. -/
 theorem s6_revocation_sticks (S : ActScheme w T) (n : ℕ) (A : MultiHonestAdversary w T n) :
     Pr[multiHonestExperiment S n true A] ≤
       ∑ m : Fin n, actHonestZeroForgeAdv S (multiHonestReduction S n true m A) :=
   pr_bind_multiGame_le S.setup n (fun pp => honestGame S pp true) (·.sk) A
 
-/-- The stronger form of `S6`: at a Moderator that is not corrupted, every accepted presentation
-that the adversary submits is covered by an honest Credential with the same nullifier and a
-balance of at least the amount spent. -/
+/-- The stronger form of `S6` (`zero = false`): at the single Moderator `m` named by `A` at the
+end of the `n`-Moderator `honestGame`, the probability that `m` is uncorrupted and accepted a
+submission not covered by any honest Credential in `m`'s *final* `st.notes` with the same context,
+the same nullifier, and a balance of at least the amount spent (covering fresh-nullifier forgeries
+and overspends, under `honestGame`'s oracle restrictions) is at most the sum over `m : Fin n` of
+`actHonestForgeAdv`. -/
 theorem s6_honest_credentials_cover (S : ActScheme w T) (n : ℕ)
     (A : MultiHonestAdversary w T n) :
     Pr[multiHonestExperiment S n false A] ≤
       ∑ m : Fin n, actHonestForgeAdv S (multiHonestReduction S n false m A) :=
   pr_bind_multiGame_le S.setup n (fun pp => honestGame S pp false) (·.sk) A
 
-/-- The reductions of `s6_revocation_sticks` make at most as many queries as `A`. -/
+/-- The reductions of `s6_revocation_sticks` and `s6_honest_credentials_cover` make at most as
+many queries as `A`. -/
 theorem isQueryBounded_multiHonestReduction (S : ActScheme w T) (n : ℕ) (zero : Bool)
     (m : Fin n) {A : MultiHonestAdversary w T n} {q : ℕ}
     (hA : ∀ pp pks, (A pp pks).IsQueryBounded q) (pp : T.PP) (pk : T.PK) :
@@ -280,16 +318,22 @@ def multiBinReduction (S : ActScheme 16 T) (n : ℕ) (m : Fin n) (A : MultiBinAd
     BinAdversary T :=
   fun pp => (multiReduction n (binGame S pp) (·.sk) m).adv (A pp)
 
-/-- **`S4` for the two-valued Credential.** At every two-valued Moderator that is not corrupted,
-and in every context, the number of accepted presentations does not exceed the number of
-Credentials issued as `ok`, at initial issuance or as a replacement, except with probability at
-most the sum over the Moderators of the 16-bit conservation advantage of the translated
-reduction. Issuances as `blocked` are not counted: they add no budget. -/
+/-- **`S4` for the two-valued Credential.** For the `(m, ctx)` named by `A` at the end of the
+`n`-Moderator `binGame`, the probability that `m` is uncorrupted and accepted more presentations
+in `ctx` than it issued Credentials as `ok` there (at initial issuance or as a replacement) is at
+most the sum over `m : Fin n` of the 16-bit conservation advantage of the translated reduction.
+Issuances as `blocked` are not counted: they add no budget. -/
 theorem s4_binary (S : ActScheme 16 T) (n : ℕ) (A : MultiBinAdversary T n) :
     Pr[multiBinExperiment S n A] ≤
       ∑ m : Fin n, actConservationAdv S (multiBinReduction S n m A).toCons :=
   (pr_bind_multiGame_le S.setup n (fun pp => binGame S pp) (·.sk) A).trans
     (Finset.sum_le_sum fun m _ => (pr_binExperiment S (multiBinReduction S n m A)).le)
+
+/-- The reductions of `s4_binary` make at most as many queries as `A`. -/
+theorem isQueryBounded_multiBinReduction (S : ActScheme 16 T) (n : ℕ) (m : Fin n)
+    {A : MultiBinAdversary T n} {q : ℕ} (hA : ∀ pp pks, (A pp pks).IsQueryBounded q)
+    (pp : T.PP) (pk : T.PK) : (multiBinReduction S n m A pp pk).IsQueryBounded q :=
+  isQueryBounded_multiReduction n (binGame S pp) (·.sk) m (hA pp) pk
 
 /-- Issuing a Credential as `blocked` adds nothing to the number of Credentials issued as `ok`:
 neither an initial issuance nor a replacement with standing `blocked` changes the count. -/
@@ -310,7 +354,7 @@ theorem okIssued_blocked (S : ActScheme 16 T) (pp : T.PP) (st : BinState T) :
       exact Function.update_eq_self ctx st.ledger.okIssued
   · simp only [binOracle] at hz
     split at hz
-    · rename_i ctx pres _
+    next ctx pres _ =>
       supp_cases hz with ⟨o, -, hz⟩
       cases o with
       | none =>
@@ -319,7 +363,8 @@ theorem okIssued_blocked (S : ActScheme 16 T) (pp : T.PP) (st : BinState T) :
       | some u =>
         supp_cases hz
         exact Function.update_eq_self ctx st.ledger.okIssued
-    · supp_cases hz
+    next =>
+      supp_cases hz
       rfl
 
 end MoleSpec.Credential
