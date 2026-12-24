@@ -26,6 +26,6 @@ module imports all of them. The book that presents them is a separate library, `
   encodings and deployments (MAC, signature, lookup), and the moderation protocol with its
   security bounds and necessity counterexamples.
 * `MoleSpec.Composed`: the composed three-layer protocol joining Endorsements, 16-bit Credentials
-  and Moderation, with explicit single-primitive reductions, end-to-end security and unlinkability
+  and Moderation, with explicit single-layer reductions, end-to-end security and unlinkability
   bounds, and consistency witnesses.
 -/
