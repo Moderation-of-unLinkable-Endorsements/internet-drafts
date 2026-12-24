@@ -36,29 +36,48 @@ secret key and the authenticator key of every Relying Party assigned to it).
 
 ## Scope and modeling choices
 
-* **Anchors.** `Fin N` indexes the honest Anchors (matching `Endorsement.Security` and
-  `IHAT.omufExperiment`). Malicious Anchors outside a Moderator's Anchor Set are controlled
-  directly by the adversary; `Config.PolicyHonest` checks that a target Moderator's policy is
-  well formed and contains only keys from `Fin N`. Each Moderator has one active Endorsement
-  policy and one active credential context `credCtx m`.
+* **Anchors and Relying Parties.** `Fin N` indexes the honest Anchors (matching
+  `Endorsement.Security` and `IHAT.omufExperiment`). There is no adaptive `corruptAnchor` query for
+  Anchors in `Fin N`; malicious Anchors outside `Fin N` are static and controlled directly by the
+  adversary. `Config.PolicyHonest` checks that a target Moderator's policy is well formed and
+  contains only keys from `Fin N`. Each Moderator has one active Endorsement policy and one active
+  credential context `credCtx m`. Each `r : K.RP` maps to a single Moderator
+  `deploy.moderatorOf (deploy.keyOf r)`, so a Relying Party serving multiple Moderators is modeled
+  as distinct `K.RP` identities.
 * **Update multiplicity (`FIX_ONE_UPDATE`).** When `oneUpdate = false`, `applyCredUpdate`
   genuinely invokes `act.update` again for a second distinct refund amount on the same
   presentation (while still serving repeated requests for the exact same `(presentation, amount)`
-  from `updCache`, matching `Moderation.Deployment.applyUpdate`). Thus `e2e_S10_nonce` is not
-  silently enforced by the Credential ledger. Conversely, the reduction to
-  `Credential.consGame` (whose oracle clears each pending handle after one update) requires
-  `oneUpdate = true`.
-* **Refund caps.** `Query.finalize` inherits `Moderation.Deployment.CapOk`, which currently
-  requires `amount ≤ spend ∧ amount ≤ maxTopUp` (a no-net-top-up restriction).
+  from `updCache`, ignoring `byRP` on cache hits, matching `Moderation.Deployment.applyUpdate`).
+  Thus `e2e_S10_nonce` is not silently enforced by the Credential ledger. Note that when
+  `oneUpdate = false`, recording two distinct refunds `amt₁` and `amt₂` adds `amt₁ + amt₂` to
+  `ledger.refunded` (over-counting single-nullifier VOLE-ACT updates and ignoring duplicated
+  `c - s` change in additive schemes). Conversely, the reduction to `Credential.consGame` (whose
+  oracle clears each pending handle after one update) requires `oneUpdate = true`.
+* **Refund caps and top-ups.** `Query.finalize` inherits `Moderation.Deployment.CapOk`, which
+  enforces `amount.val ≤ spend.val + maxTopUp.val` (MOLE's `0 ≤ t ≤ s + a` net-increase semantics,
+  with `defaultRefund` returning `0` under `FIX_ZERO_DEFAULT` and `p.spend` otherwise). Because a
+  corrupted-key Relying Party can otherwise request `maxTopUp = 65535` to mint net new credits,
+  `Config.maxAllowedTopUp` provides a Moderator-side per-origin cap on `p.maxTopUp` checked in
+  `Config.SpendPreOk` (setting it to `65535` disables the cap completely).
 * **Binding and revocation games.** Alongside the main `jointGame` (for `S1`, `S2`, `S4`, `S5`,
   `S7`, `S8`, `S9`, `S10`, `S10b`, and the end-to-end rate limit), this module defines
-  `bindingExp` (for `S3a` and `S3b`, planting one honest target Endorsement redemption inside the
-  full three-layer game) and `revGame` (for `S6`, wrapping `Credential.honestGame` with honest
-  Anchors, `Moderation`, and `AuthScheme`). In `revGame`, each honest Client presentation is
-  settled atomically with a refund chosen before the presentation is sampled, matching
-  `Credential.HonestQuery.present`, and raw adversary-chosen `redeemIssue` is omitted so the
-  adversary cannot mint a fresh positive-balance Credential under an existing nullifier (which
-  `jointGame` and `e2e_rate_limit_u16` account for).
+  `bindingExp` (for `S3a` and `S3b`) and `revGame` (for `S6`). In `bindingExp`, `jointInit` runs
+  *before* the adversary's stage-0 `choose` selects a live target `T` (so `T` can match
+  `cfg.policy m pub.anchorPKs`, embed a freshly sampled `act.issueReq`, and be signed via
+  `Query.endorse`), stage-1 `issue` may abort, and the winning event checks `WellFormed` on the
+  accepting Moderator's policy (matching `Endorsement.accepts`).
+  `jointGame` and `revGame` are **separate, uncomposed** games: `jointGame` covers
+  `authorize → finalize → refund 0` (`e2e_S10_revoke`, `JInv.revoked_replacement_balance_zero`),
+  while `revGame` wraps `Credential.honestGame` to show a balance-`0` honest note cannot fund a
+  positive-spend session (`e2e_S6`). In `revGame`, `RevQuery.honestSpend` takes `refund` directly
+  from the adversary and settles atomically (matching `Credential.HonestQuery.present`), so
+  `e2e_S6` does not itself enforce `authorize r x 0 → refund = 0` and requires none of
+  `Moderation.Fixes`. `RevQuery.finalize` forwards `Moderation.Query.finalize` (exercising
+  `Auth.verifyOracle` on `.refund` and updating `mod.updates`) without calling `act.update`. Raw
+  adversary-chosen `redeemIssue` is omitted so the adversary cannot mint a fresh positive-balance
+  Credential under an existing nullifier (which `jointGame` and `e2e_rate_limit_u16` account for),
+  and `RevQuery.endorse` is decoupled from `honest`, `mod`, and `auth` (`honestIssue` requires no
+  Endorsement, strengthening the adversary for `S6`, and always issues `initBal m`).
 
 ## Main definitions
 
@@ -69,8 +88,9 @@ secret key and the authenticator key of every Relying Party assigned to it).
 * `MoleSpec.Composed.Pub`, `MoleSpec.Composed.JointState`, `MoleSpec.Composed.Query`,
   `MoleSpec.Composed.Config.jointGame`, `MoleSpec.Composed.Config.jointExp`: the unified
   three-layer game and its experiments.
-* `MoleSpec.Composed.ComposedBinder`, `MoleSpec.Composed.Config.bindingExp`: the three-layer
-  target-redemption binding game.
+* `MoleSpec.Composed.ComposedBinder`, `MoleSpec.Composed.BindSnapshot`,
+  `MoleSpec.Composed.Config.bindingPrep`, `MoleSpec.Composed.Config.bindingExpAt`,
+  `MoleSpec.Composed.Config.bindingExp`: the three-layer target-redemption binding game.
 * `MoleSpec.Composed.RevState`, `MoleSpec.Composed.RevQuery`,
   `MoleSpec.Composed.Config.revGame`, `MoleSpec.Composed.Config.revExp`: the three-layer
   honest-Client revocation game.
@@ -81,6 +101,7 @@ secret key and the authenticator key of every Relying Party assigned to it).
 namespace MoleSpec.Composed
 
 open Cslib Cslib.Crypto Cslib.Probability AnonymousToken MintPresent
+open scoped Endorsement
 
 /-! ### Carriers and deployment configuration -/
 
@@ -164,6 +185,9 @@ structure Config (K : Carriers) (N M : ℕ) [DecidableEq K.endorse.PK] where
   rpsOf : Fin M → List K.RP
   /-- `rpsOf m` lists precisely the Relying Parties whose key belongs to Moderator `m`. -/
   mem_rpsOf : ∀ m r, r ∈ rpsOf m ↔ deploy.moderatorOf (deploy.keyOf r) = m
+  /-- `rpsOf m` contains no duplicate Relying Party entries (so `maxRps` is not inflated by
+  repeated entries). -/
+  rpsOf_nodup : ∀ m, (rpsOf m).Nodup
   /-- The two-stage Endorsement binding (`DeriveRedemptionContext` and `DeriveChallengeDigest`),
   binding each redemption to a Moderator origin and an exact Credential issuance request. -/
   bind : Endorsement.Binding K.endorse (Fin M) K.cred.IssueReq
@@ -175,8 +199,15 @@ structure Config (K : Carriers) (N M : ℕ) [DecidableEq K.endorse.PK] where
   /-- Each Moderator's published initial balance (`initial_balance`) for newly issued
   Credentials. -/
   initBal : Fin M → U16
+  /-- Moderator-side policy cap on the `maxTopUp` net-increase allowance accepted in a spend
+  request from each Relying Party origin. Setting this to `65535` (the `U16` maximum) disables the
+  cap; setting it to `0` forbids net top-ups at that Moderator. -/
+  maxAllowedTopUp : Fin M → K.RP → U16
   /-- Derivation of the Credential presentation challenge from the Relying Party origin, the
-  spend parameters, and the authenticated spend context (VOLE-ACT, `{#spending}`). -/
+  spend parameters, and the authenticated spend context (VOLE-ACT, `{#spending}`). No injectivity
+  or collision-resistance assumption is placed on `spendChal`, and `MoleSpec.Composed` proves no
+  Credential-level challenge-binding or presentation non-malleability theorem (unlike `S3a`/`S3b`
+  for Endorsements). -/
   spendChal : K.RP → SpendParams K M → K.Tag → K.cred.Chal
 
 /-- A Credential scheme has a public nullifier when the nullifier returned by `verify` can be read
@@ -201,8 +232,9 @@ private theorem le_foldr_max : ∀ {l : List ℕ} {x : ℕ}, x ∈ l → x ≤ l
     · exact le_max_left _ _
     · exact (le_foldr_max hx).trans (le_max_right _ _)
 
-/-- The largest number of Relying Party entries listed for any single Moderator (zero when
-`M = 0`). Bounds the authenticator corruption queries caused by one `Query.corruptModerator`. -/
+/-- The largest number of Relying Parties assigned to any single Moderator (zero when `M = 0`;
+`rpsOf m` is duplicate-free by `rpsOf_nodup`). Bounds the authenticator corruption queries caused
+by one `Query.corruptModerator`. -/
 def maxRps (cfg : Config K N M) : ℕ :=
   ((List.finRange M).map fun m => (cfg.rpsOf m).length).foldr max 0
 
@@ -226,30 +258,25 @@ def PolicyHonest (cfg : Config K N M) (m : Fin M) (pks : Fin N → K.endorse.PK)
   (cfg.policy m pks).WellFormed ∧
     IHAT.allHonestAnchors pks (cfg.policy m pks).anchorSet = true
 
-/-- Decidability of `PolicyHonest`. -/
+/-- Decidability of `PolicyHonest` (reusing `Endorsement.decidablePolicyWellFormed`). -/
 instance (cfg : Config K N M) (m : Fin M) (pks : Fin N → K.endorse.PK) :
-    Decidable (cfg.PolicyHonest m pks) := by
-  let pol := cfg.policy m pks
-  have hwf : Decidable pol.WellFormed :=
-    decidable_of_iff
-      (1 ≤ pol.presentationLimit ∧ pol.presentationLimit ≤ 65535 ∧
-        pol.anchors ≠ [] ∧ pol.anchorSet.Nodup)
-      ⟨fun ⟨h₁, h₂, h₃, h₄⟩ => ⟨h₁, h₂, h₃, h₄⟩,
-       fun h => ⟨h.one_le_presentationLimit, h.presentationLimit_le,
-         h.anchors_ne_nil, h.nodup_anchorSet⟩⟩
-  exact @instDecidableAnd _ _ hwf inferInstance
+    Decidable (cfg.PolicyHonest m pks) :=
+  inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The Moderator's pre-verification checks on a spend request (the parts of
-`Moderation.Deployment.PresentOk` that do not depend on the Credential nullifier): the origin's
-key belongs to `p.moderator`, and under `FIX_ORIGIN` the parameters name `origin`. -/
+`Moderation.Deployment.PresentOk` that do not depend on the Credential nullifier, plus the
+Moderator's `maxAllowedTopUp` policy cap): the origin's key belongs to `p.moderator`, under
+`FIX_ORIGIN` the parameters name `origin`, and `p.maxTopUp ≤ cfg.maxAllowedTopUp p.moderator
+origin`. -/
 def SpendPreOk (cfg : Config K N M) (origin : K.RP) (p : SpendParams K M) : Prop :=
   cfg.deploy.moderatorOf (cfg.deploy.keyOf origin) = p.moderator ∧
-    (cfg.deploy.fixes.origin = true → p.origin = some origin)
+    (cfg.deploy.fixes.origin = true → p.origin = some origin) ∧
+    p.maxTopUp ≤ cfg.maxAllowedTopUp p.moderator origin
 
 /-- Decidability of `SpendPreOk`. -/
 instance [DecidableEq K.RP] (cfg : Config K N M) (origin : K.RP) (p : SpendParams K M) :
     Decidable (cfg.SpendPreOk origin p) :=
-  inferInstanceAs (Decidable (_ ∧ _))
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
 
 /-- Whether receipts are bound to a single Relying Party origin, either by `FIX_ORIGIN` or by
 giving each Relying Party its own authenticator key index. -/
@@ -350,7 +377,7 @@ variable {K : Carriers} {N M : ℕ}
 /-- The public keys of the `N` honest Anchors. -/
 def anchorPKs (st : JointState K N M) : Fin N → K.endorse.PK := fun k => (st.anchorKeys k).pk
 
-/-- The corruption record in the vocabulary of `MoleSpec.Architecture.Corruption`: no honest
+/-- The corruption record in the vocabulary of `MoleSpec.Corruption`: no honest
 Anchor in `Fin N` is corrupted, and Moderators and directly corrupted Relying Parties are tracked
 separately. -/
 def corruption (st : JointState K N M) : Corruption (Fin N) (Fin M) K.RP :=
@@ -447,6 +474,13 @@ def honestRpRefunds : ℕ := ((st.honestGrants cfg m).map fun g => g.amount.val)
 /-- Total credits spent in presentations accepted by Moderator `m` under corrupted keys. -/
 def corruptPresentedSpend : ℕ :=
   ((st.corruptPresented cfg m).map fun pr => pr.receipt.spent.params.spend.val).sum
+
+/-- Total `maxTopUp` net-increase allowance across presentations accepted by Moderator `m` under
+corrupted keys. Under `Moderation.Deployment.CapOk` (`amount.val ≤ spend.val + maxTopUp.val`) and
+`FIX_ONE_UPDATE`, corrupted-key Relying Parties of `m` can add at most this many net credits above
+`corruptPresentedSpend`. -/
+def corruptPresentedTopUp : ℕ :=
+  ((st.corruptPresented cfg m).map fun pr => pr.receipt.spent.params.maxTopUp.val).sum
 
 /-- Total refunds issued by Moderator `m` for presentations under corrupted keys. -/
 def corruptUpdatedRefund : ℕ :=
@@ -573,20 +607,18 @@ namespace Config
 
 section Joint
 
-variable {K : Carriers} {N M : ℕ} [DecidableEq K.endorse.PK] [DecidableEq K.endorse.Nullifier]
-  [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf] [DecidableEq K.KeyIdx] [DecidableEq K.RP]
-  [DecidableEq K.Tag]
+variable {K : Carriers} {N M : ℕ} [DecidableEq K.endorse.PK]
 
-omit [DecidableEq K.endorse.Nullifier] [DecidableEq K.cred.Ctx] in
 /-- Run a single Moderation-layer query against `Auth.oracle cfg.auth`. -/
-def runMod (cfg : Config K N M) (mq : Moderation.Query (Fin M) K.RP K.cred.Nf K.Tag)
+def runMod [DecidableEq K.cred.Nf] [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
+    (cfg : Config K N M) (mq : Moderation.Query (Fin M) K.RP K.cred.Nf K.Tag)
     (s : ModMem K M) (a : AuthState K M) :
     ProbComp ((mq.Resp K.AuthKey × ModMem K M) × AuthState K M) :=
   (((Moderation.handler cfg.deploy mq).run s).runState (Auth.oracle cfg.auth)).run a
 
-omit [DecidableEq K.endorse.Nullifier] [DecidableEq K.cred.Ctx] in
 /-- Support of `runMod` coincides with `Moderation.Step`. -/
-theorem mem_support_runMod_iff {cfg : Config K N M}
+theorem mem_support_runMod_iff [DecidableEq K.cred.Nf] [DecidableEq K.KeyIdx] [DecidableEq K.RP]
+    [DecidableEq K.Tag] {cfg : Config K N M}
     {mq : Moderation.Query (Fin M) K.RP K.cred.Nf K.Tag} {s s' : ModMem K M}
     {a a' : AuthState K M} {resp : mq.Resp K.AuthKey} :
     ((resp, s'), a') ∈ (ProbComp.eval (cfg.runMod mq s a)).support ↔
@@ -594,13 +626,15 @@ theorem mem_support_runMod_iff {cfg : Config K N M}
   rw [runMod, ProbOracleComp.eval_runState, Moderation.step_iff]
   rfl
 
-omit [DecidableEq K.endorse.Nullifier] [DecidableEq K.KeyIdx] in
 /-- Issue (or replay from cache) a Credential update of refund `amt` for the recorded presentation
 entry `e`. Repeated requests for the same `(presentation, amt)` return the cached update without
-calling `act.update`. Under `FIX_ONE_UPDATE`, a request for a different amount on an already
-updated presentation is refused. When `FIX_ONE_UPDATE` is off, `act.update` is invoked again and
-the new update is recorded. -/
-def applyCredUpdate (cfg : Config K N M) (e : PresEntry K M) (amt : U16) (byRP : Bool)
+calling `act.update` (ignoring `byRP` on cache hits, matching `Moderation.Deployment.applyUpdate`).
+Under `FIX_ONE_UPDATE`, a request for a different amount on an already updated presentation is
+refused. When `FIX_ONE_UPDATE` is off, `act.update` is invoked again and the new update is
+recorded, adding `amt.val` to `ledger.refunded` (so two distinct amounts `amt₁`, `amt₂` sum to
+`amt₁ + amt₂`). -/
+def applyCredUpdate [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf] [DecidableEq K.RP]
+    [DecidableEq K.Tag] (cfg : Config K N M) (e : PresEntry K M) (amt : U16) (byRP : Bool)
     (st : JointState K N M) : ProbComp (Option (U16 × K.cred.Upd) × JointState K N M) :=
   let pr := e.presentation
   match findCachedIn st.updCache pr amt with
@@ -623,11 +657,9 @@ def applyCredUpdate (cfg : Config K N M) (e : PresEntry K M) (amt : U16) (byRP :
             mod := st.mod.addUpdate u
             updCache := st.updCache ++ [(u, upd)] })
 
-omit [DecidableEq K.endorse.Nullifier] [DecidableEq K.KeyIdx] [DecidableEq K.RP]
-  [DecidableEq K.Tag] in
 /-- Initialize the three-layer game for fixed Credential public parameters `pp`. -/
-def jointInitAt (cfg : Config K N M) (pp : K.cred.PP) :
-    ProbComp (Pub K N M × JointState K N M) := do
+def jointInitAt [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf] (cfg : Config K N M)
+    (pp : K.cred.PP) : ProbComp (Pub K N M × JointState K N M) := do
   let akeys ← OracleComp.replicateFin N cfg.ihat.scheme.keyGen
   let (mpks, cred) ← (Credential.multiGame M (Credential.consGame cfg.act pp) (·.sk)).init
   let (apub, authKeys) ← cfg.auth.keyGen
@@ -637,11 +669,13 @@ def jointInitAt (cfg : Config K N M) (pp : K.cred.PP) :
       Auth.State.init authKeys, [], [], ∅⟩
   pure (pub, st)
 
-omit [DecidableEq K.endorse.Nullifier] [DecidableEq K.KeyIdx] [DecidableEq K.RP]
-  [DecidableEq K.Tag] in
 /-- Initialize the three-layer game by sampling `act.setup` and then all party keys. -/
-def jointInit (cfg : Config K N M) : ProbComp (Pub K N M × JointState K N M) :=
+def jointInit [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf] (cfg : Config K N M) :
+    ProbComp (Pub K N M × JointState K N M) :=
   cfg.act.setup >>= cfg.jointInitAt
+
+variable [DecidableEq K.endorse.Nullifier] [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf]
+  [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
 
 /-- The oracle procedures of the unified three-layer MOLE game. -/
 def jointOracle (cfg : Config K N M) :
@@ -787,52 +821,111 @@ end Config
 
 /-! ### Three-layer target-redemption binding game (`S3a`, `S3b`) -/
 
-/-- A two-phase adversary against Endorsement binding inside the full three-layer game. It may
-query every oracle of `jointGame` (including `corruptModerator` and `corruptRP`) both before and
-after receiving the honest Client's target redemption `(nf, pf)`.
-
-As in `Endorsement.Binder`, `issue` must return a valid signature for every commitment `c` (so
-the target's issuer key must allow signatures on all commitments; a selective-abort malicious
-Anchor is outside `Endorsement.Binder`). -/
+/-- A three-phase adversary against Endorsement binding inside the full three-layer game. After
+`Config.jointInit` samples the live Anchor, Credential and authenticator keys, `choose` selects
+the honest target `T` (so `T.policy` can equal `cfg.policy m pub.anchorPKs` and `T.intent.2` can be
+a freshly sampled `cfg.act.issueReq` output) or returns `none` to abort, before the target Client's
+per-Endorsement `nfKey` and opening are sampled. Next, `issue` may query every oracle of
+`jointGame` (including `Query.endorse` on a live honest Anchor in `Fin N`, `corruptModerator` and
+`corruptRP`) and returns retained state plus either a verified Anchor signature or `none` to abort
+issuance (matching `Endorsement.Binder`, covering non-surjective and selectively aborting Anchor
+keys). Finally, `run` receives the honest Client's target redemption `(nf, pf)` and continues
+querying `jointGame`. -/
 structure ComposedBinder {K : Carriers} {N M : ℕ} [DecidableEq K.endorse.PK]
-    (cfg : Config K N M) (T : Endorsement.Target cfg.ihat (Fin M) K.cred.IssueReq) (σ : Type) where
-  /-- First phase: given the deployment's public keys and the target Client's blinded commitment,
-  interact with the three-layer game and return a verified Anchor signature and retained state. -/
-  issue : Pub K N M → (c : K.endorse.Com) →
+    (cfg : Config K N M) (σ₀ σ₁ : Type) where
+  /-- Stage 0: given the live deployment public keys, interact with `jointGame` and return retained
+  state together with a chosen target redemption `T` (or `none` to abort). -/
+  choose : Pub K N M →
     ProbOracleComp (Spec K N M)
-      ({s : K.endorse.Sig // cfg.ihat.cfg.mint.sig.verify
+      (σ₀ × Option (Endorsement.Target cfg.ihat (Fin M) K.cred.IssueReq))
+  /-- Stage 1: given stage-0 state, the chosen target `T` and the target Client's blinded
+  commitment `c`, interact with `jointGame` and return retained state plus either a verified
+  Anchor signature under `T.policy.anchorSet[T.issuer]` or `none` to abort issuance. -/
+  issue : σ₀ → (T : Endorsement.Target cfg.ihat (Fin M) K.cred.IssueReq) →
+    (c : K.endorse.Com) →
+    ProbOracleComp (Spec K N M)
+      (σ₁ × Option {s : K.endorse.Sig // cfg.ihat.cfg.mint.sig.verify
         (T.policy.anchorSet[T.issuer])
-        (cfg.ihat.cfg.mint.tag c T.policy.issuanceContext) s = true} × σ)
-  /-- Second phase: given the retained state and the target Client's honest redemption nullifier
-  and proof, continue interacting with the three-layer game. -/
-  run : σ → K.endorse.Nullifier → K.endorse.RedeemProof → ProbOracleComp (Spec K N M) Unit
+        (cfg.ihat.cfg.mint.tag c T.policy.issuanceContext) s = true})
+  /-- Stage 2: given stage-1 state and the target Client's honest redemption nullifier and proof,
+  continue interacting with `jointGame`. -/
+  run : σ₁ → K.endorse.Nullifier → K.endorse.RedeemProof → ProbOracleComp (Spec K N M) Unit
 
-/-- The three-layer Endorsement binding experiment for a fixed honest target `T` and projected
-field `field` (`Prod.snd` for `S3a` request binding, `Prod.fst` for `S3b` Moderator binding). The
-adversary wins if any `Query.redeemIssue` accepted during the run records the target's nullifier
-with a different value of `field`. -/
-def Config.bindingExp {K : Carriers} {N M : ℕ} [DecidableEq K.endorse.PK]
-    [DecidableEq K.endorse.Nullifier] [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf]
-    [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
-    (cfg : Config K N M) (T : Endorsement.Target cfg.ihat (Fin M) K.cred.IssueReq)
-    {σ X : Type} [DecidableEq X] (A : ComposedBinder cfg T σ)
-    (field : Fin M × K.cred.IssueReq → X) : Experiment := do
+/-- Snapshot produced by stage 0 (`Config.bindingPrep`) of `Config.bindingExp`, after `jointInit`
+and `A.choose` have executed and before the target Client's `nfKey` and opening are sampled. -/
+structure BindSnapshot {K : Carriers} {N M : ℕ} [DecidableEq K.endorse.PK]
+    (cfg : Config K N M) (σ₀ : Type) where
+  /-- Adversary state retained from stage 0. -/
+  aux : σ₀
+  /-- Chosen honest target redemption, or `none` if stage 0 aborted. -/
+  target : Option (Endorsement.Target cfg.ihat (Fin M) K.cred.IssueReq)
+  /-- Joint three-layer game state at the end of stage 0. -/
+  state : JointState K N M
+
+namespace Config
+
+section Binding
+
+variable {K : Carriers} {N M : ℕ} [DecidableEq K.endorse.PK] [DecidableEq K.endorse.Nullifier]
+  [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf] [DecidableEq K.KeyIdx] [DecidableEq K.RP]
+  [DecidableEq K.Tag]
+
+/-- Stage 0 of `Config.bindingExp`: sample the live three-layer deployment with `jointInit` and
+run `A.choose` against `jointOracle` to produce a `BindSnapshot`. -/
+def bindingPrep (cfg : Config K N M) {σ₀ σ₁ : Type} (A : ComposedBinder cfg σ₀ σ₁) :
+    ProbComp (BindSnapshot cfg σ₀) := do
   let (pub, st₀) ← cfg.jointInit
+  let ((aux₀, oT), st₁) ← ((A.choose pub).runState cfg.jointOracle).run st₀
+  pure ⟨aux₀, oT, st₁⟩
+
+/-- Stages 1 and 2 of the three-layer Endorsement binding experiment from a fixed post-stage-0
+joint state `st₀`, retained adversary state `aux₀`, chosen target `T`, and projected field `field`
+(`Prod.snd` for `S3a` request binding, `Prod.fst` for `S3b` Moderator binding). If `A.issue`
+returns `none`, the experiment outputs `false`. Otherwise the adversary wins iff some
+`Query.redeemIssue` recorded in the final `redemptions` list (including earlier stages, which only
+strengthens the adversary) took place under a well-formed policy
+`(cfg.policy rd.moderator st₂.anchorPKs).WellFormed` (matching `Endorsement.accepts`, since
+`verifyRedeem` alone does not check `presentationLimit ≤ 65535`), matches the target's nullifier,
+and differs on `field`. -/
+def bindingExpAt (cfg : Config K N M) (st₀ : JointState K N M) {σ₀ σ₁ X : Type} [DecidableEq X]
+    (aux₀ : σ₀) (T : Endorsement.Target cfg.ihat (Fin M) K.cred.IssueReq)
+    (A : ComposedBinder cfg σ₀ σ₁) (field : Fin M × K.cred.IssueReq → X) : Experiment := do
   let k ← cfg.ihat.cfg.nfKeyGen
   let r ← cfg.ihat.cfg.mint.com.openSample
-  let ((sig, aux), st₁) ←
-    ((A.issue pub (Endorsement.Target.commit cfg.ihat T k r)).runState cfg.jointOracle).run st₀
-  let inp := Endorsement.Target.input cfg.ihat cfg.bind T k r sig.val sig.property
-  let pf ← cfg.ihat.cfg.redeemSys.prove inp.val.1 inp.val.2
-  let (_, st₂) ← ((A.run aux inp.val.1.nf pf).runState cfg.jointOracle).run st₁
-  pure (decide (∃ rd ∈ st₂.redemptions,
-    rd.nf = inp.val.1.nf ∧ field T.intent ≠ field (rd.moderator, rd.req)))
+  let ((aux₁, osig), st₁) ←
+    ((A.issue aux₀ T (Endorsement.Target.commit cfg.ihat T k r)).runState cfg.jointOracle).run st₀
+  match osig with
+  | none => pure false
+  | some sig =>
+    let inp := Endorsement.Target.input cfg.ihat cfg.bind T k r sig.val sig.property
+    let pf ← cfg.ihat.cfg.redeemSys.prove inp.val.1 inp.val.2
+    let (_, st₂) ← ((A.run aux₁ inp.val.1.nf pf).runState cfg.jointOracle).run st₁
+    pure (decide (∃ rd ∈ st₂.redemptions,
+      (cfg.policy rd.moderator st₂.anchorPKs).WellFormed ∧
+        rd.nf = inp.val.1.nf ∧ field T.intent ≠ field (rd.moderator, rd.req)))
+
+/-- The three-layer Endorsement binding experiment for projected field `field` (`Prod.snd` for
+`S3a` request binding, `Prod.fst` for `S3b` Moderator binding). Samples the live deployment and
+runs `A.choose` via `bindingPrep` *before* sampling the target Client's `nfKey` and opening,
+returning `false` if `A.choose` or `A.issue` aborts, and otherwise running `bindingExpAt` (which
+checks `WellFormed` on the accepting Moderator's policy, matching `Endorsement.accepts`). -/
+def bindingExp (cfg : Config K N M) {σ₀ σ₁ X : Type} [DecidableEq X]
+    (A : ComposedBinder cfg σ₀ σ₁) (field : Fin M × K.cred.IssueReq → X) : Experiment := do
+  let snap ← cfg.bindingPrep A
+  match snap.target with
+  | none => pure false
+  | some T => cfg.bindingExpAt snap.state snap.aux T A field
+
+end Binding
+
+end Config
 
 /-! ### Three-layer honest-Client revocation game (`S6`) -/
 
-/-- The joint state of the three-layer honest-Client revocation game. Each Moderator runs
+/-- The joint state of the honest-Client revocation game (`Config.revGame`). Each Moderator runs
 `Credential.honestOracle` to serve honest Clients (whose Credentials may be leaked via
-`RevQuery.reveal`) while sharing the Endorsement, Moderation and authenticator state. -/
+`RevQuery.reveal`) alongside the Moderation and authenticator state and a decoupled Endorsement
+issuance oracle (`anchorKeys`, `omuf`, not read by `honestIssue`). -/
 structure RevState (K : Carriers) (N M : ℕ) where
   /-- Key pairs of the `N` honest Anchors. -/
   anchorKeys : Fin N → IHAT.KeyPair K.endorse.PK K.endorse.SK
@@ -860,21 +953,27 @@ inductive RevQuery (K : Carriers) (N M : ℕ) where
   /-- Ask Relying Party `r` for a spend challenge. -/
   | challenge (r : K.RP) (spend maxTopUp : U16)
   /-- Have honest Client `client` at `p.moderator` present for `(origin, p, spendCtx)` and settle
-  atomically with refund `refund.getD (defaultRefund p)` (for instance `some 0` to revoke, or
-  `none` for a default update). On acceptance, the Moderator issues a receipt and returns the
-  presentation, receipt and update. -/
+  atomically with adversary-chosen refund `refund.getD (defaultRefund p)` (for instance `some 0` to
+  revoke, or `none` for a default update; this bypasses `authorize`/`finalize`). Returns
+  `some (pres, some (rcpt, upd))` when `honestOracle` accepts and updates, `some (pres, none)` when
+  `honestOracle` produces `pres` without an update (for example on a nullifier collision, exposing
+  `pres` just as `Credential.honestOracle` does), and `none` otherwise. -/
   | honestSpend (origin : K.RP) (p : SpendParams K M) (spendCtx : K.Tag) (client : ℕ)
       (refund : Option U16)
   /-- Leak honest Client `client`'s current Credential at Moderator `m` (including a revoked
   balance-zero Credential). -/
   | reveal (m : Fin M) (client : ℕ)
   /-- Submit an arbitrary adversary-crafted Credential presentation `pres` to `p.moderator` under
-  `(origin, p, spendCtx)`. If accepted, the Moderator issues a receipt. -/
+  `(origin, p, spendCtx)`. If accepted, the Moderator issues a receipt (no update is returned). -/
   | submitSpend (origin : K.RP) (p : SpendParams K M) (spendCtx : K.Tag) (pres : K.cred.Pres)
   /-- Deliver receipt `x` to Relying Party `r` to open a session. -/
   | deliver (r : K.RP) (x : Receipt K M)
   /-- Have Relying Party `r` authorize refund `amount` for an undecided session on receipt `x`. -/
   | authorize (r : K.RP) (x : Receipt K M) (amount : U16)
+  /-- Forward a Moderation-layer `finalize` request on receipt `x` (verifying `.refund` tags via
+  `Auth.verifyOracle` and recording `mod.updates`), without invoking `act.update` (since
+  `Credential.honestOracle` settles honest updates atomically inside `honestSpend`). -/
+  | finalize (x : Receipt K M) (refund : Option (U16 × K.Tag))
   /-- Adaptively corrupt Relying Party `r`, leaking its authenticator key. -/
   | corruptRP (r : K.RP)
   /-- Have a corrupted Relying Party `r` authenticate an arbitrary message `v`. -/
@@ -888,11 +987,12 @@ inductive RevQuery (K : Carriers) (N M : ℕ) where
   | .endorse _ => Option (ihatTypes K.endorse).IssueResponse
   | .honestIssue _ => Option (K.cred.IssueReq × K.cred.IssueResp)
   | .challenge .. => SpendParams K M × K.Tag
-  | .honestSpend .. => Option (K.cred.Pres × Receipt K M × K.cred.Upd)
+  | .honestSpend .. => Option (K.cred.Pres × Option (Receipt K M × K.cred.Upd))
   | .reveal .. => Option K.cred.Cred
   | .submitSpend .. => Option (Receipt K M)
   | .deliver .. => Bool
   | .authorize .. => Option K.Tag
+  | .finalize .. => Option U16
   | .corruptRP _ => K.AuthKey
   | .forge .. => Option K.Tag
   | .corruptModerator _ => K.cred.SK × List (K.RP × K.AuthKey)
@@ -909,9 +1009,8 @@ namespace Config
 section Rev
 
 variable {K : Carriers} {N M : ℕ} [DecidableEq K.endorse.PK] [DecidableEq K.cred.Ctx]
-  [DecidableEq K.cred.Nf] [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
+  [DecidableEq K.cred.Nf]
 
-omit [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag] in
 /-- Initialize the three-layer revocation game at fixed Credential public parameters `pp`. -/
 def revInitAt (cfg : Config K N M) (pp : K.cred.PP) :
     ProbComp (Pub K N M × RevState K N M) := do
@@ -924,10 +1023,11 @@ def revInitAt (cfg : Config K N M) (pp : K.cred.PP) :
     ⟨akeys, ⟨[]⟩, pp, honest, Moderation.State.init, Auth.State.init authKeys, ∅⟩
   pure (pub, st)
 
-omit [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag] in
 /-- Initialize the three-layer revocation game by sampling `act.setup` and all party keys. -/
 def revInit (cfg : Config K N M) : ProbComp (Pub K N M × RevState K N M) :=
   cfg.act.setup >>= cfg.revInitAt
+
+variable [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
 
 /-- The oracle procedures of the three-layer honest-Client revocation game. -/
 def revOracle (cfg : Config K N M) (pnf : PublicNullifier cfg.act) :
@@ -962,11 +1062,13 @@ def revOracle (cfg : Config K N M) (pnf : PublicNullifier cfg.act) :
           let (rt, a₂) ←
             Auth.issueOracle cfg.auth (cfg.deploy.keyOf origin) (.receipt ⟨p, spendCtx, nf⟩) a₁
           let rcpt : Receipt K M := ⟨⟨p, spendCtx, nf⟩, rt⟩
-          pure (some (pres, rcpt, upd), { st with
+          pure (some (pres, some (rcpt, upd)), { st with
             honest := honest₁
             mod := cfg.deploy.present st.mod ⟨origin, rcpt⟩ false
             auth := a₂ })
-        | _ => pure (none, { st with honest := honest₁, auth := a₁ })
+        | some (pres, none) =>
+          pure (some (pres, none), { st with honest := honest₁, auth := a₁ })
+        | none => pure (none, { st with honest := honest₁, auth := a₁ })
       else pure (none, { st with auth := a₁ })
     else pure (none, st)
   | .reveal m i => fun st => do
@@ -1002,6 +1104,9 @@ def revOracle (cfg : Config K N M) (pnf : PublicNullifier cfg.act) :
     pure (resp, { st with mod := mod', auth := auth' })
   | .authorize r x amount => fun st => do
     let ((resp, mod'), auth') ← cfg.runMod (.authorize r x amount) st.mod st.auth
+    pure (resp, { st with mod := mod', auth := auth' })
+  | .finalize x refund => fun st => do
+    let ((resp, mod'), auth') ← cfg.runMod (.finalize x refund) st.mod st.auth
     pure (resp, { st with mod := mod', auth := auth' })
   | .corruptRP r => fun st => do
     let ((k, mod'), auth') ← cfg.runMod (.corrupt r) st.mod st.auth

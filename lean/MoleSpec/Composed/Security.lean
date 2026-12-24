@@ -1,15 +1,21 @@
 module
 
 public import MoleSpec.Composed.Reductions
+import CslibFrontier.Probability.PMF
 import CslibFrontier.Probability.PMF.Event
+import CslibFrontier.Probability.PMF.RealExpect
+import CslibFrontier.Probability.PMF.ToReal
 
 /-!
 # The composed protocol: end-to-end security theorems
 
-Combining the joint invariants (`MoleSpec.Composed.Invariant`) with the explicit single-primitive
-reductions (`MoleSpec.Composed.Reductions`) yields the end-to-end security theorems of the
-three-layer MOLE protocol. Every bound is stated as a real probability `Pr[...]` against explicit
-single-primitive advantages (with exact query-count bounds from `Reductions.lean`).
+Combining the joint invariants (`MoleSpec.Composed.Invariant` and `MoleSpec.Composed.RevInvariant`)
+with the explicit single-layer (scheme-level) reductions (`MoleSpec.Composed.Reductions`) yields the
+end-to-end security theorems of the three-layer MOLE protocol. Every bound is stated as a real
+probability `Pr[...]` against explicit single-layer (scheme-level) advantages, accompanied by
+explicit query-count upper bounds (and `ihatAdv` output-length upper bounds) in
+`MoleSpec.Composed.Reductions`; see `MoleSpec.Composed.Discharge` for primitive-level discharge of
+`VOLE-IHAT` and `VOLE-ACT`.
 
 ## Headline results
 
@@ -17,29 +23,54 @@ single-primitive advantages (with exact query-count bounds from `Reductions.lean
   * `e2e_rate_limit_u16`: at any uncorrupted Moderator `m` with an honest, well-formed Endorsement
     policy, even when other Moderators and *other* Relying Parties of `m` are adaptively
     corrupted, total spend across sessions of uncorrupted-key Relying Parties of `m` satisfies
-    `honestRpSpend ≤ initBal * L * anchorGrants + honestRpRefunds` except with probability at most
+    `honestRpSpend ≤ initBal * L * anchorGrants + honestRpRefunds + corruptPresentedTopUp` except
+    with probability at most
     `ihatOneMoreAdv (ihatAdv m A) + actConservationAdv (actAdv m A) + auth.ufAdv (authAdv A)`.
-    (Cancelling corrupted-key Relying Parties' refunds uses `Moderation.Deployment.CapOk`'s
-    no-net-top-up bound `amount ≤ spend`.)
+    Because `Moderation.Deployment.CapOk` permits `amount.val ≤ spend.val + maxTopUp.val`, each
+    accepted presentation under a corrupted key can add up to `maxTopUp` net credits, tracked by
+    `corruptPresentedTopUp`.
+  * `e2e_rate_limit_u16_noTopUp` and `e2e_rate_limit_u16_of_modNoTopUp`: drop
+    `corruptPresentedTopUp` either when Moderator `m` enforces `∀ r, cfg.maxAllowedTopUp m r = 0`
+    in `Config.SpendPreOk` or on the event `st.mod.ModNoTopUp m`.
+  * `e2e_rate_limit_u16_of_policy` and `e2e_rate_limit_u16_of_policy_injective`: remove
+    `PolicyHonest` from the event when it holds on all `keyGen`-supported (respectively, injective
+    `keyGen`-supported) Anchor public-key vectors.
   * `e2e_rate_limit_u16_all_honest_rps`: when no Relying Party of `m` is directly corrupted,
     unfiltered `rpSpend ≤ initBal * L * anchorGrants + rpRefunds` holds with the same bound and
-    without relying on `CapOk`'s `amount ≤ spend` bound.
+    without relying on `CapOk` (so there is no `corruptPresentedTopUp` term).
   * `e2e_rate_limit_u16_any`: simultaneous/adaptive bound over all `m : Fin M` (summing the
-    Endorsement and Credential terms over `m`, with a single `auth.ufAdv` term).
-  * `e2e_rate_limit_u16_no_refunds`: when every honest-key grant at `m` is `0`,
-    `honestRpSpend ≤ initBal * L * anchorGrants`.
-  * `e2e_rate_limit_binary`: binary `Standing` (`initBal m = Standing.ok.toBalance = 1`)
-    corollary bounding positive-spend sessions by `L * anchorGrants + honestOkGrants`.
+    Endorsement and Credential terms over `m`, with a single `auth.ufAdv` term, and including
+    `corruptPresentedTopUp`).
+  * `e2e_rate_limit_u16_no_refunds` and `e2e_rate_limit_u16_no_refunds_noTopUp`: when every
+    honest-key grant at `m` is `0`, `honestRpSpend ≤ initBal * L * anchorGrants +
+    corruptPresentedTopUp` (and without `corruptPresentedTopUp` when `maxAllowedTopUp m = 0`).
+  * `e2e_rate_limit_binary` and `e2e_rate_limit_binary_noTopUp`: binary `Standing`
+    (`initBal m = Standing.ok.toBalance = 1`) corollaries; when every honest-key grant `g` at `m`
+    satisfies `g.amount.val ≤ 1`, positive-spend sessions at uncorrupted-key Relying Parties of `m`
+    are at most `L * anchorGrants + honestOkGrants + corruptPresentedTopUp` (dropping
+    `corruptPresentedTopUp` when `maxAllowedTopUp m = 0`).
+  * `e2e_rate_limit_u16_role_split`: splits `auth.ufAdv` into `ufRoleAdv` (which excludes only
+    exact-tag cross-role replays, still against an all-role oracle) plus `roleSepAdv`.
   * `e2e_S1`, `e2e_S2`, `e2e_S4`: per-layer Endorsement zero-grant unforgeability, bounded
-    multishow, and Credential conservation lifted into `jointGame`.
+    multishow, and Credential conservation lifted into `jointGame`. Note that `e2e_S1` and `e2e_S2`
+    do not require `m` to be uncorrupted: they hold on the oracle-enforced `redeemIssue` ledger
+    even after `corruptModerator m` (whereas a real-world corrupted Moderator need not check
+    Endorsements or enforce its own ledger).
 * **End-to-end issuance and origin binding:**
-  * `e2e_S3a`, `e2e_S3b` (and `e2e_S3a_ideal`, `e2e_S3b_ideal`): an honest target Endorsement
-    redemption cannot be accepted in `Query.redeemIssue` under a different `IssueReq` (`S3a`) or
-    at a different Moderator (`S3b`) with the same nullifier, bounded by
-    `ihatMalleateAdv + crAdv`.
-  * `e2e_spend_context`, `e2e_S7`, `e2e_S7_cred`, `e2e_S7_origin`: spend-context authenticity,
-    tag-exact receipt authenticity, verified-Credential backing for every honest-key Relying Party
-    session, and exact-origin attribution under `FIX_ORIGIN`.
+  * `e2e_S3a`, `e2e_S3b` (and `e2e_S3a_ideal`, `e2e_S3b_ideal`): in `Config.bindingExp`, after
+    `jointInit` samples the live deployment keys and stage-0 `A.choose` selects a target `T` (with
+    abortable `choose` and `issue`), `Query.redeemIssue` cannot accept a redemption under a
+    `WellFormed` Moderator policy with the target's nullifier and a different `IssueReq` (`S3a`) or
+    at a different Moderator (`S3b`), bounded by the expectation (`tsum`, summable by
+    `summable_binding_bound` / `summable_binding_ideal_bound`) over `cfg.bindingPrep A` of
+    `ihatMalleateAdv + crAdv` (or `ihatMalleateAdv`) for `cfg.bindingRedAt`. Each snapshot `snap`
+    is embedded as non-uniform advice in `bindingRedAt`; inherits `Endorsement.Binding`'s
+    single-target, single-show, same-nullifier, stored-issuer-index scope.
+  * `e2e_spend_context`, `e2e_S7`, `e2e_S7_payload`, `e2e_S7_cred`, `e2e_S7_origin`: spend-context
+    authenticity, tag-exact receipt authenticity (`ufAdv`), payload-level receipt authenticity
+    (`eufAdv`), verified-Credential backing up to a key-sharing origin (with unconstrained
+    `Config.spendChal`), and exact-origin attribution under `cfg.OriginBound` (`FIX_ORIGIN` or
+    injective `keyOf`).
   * `e2e_S9`, `e2e_S9_eq_zero`: cross-Relying-Party receipt binding under `FIX_ORIGIN` (bound `0`)
     or injective `keyOf` (bound `ufAdv`).
 * **Single-use, replay and end-to-end revocation enforcement:**
@@ -47,26 +78,35 @@ single-primitive advantages (with exact query-count bounds from `Reductions.lean
     `(ctx, nf)` pair, or a Moderation nullifier (probability `0`; `corruptModerator` leaks keys
     without bypassing the modeled oracle's ledger, whereas a real-world corrupted Moderator need
     not enforce its own store).
-  * `e2e_S8`: under `FIX_SPEND_NONCE`, no Relying Party opens two sessions on the same receipt
-    body (probability `0`).
+  * `e2e_S8`, `e2e_S8_nullifier`: under `FIX_SPEND_NONCE`, no Relying Party's oracle-enforced
+    state opens two sessions on the same receipt body (probability `0`; after `corruptRP r`, a
+    real-world corrupted Relying Party need not enforce `spendNonce`), and no uncorrupted-key
+    Relying Party opens two sessions carrying the same nullifier except with probability at most
+    `auth.eufAdv (authAdv A)`.
   * `e2e_S10`, `e2e_S10_nonce`, `e2e_S10b`: refund enforcement and refund-context authenticity in
     `jointGame` (both under `FIX_ZERO_DEFAULT + FIX_ONE_UPDATE` and under
     `FIX_ZERO_DEFAULT + FIX_SPEND_NONCE + OriginBound`).
-  * `e2e_S10_revoke`, `e2e_S10_revoke_all_zero`: once an uncorrupted-key Relying Party revokes a
-    receipt (granting `0`), every cached Credential update issued for that receipt carries refund
-    `0` (so on a full-balance spend, `JInv.revoked_replacement_balance_zero` yields a balance-`0`
-    replacement Credential).
-  * `e2e_S6_mod`, `e2e_S6`, `e2e_S6_any`, `e2e_S6_cover`: in `revGame`, even after leaking every
-    honest Client's Credential via `reveal`, no uncorrupted-key Relying Party of an uncorrupted
-    Moderator `m` opens a positive-spend session whose nullifier satisfies
-    `Credential.SpendsRevoked` against `m`'s final `notes` in `credCtx m` (meaning at least one
-    honest note in `credCtx m` has that nullifier and *all* such notes have balance `0`, excluding
-    nullifier collisions with positive-balance honest notes rather than adding a birthday term),
-    except with probability at most
+  * `e2e_S10_revoke` (under `FIX_ZERO_DEFAULT + FIX_SPEND_NONCE + OriginBound`) and
+    `e2e_S10_revoke_all_zero` (under `FIX_ZERO_DEFAULT`, when every grant is `0`): in `jointGame`,
+    once an uncorrupted-key Relying Party revokes a receipt (granting `0`), every cached Credential
+    update issued for that receipt carries refund `0` (so on a full-balance spend,
+    `JInv.revoked_replacement_balance_zero` yields a balance-`0` replacement Credential).
+  * `e2e_S6_mod`, `e2e_S6`, `e2e_S6_any`, `e2e_S6_cover`: in `revGame` (a **separate** game from
+    `jointGame`; no single theorem yet composes `authorize r x 0 → finalize` in `jointGame` with
+    `e2e_S6` in `revGame`), even after leaking every honest Client's Credential via `reveal`, no
+    uncorrupted-key Relying Party of an uncorrupted Moderator `m` opens a positive-spend session
+    whose nullifier satisfies `Credential.SpendsRevoked` against `m`'s *final* `notes` in
+    `credCtx m` (at least one honest note in `credCtx m` has that nullifier and *all* such notes
+    have balance `0`, excluding nullifier collisions with positive-balance honest notes rather than
+    adding a birthday term), except with probability at most
     `actHonestZeroForgeAdv (revActAdv pnf m A) + auth.ufAdv (revAuthAdv pnf A)`.
     `e2e_S6_cover` covers fresh-nullifier or overspending sessions (`¬ Covered` in `credCtx m`).
-    `revGame` inherits `Credential.HonestQuery`'s scope (no raw malicious issuance, no update
-    returned on `submitSpend`, and atomic `honestSpend` settlement).
+    Because `RevQuery.honestSpend` takes `refund` directly from the adversary (settling atomically
+    via `Credential.honestOracle`), `e2e_S6*` require none of `Moderation.Fixes` and do not
+    themselves enforce `authorize r x 0 → refund = 0`; `RevQuery.finalize` exercises `.refund` tag
+    verification and records `mod.updates` without calling `act.update`; `RevQuery.endorse` is
+    decoupled from `honestIssue`; and `revGame` inherits `Credential.HonestQuery`'s scope (no raw
+    malicious issuance, no update returned on `submitSpend`, atomic `honestSpend` settlement).
 -/
 
 @[expose] public section
@@ -129,16 +169,32 @@ variable {K : Carriers} {N M : ℕ} [DecidableEq K.endorse.PK] [DecidableEq K.en
 
 /-- End-to-end 16-bit rate-limit violation at Moderator `m`: `m` is uncorrupted, its Endorsement
 policy is well formed and trusts only honest Anchors, and total spend across sessions of
-uncorrupted-key Relying Parties of `m` exceeds `initBal * L * anchorGrants + honestRpRefunds`. -/
+uncorrupted-key Relying Parties of `m` exceeds
+`initBal * L * anchorGrants + honestRpRefunds + corruptPresentedTopUp` (accounting for net top-ups
+permitted to corrupted-key Relying Parties by `Moderation.Deployment.CapOk`). -/
 def RateLimitViolation [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
+    (st : JointState K N M) : Prop :=
+  m ∉ st.cred.corrupted ∧ cfg.PolicyHonest m st.anchorPKs ∧
+    (cfg.initBal m).val * st.showLimit cfg m * st.anchorGrants cfg m + st.honestRpRefunds cfg m +
+      st.corruptPresentedTopUp cfg m < st.honestRpSpend cfg m
+
+/-- Decidability of `RateLimitViolation`. -/
+instance [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
+    (st : JointState K N M) : Decidable (RateLimitViolation cfg m st) :=
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
+
+/-- No-top-up end-to-end 16-bit rate-limit violation at Moderator `m`: like `RateLimitViolation`,
+but without the `corruptPresentedTopUp` allowance (used when `maxAllowedTopUp m = 0` or under
+`Moderation.State.ModNoTopUp m`). -/
+def NoTopUpRateLimitViolation [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
     (st : JointState K N M) : Prop :=
   m ∉ st.cred.corrupted ∧ cfg.PolicyHonest m st.anchorPKs ∧
     (cfg.initBal m).val * st.showLimit cfg m * st.anchorGrants cfg m + st.honestRpRefunds cfg m <
       st.honestRpSpend cfg m
 
-/-- Decidability of `RateLimitViolation`. -/
+/-- Decidability of `NoTopUpRateLimitViolation`. -/
 instance [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
-    (st : JointState K N M) : Decidable (RateLimitViolation cfg m st) :=
+    (st : JointState K N M) : Decidable (NoTopUpRateLimitViolation cfg m st) :=
   inferInstanceAs (Decidable (_ ∧ _ ∧ _))
 
 /-- Unfiltered rate-limit violation at Moderator `m` when neither `m` nor any of `m`'s Relying
@@ -157,13 +213,15 @@ instance [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
 
 /-- Binary-standing rate-limit violation at Moderator `m`: every honest-key grant at `m` is at
 most `1` (`Standing.blocked` or `Standing.ok`), yet the number of positive-spend sessions at
-uncorrupted-key Relying Parties of `m` exceeds `L * anchorGrants + honestOkGrants`. -/
+uncorrupted-key Relying Parties of `m` exceeds
+`L * anchorGrants + honestOkGrants + corruptPresentedTopUp` (accounting for net top-ups permitted
+to corrupted-key Relying Parties by `Moderation.Deployment.CapOk`). -/
 def BinaryRateLimitViolation [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
     (st : JointState K N M) : Prop :=
   m ∉ st.cred.corrupted ∧ cfg.PolicyHonest m st.anchorPKs ∧
     (∀ g ∈ st.honestGrants cfg m, g.amount.val ≤ 1) ∧
-    st.showLimit cfg m * st.anchorGrants cfg m + st.honestOkGrants cfg m <
-      st.honestPosSessions cfg m
+    st.showLimit cfg m * st.anchorGrants cfg m + st.honestOkGrants cfg m +
+      st.corruptPresentedTopUp cfg m < st.honestPosSessions cfg m
 
 /-- Decidability of `BinaryRateLimitViolation`. -/
 instance [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
@@ -181,9 +239,12 @@ def AnyNullifierReuse (st : JointState K N M) : Prop :=
 instance (st : JointState K N M) : Decidable (AnyNullifierReuse st) :=
   inferInstanceAs (Decidable (_ ∨ _ ∨ _))
 
-/-- An uncorrupted-key Relying Party opened a session that is not backed by a recorded, verified
-Credential presentation at its own Moderator with matching nullifier, spend amount and
-`spendChal` (and matching key index and receipt). -/
+/-- An uncorrupted-key Relying Party `q.rp` opened a session that is not backed by a recorded,
+verified Credential presentation at its own Moderator for some origin `e.presentation.origin`
+sharing `q.rp`'s key index (not necessarily `q.rp` itself; see `UnbackedOriginSession`), with
+matching receipt, nullifier, spend amount, and `cfg.spendChal` evaluated at `e.presentation.origin`.
+Note that `Config.spendChal` is unconstrained (no injectivity or collision-resistance assumption
+is imposed, and no Credential-level challenge-binding theorem is proved here). -/
 def UnbackedCredSession (cfg : Config K N M) (st : JointState K N M) : Prop :=
   ∃ q ∈ st.mod.sessions, cfg.deploy.keyOf q.rp ∉ st.auth.corrupted ∧
     ¬∃ e ∈ st.presTable,
@@ -199,19 +260,14 @@ def UnbackedCredSession (cfg : Config K N M) (st : JointState K N M) : Prop :=
 instance (cfg : Config K N M) (st : JointState K N M) : Decidable (UnbackedCredSession cfg st) :=
   inferInstanceAs (Decidable (∃ q ∈ st.mod.sessions, _))
 
-/-- Exact-origin receipt-authenticity violation: an uncorrupted-key Relying Party `q.rp` opened a
-session not backed by a presentation accepted for `q.rp` itself (not merely a Relying Party
-sharing `q.rp`'s key). -/
-def UnbackedOriginSession (cfg : Config K N M) (st : JointState K N M) : Prop :=
-  ∃ q ∈ st.mod.sessions, cfg.deploy.keyOf q.rp ∉ st.auth.corrupted ∧
-    ¬∃ pr ∈ st.mod.presented, pr.origin = q.rp ∧ pr.receipt = q.receipt
+/-- Exact-origin receipt-authenticity violation (`Moderation.UnbackedSessionExact`): an
+uncorrupted-key Relying Party `q.rp` opened a session not backed by a presentation accepted for
+`q.rp` itself (not merely a Relying Party sharing `q.rp`'s key). -/
+abbrev UnbackedOriginSession (cfg : Config K N M) (st : JointState K N M) : Prop :=
+  Moderation.UnbackedSessionExact cfg.deploy st.mod st.auth
 
-/-- Decidability of `UnbackedOriginSession`. -/
-instance (cfg : Config K N M) (st : JointState K N M) : Decidable (UnbackedOriginSession cfg st) :=
-  inferInstanceAs (Decidable (∃ q ∈ st.mod.sessions, _))
-
-/-- Strict revocation violation: a Relying Party sharing `u.presentation.origin`'s uncorrupted key
-granted refund `0` for `u.presentation.receipt`, yet the Moderator issued and cached a
+/-- Strict revocation violation: a Relying Party sharing `p.1.presentation.origin`'s uncorrupted
+key granted refund `0` for `p.1.presentation.receipt`, yet the Moderator issued and cached a
 positive-refund Credential update for that presentation. -/
 def RevokedPositiveUpdate (cfg : Config K N M) (st : JointState K N M) : Prop :=
   ∃ p ∈ st.updCache, cfg.deploy.keyOf p.1.presentation.origin ∉ st.auth.corrupted ∧
@@ -223,8 +279,8 @@ def RevokedPositiveUpdate (cfg : Config K N M) (st : JointState K N M) : Prop :=
 instance (cfg : Config K N M) (st : JointState K N M) : Decidable (RevokedPositiveUpdate cfg st) :=
   inferInstanceAs (Decidable (∃ p ∈ st.updCache, _))
 
-/-- All-zero revocation violation: every grant under `u.presentation.origin`'s uncorrupted key for
-`u.presentation.receipt` is `0` (or no grant exists), yet the Moderator issued and cached a
+/-- All-zero revocation violation: every grant under `p.1.presentation.origin`'s uncorrupted key
+for `p.1.presentation.receipt` is `0` (or no grant exists), yet the Moderator issued and cached a
 positive-refund Credential update for that presentation. -/
 def UnfundedPositiveUpdate (cfg : Config K N M) (st : JointState K N M) : Prop :=
   ∃ p ∈ st.updCache, cfg.deploy.keyOf p.1.presentation.origin ∉ st.auth.corrupted ∧
@@ -246,9 +302,11 @@ section RevViolations
 variable {K : Carriers} {N M : ℕ} [DecidableEq K.endorse.PK] [DecidableEq K.cred.Ctx]
   [DecidableEq K.cred.Nf] [DecidableEq K.KeyIdx]
 
-/-- End-to-end `S6` violation at Moderator `m`: `m` is uncorrupted, and some uncorrupted-key
-Relying Party of `m` opened a session spending at least `1` credit on a nullifier belonging to
-honest Credentials of `m` that all have balance `0`. -/
+/-- End-to-end `S6` violation at Moderator `m` in `revGame` (separate from `jointGame`): `m` is
+uncorrupted, and some uncorrupted-key Relying Party of `m` opened a session spending at least `1`
+credit on a nullifier satisfying `Credential.SpendsRevoked` against `m`'s *final* `notes` in
+`cfg.credCtx m` (at least one honest note in `cfg.credCtx m` has that nullifier, and *all* such
+notes have balance `0`, excluding nullifier collisions with positive-balance honest notes). -/
 def RevokedRpSpend (cfg : Config K N M) (m : Fin M) (st : RevState K N M) : Prop :=
   m ∉ st.honest.corrupted ∧
     ∃ q ∈ st.mod.sessions,
@@ -262,9 +320,11 @@ instance (cfg : Config K N M) (m : Fin M) (st : RevState K N M) :
     Decidable (RevokedRpSpend cfg m st) :=
   inferInstanceAs (Decidable (_ ∧ ∃ q ∈ st.mod.sessions, _))
 
-/-- Stronger coverage violation at Moderator `m`: `m` is uncorrupted, and some uncorrupted-key
-Relying Party of `m` opened a session not covered by any honest Credential of `m` with matching
-context, nullifier and balance at least `spend`. -/
+/-- Stronger coverage violation at Moderator `m` in `revGame` (separate from `jointGame`): `m` is
+uncorrupted, and some uncorrupted-key Relying Party of `m` opened a session not covered
+(`¬ Credential.Covered`) by any honest note in `m`'s *final* `notes` with context `cfg.credCtx m`,
+matching nullifier, and balance at least `spend` (so a nullifier collision with a higher-balance
+honest note in `cfg.credCtx m` counts as covered). -/
 def UncoveredRpSpend (cfg : Config K N M) (m : Fin M) (st : RevState K N M) : Prop :=
   m ∉ st.honest.corrupted ∧
     ∃ q ∈ st.mod.sessions,
@@ -288,10 +348,17 @@ variable {K : Carriers} {N M : ℕ} {β : Type} [DecidableEq K.endorse.PK]
   [DecidableEq K.endorse.Nullifier] [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf]
   [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
 
-/-- End-to-end 16-bit rate-limit experiment at Moderator `m`. -/
+/-- End-to-end 16-bit rate-limit experiment at Moderator `m` (including
+`corruptPresentedTopUp`). -/
 def rateLimitGame [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
     (A : Adversary K N M β) : Experiment :=
   cfg.jointExp (fun _ st => decide (RateLimitViolation cfg m st)) A
+
+/-- No-top-up end-to-end 16-bit rate-limit experiment at Moderator `m` (without
+`corruptPresentedTopUp`). -/
+def noTopUpRateLimitGame [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
+    (A : Adversary K N M β) : Experiment :=
+  cfg.jointExp (fun _ st => decide (NoTopUpRateLimitViolation cfg m st)) A
 
 /-- End-to-end 16-bit rate-limit experiment when all Relying Parties of `m` are uncorrupted. -/
 def allHonestRateLimitGame [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
@@ -320,6 +387,10 @@ def spendContext_game (cfg : Config K N M) (A : Adversary K N M β) : Experiment
 def S7_game (cfg : Config K N M) (A : Adversary K N M β) : Experiment :=
   cfg.jointExp (fun _ st => decide (Moderation.UnbackedSession cfg.deploy st.mod st.auth)) A
 
+/-- Composed payload-level `S7` experiment (receipt `spent`-payload authenticity, ignoring tag). -/
+def S7_payload_game (cfg : Config K N M) (A : Adversary K N M β) : Experiment :=
+  cfg.jointExp (fun _ st => decide (Moderation.UnbackedSessionPayload cfg.deploy st.mod st.auth)) A
+
 /-- Composed `S7` experiment strengthened with verified-Credential backing. -/
 def S7_cred_game (cfg : Config K N M) (A : Adversary K N M β) : Experiment :=
   cfg.jointExp (fun _ st => decide (UnbackedCredSession cfg st)) A
@@ -331,6 +402,11 @@ def S7_origin_game (cfg : Config K N M) (A : Adversary K N M β) : Experiment :=
 /-- Composed `S8` experiment (receipt replay at one Relying Party). -/
 def S8_game (cfg : Config K N M) (A : Adversary K N M β) : Experiment :=
   cfg.jointExp (fun _ st => decide (Moderation.ReceiptReuse st.mod)) A
+
+/-- Composed nullifier-level `S8` experiment (two sessions with the same nullifier at one
+uncorrupted-key Relying Party). -/
+def S8_nullifier_game (cfg : Config K N M) (A : Adversary K N M β) : Experiment :=
+  cfg.jointExp (fun _ st => decide (Moderation.SessionNullifierReuse cfg.deploy st.mod st.auth)) A
 
 /-- Composed `S9` experiment (cross-Relying-Party receipt sharing). -/
 def S9_game (cfg : Config K N M) (A : Adversary K N M β) : Experiment :=
@@ -353,79 +429,37 @@ def S10_unfunded_game (cfg : Config K N M) (A : Adversary K N M β) : Experiment
 def S10b_game (cfg : Config K N M) (A : Adversary K N M β) : Experiment :=
   cfg.jointExp (fun _ st => decide (Moderation.UngrantedRefund cfg.deploy st.mod st.auth)) A
 
-omit [DecidableEq K.endorse.Nullifier] in
-/-- Composed end-to-end `S6` experiment at Moderator `m` (positive-spend RP session on a revoked
-balance-zero honest Credential's nullifier). -/
+end Experiments
+
+section RevExperiments
+
+variable {K : Carriers} {N M : ℕ} {β : Type} [DecidableEq K.endorse.PK] [DecidableEq K.cred.Ctx]
+  [DecidableEq K.cred.Nf] [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
+
+/-- Composed end-to-end `S6` experiment at Moderator `m` in `revGame` (positive-spend RP session on
+a revoked balance-zero honest Credential's nullifier). -/
 def S6_game (cfg : Config K N M) (pnf : PublicNullifier cfg.act) (m : Fin M)
     (A : RevAdversary K N M β) : Experiment :=
   cfg.revExp pnf (fun _ st => decide (RevokedRpSpend cfg m st)) A
 
-omit [DecidableEq K.endorse.Nullifier] in
-/-- Simultaneous composed `S6` experiment across all `M` Moderators. -/
+/-- Simultaneous composed `S6` experiment across all `M` Moderators in `revGame`. -/
 def S6_any_game (cfg : Config K N M) (pnf : PublicNullifier cfg.act)
     (A : RevAdversary K N M β) : Experiment :=
   cfg.revExp pnf (fun _ st => decide (∃ m : Fin M, RevokedRpSpend cfg m st)) A
 
-omit [DecidableEq K.endorse.Nullifier] in
-/-- Composed `S6` coverage experiment at Moderator `m`. -/
+/-- Composed `S6` coverage experiment at Moderator `m` in `revGame`. -/
 def S6_cover_game (cfg : Config K N M) (pnf : PublicNullifier cfg.act) (m : Fin M)
     (A : RevAdversary K N M β) : Experiment :=
   cfg.revExp pnf (fun _ st => decide (UncoveredRpSpend cfg m st)) A
 
-end Experiments
+end RevExperiments
 
 /-! ### End-to-end rate limiting and per-layer conservation -/
 
-section RateLimit
-
-variable {K : Carriers} {N M : ℕ} {β : Type} [DecidableEq K.endorse.PK]
-  [DecidableEq K.endorse.Nullifier] [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf]
-  [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
-
-/-- **Composed `S1` (zero-grant Endorsement unforgeability).** At Moderator `m`, with an honest
-well-formed policy and zero matching Anchor grants, accepting any `redeemIssue` occurs with
-probability at most `ihatOneMoreAdv` of `cfg.ihatAdv m A` (at most `q` queries). -/
-theorem e2e_S1 [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
-    (A : Adversary K N M β) :
-    Pr[cfg.jointExp (fun _ st => decide (cfg.PolicyHonest m st.anchorPKs ∧
-        st.anchorGrants cfg m = 0 ∧ 0 < (st.redemptionsAt m).length)) A] ≤
-      (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) := by
-  refine (pr_game_le_one (cfg.jointGame fun _ _ => false) _
-    (fun _ st => cfg.ihatOverflow m st) A fun z hz hbad => ?_).trans (cfg.pr_ihatOverflow_le m A)
-  have hinv := jinv_of_mem_support cfg _ A z hz
-  obtain ⟨hpol, hg0, hpos⟩ := of_decide_eq_true hbad
-  refine decide_eq_true ⟨hpol, ?_⟩
-  rw [hg0, Nat.mul_zero, ← hinv.redeem.issuances_eq m]
-  exact hpos
-
-/-- **Composed `S2` (bounded multishow on initial Credential issuances).** At Moderator `m`, with
-an honest well-formed policy, the number of initial Credentials minted via `redeemIssue` exceeds
-`L * anchorGrants` with probability at most `ihatOneMoreAdv` of `cfg.ihatAdv m A`. -/
-theorem e2e_S2 [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
-    (A : Adversary K N M β) :
-    Pr[cfg.jointExp (fun _ st => decide (cfg.PolicyHonest m st.anchorPKs ∧
-        st.showLimit cfg m * st.anchorGrants cfg m < (st.redemptionsAt m).length)) A] ≤
-      (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) := by
-  refine (pr_game_le_one (cfg.jointGame fun _ _ => false) _
-    (fun _ st => cfg.ihatOverflow m st) A fun z hz hbad => ?_).trans (cfg.pr_ihatOverflow_le m A)
-  have hinv := jinv_of_mem_support cfg _ A z hz
-  obtain ⟨hpol, hlt⟩ := of_decide_eq_true hbad
-  exact decide_eq_true ⟨hpol, by rwa [← hinv.redeem.issuances_eq m]⟩
-
-/-- **Composed `S4` (per-Moderator 16-bit credit conservation).** Under `FIX_ONE_UPDATE`, an
-uncorrupted Moderator `m` violates Credential conservation in `cfg.credCtx m` with probability at
-most `actConservationAdv` of `cfg.actAdv m A` (at most `2 * q` queries). -/
-theorem e2e_S4 (cfg : Config K N M) (hone : cfg.deploy.fixes.oneUpdate = true) (m : Fin M)
-    (A : Adversary K N M β) :
-    Pr[cfg.jointExp (fun _ st => cfg.actBad m st) A] ≤
-      Credential.actConservationAdv cfg.act (cfg.actAdv m A) :=
-  cfg.pr_actBad_le_actConservationAdv hone m A
-
-variable [DecidableEq K.endorse.Context]
-
-omit [DecidableEq K.cred.Ctx] in
-private theorem rateLimitViolation_imp_bad {cfg : Config K N M} {m : Fin M}
-    {st : JointState K N M} (hinv : JInv cfg st)
+private theorem rateLimitViolation_imp_bad {K : Carriers} {N M : ℕ} [DecidableEq K.endorse.PK]
+    [DecidableEq K.endorse.Nullifier] [DecidableEq K.endorse.Context] [DecidableEq K.cred.Nf]
+    [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
+    {cfg : Config K N M} {m : Fin M} {st : JointState K N M} (hinv : JInv cfg st)
     (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
     (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
     (hbad : RateLimitViolation cfg m st) :
@@ -443,17 +477,78 @@ private theorem rateLimitViolation_imp_bad {cfg : Config K N M} {m : Fin M}
     · exact Or.inl (decide_eq_true ⟨hpol, Nat.lt_of_not_ge hend⟩)
   · exact Or.inr (Or.inl (by simp [Config.actBad, hm, hcons]))
 
+section RateLimit
+
+variable {K : Carriers} {N M : ℕ} {β : Type} [DecidableEq K.endorse.PK]
+  [DecidableEq K.endorse.Nullifier] [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf]
+  [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
+
+/-- **Composed `S1` (zero-grant Endorsement unforgeability).** At Moderator `m`, with an honest
+well-formed policy and zero matching Anchor grants, accepting any `redeemIssue` occurs with
+probability at most `ihatOneMoreAdv` of `cfg.ihatAdv m A`. Note that `m` is not required to be
+uncorrupted: this holds on the oracle-enforced `redeemIssue` ledger even after `corruptModerator m`
+(which models key leakage, unlike a real-world corrupted Moderator). Whenever `A` makes at most `q`
+queries, `cfg.ihatAdv m A` makes at most `q` issuance queries (`Config.isQueryBounded_ihatAdv`) and
+returns at most `q` redemptions (`Config.length_le_of_mem_support_ihatAdv`). -/
+theorem e2e_S1 [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
+    (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (cfg.PolicyHonest m st.anchorPKs ∧
+        st.anchorGrants cfg m = 0 ∧ 0 < (st.redemptionsAt m).length)) A] ≤
+      (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) := by
+  refine (pr_game_le_one (cfg.jointGame fun _ _ => false) _
+    (fun _ st => cfg.ihatOverflow m st) A fun z hz hbad => ?_).trans (cfg.pr_ihatOverflow_le m A)
+  have hinv := jinv_of_mem_support cfg _ A z hz
+  obtain ⟨hpol, hg0, hpos⟩ := of_decide_eq_true hbad
+  refine decide_eq_true ⟨hpol, ?_⟩
+  rw [hg0, Nat.mul_zero, ← hinv.redeem.issuances_eq m]
+  exact hpos
+
+/-- **Composed `S2` (bounded multishow on initial Credential issuances).** At Moderator `m`, with
+an honest well-formed policy, the number of initial Credentials minted via `redeemIssue` exceeds
+`L * anchorGrants` with probability at most `ihatOneMoreAdv` of `cfg.ihatAdv m A`. Note that `m` is
+not required to be uncorrupted: this holds on the oracle-enforced `redeemIssue` ledger even after
+`corruptModerator m` (which models key leakage, unlike a real-world corrupted Moderator). Whenever
+`A` makes at most `q` queries, `cfg.ihatAdv m A` makes at most `q` issuance queries
+(`Config.isQueryBounded_ihatAdv`) and returns at most `q` redemptions
+(`Config.length_le_of_mem_support_ihatAdv`). -/
+theorem e2e_S2 [DecidableEq K.endorse.Context] (cfg : Config K N M) (m : Fin M)
+    (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (cfg.PolicyHonest m st.anchorPKs ∧
+        st.showLimit cfg m * st.anchorGrants cfg m < (st.redemptionsAt m).length)) A] ≤
+      (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) := by
+  refine (pr_game_le_one (cfg.jointGame fun _ _ => false) _
+    (fun _ st => cfg.ihatOverflow m st) A fun z hz hbad => ?_).trans (cfg.pr_ihatOverflow_le m A)
+  have hinv := jinv_of_mem_support cfg _ A z hz
+  obtain ⟨hpol, hlt⟩ := of_decide_eq_true hbad
+  exact decide_eq_true ⟨hpol, by rwa [← hinv.redeem.issuances_eq m]⟩
+
+/-- **Composed `S4` (per-Moderator 16-bit credit conservation).** Under `FIX_ONE_UPDATE`, an
+uncorrupted Moderator `m` violates Credential conservation in `cfg.credCtx m` with probability at
+most `actConservationAdv` of `cfg.actAdv m A`. Whenever `A` makes at most `q` queries,
+`cfg.actAdv m A` makes at most `2 * q` queries (`Config.isQueryBounded_actAdv`). -/
+theorem e2e_S4 (cfg : Config K N M) (hone : cfg.deploy.fixes.oneUpdate = true) (m : Fin M)
+    (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => cfg.actBad m st) A] ≤
+      Credential.actConservationAdv cfg.act (cfg.actAdv m A) :=
+  cfg.pr_actBad_le_actConservationAdv hone m A
+
+variable [DecidableEq K.endorse.Context]
+
 /-- **End-to-end 16-bit rate limit (total Relying Party spend cap).** Under `FIX_ZERO_DEFAULT`,
 `FIX_ONE_UPDATE`, `FIX_SPEND_NONCE` and origin binding (`FIX_ORIGIN` or injective `keyOf`), for
 every fixed Moderator `m`, the probability that `m` stays uncorrupted with an honest well-formed
 Endorsement policy yet its uncorrupted-key Relying Parties accept sessions spending strictly more
-than `initBal * L * anchorGrants + honestRpRefunds` is at most the sum of the three explicit
-single-primitive advantages.
+than `initBal * L * anchorGrants + honestRpRefunds + corruptPresentedTopUp` is at most the sum of
+the three explicit single-layer (scheme-level) advantages.
 
-Other Moderators and other Relying Parties of `m` may be adaptively corrupted; cancelling refunds
-for corrupted-key Relying Parties of `m` uses `Moderation.Deployment.CapOk`'s no-net-top-up
-bound `amount ≤ spend`. For a `q`-query adversary `A`, the reductions make at most `q`
-(`ihatAdv`), `2 * q` (`actAdv`), and `max 2 cfg.maxRps * q` (`authAdv`) queries. -/
+Other Moderators and other Relying Parties of `m` may be adaptively corrupted. Because
+`Moderation.Deployment.CapOk` permits `amount.val ≤ spend.val + maxTopUp.val`, cancelling
+corrupted-key Relying Parties' refunds against their spends leaves `corruptPresentedTopUp` (bounded
+by `cfg.maxAllowedTopUp` in `Config.SpendPreOk`; see `e2e_rate_limit_u16_noTopUp` when
+`maxAllowedTopUp m = 0`). Whenever `A` makes at most `q` queries, the reductions make at most `q`
+(`Config.isQueryBounded_ihatAdv`, outputting at most `q` redemptions by
+`Config.length_le_of_mem_support_ihatAdv`), `2 * q` (`Config.isQueryBounded_actAdv`), and
+`max 2 cfg.maxRps * q` (`Config.isQueryBounded_authAdv`) queries. -/
 theorem e2e_rate_limit_u16 (cfg : Config K N M)
     (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
     (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
@@ -475,27 +570,106 @@ theorem e2e_rate_limit_u16 (cfg : Config K N M)
   exact add_le_add_left (add_le_add (cfg.pr_ihatOverflow_le m A)
     (cfg.pr_actBad_le_actConservationAdv hone m A)) _
 
-/-- `e2e_rate_limit_u16` when `cfg.PolicyHonest m` holds for every vector of Anchor public keys,
-removing `PolicyHonest` from the event. -/
-theorem e2e_rate_limit_u16_of_policy (cfg : Config K N M)
+/-- **No-top-up end-to-end 16-bit rate limit (Moderator-enforced policy).** When Moderator `m` sets
+`cfg.maxAllowedTopUp m r = 0` for every origin `r`, `Config.SpendPreOk` rejects positive
+`maxTopUp` requests so corrupted-key Relying Parties cannot mint net new credits under
+`Moderation.Deployment.CapOk`; `honestRpSpend ≤ initBal * L * anchorGrants + honestRpRefunds` holds
+under the same `Fixes` and three-term bound as `e2e_rate_limit_u16`. -/
+theorem e2e_rate_limit_u16_noTopUp (cfg : Config K N M)
     (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
     (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
-    (m : Fin M) (hpol : ∀ pks, cfg.PolicyHonest m pks) (A : Adversary K N M β) :
-    Pr[cfg.jointExp (fun _ st => decide (m ∉ st.cred.corrupted ∧
-        (cfg.initBal m).val * st.showLimit cfg m * st.anchorGrants cfg m +
-          st.honestRpRefunds cfg m < st.honestRpSpend cfg m)) A] ≤
+    (m : Fin M) (htop : ∀ r, cfg.maxAllowedTopUp m r = 0) (A : Adversary K N M β) :
+    Pr[noTopUpRateLimitGame cfg m A] ≤
+      (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) +
+        Credential.actConservationAdv cfg.act (cfg.actAdv m A) +
+        cfg.auth.ufAdv (cfg.authAdv A) := by
+  refine (pr_game_le_one (cfg.jointGame fun _ _ => false) _
+    (fun _ st => decide (RateLimitViolation cfg m st)) A fun z hz' hbad => ?_).trans
+    (e2e_rate_limit_u16 cfg hz hone hn horig m A)
+  have hinv := jinv_of_mem_support cfg _ A z hz'
+  obtain ⟨hm, hpol, hlt⟩ := of_decide_eq_true hbad
+  exact decide_eq_true ⟨hm, hpol, by
+    simpa [hinv.corruptPresentedTopUp_eq_zero_of_maxAllowedTopUp m htop] using hlt⟩
+
+/-- **No-top-up end-to-end 16-bit rate limit (event-guarded).** Restricts `noTopUpRateLimitGame` to
+executions where every accepted presentation at `m` has `maxTopUp = 0`
+(`Moderation.State.ModNoTopUp m`), without restricting `cfg.maxAllowedTopUp`; same `Fixes` and
+three-term bound as `e2e_rate_limit_u16`. -/
+theorem e2e_rate_limit_u16_of_modNoTopUp (cfg : Config K N M)
+    (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
+    (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
+    (m : Fin M) (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (st.mod.ModNoTopUp m ∧
+        NoTopUpRateLimitViolation cfg m st)) A] ≤
       (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) +
         Credential.actConservationAdv cfg.act (cfg.actAdv m A) +
         cfg.auth.ufAdv (cfg.authAdv A) := by
   refine (pr_game_le_one (cfg.jointGame fun _ _ => false) _
     (fun _ st => decide (RateLimitViolation cfg m st)) A fun z _ hbad => ?_).trans
     (e2e_rate_limit_u16 cfg hz hone hn horig m A)
+  obtain ⟨hnt, hm, hpol, hlt⟩ := of_decide_eq_true hbad
+  exact decide_eq_true ⟨hm, hpol, by
+    simpa [z.2.corruptPresentedTopUp_eq_zero_of_modNoTopUp cfg m hnt] using hlt⟩
+
+/-- `e2e_rate_limit_u16` when `cfg.PolicyHonest m` holds for every vector of Anchor public keys
+drawn from `cfg.ihat.scheme.keyGen`'s support, removing `PolicyHonest` from the event. Retains the
+`+ corruptPresentedTopUp` term from `Moderation.Deployment.CapOk`
+(`amount.val ≤ spend.val + maxTopUp.val`) and the same `Fixes` and three-term bound. -/
+theorem e2e_rate_limit_u16_of_policy (cfg : Config K N M)
+    (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
+    (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
+    (m : Fin M)
+    (hpol : ∀ pks : Fin N → K.endorse.PK,
+      (∀ k, ∃ kp ∈ (ProbComp.eval cfg.ihat.scheme.keyGen).support, kp.pk = pks k) →
+      cfg.PolicyHonest m pks)
+    (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (m ∉ st.cred.corrupted ∧
+        (cfg.initBal m).val * st.showLimit cfg m * st.anchorGrants cfg m +
+          st.honestRpRefunds cfg m + st.corruptPresentedTopUp cfg m <
+          st.honestRpSpend cfg m)) A] ≤
+      (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) +
+        Credential.actConservationAdv cfg.act (cfg.actAdv m A) +
+        cfg.auth.ufAdv (cfg.authAdv A) := by
+  refine (pr_game_le_one (cfg.jointGame fun _ _ => false) _
+    (fun _ st => decide (RateLimitViolation cfg m st)) A fun z hz' hbad => ?_).trans
+    (e2e_rate_limit_u16 cfg hz hone hn horig m A)
+  have hinv := jinv_of_mem_support cfg _ A z hz'
   obtain ⟨hm, hlt⟩ := of_decide_eq_true hbad
-  exact decide_eq_true ⟨hm, hpol z.2.anchorPKs, hlt⟩
+  exact decide_eq_true ⟨hm,
+    hpol z.2.anchorPKs (fun k => ⟨z.2.anchorKeys k, hinv.endorse.anchorKeys_mem k, rfl⟩), hlt⟩
+
+/-- `e2e_rate_limit_u16` for non-deduplicating policies that satisfy `cfg.PolicyHonest m` on every
+*injective* (collision-free), `keyGen`-supported vector of Anchor public keys, guarding
+`Function.Injective st.anchorPKs` in the event. Retains the `+ corruptPresentedTopUp` term from
+`Moderation.Deployment.CapOk` (`amount.val ≤ spend.val + maxTopUp.val`). -/
+theorem e2e_rate_limit_u16_of_policy_injective (cfg : Config K N M)
+    (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
+    (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
+    (m : Fin M)
+    (hpol : ∀ pks : Fin N → K.endorse.PK,
+      (∀ k, ∃ kp ∈ (ProbComp.eval cfg.ihat.scheme.keyGen).support, kp.pk = pks k) →
+      Function.Injective pks → cfg.PolicyHonest m pks)
+    (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (m ∉ st.cred.corrupted ∧
+        Function.Injective st.anchorPKs ∧
+        (cfg.initBal m).val * st.showLimit cfg m * st.anchorGrants cfg m +
+          st.honestRpRefunds cfg m + st.corruptPresentedTopUp cfg m <
+          st.honestRpSpend cfg m)) A] ≤
+      (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) +
+        Credential.actConservationAdv cfg.act (cfg.actAdv m A) +
+        cfg.auth.ufAdv (cfg.authAdv A) := by
+  refine (pr_game_le_one (cfg.jointGame fun _ _ => false) _
+    (fun _ st => decide (RateLimitViolation cfg m st)) A fun z hz' hbad => ?_).trans
+    (e2e_rate_limit_u16 cfg hz hone hn horig m A)
+  have hinv := jinv_of_mem_support cfg _ A z hz'
+  obtain ⟨hm, hinj, hlt⟩ := of_decide_eq_true hbad
+  exact decide_eq_true ⟨hm,
+    hpol z.2.anchorPKs (fun k => ⟨z.2.anchorKeys k, hinv.endorse.anchorKeys_mem k, rfl⟩) hinj, hlt⟩
 
 /-- **End-to-end 16-bit rate limit when all Relying Parties of `m` are honest.** Bounds the
-unfiltered `rpSpend` by `initBal * L * anchorGrants + rpRefunds` without using `CapOk`'s
-`amount ≤ spend` bound (other Moderators and their Relying Parties may still be corrupted). -/
+unfiltered `rpSpend` by `initBal * L * anchorGrants + rpRefunds` without using
+`Moderation.Deployment.CapOk` (so there is no `corruptPresentedTopUp` term; other Moderators and
+their Relying Parties may still be adaptively corrupted). -/
 theorem e2e_rate_limit_u16_all_honest_rps (cfg : Config K N M)
     (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
     (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
@@ -528,9 +702,11 @@ theorem e2e_rate_limit_u16_all_honest_rps (cfg : Config K N M)
   exact add_le_add_left (add_le_add (cfg.pr_ihatOverflow_le m A)
     (cfg.pr_actBad_le_actConservationAdv hone m A)) _
 
-/-- **Simultaneous end-to-end 16-bit rate limit across all `M` Moderators.** The adversary may
-adaptively choose which uncorrupted Moderator to break; the authenticator term is paid only
-once. -/
+/-- **Simultaneous end-to-end 16-bit rate limit across all `M` Moderators.** Under
+`FIX_ZERO_DEFAULT`, `FIX_ONE_UPDATE`, `FIX_SPEND_NONCE` and `OriginBound`, the adversary may
+adaptively choose which uncorrupted, `PolicyHonest` Moderator violates `RateLimitViolation` (which
+includes `+ corruptPresentedTopUp` from `Moderation.Deployment.CapOk`); the authenticator term is
+paid only once. -/
 theorem e2e_rate_limit_u16_any (cfg : Config K N M)
     (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
     (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
@@ -571,10 +747,14 @@ theorem e2e_rate_limit_u16_any (cfg : Config K N M)
       cfg.auth.ufAdv (cfg.authAdv A) from cfg.pr_authForged_eq_ufAdv A]
   exact add_le_add_left (h2.trans h3) _
 
-/-- **Zero-refund (all-revoked) rate-limit corollary.** When every honest-key Relying Party grant
-at `m` is `0` (or none is issued), total honest-key RP spend at `m` cannot exceed
-`initBal * L * anchorGrants` (in particular, once a single-grant `L = 1` Client spends `initBal`
-and is revoked, no further positive-spend RP session can succeed). -/
+/-- **Zero-refund (all-revoked) rate-limit corollary.** Under `FIX_ZERO_DEFAULT`, `FIX_ONE_UPDATE`,
+`FIX_SPEND_NONCE` and `OriginBound`, when Moderator `m` stays uncorrupted and `PolicyHonest` and
+every honest-key Relying Party grant at `m` is `0` (or none is issued), total spend at
+uncorrupted-key Relying Parties of `m` exceeds
+`initBal * L * anchorGrants + corruptPresentedTopUp` (where `corruptPresentedTopUp` comes from
+`Moderation.Deployment.CapOk`'s `amount.val ≤ spend.val + maxTopUp.val`) with probability at most
+the three-term `e2e_rate_limit_u16` bound. See `e2e_rate_limit_u16_no_refunds_noTopUp` when
+`maxAllowedTopUp m = 0`. -/
 theorem e2e_rate_limit_u16_no_refunds (cfg : Config K N M)
     (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
     (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
@@ -582,8 +762,8 @@ theorem e2e_rate_limit_u16_no_refunds (cfg : Config K N M)
     Pr[cfg.jointExp (fun _ st => decide (m ∉ st.cred.corrupted ∧
         cfg.PolicyHonest m st.anchorPKs ∧
         (∀ g ∈ st.honestGrants cfg m, g.amount = 0) ∧
-        (cfg.initBal m).val * st.showLimit cfg m * st.anchorGrants cfg m <
-          st.honestRpSpend cfg m)) A] ≤
+        (cfg.initBal m).val * st.showLimit cfg m * st.anchorGrants cfg m +
+          st.corruptPresentedTopUp cfg m < st.honestRpSpend cfg m)) A] ≤
       (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) +
         Credential.actConservationAdv cfg.act (cfg.actAdv m A) +
         cfg.auth.ufAdv (cfg.authAdv A) := by
@@ -596,11 +776,42 @@ theorem e2e_rate_limit_u16_no_refunds (cfg : Config K N M)
     simp [hzero g hg]
   exact decide_eq_true ⟨hm, hpol, by simpa [href] using hlt⟩
 
-/-- **End-to-end binary-standing rate limit (`ok = 1`, `blocked = 0`).** When Moderator `m` issues
-initial Credentials with `Standing.ok.toBalance` (`1`) and honest-key Relying Parties grant only
-binary refunds (`≤ 1`), the number of positive-spend sessions at uncorrupted-key Relying Parties
-of `m` is at most `L * anchorGrants + honestOkGrants`, except with the `e2e_rate_limit_u16`
-probability bound. -/
+/-- **Zero-refund, no-top-up rate-limit corollary.** When Moderator `m` additionally enforces
+`∀ r, cfg.maxAllowedTopUp m r = 0` (eliminating `corruptPresentedTopUp`), `honestRpSpend` exceeds
+`initBal * L * anchorGrants` with probability at most the three-term `e2e_rate_limit_u16` bound. In
+particular, when `L = 1` and `anchorGrants = 1` (no other grants or Clients), once a Client spends
+`initBal` and receives only zero-refund grants, no further positive-spend session can succeed at an
+uncorrupted-key Relying Party of an uncorrupted, `PolicyHonest` Moderator `m`, except with
+probability at most that three-term bound. -/
+theorem e2e_rate_limit_u16_no_refunds_noTopUp (cfg : Config K N M)
+    (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
+    (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
+    (m : Fin M) (htop : ∀ r, cfg.maxAllowedTopUp m r = 0) (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (m ∉ st.cred.corrupted ∧
+        cfg.PolicyHonest m st.anchorPKs ∧
+        (∀ g ∈ st.honestGrants cfg m, g.amount = 0) ∧
+        (cfg.initBal m).val * st.showLimit cfg m * st.anchorGrants cfg m <
+          st.honestRpSpend cfg m)) A] ≤
+      (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) +
+        Credential.actConservationAdv cfg.act (cfg.actAdv m A) +
+        cfg.auth.ufAdv (cfg.authAdv A) := by
+  refine (pr_game_le_one (cfg.jointGame fun _ _ => false) _
+    (fun _ st => decide (NoTopUpRateLimitViolation cfg m st)) A fun z _ hbad => ?_).trans
+    (e2e_rate_limit_u16_noTopUp cfg hz hone hn horig m htop A)
+  obtain ⟨hm, hpol, hzero, hlt⟩ := of_decide_eq_true hbad
+  have href : z.2.honestRpRefunds cfg m = 0 := List.sum_eq_zero fun n hn' => by
+    obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hn'
+    simp [hzero g hg]
+  exact decide_eq_true ⟨hm, hpol, by simpa [href] using hlt⟩
+
+/-- **End-to-end binary-standing rate limit (`ok = 1`, `blocked = 0`).** Under `FIX_ZERO_DEFAULT`,
+`FIX_ONE_UPDATE`, `FIX_SPEND_NONCE` and `OriginBound`, when Moderator `m` issues initial
+Credentials with `Standing.ok.toBalance` (`1`) and every honest-key grant `g` at `m` satisfies
+`g.amount.val ≤ 1`, the number of positive-spend sessions at uncorrupted-key Relying Parties of an
+uncorrupted, `PolicyHonest` Moderator `m` is at most
+`L * anchorGrants + honestOkGrants + corruptPresentedTopUp` (where `corruptPresentedTopUp`
+reflects `Moderation.Deployment.CapOk`'s `amount.val ≤ spend.val + maxTopUp.val`), except with the
+three-term `e2e_rate_limit_u16` probability bound. -/
 theorem e2e_rate_limit_binary (cfg : Config K N M)
     (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
     (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
@@ -632,8 +843,37 @@ theorem e2e_rate_limit_binary (cfg : Config K N M)
   exact add_le_add_left (add_le_add (cfg.pr_ihatOverflow_le m A)
     (cfg.pr_actBad_le_actConservationAdv hone m A)) _
 
-/-- `e2e_rate_limit_u16` with the authenticator term split into within-role unforgeability and
-role separation via `AuthScheme.ufAdv_le_ufRoleAdv_add_roleSepAdv`. -/
+/-- **No-top-up binary-standing rate limit.** When Moderator `m` additionally enforces
+`∀ r, cfg.maxAllowedTopUp m r = 0` (eliminating `corruptPresentedTopUp`), `initBal m = 1`, and
+every honest-key grant `g` at `m` satisfies `g.amount.val ≤ 1`, positive-spend sessions at
+uncorrupted-key Relying Parties of an uncorrupted, `PolicyHonest` Moderator `m` are at most
+`L * anchorGrants + honestOkGrants`, except with the three-term `e2e_rate_limit_u16` bound. -/
+theorem e2e_rate_limit_binary_noTopUp (cfg : Config K N M)
+    (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
+    (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
+    (m : Fin M) (hinit : cfg.initBal m = Standing.ok.toBalance)
+    (htop : ∀ r, cfg.maxAllowedTopUp m r = 0) (A : Adversary K N M β) :
+    Pr[cfg.jointExp (fun _ st => decide (m ∉ st.cred.corrupted ∧
+        cfg.PolicyHonest m st.anchorPKs ∧
+        (∀ g ∈ st.honestGrants cfg m, g.amount.val ≤ 1) ∧
+        st.showLimit cfg m * st.anchorGrants cfg m + st.honestOkGrants cfg m <
+          st.honestPosSessions cfg m)) A] ≤
+      (Endorsement.ihatOneMoreAdv cfg.ihat (cfg.ihatAdv m A) : ℝ) +
+        Credential.actConservationAdv cfg.act (cfg.actAdv m A) +
+        cfg.auth.ufAdv (cfg.authAdv A) := by
+  refine (pr_game_le_one (cfg.jointGame fun _ _ => false) _
+    (fun _ st => decide (BinaryRateLimitViolation cfg m st)) A fun z hz' hbad => ?_).trans
+    (e2e_rate_limit_binary cfg hz hone hn horig m hinit A)
+  have hinv := jinv_of_mem_support cfg _ A z hz'
+  obtain ⟨hm, hpol, hbin, hlt⟩ := of_decide_eq_true hbad
+  exact decide_eq_true ⟨hm, hpol, hbin, by
+    simpa [hinv.corruptPresentedTopUp_eq_zero_of_maxAllowedTopUp m htop] using hlt⟩
+
+/-- `e2e_rate_limit_u16` (including its `+ corruptPresentedTopUp` term from
+`Moderation.Deployment.CapOk`) with the authenticator term split via
+`AuthScheme.ufAdv_le_ufRoleAdv_add_roleSepAdv` into `ufRoleAdv` (which still grants an all-role
+oracle and excludes only exact-tag cross-role replays) and `roleSepAdv` (cross-role tag
+reuse). -/
 theorem e2e_rate_limit_u16_role_split (cfg : Config K N M)
     (hz : cfg.deploy.fixes.zeroDefault = true) (hone : cfg.deploy.fixes.oneUpdate = true)
     (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
@@ -656,60 +896,183 @@ variable {K : Carriers} {N M : ℕ} {β : Type} [DecidableEq K.endorse.PK]
   [DecidableEq K.endorse.Nullifier] [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf]
   [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
 
-/-- **End-to-end `S3a` (issuance-request binding).** For a fixed honest target Endorsement
-redemption `T`, an adversary interacting with the full three-layer game (even corrupting
-Moderators and Relying Parties) cannot have `Query.redeemIssue` accept a redemption with the
-target's nullifier and a different `IssueReq`, except with probability at most
-`ihatMalleateAdv + crAdv` of `cfg.bindingRed T A Prod.snd`. Inherits `Endorsement.Binding`'s
-single-target, same-nullifier, non-aborting-`Binder` scope. -/
+/-- The expectation series of `ihatMalleateAdv + crAdv` over `cfg.bindingPrep A` is unconditionally
+summable (each term is bounded by `2` on the support), so its `tsum` in `e2e_S3a` and `e2e_S3b` is
+a genuine expectation rather than the `0` default for a divergent series. -/
+theorem summable_binding_bound [DecidableEq K.endorse.Context] [DecidableEq K.endorse.Challenge]
+    [DecidableEq K.cred.IssueReq] (cfg : Config K N M) {σ₀ σ₁ X : Type} [DecidableEq X]
+    (A : ComposedBinder cfg σ₀ σ₁) (field : Fin M × K.cred.IssueReq → X) :
+    Summable fun snap => (ProbComp.eval (cfg.bindingPrep A) snap).toReal *
+      match snap.target with
+      | none => (0 : ℝ)
+      | some T =>
+        let R := cfg.bindingRedAt snap.state snap.aux T A field
+        (Endorsement.ihatMalleateAdv cfg.ihat cfg.bind T R : ℝ) +
+          (Endorsement.crAdv cfg.bind
+            (Endorsement.collisionFinder cfg.ihat cfg.bind T R) : ℝ) := by
+  refine Probability.PMF.summable_toReal_mul_of_abs_le _ _ (C := 2) fun snap _ => ?_
+  cases snap.target with
+  | none => norm_num
+  | some T =>
+    dsimp only
+    rw [abs_of_nonneg (add_nonneg (NNReal.coe_nonneg _) (NNReal.coe_nonneg _)),
+      Endorsement.ihatMalleateAdv, Endorsement.crAdv,
+      Experiment.coe_succProbability, Experiment.coe_succProbability]
+    have h1 := Probability.PMF.toReal_apply_le_one
+      (ProbComp.eval (Endorsement.changed cfg.ihat cfg.bind T <$>
+        Endorsement.bindingTrace cfg.ihat cfg.bind T
+          (cfg.bindingRedAt snap.state snap.aux T A field) false)) true
+    have h2 := Probability.PMF.toReal_apply_le_one
+      (ProbComp.eval ((fun x => decide (x.1 ≠ x.2 ∧ cfg.bind.bind x.1 = cfg.bind.bind x.2)) <$>
+        Endorsement.collisionFinder cfg.ihat cfg.bind T
+          (cfg.bindingRedAt snap.state snap.aux T A field))) true
+    linarith
+
+/-- The expectation series of `ihatMalleateAdv` over `cfg.bindingPrep A` is unconditionally
+summable (each term is bounded by `1`), so its `tsum` in `e2e_S3a_ideal` and `e2e_S3b_ideal` is a
+genuine expectation rather than the `0` default for a divergent series. -/
+theorem summable_binding_ideal_bound [DecidableEq K.endorse.Context]
+    [DecidableEq K.endorse.Challenge] (cfg : Config K N M) {σ₀ σ₁ X : Type} [DecidableEq X]
+    (A : ComposedBinder cfg σ₀ σ₁) (field : Fin M × K.cred.IssueReq → X) :
+    Summable fun snap => (ProbComp.eval (cfg.bindingPrep A) snap).toReal *
+      match snap.target with
+      | none => (0 : ℝ)
+      | some T =>
+        (Endorsement.ihatMalleateAdv cfg.ihat cfg.bind T
+          (cfg.bindingRedAt snap.state snap.aux T A field) : ℝ) := by
+  refine Probability.PMF.summable_toReal_mul_of_abs_le _ _ (C := 1) fun snap _ => ?_
+  cases snap.target with
+  | none => norm_num
+  | some T =>
+    rw [abs_of_nonneg (NNReal.coe_nonneg _), Endorsement.ihatMalleateAdv,
+      Experiment.coe_succProbability]
+    exact Probability.PMF.toReal_apply_le_one _ _
+
+private theorem pr_bindingExp_le_of_snap (cfg : Config K N M) {σ₀ σ₁ X : Type} [DecidableEq X]
+    (A : ComposedBinder cfg σ₀ σ₁) (field : Fin M × K.cred.IssueReq → X)
+    (bound : BindSnapshot cfg σ₀ → ℝ)
+    (hsum : Summable fun snap => (ProbComp.eval (cfg.bindingPrep A) snap).toReal * bound snap)
+    (hnone : ∀ snap, snap.target = none → 0 ≤ bound snap)
+    (hsome : ∀ snap ∈ (ProbComp.eval (cfg.bindingPrep A)).support,
+      ∀ T, snap.target = some T →
+        (Experiment.succProbability (Endorsement.bindingGame cfg.ihat cfg.bind T
+          (cfg.bindingRedAt snap.state snap.aux T A field) field) : ℝ) ≤ bound snap) :
+    Pr[cfg.bindingExp A field] ≤
+      ∑' snap, (ProbComp.eval (cfg.bindingPrep A) snap).toReal * bound snap := by
+  rw [Config.bindingExp, ProbComp.eval_bind, Probability.PMF.bind_apply_toReal_tsum]
+  have hlhs : Summable fun snap => (ProbComp.eval (cfg.bindingPrep A) snap).toReal *
+      (ProbComp.eval (match snap.target with
+        | none => pure false
+        | some T => cfg.bindingExpAt snap.state snap.aux T A field) true).toReal :=
+    Probability.PMF.summable_toReal_mul_of_abs_le _ _ (C := 1) fun snap _ => by
+      rw [abs_of_nonneg ENNReal.toReal_nonneg]
+      exact Probability.PMF.toReal_apply_le_one _ _
+  refine Probability.PMF.tsum_toReal_mul_mono_support _ hlhs hsum fun snap hsnap => ?_
+  cases ht : snap.target with
+  | none => simpa [ProbComp.eval_pure] using hnone snap ht
+  | some T =>
+    dsimp only
+    rw [cfg.eval_bindingExpAt_eq (jinv_of_mem_support_bindingPrep cfg A snap hsnap)
+      snap.aux T A field, ← Experiment.coe_succProbability]
+    exact hsome snap hsnap T ht
+
+/-- **End-to-end `S3a` (issuance-request binding, live-key expectation form).** After `jointInit`
+samples the live deployment keys and stage-0 `A.choose` selects an honest target `T` (or aborts),
+an adversary interacting with the full three-layer game (including abortable `A.issue`,
+`Query.endorse` on live Anchors, and adaptive Moderator/RP corruption) cannot have
+`Query.redeemIssue` accept a redemption under a `WellFormed` Moderator policy with the target's
+nullifier and a different `IssueReq`, except with probability at most the expectation over
+`cfg.bindingPrep A` (summable by `summable_binding_bound`) of `ihatMalleateAdv + crAdv` for the
+oracle-free reduction `cfg.bindingRedAt` (with `crAdv` on the fixed, unkeyed `cfg.bind`). Each
+snapshot `snap` is embedded as non-uniform advice in `bindingRedAt` (a single uniform reduction
+would require a stage-0 target-selection phase in `Endorsement.bindingGame`). Inherits
+`Endorsement.Binding`'s single-target, single-show, same-nullifier, stored-issuer-index scope. -/
 theorem e2e_S3a [DecidableEq K.endorse.Context] [DecidableEq K.endorse.Challenge]
-    [DecidableEq K.cred.IssueReq] (cfg : Config K N M)
-    (T : Endorsement.Target cfg.ihat (Fin M) K.cred.IssueReq) {σ : Type}
-    (A : ComposedBinder cfg T σ) :
-    Pr[cfg.bindingExp T A Prod.snd] ≤
-      (Endorsement.ihatMalleateAdv cfg.ihat cfg.bind T (cfg.bindingRed T A Prod.snd) : ℝ) +
-        (Endorsement.crAdv cfg.bind
-          (Endorsement.collisionFinder cfg.ihat cfg.bind T (cfg.bindingRed T A Prod.snd)) : ℝ) := by
-  rw [cfg.eval_bindingExp_eq T A Prod.snd, ← Experiment.coe_succProbability, ← NNReal.coe_add]
-  exact_mod_cast Endorsement.S3a cfg.ihat cfg.bind T (cfg.bindingRed T A Prod.snd)
+    [DecidableEq K.cred.IssueReq] (cfg : Config K N M) {σ₀ σ₁ : Type}
+    (A : ComposedBinder cfg σ₀ σ₁) :
+    Pr[cfg.bindingExp A Prod.snd] ≤
+      ∑' snap, (ProbComp.eval (cfg.bindingPrep A) snap).toReal *
+        match snap.target with
+        | none => (0 : ℝ)
+        | some T =>
+          let R := cfg.bindingRedAt snap.state snap.aux T A Prod.snd
+          (Endorsement.ihatMalleateAdv cfg.ihat cfg.bind T R : ℝ) +
+            (Endorsement.crAdv cfg.bind
+              (Endorsement.collisionFinder cfg.ihat cfg.bind T R) : ℝ) := by
+  refine pr_bindingExp_le_of_snap cfg A Prod.snd _ (summable_binding_bound cfg A Prod.snd)
+    (fun snap ht => by simp [ht]) fun snap _ T ht => ?_
+  simp only [ht, ← NNReal.coe_add]
+  exact_mod_cast Endorsement.S3a cfg.ihat cfg.bind T
+    (cfg.bindingRedAt snap.state snap.aux T A Prod.snd)
 
-/-- **End-to-end `S3b` (Moderator-origin binding).** For a fixed honest target Endorsement
-redemption `T`, an adversary interacting with the full three-layer game (including corrupting the
-intended Moderator `T.intent.1`) cannot have `Query.redeemIssue` accept a redemption with the
-target's nullifier at a different Moderator `m' ≠ T.intent.1`, except with probability at most
-`ihatMalleateAdv + crAdv` of `cfg.bindingRed T A Prod.fst`. Inherits `Endorsement.Binding`'s
-single-target, same-nullifier, non-aborting-`Binder` scope. -/
+/-- **End-to-end `S3b` (Moderator-origin binding, live-key expectation form).** After `jointInit`
+samples the live deployment keys and stage-0 `A.choose` selects an honest target `T` (or aborts),
+an adversary interacting with the full three-layer game (including abortable `A.issue`,
+`Query.endorse` on live Anchors, and corrupting the intended Moderator `T.intent.1`) cannot have
+`Query.redeemIssue` accept a redemption under a `WellFormed` Moderator policy with the target's
+nullifier at a different Moderator `m' ≠ T.intent.1`, except with probability at most the
+expectation over `cfg.bindingPrep A` (summable by `summable_binding_bound`) of
+`ihatMalleateAdv + crAdv` for the oracle-free reduction `cfg.bindingRedAt` (with `crAdv` on the
+fixed, unkeyed `cfg.bind`). Each snapshot `snap` is embedded as non-uniform advice in
+`bindingRedAt`. Inherits `Endorsement.Binding`'s single-target, single-show, same-nullifier,
+stored-issuer-index scope. -/
 theorem e2e_S3b [DecidableEq K.endorse.Context] [DecidableEq K.endorse.Challenge]
-    [DecidableEq K.cred.IssueReq] (cfg : Config K N M)
-    (T : Endorsement.Target cfg.ihat (Fin M) K.cred.IssueReq) {σ : Type}
-    (A : ComposedBinder cfg T σ) :
-    Pr[cfg.bindingExp T A Prod.fst] ≤
-      (Endorsement.ihatMalleateAdv cfg.ihat cfg.bind T (cfg.bindingRed T A Prod.fst) : ℝ) +
-        (Endorsement.crAdv cfg.bind
-          (Endorsement.collisionFinder cfg.ihat cfg.bind T (cfg.bindingRed T A Prod.fst)) : ℝ) := by
-  rw [cfg.eval_bindingExp_eq T A Prod.fst, ← Experiment.coe_succProbability, ← NNReal.coe_add]
-  exact_mod_cast Endorsement.S3b cfg.ihat cfg.bind T (cfg.bindingRed T A Prod.fst)
+    [DecidableEq K.cred.IssueReq] (cfg : Config K N M) {σ₀ σ₁ : Type}
+    (A : ComposedBinder cfg σ₀ σ₁) :
+    Pr[cfg.bindingExp A Prod.fst] ≤
+      ∑' snap, (ProbComp.eval (cfg.bindingPrep A) snap).toReal *
+        match snap.target with
+        | none => (0 : ℝ)
+        | some T =>
+          let R := cfg.bindingRedAt snap.state snap.aux T A Prod.fst
+          (Endorsement.ihatMalleateAdv cfg.ihat cfg.bind T R : ℝ) +
+            (Endorsement.crAdv cfg.bind
+              (Endorsement.collisionFinder cfg.ihat cfg.bind T R) : ℝ) := by
+  refine pr_bindingExp_le_of_snap cfg A Prod.fst _ (summable_binding_bound cfg A Prod.fst)
+    (fun snap ht => by simp [ht]) fun snap _ T ht => ?_
+  simp only [ht, ← NNReal.coe_add]
+  exact_mod_cast Endorsement.S3b cfg.ihat cfg.bind T
+    (cfg.bindingRedAt snap.state snap.aux T A Prod.fst)
 
-/-- **End-to-end `S3a` for an injective binding function** (no collision term). -/
+/-- **End-to-end `S3a` for an injective binding function** (no collision term; live-key expectation
+form, summable by `summable_binding_ideal_bound`). Same `WellFormed`-policy guard, abortable
+`choose`/`issue`, non-uniform-advice `snap`, and single-target, single-show, same-nullifier,
+stored-issuer-index scope as `e2e_S3a`. -/
 theorem e2e_S3a_ideal [DecidableEq K.endorse.Context] [DecidableEq K.endorse.Challenge]
     [DecidableEq K.cred.IssueReq] (cfg : Config K N M)
-    (hinj : Function.Injective cfg.bind.bind)
-    (T : Endorsement.Target cfg.ihat (Fin M) K.cred.IssueReq) {σ : Type}
-    (A : ComposedBinder cfg T σ) :
-    Pr[cfg.bindingExp T A Prod.snd] ≤
-      (Endorsement.ihatMalleateAdv cfg.ihat cfg.bind T (cfg.bindingRed T A Prod.snd) : ℝ) := by
-  rw [cfg.eval_bindingExp_eq T A Prod.snd, ← Experiment.coe_succProbability]
-  exact_mod_cast Endorsement.S3a_ideal cfg.ihat cfg.bind T (cfg.bindingRed T A Prod.snd) hinj
+    (hinj : Function.Injective cfg.bind.bind) {σ₀ σ₁ : Type} (A : ComposedBinder cfg σ₀ σ₁) :
+    Pr[cfg.bindingExp A Prod.snd] ≤
+      ∑' snap, (ProbComp.eval (cfg.bindingPrep A) snap).toReal *
+        match snap.target with
+        | none => (0 : ℝ)
+        | some T =>
+          (Endorsement.ihatMalleateAdv cfg.ihat cfg.bind T
+            (cfg.bindingRedAt snap.state snap.aux T A Prod.snd) : ℝ) := by
+  refine pr_bindingExp_le_of_snap cfg A Prod.snd _ (summable_binding_ideal_bound cfg A Prod.snd)
+    (fun snap ht => by simp [ht]) fun snap _ T ht => ?_
+  simp only [ht]
+  exact_mod_cast Endorsement.S3a_ideal cfg.ihat cfg.bind T
+    (cfg.bindingRedAt snap.state snap.aux T A Prod.snd) hinj
 
-/-- **End-to-end `S3b` for an injective binding function** (no collision term). -/
+/-- **End-to-end `S3b` for an injective binding function** (no collision term; live-key expectation
+form, summable by `summable_binding_ideal_bound`). Same `WellFormed`-policy guard, abortable
+`choose`/`issue`, non-uniform-advice `snap`, and single-target, single-show, same-nullifier,
+stored-issuer-index scope as `e2e_S3b`. -/
 theorem e2e_S3b_ideal [DecidableEq K.endorse.Context] [DecidableEq K.endorse.Challenge]
-    (cfg : Config K N M) (hinj : Function.Injective cfg.bind.bind)
-    (T : Endorsement.Target cfg.ihat (Fin M) K.cred.IssueReq) {σ : Type}
-    (A : ComposedBinder cfg T σ) :
-    Pr[cfg.bindingExp T A Prod.fst] ≤
-      (Endorsement.ihatMalleateAdv cfg.ihat cfg.bind T (cfg.bindingRed T A Prod.fst) : ℝ) := by
-  rw [cfg.eval_bindingExp_eq T A Prod.fst, ← Experiment.coe_succProbability]
-  exact_mod_cast Endorsement.S3b_ideal cfg.ihat cfg.bind T (cfg.bindingRed T A Prod.fst) hinj
+    (cfg : Config K N M) (hinj : Function.Injective cfg.bind.bind) {σ₀ σ₁ : Type}
+    (A : ComposedBinder cfg σ₀ σ₁) :
+    Pr[cfg.bindingExp A Prod.fst] ≤
+      ∑' snap, (ProbComp.eval (cfg.bindingPrep A) snap).toReal *
+        match snap.target with
+        | none => (0 : ℝ)
+        | some T =>
+          (Endorsement.ihatMalleateAdv cfg.ihat cfg.bind T
+            (cfg.bindingRedAt snap.state snap.aux T A Prod.fst) : ℝ) := by
+  refine pr_bindingExp_le_of_snap cfg A Prod.fst _ (summable_binding_ideal_bound cfg A Prod.fst)
+    (fun snap ht => by simp [ht]) fun snap _ T ht => ?_
+  simp only [ht]
+  exact_mod_cast Endorsement.S3b_ideal cfg.ihat cfg.bind T
+    (cfg.bindingRedAt snap.state snap.aux T A Prod.fst) hinj
 
 private theorem pr_joint_le_ufAdv (cfg : Config K N M) (A : Adversary K N M β)
     {P : JointState K N M → Prop} [∀ st, Decidable (P st)]
@@ -717,6 +1080,16 @@ private theorem pr_joint_le_ufAdv (cfg : Config K N M) (A : Adversary K N M β)
     Pr[cfg.jointExp (fun _ st => decide (P st)) A] ≤ cfg.auth.ufAdv (cfg.authAdv A) := by
   rw [← cfg.pr_authForged_eq_ufAdv A]
   refine pr_game_le_one (cfg.jointGame fun _ _ => false) _ (fun _ st => st.auth.forged) A
+    fun z hz hbad => ?_
+  by_contra hf
+  exact h z.2 (jinv_of_mem_support cfg _ A z hz) (by simpa using hf) (of_decide_eq_true hbad)
+
+private theorem pr_joint_le_eufAdv (cfg : Config K N M) (A : Adversary K N M β)
+    {P : JointState K N M → Prop} [∀ st, Decidable (P st)]
+    (h : ∀ st, JInv cfg st → st.auth.eufForged = false → ¬P st) :
+    Pr[cfg.jointExp (fun _ st => decide (P st)) A] ≤ cfg.auth.eufAdv (cfg.authAdv A) := by
+  rw [← cfg.pr_authEufForged_eq_eufAdv A]
+  refine pr_game_le_one (cfg.jointGame fun _ _ => false) _ (fun _ st => st.auth.eufForged) A
     fun z hz hbad => ?_
   by_contra hf
   exact h z.2 (jinv_of_mem_support cfg _ A z hz) (by simpa using hf) (of_decide_eq_true hbad)
@@ -741,10 +1114,22 @@ theorem e2e_S7 (cfg : Config K N M) (A : Adversary K N M β) :
     Pr[S7_game cfg A] ≤ cfg.auth.ufAdv (cfg.authAdv A) :=
   pr_joint_le_ufAdv cfg A fun _ h hf => h.mod.not_unbackedSession hf
 
+/-- **End-to-end payload-level `S7` (receipt `spent`-payload authenticity).** A Relying Party with
+an uncorrupted key opens a session only on a receipt whose `spent` payload (ignoring the tag)
+matches an accepted presentation under a Relying Party sharing that key, except with probability at
+most `cfg.auth.eufAdv (cfg.authAdv A)` (existential, rather than strong, unforgeability). -/
+theorem e2e_S7_payload (cfg : Config K N M) (A : Adversary K N M β) :
+    Pr[S7_payload_game cfg A] ≤ cfg.auth.eufAdv (cfg.authAdv A) :=
+  pr_joint_le_eufAdv cfg A fun _ h he => h.mod.not_unbackedSessionPayload he
+
 /-- **End-to-end `S7` with verified-Credential backing.** Every session opened by an
-uncorrupted-key Relying Party is backed by an accepted, verified Credential presentation at its
-own Moderator matching its nullifier, spend amount and `spendChal`, except with probability at
-most `cfg.auth.ufAdv (cfg.authAdv A)`. -/
+uncorrupted-key Relying Party `q.rp` is backed by an accepted, verified Credential presentation at
+its own Moderator for some origin `e.presentation.origin` sharing `q.rp`'s key index (not
+necessarily `q.rp` itself; see `e2e_S7_origin`), matching its receipt, nullifier, spend amount, and
+`cfg.spendChal` evaluated at `e.presentation.origin`, except with probability at most
+`cfg.auth.ufAdv (cfg.authAdv A)`. Note that `Config.spendChal` is unconstrained (no injectivity or
+collision-resistance assumption, and no Credential-level challenge-binding or non-malleability
+theorem is proved here; the bound holds even if `spendChal` is constant). -/
 theorem e2e_S7_cred (cfg : Config K N M) (A : Adversary K N M β) :
     Pr[S7_cred_game cfg A] ≤ cfg.auth.ufAdv (cfg.authAdv A) := by
   refine pr_joint_le_ufAdv cfg A fun st h hf ⟨q, hq, hk, hno⟩ => hno ?_
@@ -752,19 +1137,14 @@ theorem e2e_S7_cred (cfg : Config K N M) (A : Adversary K N M β) :
   rw [hm] at hseen hver
   exact ⟨e, he, hkey, hrec, hseen, hver⟩
 
-/-- **End-to-end `S7` with exact-origin attribution.** Under `FIX_ORIGIN`, every session opened by
-an uncorrupted-key Relying Party `r` is backed by a presentation accepted for `r` itself (not
-merely another Relying Party sharing `r`'s key), except with probability at most
-`cfg.auth.ufAdv (cfg.authAdv A)`. -/
-theorem e2e_S7_origin (cfg : Config K N M) (ho : cfg.deploy.fixes.origin = true)
+/-- **End-to-end `S7` with exact-origin attribution.** Under `cfg.OriginBound` (`FIX_ORIGIN` or
+injective `keyOf`), every session opened by an uncorrupted-key Relying Party `r` is backed by a
+presentation accepted for `r` itself (not merely another Relying Party sharing `r`'s key), except
+with probability at most `cfg.auth.ufAdv (cfg.authAdv A)`. -/
+theorem e2e_S7_origin (cfg : Config K N M) (horig : cfg.OriginBound)
     (A : Adversary K N M β) :
-    Pr[S7_origin_game cfg A] ≤ cfg.auth.ufAdv (cfg.authAdv A) := by
-  refine pr_joint_le_ufAdv cfg A fun st h hf ⟨q, hq, hk, hno⟩ => hno ?_
-  obtain ⟨pr, hpr, -, hrec⟩ := h.mod.session_auth hf q hq hk
-  have h1 := h.spend.presented_origin ho pr hpr
-  have h2 := h.mod.session_origin ho q hq
-  rw [hrec] at h1
-  exact ⟨pr, hpr, Option.some.inj (h1.symm.trans h2), hrec⟩
+    Pr[S7_origin_game cfg A] ≤ cfg.auth.ufAdv (cfg.authAdv A) :=
+  pr_joint_le_ufAdv cfg A fun _ h hf => h.mod.not_unbackedSessionExact hf horig
 
 /-- **End-to-end `S9` (cross-Relying-Party origin binding).** Under `FIX_ORIGIN` or injective
 `keyOf`, two distinct uncorrupted-key Relying Parties never open sessions on the same receipt
@@ -795,11 +1175,20 @@ theorem e2e_S5 (cfg : Config K N M) (A : Adversary K N M β) : Pr[S5_game cfg A]
   · exact he (h.endorse.spent_nodup m)
 
 /-- **End-to-end `S8` (no receipt replay at one Relying Party).** Under `FIX_SPEND_NONCE`, the
-adversary causes a Relying Party to open two sessions on the same receipt body with probability
-exactly zero. -/
+adversary causes a Relying Party's oracle-enforced state to open two sessions on the same receipt
+body with probability exactly zero (here `corruptRP` models key leakage; a real-world corrupted
+Relying Party need not enforce `spendNonce`). -/
 theorem e2e_S8 (cfg : Config K N M) (hn : cfg.deploy.fixes.spendNonce = true)
     (A : Adversary K N M β) : Pr[S8_game cfg A] = 0 :=
   pr_joint_eq_zero cfg A fun _ h => h.mod.not_receiptReuse hn
+
+/-- **End-to-end nullifier-level `S8`.** Under `FIX_SPEND_NONCE`, no uncorrupted-key Relying Party
+opens two sessions carrying the same nullifier, except with probability at most
+`cfg.auth.eufAdv (cfg.authAdv A)` (existential, rather than strong, unforgeability). -/
+theorem e2e_S8_nullifier (cfg : Config K N M) (hn : cfg.deploy.fixes.spendNonce = true)
+    (A : Adversary K N M β) :
+    Pr[S8_nullifier_game cfg A] ≤ cfg.auth.eufAdv (cfg.authAdv A) :=
+  pr_joint_le_eufAdv cfg A fun _ h he => h.mod.not_sessionNullifierReuse he hn
 
 /-- **End-to-end `S10` (refund enforcement under `FIX_ZERO_DEFAULT + FIX_ONE_UPDATE`).** No
 presentation under an uncorrupted key is credited a positive refund exceeding every grant issued
@@ -821,11 +1210,13 @@ theorem e2e_S10_nonce (cfg : Config K N M) (hz : cfg.deploy.fixes.zeroDefault = 
     Pr[S10_game cfg A] ≤ cfg.auth.ufAdv (cfg.authAdv A) :=
   pr_joint_le_ufAdv cfg A fun _ h hf => h.mod.not_excessRefund hf hz (Or.inr ⟨hn, horig⟩)
 
-/-- **End-to-end strict revocation (`S10_revoke`).** Under `FIX_ZERO_DEFAULT`, `FIX_SPEND_NONCE`
-and origin binding, once a Relying Party sharing `pr.origin`'s uncorrupted key grants refund `0`
-for `pr.receipt`, every Credential update issued and cached for `pr` carries refund `0` (yielding
-a balance-`0` replacement on a full-balance spend by `JInv.revoked_replacement_balance_zero`),
-except with probability at most `cfg.auth.ufAdv (cfg.authAdv A)`. -/
+/-- **End-to-end strict revocation (`S10_revoke`, in `jointGame`).** Under `FIX_ZERO_DEFAULT`,
+`FIX_SPEND_NONCE` and origin binding (`cfg.OriginBound`), once a Relying Party sharing
+`pr.origin`'s uncorrupted key grants refund `0` for `pr.receipt`, every Credential update issued
+and cached for `pr` carries refund `0` (yielding a balance-`0` replacement on a full-balance spend
+by `JInv.revoked_replacement_balance_zero`), except with probability at most
+`cfg.auth.ufAdv (cfg.authAdv A)`. (Preventing a balance-`0` replacement from funding a future spend
+is proved separately in `revGame` by `e2e_S6`; the two games are not yet composed into one.) -/
 theorem e2e_S10_revoke (cfg : Config K N M) (hz : cfg.deploy.fixes.zeroDefault = true)
     (hn : cfg.deploy.fixes.spendNonce = true) (horig : cfg.OriginBound)
     (A : Adversary K N M β) :
@@ -855,56 +1246,68 @@ end Binding
 
 /-! ### End-to-end revocation sticks (`S6`) -/
 
-section Revocation
-
-variable {K : Carriers} {N M : ℕ} {β : Type} [DecidableEq K.endorse.PK] [DecidableEq K.cred.Ctx]
-  [DecidableEq K.cred.Nf] [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
-
-/-- **Moderator-level `S6` in `revGame`.** An uncorrupted Moderator `m` accepts a submitted
-presentation satisfying `Credential.SpendsRevoked` against `m`'s final `notes` (positive spend on
-a nullifier held by at least one honest note in `credCtx m`, with all such notes of balance `0`)
-with probability at most `actHonestZeroForgeAdv` of `cfg.revActAdv pnf m A` (at most `q` queries;
-does not require `ActScheme.Correct`). -/
-theorem e2e_S6_mod (cfg : Config K N M) (pnf : PublicNullifier cfg.act) (m : Fin M)
-    (A : RevAdversary K N M β) :
-    Pr[cfg.revExp pnf (fun _ st => Config.revActBad true m st) A] ≤
-      Credential.actHonestZeroForgeAdv cfg.act (cfg.revActAdv pnf m A) :=
-  cfg.pr_revActBad_le_zeroForge pnf m A
-
-omit [DecidableEq K.KeyIdx] in
-private theorem revokedRpSpend_imp_bad {cfg : Config K N M}
+private theorem revokedRpSpend_imp_bad {K : Carriers} {N M : ℕ} [DecidableEq K.endorse.PK]
+    [DecidableEq K.cred.Ctx] [DecidableEq K.cred.Nf] [DecidableEq K.RP] [DecidableEq K.Tag]
+    {cfg : Config K N M}
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     {m : Fin M} {st : RevState K N M} (hinv : RevInv cfg Valid st)
     (hbad : RevokedRpSpend cfg m st) :
-    Config.revActBad true m st = true ∨ st.auth.forged = true := by
+    revActBad true m st = true ∨ st.auth.forged = true := by
   obtain ⟨hm, q, hq, hqm, hk, hrev⟩ := hbad
   by_cases hf : st.auth.forged = true
   · exact Or.inr hf
   have hf' : st.auth.forged = false := by simpa using hf
   obtain ⟨pr, hpr, hkey, hrec⟩ := hinv.mod.session_auth hf' q hq hk
   have hpm : pr.receipt.spent.params.moderator = m := by
-    rw [← hinv.presented_moderator pr hpr, hkey, hqm]
+    rw [← hinv.mod.presented_moderator pr hpr, hkey, hqm]
   have hkind := hinv.presented_origin_kind pr hpr
   dsimp only at hkind
   rw [hpm, hrec] at hkind
   rcases hkind with hcov | hacc
   · exact absurd hcov (Credential.not_covered_of_spendsRevoked hrev)
   · left
-    simp only [Config.revActBad, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq]
+    simp only [revActBad, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨hm, ⟨_, hacc, hrev⟩⟩
 
-/-- **End-to-end `S6` (a revoked Credential cannot fund a future Relying Party spend).** For a
-correct Credential scheme with a public nullifier, even when the adversary reveals every honest
-Client's Credential (including balance-`0` replacements produced by `honestSpend_revoke_zero`) and
-adaptively corrupts other Moderators and Relying Parties, no uncorrupted-key Relying Party of an
-uncorrupted Moderator `m` opens a positive-spend session whose nullifier satisfies
-`Credential.SpendsRevoked` in `credCtx m` (at least one honest note in `m`'s final `notes` carries
-that `(credCtx m, nf)`, and every such note has balance `0` — excluding collisions with
-positive-balance honest notes rather than paying a birthday term; fresh-nullifier forgery is
-`e2e_S6_cover`), except with probability at most
-`actHonestZeroForgeAdv (revActAdv pnf m A) + auth.ufAdv (revAuthAdv pnf A)`. Inherits
-`Credential.HonestQuery`'s restrictions (no raw malicious issuance, no update on `submitSpend`,
-and atomic `honestSpend` settlement). -/
+section Revocation
+
+variable {K : Carriers} {N M : ℕ} {β : Type} [DecidableEq K.endorse.PK] [DecidableEq K.cred.Ctx]
+  [DecidableEq K.cred.Nf] [DecidableEq K.KeyIdx] [DecidableEq K.RP] [DecidableEq K.Tag]
+
+/-- **Moderator-level `S6` in `revGame`.** An uncorrupted Moderator `m` accepts a submitted
+presentation satisfying `Credential.SpendsRevoked` against `m`'s *final* `notes` (positive spend
+on a nullifier held by at least one honest note in `cfg.credCtx m`, with all such notes of balance
+`0`, excluding collisions with positive-balance honest notes) with probability at most
+`actHonestZeroForgeAdv` of `cfg.revActAdv pnf m A` (does not require `ActScheme.Correct` or any
+`Moderation.Fixes`). Whenever `A` makes at most `q` queries, `cfg.revActAdv pnf m A` makes at most
+`q` queries (`Config.isQueryBounded_revActAdv`). Lives in `revGame` (separate from `jointGame`;
+see `e2e_S6` for the `HonestQuery`, `finalize`, and decoupled-`endorse` scope). -/
+theorem e2e_S6_mod (cfg : Config K N M) (pnf : PublicNullifier cfg.act) (m : Fin M)
+    (A : RevAdversary K N M β) :
+    Pr[cfg.revExp pnf (fun _ st => revActBad true m st) A] ≤
+      Credential.actHonestZeroForgeAdv cfg.act (cfg.revActAdv pnf m A) :=
+  cfg.pr_revActBad_le_zeroForge pnf m A
+
+/-- **End-to-end `S6` in `revGame` (a revoked Credential cannot fund a future Relying Party
+spend).** For a correct Credential scheme with a public nullifier, even when the adversary reveals
+every honest Client's Credential (including balance-`0` replacements produced by
+`honestSpend_revoke_zero`) and adaptively corrupts other Moderators and Relying Parties, no
+uncorrupted-key Relying Party of an uncorrupted Moderator `m` opens a positive-spend session whose
+nullifier satisfies `Credential.SpendsRevoked` in `cfg.credCtx m` (at least one honest note in
+`m`'s *final* `notes` carries `(cfg.credCtx m, nf)`, and every such note has balance `0` —
+excluding collisions with positive-balance honest notes rather than paying a birthday term;
+fresh-nullifier forgery is `e2e_S6_cover`), except with probability at most
+`actHonestZeroForgeAdv (revActAdv pnf m A) + auth.ufAdv (revAuthAdv pnf A)`. Whenever `A` makes at
+most `q` queries, `revActAdv` makes at most `q` (`Config.isQueryBounded_revActAdv`) and
+`revAuthAdv` makes at most `max 2 cfg.maxRps * q` (`Config.isQueryBounded_revAuthAdv`).
+
+**Scope (`revGame` vs. `jointGame`):** `revGame` is separate from `jointGame` (not composed with
+`e2e_S10_revoke` in one game). Because `RevQuery.honestSpend` takes `refund` directly from `A` and
+settles atomically, `e2e_S6` requires none of `Moderation.Fixes` and does not itself enforce
+`authorize r x 0 → refund = 0`. `RevQuery.finalize` verifies `.refund` tags and records
+`mod.updates` without calling `act.update`, `RevQuery.endorse` is decoupled from `honestIssue`, and
+`revGame` inherits `Credential.HonestQuery`'s restrictions (no raw malicious issuance, no update on
+`submitSpend`, atomic `honestSpend` settlement). -/
 theorem e2e_S6 (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (m : Fin M)
@@ -914,7 +1317,7 @@ theorem e2e_S6 (cfg : Config K N M)
         cfg.auth.ufAdv (cfg.revAuthAdv pnf A) := by
   have hunion := pr_game_le_two (cfg.revGame pnf fun _ _ => false)
     (fun _ st => decide (RevokedRpSpend cfg m st))
-    (fun _ st => Config.revActBad true m st)
+    (fun _ st => revActBad true m st)
     (fun _ st => st.auth.forged) A fun z hz hbad =>
       revokedRpSpend_imp_bad (revInv_of_mem_support hact pnf _ A z hz) (of_decide_eq_true hbad)
   refine hunion.trans ?_
@@ -922,8 +1325,13 @@ theorem e2e_S6 (cfg : Config K N M)
       cfg.auth.ufAdv (cfg.revAuthAdv pnf A) from cfg.pr_revAuthForged_eq_ufAdv pnf A]
   exact add_le_add_left (cfg.pr_revActBad_le_zeroForge pnf m A) _
 
-/-- **Simultaneous end-to-end `S6` across all `M` Moderators.** The authenticator term is paid
-only once. -/
+/-- **Simultaneous end-to-end `S6` across all `M` Moderators in `revGame`.** The authenticator term
+is paid only once. Shares all scope caveats of `e2e_S6`: `revGame` is separate from `jointGame`
+(not composed with `e2e_S10_revoke`), requires no `Moderation.Fixes` (`honestSpend` takes `refund`
+directly from `A`), `RevQuery.finalize` does not invoke `act.update`, `endorse` is decoupled from
+`honestIssue`, `SpendsRevoked` is checked against each `m`'s *final* `notes` in `cfg.credCtx m`
+(excluding collisions with positive-balance honest notes), and `Credential.HonestQuery` excludes
+raw malicious issuance and updates on `submitSpend`. -/
 theorem e2e_S6_any (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act)
@@ -934,7 +1342,7 @@ theorem e2e_S6_any (cfg : Config K N M)
   let G := cfg.revGame (β := β) pnf fun _ _ => false
   have h1 := pr_game_le_two G
     (fun _ st => decide (∃ m : Fin M, RevokedRpSpend cfg m st))
-    (fun _ st => decide (∃ m : Fin M, Config.revActBad true m st = true))
+    (fun _ st => decide (∃ m : Fin M, revActBad true m st = true))
     (fun _ st => st.auth.forged) A fun z hz hbad => by
       obtain ⟨m, hm⟩ := of_decide_eq_true hbad
       rcases revokedRpSpend_imp_bad (revInv_of_mem_support hact pnf _ A z hz) hm with ha | hf
@@ -942,8 +1350,8 @@ theorem e2e_S6_any (cfg : Config K N M)
       · exact Or.inr hf
   have h2 := pr_le_sum_of_eval_le (Finset.univ : Finset (Fin M))
     (OracleGame.eval_run_true_le_sum Finset.univ G
-      (fun _ st => decide (∃ m : Fin M, Config.revActBad true m st = true))
-      (fun m _ st => Config.revActBad true m st) A fun _ _ hb => by
+      (fun _ st => decide (∃ m : Fin M, revActBad true m st = true))
+      (fun m _ st => revActBad true m st) A fun _ _ hb => by
         obtain ⟨m, hm⟩ := of_decide_eq_true hb
         exact ⟨m, Finset.mem_univ _, hm⟩)
   have h3 := Finset.sum_le_sum (s := (Finset.univ : Finset (Fin M))) fun m _ =>
@@ -953,10 +1361,15 @@ theorem e2e_S6_any (cfg : Config K N M)
       cfg.auth.ufAdv (cfg.revAuthAdv pnf A) from cfg.pr_revAuthForged_eq_ufAdv pnf A]
   exact add_le_add_left (h2.trans h3) _
 
-/-- **End-to-end `S6` coverage.** Every session opened by an uncorrupted-key Relying Party of an
-uncorrupted Moderator `m` is covered by an honest Credential of `m` with matching context,
-nullifier and balance at least `spend`, except with probability at most
-`actHonestForgeAdv (revActAdv pnf m A) + auth.ufAdv (revAuthAdv pnf A)`. -/
+/-- **End-to-end `S6` coverage in `revGame`.** Every session opened by an uncorrupted-key Relying
+Party of an uncorrupted Moderator `m` is covered (`Credential.Covered`) by an honest note in `m`'s
+*final* `notes` with context `cfg.credCtx m`, matching nullifier, and balance at least `spend`
+(so collisions with higher-balance honest notes count as covered), except with probability at most
+`actHonestForgeAdv (revActAdv pnf m A) + auth.ufAdv (revAuthAdv pnf A)`. Shares `e2e_S6`'s
+`revGame` scope: separate from `jointGame`, independent of `Moderation.Fixes`, `RevQuery.finalize`
+does not invoke `act.update`, `endorse` is decoupled from `honestIssue`, and
+`Credential.HonestQuery` excludes raw malicious issuance and updates on `submitSpend` (with atomic
+`honestSpend` settlement). -/
 theorem e2e_S6_cover (cfg : Config K N M)
     {Valid : K.cred.PP → K.cred.PK → K.cred.SK → K.cred.Ctx → K.cred.Cred → Prop}
     (hact : cfg.act.Correct Valid) (pnf : PublicNullifier cfg.act) (m : Fin M)
@@ -966,7 +1379,7 @@ theorem e2e_S6_cover (cfg : Config K N M)
         cfg.auth.ufAdv (cfg.revAuthAdv pnf A) := by
   have hunion := pr_game_le_two (cfg.revGame pnf fun _ _ => false)
     (fun _ st => decide (UncoveredRpSpend cfg m st))
-    (fun _ st => Config.revActBad false m st)
+    (fun _ st => revActBad false m st)
     (fun _ st => st.auth.forged) A fun z hz hbad => by
       have hinv := revInv_of_mem_support hact pnf _ A z hz
       obtain ⟨hm, q, hq, hqm, hk, hnc⟩ := of_decide_eq_true hbad
@@ -975,14 +1388,14 @@ theorem e2e_S6_cover (cfg : Config K N M)
       have hf' : z.2.auth.forged = false := by simpa using hf
       obtain ⟨pr, hpr, hkey, hrec⟩ := hinv.mod.session_auth hf' q hq hk
       have hpm : pr.receipt.spent.params.moderator = m := by
-        rw [← hinv.presented_moderator pr hpr, hkey, hqm]
+        rw [← hinv.mod.presented_moderator pr hpr, hkey, hqm]
       have hkind := hinv.presented_origin_kind pr hpr
       dsimp only at hkind
       rw [hpm, hrec] at hkind
       rcases hkind with hcov | hacc
       · exact absurd hcov hnc
       · left
-        simp only [Config.revActBad, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
+        simp only [revActBad, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
           decide_eq_true_eq]
         exact ⟨hm, ⟨_, hacc, hnc⟩⟩
   refine hunion.trans ?_
