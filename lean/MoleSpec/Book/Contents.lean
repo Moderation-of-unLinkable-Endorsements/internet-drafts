@@ -6,6 +6,7 @@ import MoleSpec.Book.Endorsement
 import MoleSpec.Book.Credential
 import MoleSpec.Book.AuthDeploy
 import MoleSpec.Book.Moderation
+import MoleSpec.Book.Composed
 import MoleSpec.Book.Assumptions
 import MoleSpec.Book.Attacks
 
@@ -31,8 +32,8 @@ the drafts section by section: each Lean definition names the section it transcr
 the drafts state a security or privacy goal the book states a theorem. Hover over any highlighted
 Lean identifier to inspect its type and documentation, or click it to jump to its definition.
 
-The book is a work in progress. The table below maps each layer of the MOLE stack to its chapter
-and current status:
+Every layer of the MOLE stack—and their three-layer composition—is checked in this revision. The
+table below maps each chapter to its primary drafts and current status:
 
 ::::scroll
 :::table +header (align := left)
@@ -77,10 +78,11 @@ and current status:
     16-bit refund caps, necessity, and `WireCodec` bridge
   * {badge "proved"}[Checked]
 *
-  * Three-layer composition
+  * {ref "composed"}[Three-Layer Composition]
   * All five drafts
-  * End-to-end spend cap, binding, revocation, and unlinkability across all three layers
-  * {badge "pending"}[Pending]
+  * `jointGame`, `bindingExp`, `revGame`, `e2ePrivGame`: rate limits, `S1`–`S10b`, VOLE discharge,
+    unlinkability, and witnesses
+  * {badge "proved"}[Checked]
 *
   * {ref "assumptions"}[Assumptions and Axiom Ledger]
   * Cross-cutting reference
@@ -130,6 +132,8 @@ diverges from the current draft text.
 {include 0 MoleSpec.Book.AuthDeploy}
 
 {include 0 MoleSpec.Book.Moderation}
+
+{include 0 MoleSpec.Book.Composed}
 
 {include 0 MoleSpec.Book.Assumptions}
 

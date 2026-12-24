@@ -4,8 +4,9 @@ import VersoManual
 # Visual components and stylesheet for the MOLE book
 
 Small, script-free Verso extensions and CSS rules shared by the chapters of `MoleSpecBook`:
-editorial callouts, scrollable table wrappers, game-hop chains, compact status badges, and three
-static figures (the Endorsement flow, the 12-octet `draftEnc` collision, and the Moderation flow).
+editorial callouts, scrollable table wrappers, game-hop chains, compact status badges, and five
+static figures (the Endorsement flow, the Credential flow, the 12-octet `draftEnc` collision, the
+Moderation flow, and the three-layer composition diagram).
 All HTML and SVG are self-contained, with no inline scripts or external assets.
 -/
 
@@ -518,6 +519,151 @@ private def moderationFlowSvg : String := r##"
 </figure>
 "##
 
+private def composedFlowSvg : String := r##"
+<figure class="mole-figure">
+  <svg viewBox="0 0 680 344" role="img"
+       aria-label="Three-layer MOLE composition, reduction cuts, and two-bit privacy hop"
+       class="mole-svg">
+    <defs>
+      <marker id="mole-arr-x" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#355568"/>
+      </marker>
+      <marker id="mole-arr-x-cut" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#8f681c"/>
+      </marker>
+      <marker id="mole-arr-x-ok" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#145a3d"/>
+      </marker>
+    </defs>
+
+    <!-- Panel 1: Joint three-layer security game -->
+    <text x="16" y="22" class="svg-phase">
+      1. JOINT SECURITY GAME (Config.jointGame) &amp; SINGLE-LAYER REDUCTION CUTS
+    </text>
+
+    <!-- Layer 1: Endorsements -->
+    <rect x="16" y="34" width="176" height="104" rx="6" fill="#eef4f7" stroke="#6f90a2"/>
+    <text x="104" y="53" text-anchor="middle" class="svg-role">Anchors (Fin N)</text>
+    <text x="104" y="67" text-anchor="middle" class="svg-phase">ENDORSEMENTS · ihat</text>
+    <text x="104" y="85" text-anchor="middle" class="svg-msg-sm">endorse → omufOracle</text>
+    <text x="104" y="100" text-anchor="middle" class="svg-note">endLedger m (≤ L · grants)</text>
+    <text x="104" y="114" text-anchor="middle" class="svg-note">N honest; PolicyHonest</text>
+    <text x="104" y="128" text-anchor="middle" class="svg-note">S1, S2 · S3a/b (bindingExp)</text>
+
+    <!-- Layer 2: Credentials -->
+    <rect x="252" y="34" width="176" height="104" rx="6" fill="#e6f0f5" stroke="#355568"
+          stroke-width="1.3"/>
+    <text x="340" y="53" text-anchor="middle" class="svg-role">Moderators (Fin M)</text>
+    <text x="340" y="67" text-anchor="middle" class="svg-phase">U16 CREDENTIALS · act</text>
+    <text x="340" y="85" text-anchor="middle" class="svg-msg-sm">credCtx m · initBal m</text>
+    <text x="340" y="100" text-anchor="middle" class="svg-note">seen, pending, updCache</text>
+    <text x="340" y="114" text-anchor="middle" class="svg-note">maxAllowedTopUp m r</text>
+    <text x="340" y="128" text-anchor="middle" class="svg-note">corruptModerator (leaks RPs)</text>
+
+    <!-- Layer 3: Moderation -->
+    <rect x="488" y="34" width="176" height="104" rx="6" fill="#eef4f7" stroke="#6f90a2"/>
+    <text x="576" y="53" text-anchor="middle" class="svg-role">Relying Parties</text>
+    <text x="576" y="67" text-anchor="middle" class="svg-phase">HTTP MODERATION · auth</text>
+    <text x="576" y="85" text-anchor="middle" class="svg-msg-sm">keyOf r · Fixes · CapOk</text>
+    <text x="576" y="100" text-anchor="middle" class="svg-note">challenge, deliver, authorize</text>
+    <text x="576" y="114" text-anchor="middle" class="svg-note">corruptRP, forge</text>
+    <text x="576" y="128" text-anchor="middle" class="svg-note">S5, S7–S10b · S6 (revGame)</text>
+
+    <!-- Cross-layer handoffs -->
+    <line x1="194" y1="78" x2="249" y2="78" stroke="#355568" stroke-width="1.4"
+          marker-end="url(#mole-arr-x)"/>
+    <text x="222" y="70" text-anchor="middle" class="svg-msg-sm">redeem</text>
+    <text x="222" y="92" text-anchor="middle" class="svg-note">initBal m</text>
+    <text x="222" y="105" text-anchor="middle" class="svg-note">RedeemLink</text>
+
+    <line x1="430" y1="74" x2="485" y2="74" stroke="#355568" stroke-width="1.4"
+          marker-end="url(#mole-arr-x)"/>
+    <text x="458" y="66" text-anchor="middle" class="svg-msg-sm">spend</text>
+    <line x1="486" y1="96" x2="431" y2="96" stroke="#355568" stroke-width="1.4"
+          marker-end="url(#mole-arr-x)"/>
+    <text x="458" y="109" text-anchor="middle" class="svg-msg-sm">finalize</text>
+    <text x="458" y="122" text-anchor="middle" class="svg-note">SpendLink</text>
+
+    <!-- Reduction cut line and arrows -->
+    <line x1="16" y1="153" x2="664" y2="153" stroke="#c9a864" stroke-dasharray="5 4"/>
+    <line x1="104" y1="138" x2="104" y2="165" stroke="#8f681c" stroke-width="1.4"
+          marker-end="url(#mole-arr-x-cut)"/>
+    <line x1="340" y1="138" x2="340" y2="165" stroke="#8f681c" stroke-width="1.4"
+          marker-end="url(#mole-arr-x-cut)"/>
+    <line x1="576" y1="138" x2="576" y2="165" stroke="#8f681c" stroke-width="1.4"
+          marker-end="url(#mole-arr-x-cut)"/>
+
+    <!-- Three single-layer reduction boxes -->
+    <rect x="16" y="168" width="176" height="54" rx="6" fill="#fcf3e3" stroke="#d4b170"/>
+    <text x="104" y="185" text-anchor="middle" class="svg-msg-sm"
+          font-weight="600">ihatAdv m A</text>
+    <text x="104" y="199" text-anchor="middle" class="svg-note">→ ihatOneMoreAdv</text>
+    <text x="104" y="213" text-anchor="middle" class="svg-note">≤ q queries · ≤ q proofs</text>
+
+    <text x="222" y="200" text-anchor="middle" class="svg-role">+</text>
+
+    <rect x="252" y="168" width="176" height="54" rx="6" fill="#fcf3e3" stroke="#d4b170"/>
+    <text x="340" y="185" text-anchor="middle" class="svg-msg-sm"
+          font-weight="600">actAdv m A</text>
+    <text x="340" y="199" text-anchor="middle" class="svg-note">→ actConservationAdv</text>
+    <text x="340" y="213" text-anchor="middle" class="svg-note">≤ 2q queries · no M loss</text>
+
+    <text x="458" y="200" text-anchor="middle" class="svg-role">+</text>
+
+    <rect x="488" y="168" width="176" height="54" rx="6" fill="#fcf3e3" stroke="#d4b170"/>
+    <text x="576" y="185" text-anchor="middle" class="svg-msg-sm"
+          font-weight="600">authAdv A</text>
+    <text x="576" y="199" text-anchor="middle" class="svg-note">→ auth.ufAdv / eufAdv</text>
+    <text x="576" y="213" text-anchor="middle" class="svg-note">≤ max(2, maxRps)·q queries</text>
+
+    <!-- Panel 2: Two-bit privacy hop -->
+    <rect x="16" y="238" width="648" height="94" rx="6" fill="#f8fafb" stroke="#cfdce3"/>
+    <text x="28" y="254" class="svg-phase">
+      2. TWO-BIT PRIVACY HOP (e2ePrivGame · all Anchors, Moderators, and RPs collude)
+    </text>
+
+    <rect x="28" y="266" width="136" height="54" rx="5" fill="#e6f0f5" stroke="#6f90a2"/>
+    <text x="96" y="281" text-anchor="middle" class="svg-note">(bEnd, bCred)</text>
+    <text x="96" y="297" text-anchor="middle" class="svg-msg">(false, false)</text>
+    <text x="96" y="311" text-anchor="middle" class="svg-note">left sched · left pair</text>
+
+    <line x1="166" y1="293" x2="269" y2="293" stroke="#145a3d" stroke-width="1.4"
+          marker-end="url(#mole-arr-x-ok)"/>
+    <text x="218" y="284" text-anchor="middle" class="svg-msg-sm svg-ok">e2e_ihat_hop</text>
+    <text x="218" y="306" text-anchor="middle" class="svg-note">≤ 2 · E[ihatSimAdv]</text>
+    <text x="218" y="318" text-anchor="middle" class="svg-note">over e2ePrep snap</text>
+
+    <rect x="272" y="266" width="136" height="54" rx="5" fill="#eef4f7" stroke="#355568"/>
+    <text x="340" y="281" text-anchor="middle" class="svg-note">hybrid</text>
+    <text x="340" y="297" text-anchor="middle" class="svg-msg">(true, false)</text>
+    <text x="340" y="311" text-anchor="middle" class="svg-note">right sched · left pair</text>
+
+    <line x1="410" y1="293" x2="513" y2="293" stroke="#145a3d" stroke-width="1.4"
+          marker-end="url(#mole-arr-x-ok)"/>
+    <text x="462" y="284" text-anchor="middle" class="svg-msg-sm svg-ok">e2e_act_hop</text>
+    <text x="462" y="306" text-anchor="middle" class="svg-note">≤ 2 · actSimAdvMax</text>
+    <text x="462" y="318" text-anchor="middle" class="svg-note">rule ≠ .individual</text>
+
+    <rect x="516" y="266" width="136" height="54" rx="5" fill="#e6f4ee" stroke="#9bcab3"/>
+    <text x="584" y="281" text-anchor="middle" class="svg-note">(bEnd, bCred)</text>
+    <text x="584" y="297" text-anchor="middle" class="svg-msg">(true, true)</text>
+    <text x="584" y="311" text-anchor="middle" class="svg-note">right sched · right pair</text>
+  </svg>
+  <figcaption>
+    Top: <code>JInv</code> joins the three layers through <code>RedeemLink</code>,
+    <code>SpendLink</code>, and <code>CorruptLink</code>. Each computable reduction simulates the
+    other two layers internally (<code>actAdv</code> requires <code>oneUpdate = true</code>;
+    <code>bindingRedAt</code> is oracle-free; <code>revGame</code> uses <code>revActAdv</code> and
+    <code>revAuthAdv</code>), and a union bound sums the three advantages for
+    <code>e2e_rate_limit_u16</code>. Bottom: <code>e2ePrivGame</code> flips <code>bEnd</code>
+    first, then <code>bCred</code>, giving the two-hop unlinkability bound.
+  </figcaption>
+</figure>
+"##
+
 block_extension Block.staticFigure (which : String) where
   data := Json.str which
   traverse _ _ _ := pure none
@@ -530,6 +676,7 @@ block_extension Block.staticFigure (which : String) where
       | .str "endorsementFlow" => pure (Html.raw endorsementFlowSvg)
       | .str "credentialFlow" => pure (Html.raw credentialFlowSvg)
       | .str "moderationFlow" => pure (Html.raw moderationFlowSvg)
+      | .str "composedFlow" => pure (Html.raw composedFlowSvg)
       | _ => reportError s!"Unknown static figure: {data.compress}"; pure .empty
 
 /-- Render the 12-octet `draftEnc` collision figure. -/
@@ -551,6 +698,11 @@ def credentialFlowFigure : BlockCommandOf Unit
 @[block_command]
 def moderationFlowFigure : BlockCommandOf Unit
   | () => ``(Verso.Doc.Block.other (Block.staticFigure "moderationFlow") #[])
+
+/-- Render the three-layer composition, reduction-cut, and two-bit privacy-hop figure. -/
+@[block_command]
+def composedFlowFigure : BlockCommandOf Unit
+  | () => ``(Verso.Doc.Block.other (Block.staticFigure "composedFlow") #[])
 
 /-! ## Book-wide stylesheet -/
 

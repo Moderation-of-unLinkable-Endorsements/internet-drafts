@@ -35,7 +35,8 @@ to the deployments and single-key reductions of {module}`MoleSpec.Deploy`.
 :::callout (kind := "scope") (title := "Where this model is stricter or looser than the draft")
 * *Abstract Credentials:* the Credential itself is not modeled here. A presentation is represented
   by its nullifier `nf : Nf`, and the Moderator records accepted nullifiers and granted refunds.
-  Joining this layer with VOLE-ACT belongs to the pending composition chapter.
+  Joining this layer with VOLE-IHAT and VOLE-ACT is carried out in
+  {ref "composed"}[Three-Layer Composition].
 * *Honest Moderators, corruptible Relying Parties:* Moderators follow the protocol. The adversary
   plays every Client, controls the network, chooses challenge and refund amounts, and adaptively
   corrupts Relying Parties (`corrupt` and `forge`). Each Relying Party `r : R` maps to one key

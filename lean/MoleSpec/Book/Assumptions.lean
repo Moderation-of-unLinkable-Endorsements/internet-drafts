@@ -324,6 +324,180 @@ the adversary `A`, `ufAdv` and `eufAdv` abbreviate `auth.ufAdv (D.reduction A)` 
 :::
 ::::
 
+## Three-layer composition
+%%%
+tag := "catalog-composed"
+%%%
+
+All composed theorems live in `MoleSpec.Composed` (see {ref "composed"}[Three-Layer Composition]).
+Here `N` is the number of honest Anchors, `M` is the number of Moderators, `q` is the adversary's
+query budget (with `q₁`, `q₂` for `prepare` and `spend` in `e2ePrivGame`), `R_max` abbreviates
+`max 2 cfg.maxRps`, `all₄` abbreviates `zeroDefault = true`, `oneUpdate = true`,
+`spendNonce = true`, and `cfg.OriginBound`, and `ε₃` abbreviates
+`ihatOneMoreAdv + actConservationAdv + auth.ufAdv` at a fixed Moderator `m`.
+
+::::scroll
+:::table +header (align := left)
+*
+  * Goal
+  * Lean theorem
+  * Key hypotheses
+  * Bound & status
+  * Queries / loss
+*
+  * `S1`, `S2` (joint)
+  * {name Composed.e2e_S1}`e2e_S1`, {name Composed.e2e_S2}`e2e_S2`
+  * `jointGame`; `PolicyHonest` conjunct; `g = 0` / `L * g < #red`
+  * {badge "proved"}[Discharged] `≤ ihatOneMoreAdv`
+  * `q` IHAT issue
+*
+  * `S4` (joint)
+  * {name Composed.e2e_S4}`e2e_S4`
+  * `jointGame`; `oneUpdate = true`
+  * {badge "proved"}[Discharged] `≤ actConservationAdv`
+  * `2 * q` ACT
+*
+  * `U16` rate limit
+  * {name Composed.e2e_rate_limit_u16}`e2e_rate_limit_u16`,
+    {name Composed.e2e_rate_limit_u16_of_policy}`…_of_policy`,
+    {name Composed.e2e_rate_limit_u16_of_policy_injective}`…_of_policy_injective`,
+    {name Composed.e2e_rate_limit_u16_role_split}`…_role_split`
+  * `jointGame`; `all₄`; cap includes `+ corruptPresentedTopUp`
+  * {badge "proved"}[Discharged] `≤ ε₃` (or `ufRole + roleSep`)
+  * `q` IHAT, `2q` ACT, `R_max * q` Auth
+*
+  * `U16` limit (no top-up / variants)
+  * {name Composed.e2e_rate_limit_u16_noTopUp}`…_noTopUp`,
+    {name Composed.e2e_rate_limit_u16_of_modNoTopUp}`…_of_modNoTopUp`,
+    {name Composed.e2e_rate_limit_u16_all_honest_rps}`…_all_honest_rps`,
+    {name Composed.e2e_rate_limit_u16_no_refunds}`…_no_refunds`,
+    {name Composed.e2e_rate_limit_u16_no_refunds_noTopUp}`…_no_refunds_noTopUp`
+  * `jointGame`; `all₄` + `maxAllowedTopUp = 0`, `ModNoTopUp`, honest RPs, or zero honest grants
+  * {badge "proved"}[Discharged] `≤ ε₃`
+  * `q` IHAT, `2q` ACT, `R_max * q` Auth
+*
+  * `U16` limit (any Mod)
+  * {name Composed.e2e_rate_limit_u16_any}`e2e_rate_limit_u16_any`
+  * `jointGame`; `all₄`; any `m : Fin M`
+  * {badge "proved"}[Discharged] `≤ ∑(ihat + act) + ufAdv`
+  * `M ×` IHAT/ACT, `1 ×` Auth
+*
+  * Binary rate limit
+  * {name Composed.e2e_rate_limit_binary}`e2e_rate_limit_binary`,
+    {name Composed.e2e_rate_limit_binary_noTopUp}`…_noTopUp`
+  * `jointGame`; `all₄`; `initBal = Standing.ok.toBalance`; honest grants `≤ 1`
+    (`maxAllowedTopUp = 0` for `_noTopUp`)
+  * {badge "proved"}[Discharged] `≤ ε₃`
+  * `q` IHAT, `2q` ACT, `R_max * q` Auth
+*
+  * `U16` limit (VOLE)
+  * {name Composed.e2e_rate_limit_u16_vole}`e2e_rate_limit_u16_vole`
+  * `jointGame`; `all₄`; `voleAct 16 .full P`; `q`-bounded `A`
+  * {badge "proved"}[Discharged] 4 IHAT + 4 ACT + `ufAdv`
+  * `N ×` sig (`q`), `≤ q` ext, `2q × ksOne`, `2q` sig, `R_max * q` Auth
+*
+  * `S3a`, `S3b` (live-key)
+  * {name Composed.e2e_S3a}`e2e_S3a`, {name Composed.e2e_S3b}`e2e_S3b`,
+    {name Composed.e2e_S3a_ideal}`…_S3a_ideal`, {name Composed.e2e_S3b_ideal}`…_S3b_ideal`
+  * `bindingExp`; 3-phase `ComposedBinder` (`Injective bind` for `_ideal`)
+  * {badge "proved"}[Discharged] `≤ E[malleate + cr]` (or `E[malleate]`)
+  * Oracle-free `bindingRedAt`; `snap` advice
+*
+  * `S5` (3-layer nf)
+  * {name Composed.e2e_S5}`e2e_S5`
+  * `jointGame`; none (oracle-enforced ledgers)
+  * {badge "zero"}[Pr = 0]
+  * Unconditional
+*
+  * Spend ctx, `S7`
+  * {name Composed.e2e_spend_context}`e2e_spend_context`,
+    {name Composed.e2e_S7}`e2e_S7`, {name Composed.e2e_S7_cred}`e2e_S7_cred`,
+    {name Composed.e2e_S7_origin}`e2e_S7_origin`
+  * `jointGame`; `OriginBound` for `_origin`
+  * {badge "proved"}[Discharged] `≤ ufAdv`
+  * `R_max * q` Auth
+*
+  * `S7` (payload)
+  * {name Composed.e2e_S7_payload}`e2e_S7_payload`
+  * `jointGame`; `spent` body only
+  * {badge "proved"}[Discharged] `≤ eufAdv`
+  * `R_max * q` Auth
+*
+  * `S8` (body / nf)
+  * {name Composed.e2e_S8}`e2e_S8`, {name Composed.e2e_S8_nullifier}`e2e_S8_nullifier`
+  * `jointGame`; `spendNonce = true`
+  * {badge "zero"}[Pr = 0] / {badge "proved"}[≤ eufAdv]
+  * Uncond. / `R_max * q` Auth
+*
+  * `S9` (origin)
+  * {name Composed.e2e_S9_eq_zero}`e2e_S9_eq_zero`, {name Composed.e2e_S9}`e2e_S9`
+  * `jointGame`; `origin = true` / `OriginBound`
+  * {badge "zero"}[Pr = 0] / {badge "proved"}[≤ ufAdv]
+  * Uncond. / `R_max * q` Auth
+*
+  * `S10` (refund / revoke)
+  * {name Composed.e2e_S10}`e2e_S10`, {name Composed.e2e_S10_nonce}`e2e_S10_nonce`,
+    {name Composed.e2e_S10_revoke}`e2e_S10_revoke`,
+    {name Composed.e2e_S10_revoke_all_zero}`…_revoke_all_zero`
+  * `jointGame`; `zeroDefault` + `oneUpdate` (`S10`), `spendNonce` + `OriginBound`
+    (`_nonce`, `_revoke`), or alone (`_all_zero`)
+  * {badge "proved"}[Discharged] `≤ ufAdv`
+  * `R_max * q` Auth
+*
+  * `S10b` (ungranted)
+  * {name Composed.e2e_S10b}`e2e_S10b`
+  * `jointGame`; none (uncorrupted key)
+  * {badge "proved"}[Discharged] `≤ ufAdv`
+  * `R_max * q` Auth
+*
+  * `S6` (revocation)
+  * {name Composed.e2e_S6_mod}`e2e_S6_mod`, {name Composed.e2e_S6}`e2e_S6`,
+    {name Composed.e2e_S6_any}`e2e_S6_any`, {name Composed.e2e_S6_cover}`e2e_S6_cover`
+  * `revGame`; `PublicNullifier`; `act.Correct` for RP variants (no `Fixes`)
+  * {badge "proved"}[Discharged] `≤ zeroForge` (`+ ufAdv`, `∑`, or `forge + ufAdv`)
+  * `q` ACT, `R_max * q` Auth
+*
+  * `S6` (VOLE-ACT)
+  * {name Composed.e2e_S6_voleAct}`e2e_S6_voleAct`
+  * `revGame`; `voleAct 16 .full P`; `PublicNullifier`; `sig.Correct`; `nizk.Complete`;
+    `q`-bounded `A`
+  * {badge "proved"}[Discharged] 4 ACT + `ufAdv`
+  * `q × ksOne`, `q` sig, `R_max * q` Auth
+*
+  * `P_CRED` (composed)
+  * {name Composed.e2e_P_CRED}`e2e_P_CRED`
+  * `e2ePrivGame`; `rule ≠ .individual`; fixed `bEnd`
+  * {badge "proved"}[Discharged] `≤ actSimAdv(F) + actSimAdv(T)`
+  * `q₁ + q₂` per `lrAdv` branch
+*
+  * `P_*` (dynamic)
+  * {name Composed.e2e_unlinkability_dynamic}`e2e_unlinkability_dynamic`,
+    {name Composed.e2e_unlinkability_dynamic_of_forall}`…_of_forall`,
+    {name Composed.e2e_unlinkability_bits}`…_bits`,
+    {name Composed.e2e_P_GRANT_dynamic}`e2e_P_GRANT_dynamic`,
+    {name Composed.e2e_P_CROSS_dynamic}`e2e_P_CROSS_dynamic`,
+    {name Composed.e2e_P_MULTI_dynamic}`e2e_P_MULTI_dynamic`,
+    {name Composed.e2e_unlinkability_le_two_mul_of_class}`…_le_two_mul_of_class`,
+    {name Composed.e2e_unlinkability_le_two_mul}`…_le_two_mul`
+  * `e2ePrivGame`; `E2EPrivAdversary`; `rule ≠ .individual` (`Adm` closed under `lrAdv` for
+    `_of_class`; unbounded `hCred` for `_le_two_mul`)
+  * {badge "proved"}[Discharged] `≤ 2·E[ihatSimAdv] + 2·actSimAdvMax`
+  * `snap` advice; `q₁ + q₂` ACT
+*
+  * `P_*` (static `Seq`)
+  * {name Composed.e2e_unlinkability}`e2e_unlinkability`,
+    {name Composed.e2e_unlinkability_add}`…_add`,
+    {name Composed.e2e_unlinkability_seq_bits}`…_seq_bits`,
+    {name Composed.e2e_P_GRANT}`e2e_P_GRANT`,
+    {name Composed.e2e_P_CROSS}`e2e_P_CROSS`,
+    {name Composed.e2e_P_MULTI}`e2e_P_MULTI`
+  * `e2ePrivGame`; static `SeqPrivAdversary` (`IssueReq`s fixed before `Sc.setup`);
+    `rule ≠ .individual`
+  * {badge "proved"}[Discharged] `≤ 2·ihatSimAdv + 2·actSimAdvMax` (or sum)
+  * Uniform; `q` ACT
+:::
+::::
+
 # Discharged versus assumed
 %%%
 tag := "primitive-ledger"
@@ -444,6 +618,35 @@ tag := "discharged-notions"
   * `ufAdv` of {name Deploy.lookup}`lookup`
   * {name Deploy.lookup_ufAdv}`lookup_ufAdv`
   * `0` (no cryptographic assumption)
+*
+  * `jointGame` layer events
+  * {name Composed.Config.pr_ihatOverflow_le}`pr_ihatOverflow_le`,
+    {name Composed.Config.pr_actBad_eq_multiCons}`pr_actBad_eq_multiCons`,
+    {name Composed.Config.pr_authForged_eq_ufAdv}`pr_authForged_eq_ufAdv`,
+    {name Composed.Config.pr_authEufForged_eq_eufAdv}`pr_authEufForged_eq_eufAdv`
+  * `ihatOneMoreAdv`, `actConservationAdv` (via
+    {name Composed.eval_run_multiGame_at_le}`eval_run_multiGame_at_le`), `ufAdv`, `eufAdv`
+*
+  * `Config.bindingExpAt`
+  * {name Composed.Config.eval_bindingExpAt_eq}`eval_bindingExpAt_eq`
+  * `Endorsement.bindingGame` (exact equality per stage-1 snapshot)
+*
+  * `revGame` layer events
+  * {name Composed.Config.pr_revActBad_le_forge}`pr_revActBad_le_forge`,
+    {name Composed.Config.pr_revAuthForged_eq_ufAdv}`pr_revAuthForged_eq_ufAdv`
+  * `actHonestZeroForgeAdv` / `actHonestForgeAdv`, `ufAdv`
+*
+  * {name Composed.rateLimitGame}`rateLimitGame`, {name Composed.S6_game}`S6_game` (VOLE)
+  * {name Composed.e2e_rate_limit_u16_vole}`e2e_rate_limit_u16_vole`,
+    {name Composed.e2e_S6_voleAct}`e2e_S6_voleAct`
+  * 4 `VOLE-IHAT` + 4 `VOLE-ACT` primitives + `auth.ufAdv` (9 terms) / 4 `VOLE-ACT` +
+    `auth.ufAdv` (5 terms)
+*
+  * {name Composed.e2ePrivAdv}`e2ePrivAdv`
+  * {name Composed.e2e_unlinkability_dynamic}`e2e_unlinkability_dynamic`,
+    {name Composed.e2e_unlinkability}`e2e_unlinkability`
+  * `2 · E[ihatSimAdv] + 2 · actSimAdvMax` (dynamic) or `2 · ihatSimAdv + 2 · actSimAdvMax`
+    (static)
 :::
 ::::
 
@@ -620,6 +823,26 @@ tag := "modeling-boundaries"
   {name Deploy.sigAsym}`sigAsym`, each index `i` gets its own Moderator key pair and `corrupt i`
   reveals both key pairs (and `Query.forge` includes `.receipt`). {name Deploy.lookup}`lookup`
   issues a global sequential counter (`log.length`) and models unforgeability only, not privacy.
+* *Three-layer composition simplifications:* `jointGame` and `revGame` are separate, uncomposed
+  games because upstream {name Credential.honestGame}`honestGame` settles `present` atomically.
+  `e2e_S6*` need no `Moderation.Fixes` (the adversary supplies `refund` to `honestSpend`),
+  `RevQuery.finalize` does not call `act.update`, `RevQuery.endorse` is decoupled from
+  `honestIssue`, there is no raw `redeemIssue` or update on `submitSpend`, and `SpendsRevoked` is
+  checked against *final* `notes` in `credCtx m` (excluding nullifier collisions with
+  positive-balance honest notes). Both `e2e_S3a`/`e2e_S3b` and `e2e_unlinkability_dynamic` are
+  expectation-form (`tsum` in `ℝ`) with `snap` embedded as non-uniform advice;
+  {name Composed.e2e_unlinkability_le_two_mul}`e2e_unlinkability_le_two_mul` takes an
+  information-theoretic `hCred` (use `…_of_class` for computational assumptions), and
+  {name Composed.SeqPrivAdversary}`SeqPrivAdversary` fixes `IssueReq`s before `Sc.setup`. In
+  `e2ePrivGame`, `PrivQuery.presentPair` forces a shared `chal` (so it cannot capture two
+  distinct-nonce `FIX_SPEND_NONCE` or cross-origin spends when `spendChal` is injective), only one
+  Endorsement batch runs, and `A.prepare` finishes before `Endorsement.realView`. All three layers
+  use independent setups (no shared CRS or random oracle), static honest `Fin N` Anchors (no
+  `corruptAnchor`), one policy and one `credCtx m` per Moderator, one Moderator per `K.RP`, an
+  unconstrained `Config.spendChal`, and oracle-enforced ledgers even after `corruptModerator` or
+  `corruptRP`. {module}`MoleSpec.Composed.Discharge` leaves `cfg.auth.ufAdv` abstract (chain via
+  `Moderation.WireCodec.ufAdv_*` at the deployment site) and places no runtime bound on `ext`,
+  `E`, or `extSetup`; see {ref "composed"}[Three-Layer Composition].
 
 # Concrete query-overhead index
 %%%
@@ -833,8 +1056,96 @@ Oracle-querying reductions, explicit attack adversaries, and proof-list extracti
   * `n`
   * `3*(2*n)` / `2*(2*n)`
   * Single-key `vqForge` / `sufCma` (loose)
+*
+  * {name Composed.isQueryBounded_corruptRPList}`Composed.isQueryBounded_corruptRPList`
+  * `rs`
+  * `rs.length`
+  * `Auth.game` (`corrupt`)
+*
+  * {name Composed.Config.isQueryBounded_ihatGrantAdv}`Config.…_ihatGrantAdv`,
+    {name Composed.Config.isQueryBounded_ihatAdv}`…_ihatAdv`
+  * `q`
+  * `q`
+  * `IHAT` issuance
+*
+  * {name Composed.Config.length_le_of_mem_support_ihatGrantAdv}`Config.length_le_…_ihatGrantAdv`,
+    {name Composed.Config.length_le_of_mem_support_ihatAdv}`…_ihatAdv`,
+    {name Composed.length_le_redeemExtract_ihatAdv}`length_le_redeemExtract_ihatAdv`
+  * `q`
+  * `≤ q` proofs
+  * Output list length
+*
+  * {name Composed.isQueryBounded_ihatSingleKeyForger_ihatAdv}`…_ihatSingleKeyForger_ihatAdv`
+  * `q`
+  * `q`
+  * Single-Anchor `eufCmaExperiment` (`N ×` loss)
+*
+  * {name Composed.Config.isQueryBounded_actMultiAdv}`Config.…_actMultiAdv`,
+    {name Composed.Config.isQueryBounded_actAdv}`…_actAdv`
+  * `q`
+  * `2 * q`
+  * `multiCons` / `consGame`
+*
+  * {name Composed.isQueryBounded_consSigReduction_actAdv}`…_consSigReduction_actAdv`
+  * `q`
+  * `2 * q`
+  * `sigGame` / `eufCmaExperiment` (`S4`, rate limit)
+*
+  * {name Composed.Config.isQueryBounded_authAdv}`Config.isQueryBounded_authAdv`
+  * `q`
+  * `max 2 maxRps * q`
+  * `Auth.game` (no `corruptModerator` caching)
+*
+  * {name Composed.Config.isQueryBounded_revActMultiAdv}`Config.…_revActMultiAdv`,
+    {name Composed.Config.isQueryBounded_revActAdv}`…_revActAdv`
+  * `q`
+  * `q`
+  * `multiHonest` / `honestGame`
+*
+  * {name Composed.isQueryBounded_revSigReduction_revActAdv}`…_revSigReduction_revActAdv`
+  * `q`
+  * `q`
+  * `sigGame` / `eufCmaExperiment` (`S6`)
+*
+  * {name Composed.Config.isQueryBounded_revAuthAdv}`Config.isQueryBounded_revAuthAdv`
+  * `q`
+  * `max 2 maxRps * q`
+  * `Auth.game` (`revGame`)
+*
+  * {name Composed.isQueryBounded_issueBatch}`Composed.isQueryBounded_issueBatch`
+  * `v` slots
+  * `v`
+  * `PrivQuery.issue`
+*
+  * {name Composed.isQueryBounded_e2eActAdv}`…_e2eActAdv`,
+    {name Composed.isQueryBounded_e2eActLrAdv}`…_e2eActLrAdv`
+  * `q₁, q₂`
+  * `q₁ + q₂`
+  * `pCredExperiment` / `privRealGame`
+*
+  * {name Composed.isQueryBounded_seqActLrAdv}`…_seqActLrAdv`
+  * `q`
+  * `q`
+  * `privRealGame` / `privIdealGame`
+*
+  * {name Composed.isQueryBounded_e2eSelectiveFailureSpendAdv}`…_e2eSelectiveFailureSpendAdv`
+  * —
+  * `7`
+  * `e2ePrivGame` attack (`spend`)
+*
+  * {name Composed.Witness.sound_isQueryBounded_authAdv}`Witness.sound_…_authAdv`,
+    {name Composed.Witness.isQueryBounded_honestRunAdv}`…_honestRunAdv`,
+    {name Composed.Witness.isQueryBounded_honestRevokeAdv}`…_honestRevokeAdv`,
+    {name Composed.Witness.isQueryBounded_dynIssueBatchAdv_prepare}`…_dynIssueBatchAdv_prepare`,
+    {name Composed.Witness.isQueryBounded_dynIssueBatchAdv_spend}`…_spend`
+  * `q` / —
+  * `2 * q` / `8` / `7` / `2` / `2`
+  * `Composed.Witness` runs
 :::
 ::::
+
+The live-key binding reduction `Config.bindingRedAt` is an oracle-free `ProbComp` (it resumes phase
+3 locally from the embedded snapshot `snap`), so it needs no `IsQueryBounded` theorem.
 
 Query bounds compose cleanly. For example, running an `n`-request moderation adversary over an
 encoded per-role MAC makes at most `3 * (2 * n)` queries to the underlying multi-key MAC:
@@ -856,39 +1167,6 @@ example {I K M R Nf T W β : Type}
       (D.isQueryBounded_reduction hA)) ()
 ```
 
-# Pending: three-layer composition
-%%%
-tag := "pending-layers"
-%%%
-
-:::callout (kind := "pending") (title := "Not yet included in this revision")
-The entry-point module {module}`MoleSpec.Composed` is currently an empty placeholder in
-`lean/MoleSpec/`. Its theorems and matching chapter will connect the checked Endorsement,
-Credential, and Moderation layers; neither row below is claimed as proved yet.
-:::
-
-::::scroll
-:::table +header (align := left)
-*
-  * Layer
-  * Planned goal
-  * Intended statement
-  * Status
-*
-  * Composed (3-layer)
-  * End-to-end spend cap
-  * Total RP spends bounded by `init_bal * L * (#Anchor grants) + authorized refunds`, via
-    explicit single-primitive reductions.
-  * {badge "pending"}[Pending]
-*
-  * Composed (3-layer)
-  * End-to-end binding, revocation, privacy
-  * Unified `S3a`/`S3b`/`S7`/`S9`, `S6`/`S10`/`S10b`, and `P_GRANT`/`P_CROSS`/`P_MULTI`/`P_CRED`
-    across Endorsement, Credential, and Moderation.
-  * {badge "pending"}[Pending]
-:::
-::::
-
 # The axiom-audit contract
 %%%
 tag := "axiom-audit"
@@ -903,23 +1181,32 @@ lake exe mole-spec-book
 ```
 
 The axiom audit inspects *every* declaration stored in every compiled `MoleSpec.*` module—currently
-6,343 declarations across 55 modules, including instances, generated declarations, and private
-helper lemmas—excluding only the prose and examples under `MoleSpec.Book.*`. It enforces two
-invariants:
+8,663 declarations across 68 modules (68 on disk), including instances, generated declarations, and
+private helper lemmas—excluding only the prose and examples under `MoleSpec.Book.*`. All protocol
+layers and their three-layer composition are included; no placeholder modules remain. It enforces
+four invariants:
 
 1. *Standard axioms only:* every declaration's transitive axiom set is a subset of
    {lean}`propext`, {lean}`Classical.choice`, and {lean}`Quot.sound`. Any unfinished proof
    (`sorryAx`), any `native_decide` compiler-trust axiom, and any custom `axiom` declaration
    causes the script to list the offending declaration and exit with status `1`.
-2. *Headline registry:* across the scaffold (11) and the five base-layer barrel modules (384), 395
-   unique headline theorems are cataloged and verified to exist as theorems in the compiled
+2. *Constant safety:* `scripts/CheckAxioms.lean` rejects `axiom`, `opaque`, `partial`, and `unsafe`
+   declarations (including unsafe inductives, constructors, and recursors), quotient primitives,
+   `@[implemented_by]`, and `@[extern]`. The only allowed exceptions are Lean's compiler-generated
+   `T.ctorIdx` and `T.ctorIdx._impl` on safe inductives with `numCtors ≠ 1`, and `f._unsafe_rec`
+   matching a safe, non-extern recursive definition `f` of the same type.
+3. *Complete module coverage:* every non-book `.lean` module on disk (`MoleSpec.lean` and
+   `MoleSpec/` excluding `MoleSpec/Book/`) must be imported by {module}`MoleSpec` (68 loaded, 68 on
+   disk), so an unimported file cannot bypass the audit.
+4. *Duplicate-free headline registry:* across the scaffold (11), the five base-layer barrel modules
+   (384), and the composition suite (158), 553 unique headline theorems are registered in
+   `scripts/CheckAxioms.lean` and checked to be distinct, present, and theorems in the compiled
    environment (`Architecture`: 5, `Games`: 6, `Endorsement`: 77, `Credential`: 125, `Auth`: 8,
-   `Deploy`: 61, `Moderation`: 113; the `Credential` barrel includes
+   `Deploy`: 61, `Moderation`: 113, `Composed`: 158; the `Credential` group includes
    {name OracleGame.run_of_readOnly}`OracleGame.run_of_readOnly`,
    {name OracleGame.toOuterMeasure_bad_eq_of_identicalUntilBad}`…_identicalUntilBad`, and
    {name OracleGame.eval_run_eq_of_kernel}`OracleGame.eval_run_eq_of_kernel`, and the `Deploy`
-   barrel includes the `Auth`/`AuthScheme` pullback theorems). `scripts/CheckAxioms.lean` checks
-   its registered headline list against the compiled environment so deleting or renaming a
+   group includes the `Auth`/`AuthScheme` pullback theorems). Deleting, renaming, or duplicating a
    registered theorem fails the build.
 
 :::callout (kind := "note") (title := "What the audit does not check")
@@ -928,6 +1215,7 @@ kernel, and it cannot verify that a Lean definition matches the English text of 
 or that a theorem's hypotheses are satisfiable. Draft alignment is checked by reading each
 definition beside its cited section; satisfiability is checked by the concrete `Witness`
 namespaces in {ref "endorsement-witness"}[Endorsements],
-{ref "credential-witness"}[Credentials], and
-{ref "moderation-witness"}[The Moderation Protocol].
+{ref "credential-witness"}[Credentials],
+{ref "moderation-witness"}[The Moderation Protocol], and
+{ref "composed-witness"}[Three-Layer Composition].
 :::

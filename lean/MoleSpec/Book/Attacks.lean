@@ -283,6 +283,45 @@ tag := "attacks-moderation"
 :::
 ::::
 
+## Three-layer composition
+%%%
+tag := "attacks-composed"
+%%%
+
+::::scroll
+:::table +header (align := left)
+*
+  * Gap / dropped rule
+  * Goal
+  * Before (counterexample)
+  * After (repair & bound)
+*
+  * Constant `bind` (`constBind`, live `PK = Fin (n + 1)`)
+  * `S3a` (composed)
+  * {badge "attack"}[Pr = 1]
+    {name Composed.Witness.constBind_replay_S3a_eq_one}`constBind_replay_S3a_eq_one`
+  * Bind `IssueReq` in `digest` → {name Composed.e2e_S3a}`e2e_S3a`,
+    {name Composed.e2e_S3a_ideal}`e2e_S3a_ideal`
+*
+  * Constant `bind` (`constBind`, live `PK = Fin (n + 1)`)
+  * `S3b` (composed)
+  * {badge "attack"}[Pr = 1]
+    {name Composed.Witness.constBind_replay_S3b_eq_one}`constBind_replay_S3b_eq_one`
+  * Bind Moderator in `red` → {name Composed.e2e_S3b}`e2e_S3b`,
+    {name Composed.e2e_S3b_ideal}`e2e_S3b_ideal`
+*
+  * `PairRule.individual` (selective failure)
+  * `e2ePrivGame` (`bCred`)
+  * {badge "attack"}[Adv = 1]
+    {name Composed.e2e_selective_failure_links_spend}`e2e_selective_failure_links_spend`,
+    {name Composed.e2e_selective_failure_links}`e2e_selective_failure_links`
+    (7 queries; any `s ≤ c`)
+  * `.joint` or `.retire` →
+    {name Composed.e2e_unlinkability_dynamic}`e2e_unlinkability_dynamic`,
+    {name Composed.e2e_unlinkability}`e2e_unlinkability`
+:::
+::::
+
 # Exact sharpness and the `S10` boundary
 %%%
 tag := "attacks-sharpness"
@@ -509,6 +548,38 @@ example :
    Witness.noRange_eq_one, Witness.noRange_full_eq_zero⟩
 ```
 
+```lean
+open Composed Composed.Witness in
+example (n : ℕ) (c : U16) (s : ℕ) (hs : s ≤ c.val) :
+    let A := e2eSelectiveFailureSpendAdv dynPrivIhat
+      dynPrivAct.toActScheme dynCrossChallenge.plan
+      false () c s 0
+    Pr[(pkCfg n).bindingExp
+      (constBindReplayBinder n) Prod.snd] = 1 ∧
+    Pr[(pkCfg n).bindingExp
+      (constBindReplayBinder n) Prod.fst] = 1 ∧
+    e2ePrivAdv dynPrivIhat dynPrivAct
+      dynCrossChallenge.plan .individual A.toE2E = 1 ∧
+    e2ePrivAdv dynPrivIhat dynPrivAct
+      dynCrossChallenge.plan .joint A.toE2E = 0 ∧
+    e2ePrivAdv dynPrivIhat dynPrivAct
+      dynCrossChallenge.plan .retire A.toE2E = 0 :=
+  have hcorr : dynPrivAct.toActScheme.Correct
+      (Credential.VoleActValid 16 .full
+        (dynPrivPrims 16)) :=
+    Credential.voleAct_correct 16 .full
+      (fun _ _ _ _ h => by simpa [dynPrivPrims] using h)
+      (fun _ _ _ _ _ _ _ => rfl)
+  ⟨constBind_replay_S3a_eq_one n,
+   constBind_replay_S3b_eq_one n,
+   e2e_selective_failure_links_spend dynPrivIhat dynPrivAct
+     hcorr dynCrossChallenge.plan false () c s hs 0
+     false true,
+   dynPriv_e2e_unlinkability_eq_zero _ .joint (by decide) _,
+   dynPriv_e2e_unlinkability_eq_zero _ .retire
+     (by decide) _⟩
+```
+
 # How to read these counterexamples carefully
 %%%
 tag := "attacks-caveats"
@@ -589,3 +660,11 @@ Each negative result should be cited for exactly what it proves, and no more:
    to any `s ≤ c.val` (refunding `s` to the first slot and `none` to the second, then probing with
    `s`, still in 7 queries), so rejecting zero-credit spends does not stop the attack once
    `c ≥ 1`.
+10. *Scope of the composed counterexamples.*
+    {name Composed.Witness.constBind_replay_S3a_eq_one}`constBind_replay_S3a_eq_one` and
+    {name Composed.Witness.constBind_replay_S3b_eq_one}`constBind_replay_S3b_eq_one` are live-key
+    non-degeneracy checks on `Config.bindingExp`: `pkIhat n` samples a uniform Anchor key in
+    `Fin (n + 1)` and checks `pf = stmt.anchors`, while `constBind n` drops both origin and
+    request. {name Composed.e2eSelectiveFailureSpendAdv}`e2eSelectiveFailureSpendAdv` aborts the
+    Endorsement stage and distinguishes `bCred` alone in stage 3 (for any `(bEnd₀, bEnd₁)`), so it
+    proves sharpness of `rule ≠ .individual` rather than an Endorsement-layer link.
