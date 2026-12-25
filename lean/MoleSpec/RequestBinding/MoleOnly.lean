@@ -3,6 +3,7 @@ module
 public import MoleSpec.RequestBinding.MoleOnly.Rfc9421
 public import MoleSpec.RequestBinding.MoleOnly.EndorsementBind
 public import MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind
+public import MoleSpec.RequestBinding.MoleOnly.PresentationBind
 public import MoleSpec.RequestBinding.MoleOnly.Necessity
 public import MoleSpec.RequestBinding.MoleOnly.Witness
 
@@ -39,6 +40,13 @@ signature base, with no separate sender-authentication proof to tie to it.
   `moleOnly_act_reqBind_body_voleAct`, `moleOnly_act_reqBind_amount_voleAct`), and unlinkability
   (`moleOnly_act_unlink` for `PairRule.joint` and `PairRule.retire`, plus
   `moleOnly_act_unlink_distinct` for distinct requests under `PairRule.retire`).
+* `MoleSpec.RequestBinding.MoleOnly.PresentationBind`: opaque 32-octet `presentation_binding`
+  generalization layered over `CredentialSpendBind` and `MoleSpec.Endorsement`
+  (`SpendPresBinding`, `IhatPresBinding`, `DerivePresentationDigest` and
+  `"MOLE-Endorsement-Presentation-v1"` instantiations, two-stage and tight `1×` shared-hash
+  `AppProfile` / `rfc9421Profile` bounds, VOLE-ACT and IHAT discharges, cross-purpose separation
+  from `"MOLE-Redemption-Issuance-v1"`, and `redemption_context` non-contamination plus
+  limit-bypass necessity).
 * `MoleSpec.RequestBinding.MoleOnly.Necessity`: probability-`1` counterexamples for the core ablated
   checks, with explicit `IsQueryBounded` proofs for every oracle adversary
   (`reqFree_spend_transplant_eq_one`, `reqFree_endorsement_transplant_eq_one`,
@@ -66,8 +74,10 @@ signature base, with no separate sender-authentication proof to tie to it.
   `digestCollAdv_le_collisionExperiment_on`), fixing `valid = true` and non-dependent `Digest`
   (concrete single-`n` only for fixed finite `Digest`), and fixing a shared `d : Param` in
   end-to-end discharges; `moleOnly_{ihat,act}_reqBind_keyed` are `sigBase`-only with unkeyed
-  `bodyHash` and target `collisionGameFor` only. No concrete domain-separation tag or
-  length-prefixed framing is prescribed, so cross-protocol replay is outside the model.
+  `bodyHash` and target `collisionGameFor` only. In `EndorsementBind` and `CredentialSpendBind`, no
+  concrete domain-separation tag or length-prefixed framing is prescribed; `PresentationBind`
+  supplies the proposed `"MOLE-Credential-Presentation-v1"` and `"MOLE-Endorsement-Presentation-v1"`
+  domain-separated inputs (with illustrative `rfc9421ProfileLabel` for the inner profile).
 * **Uniform reject and sequential execution on the nullifier fast path:** `fastPath_equiv` holds
   for a sequential/atomic `ihatVerifyStep` and its `Option C.Nullifier` reply (accept vs. reject).
   Concurrent HTTP verifiers must still perform an atomic post-verify `insert_if_absent` to prevent
@@ -254,6 +264,37 @@ only.
 `MoleSpec.RequestBinding.MoleOnly.isQueryBounded_spendPriv_hideReduction,
 `MoleSpec.RequestBinding.MoleOnly.isQueryBounded_spendPrivDistinct_zkReduction,
 `MoleSpec.RequestBinding.MoleOnly.isQueryBounded_spendPrivDistinct_hideReduction,
+-- MoleSpec.RequestBinding.MoleOnly.PresentationBind
+`MoleSpec.RequestBinding.MoleOnly.credPresentationInput_empty_ne_nonempty,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_presBind,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_presBind_draft,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_pres_S5,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_pres_S4,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_pres_H2,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_pres_S6,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_profile,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_draft_sameHash,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_rfc9421_draft,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_presBind_draft_voleAct,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_draft_voleAct,
+`MoleSpec.RequestBinding.MoleOnly.IhatPresBinding.toReqBindingAt_bind_eq,
+`MoleSpec.RequestBinding.MoleOnly.ihat_crAdv_le_digestCollAdv,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_presBind,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_presBind_discharge,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_presBind_draft,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_presBind_draft16,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_profile_bind,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_profile_bind_draft_sameHash,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_rfc9421_bind,
+`MoleSpec.RequestBinding.MoleOnly.ihat_rfc9421_req_eq_or_body_coll,
+`MoleSpec.RequestBinding.MoleOnly.endorsePres_ne_issuance_or_coll,
+`MoleSpec.RequestBinding.MoleOnly.endorsePurposeInput_ne_of_isLeft_ne,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_cross_purpose_bind,
+`MoleSpec.RequestBinding.MoleOnly.ihatPres_coord_indep_pb,
+`MoleSpec.RequestBinding.MoleOnly.ihatPres_nullifier_indep_pb,
+`MoleSpec.RequestBinding.MoleOnly.pb_in_redemptionContext_distinct_coords,
+`MoleSpec.RequestBinding.MoleOnly.pb_in_redemptionContext_bypasses_limit,
+`MoleSpec.RequestBinding.MoleOnly.pb_in_redemptionContext_valid_witness,
 -- MoleSpec.RequestBinding.MoleOnly.Necessity
 `MoleSpec.RequestBinding.MoleOnly.isQueryBounded_spendTransplantAdv,
 `MoleSpec.RequestBinding.MoleOnly.reqFree_spend_transplant_eq_one,

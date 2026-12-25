@@ -8,6 +8,7 @@ public import MoleSpec.Moderation.Security
 public import MoleSpec.Moderation.Trace
 public import MoleSpec.Moderation.Necessity
 public import MoleSpec.Moderation.Bridge
+public import MoleSpec.Moderation.PresentationBinding
 
 /-!
 # The moderation protocol
@@ -47,6 +48,13 @@ platform keys `keyOf`), adaptive Relying Party corruption, 16-bit amounts, 32-oc
   `*_deployed` bounds for any injective `enc : Msg → W`, and the opaque-receipt bridge
   `WireCodec.toOpaqueWire` / `WireCodec.opaque_ufAdv_le` (omitting plaintext `SpendParams`, for
   protocol reductions `D.reduction A`, with undischarged known-key `collAdv`).
+* `MoleSpec.Moderation.PresentationBinding`: additive multi-RP extension for the proposed 32-octet
+  `presentation_binding` (leaving `Msg`, `Deploy.WireMsg`, and `MoleSpec.Composed` unchanged),
+  providing `PresMsg`, `WireCodec.toPresWire`, `macPresAsciiTagged` / `macPresAsciiTaggedAuth`
+  (`S7`, `S7_payload`, `S9`, `S10`, and `vqForgeExperiment`), the raw-nullifier-deduplicating
+  wrapper `presHandler` / `presToModAdv` / `presExp` (`≤ 2 * n` auth queries), missing/bad-length/
+  mismatch rejection, `pres_nf_single_use_eq_zero`, `pres_deliver_bound_*`, honest acceptance, and
+  unchecked/unauthenticated `pb` transplant counterexamples.
 
 ## Headline results
 
@@ -267,6 +275,37 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Moderation.WireCodec.S10_opaque_macAsciiTagged_le,
 `MoleSpec.Moderation.freshOctets32Gen_fresh,
 `MoleSpec.Moderation.exampleCodec_lookupGen_collAdv,
-`MoleSpec.Moderation.exampleCodec_S8_global_ctx_lookupGen_eq_zero
+`MoleSpec.Moderation.exampleCodec_S8_global_ctx_lookupGen_eq_zero,
+-- MoleSpec.Moderation: additive presentation-binding bridge and wrapper
+`MoleSpec.Moderation.macPresAsciiTagged_ufAdv,
+`MoleSpec.Moderation.macPresAsciiTagged_eufAdv,
+`MoleSpec.Moderation.WireCodec.encPresReceipt_injective,
+`MoleSpec.Moderation.WireCodec.toPresWire_injective,
+`MoleSpec.Moderation.WireCodec.toPresWire_isU16Nonempty,
+`MoleSpec.Moderation.WireCodec.presAsciiTaggedEnc_comp_toPresWire_injective,
+`MoleSpec.Moderation.WireCodec.presTaggedEnc_comp_toPresWire_injective,
+`MoleSpec.Moderation.WireCodec.presDraftEnc_comp_toPresWire_injective,
+`MoleSpec.Moderation.WireCodec.macPresAsciiTaggedAuth_ufAdv,
+`MoleSpec.Moderation.WireCodec.macPresAsciiTaggedAuth_eufAdv,
+`MoleSpec.Moderation.WireCodec.S7_macPresAsciiTagged_le,
+`MoleSpec.Moderation.WireCodec.S7_payload_macPresAsciiTagged_le,
+`MoleSpec.Moderation.WireCodec.S9_macPresAsciiTagged_le,
+`MoleSpec.Moderation.WireCodec.S10_macPresAsciiTagged_le,
+`MoleSpec.Moderation.WireCodec.ufAdv_macPresAsciiTaggedAuth_le_vqForge,
+`MoleSpec.Moderation.pres_rejects_missing_pb,
+`MoleSpec.Moderation.pres_rejects_bad_pb_len,
+`MoleSpec.Moderation.pres_rejects_pb_mismatch,
+`MoleSpec.Moderation.isQueryBounded_presToModAdv,
+`MoleSpec.Moderation.isQueryBounded_presReduction,
+`MoleSpec.Moderation.presInv_of_mem_support,
+`MoleSpec.Moderation.pres_nf_single_use_eq_zero,
+`MoleSpec.Moderation.pres_deliver_bound_le,
+`MoleSpec.Moderation.pres_deliver_bound_exact_le,
+`MoleSpec.Moderation.pres_deliver_bound_macPresAsciiTagged_le,
+`MoleSpec.Moderation.pres_deliver_bound_macPresAsciiTagged_vqForge_le,
+`MoleSpec.Moderation.isQueryBounded_presTraceAdv,
+`MoleSpec.Moderation.pres_honest_accept_eq_one,
+`MoleSpec.Moderation.pres_unchecked_pb_transplant_eq_one,
+`MoleSpec.Moderation.pres_unauth_pb_transplant_eq_one
 ```
 -/

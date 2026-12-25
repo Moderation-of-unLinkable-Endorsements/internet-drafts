@@ -75,14 +75,16 @@ table below maps each chapter to its primary drafts and current status:
   * {ref "auth-deploy"}[Authenticators and Deployments]
   * `draft-authors-mole-moderator-protocol`
   * Abstract `AuthScheme` (`ufAdv`/`eufAdv`/`collAdv`, 3-way splits), `draftEnc`/`draftEnc4` vs.
-    `taggedEnc`/`asciiTaggedEnc`, MAC, `sigTagged`/`sigAsym`/`sigPerRole`, `lookup`/`lookupGen`,
-    and single-key `Fin N` reductions
+    `taggedEnc`/`asciiTaggedEnc`, proposed `presentation_binding` digest and `PresWireMsg` receipt
+    encodings, MAC, `sigTagged`/`sigAsym`/`sigPerRole`, `lookup`/`lookupGen`, and single-key
+    `Fin N` reductions
   * {badge "proved"}[Checked]
 *
   * {ref "moderation"}[The Moderation Protocol]
   * `draft-authors-mole-moderator-protocol`
   * Multi-RP/Moderator protocol, `Fixes`, `S5`, `S7`–`S10b`, global/`(ctx, nf)` `S8`, 3-way
-    splits, temporal traces, 16-bit caps, necessity, and `WireCodec` (incl. opaque receipts)
+    splits, temporal traces, 16-bit caps, necessity, `WireCodec` (incl. opaque receipts), and the
+    additive `presentation_binding` wrapper (`Moderation.PresentationBinding`)
   * {badge "proved"}[Checked]
 *
   * {ref "composed"}[Three-Layer Composition]
@@ -92,11 +94,16 @@ table below maps each chapter to its primary drafts and current status:
   * {badge "proved"}[Checked]
 *
   * {ref "request-binding"}[Request Binding]
-  * RFC 9421, Anchor, VOLE-IHAT/ACT, proposed `sender-binding` (Moderator)
-  * Mode 1 (`RequestBinding.MoleOnly`): RFC 9421 & candidate `;body` framing, `HashCR`, Endorsement
-    & Credential spend signing, `actBindAdv` discharge, fast path, unlinkability, necessity, and
-    witnesses. Mode 2 (`RequestBinding.Sender`): encodings, `Mode.keep`/`Mode.commit`, binding,
-    vouching, Moderator hiding, instances (incl. `Sig.eufAdv` bridge), necessity, and witnesses
+  * RFC 9421, Anchor, VOLE-IHAT/ACT, proposed `presentation-binding`, `endorsement-binding`, and
+    `sender-binding`
+  * Shared `RequestBinding.Presentation` (`AppProfile`, `≥ 128`-bit blinding, ROM hiding, guessing
+    attacks). Mode 1 (`RequestBinding.MoleOnly`): RFC 9421 & candidate `;body` framing, `HashCR`,
+    Endorsement & Credential spend signing, opaque `presentation_binding` (`PresentationBind`),
+    `actBindAdv` discharge, fast path, unlinkability, necessity, and witnesses. Mode 2
+    (`RequestBinding.Sender`): fixed 32-octet encodings, reserved `"none" || 0x00` sentinel,
+    mandatory-commitment `Mode.commit`, malicious-Moderator binding (`Sender.Moderator`),
+    receipt-carried `presentation_binding` & `Signature-Agent`, vouching, authenticated-or-not
+    hiding, instances, necessity, and witnesses
   * {badge "proved"}[Checked]
 *
   * {ref "assumptions"}[Assumptions and Axiom Ledger]

@@ -237,3 +237,14 @@ arithmetic of the layouts is checked.
 {docstring MoleSpec.ActParams.draft_commitment_state}
 
 {docstring MoleSpec.ActParams.draft_tag_state}
+
+Across both request-binding modes, the proposed `presentation-binding` extension also introduces a
+shared 32-octet opaque {name}`PresentationBinding` (distinct in role from the 32-octet
+{name}`ChallengeDigest` computed from it, with {name}`PresentationBinding.zero` for unpopulated or
+ablated defaults):
+
+{docstring MoleSpec.ChallengeDigest}
+
+{docstring MoleSpec.PresentationBinding}
+
+{docstring MoleSpec.PresentationBinding.zero}

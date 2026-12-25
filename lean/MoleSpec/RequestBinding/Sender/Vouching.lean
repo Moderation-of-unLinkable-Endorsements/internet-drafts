@@ -89,15 +89,6 @@ theorem CoversRequestDigest.coversBodyDigest {covers : Request Hdr C T → Cover
     {dg : Body C T → D} (h : CoversRequestDigest covers dg) : CoversBodyDigest covers dg :=
   fun r₁ r₂ heq => (h r₁ r₂ heq).2
 
-/-- Collision experiment for a function `f : α → γ`: the adversary outputs an optional pair
-`(x, y)` and wins when `x ≠ y` and `f x = f y`. -/
-def collExp {α γ : Type} [DecidableEq α] [DecidableEq γ] (f : α → γ)
-    (B : ProbComp (Option (α × α))) : Experiment := do
-  let out ← B
-  pure <| match out with
-    | none => false
-    | some (x, y) => decide (x ≠ y ∧ f x = f y)
-
 /-- Collision advantage of `B` against `covers` (two distinct requests with the same covered
 value). -/
 noncomputable def coverAdv [DecidableEq Hdr] [DecidableEq C] [DecidableEq T] [DecidableEq Covered]
@@ -330,14 +321,16 @@ def senderRed (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev) :
         (Auth.issueOracle rp.msch () (.spend n c?) ρ.auth)
       pure ((n, c?, sc),
         { ρ with saltSt := ss', rp := ρ.rp.afterChallenge who r?, auth := auth' })
-    | .moderate n c? sc => fun ρ => do
+    | .moderate n c? sc pb => fun ρ => do
       let (ok, auth₁) ← ProbOracleComp.sample
         (Auth.verifyOracle rp.msch () (.spend n c?) sc ρ.auth)
       if ok then do
         let (rc, auth₂) ← ProbOracleComp.sample
-          (Auth.issueOracle rp.msch () (.receipt n c? sc) auth₁)
+          (Auth.issueOracle rp.msch () (.receipt n c? sc pb) auth₁)
         pure (some rc,
-          { ρ with rp := { ρ.rp with moderated := (n, c?, sc) :: ρ.rp.moderated }, auth := auth₂ })
+          { ρ with
+            rp := { ρ.rp with moderated := (n, c?, sc, pb) :: ρ.rp.moderated }
+            auth := auth₂ })
       else
         pure (none, { ρ with auth := auth₁ })
     | .authn j req => fun ρ => do
@@ -346,8 +339,7 @@ def senderRed (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev) :
       pure (σ, { ρ with rp := { ρ.rp with sent := (j, req) :: ρ.rp.sent } })
     | .post who req ev => fun ρ =>
       let b := req.body
-      if b.nonce ∈ ρ.rp.used || !(rp.allowUnauth || who.isSome) ||
-          !keepGuard rp.mode sa.ident ρ.rp b.nonce who then
+      if postEarlyReject rp sa.ident ρ.rp who req then
         pure (false, ρ)
       else do
         let (ec, r?, ss') ← ProbOracleComp.sample
@@ -356,7 +348,7 @@ def senderRed (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev) :
           let (ok1, auth₁) ← ProbOracleComp.sample
             (Auth.verifyOracle rp.msch () (.spend b.nonce b.com) b.sc ρ.auth)
           let (ok2, auth₂) ← ProbOracleComp.sample
-            (Auth.verifyOracle rp.msch () (.receipt b.nonce b.com b.sc) b.rc auth₁)
+            (Auth.verifyOracle rp.msch () (.receipt b.nonce b.com b.sc b.pb) b.rc auth₁)
           let ok3 ← verifySenderQuery who (sa.covers req) ev
           if ok1 && ok2 && ok3 then
             pure (true, { ρ with
@@ -387,7 +379,7 @@ theorem isQueryBounded_senderAdv (rp : RpConfig R) (sa : R.SenderAuth J E SK PS 
       | challenge who =>
         exact ProbOracleComp.isCostBounded_sample_bind fun ⟨_, _, _⟩ =>
           ProbOracleComp.isCostBounded_sample_bind fun ⟨_, _⟩ => .pure _ 1
-      | moderate n c? sc =>
+      | moderate n c? sc pb =>
         refine ProbOracleComp.isCostBounded_sample_bind fun ⟨ok, _⟩ => ?_
         cases ok with
         | false => exact .pure _ 1
@@ -458,7 +450,7 @@ theorem eval_sender_eq (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev
       simp only [OracleGame.oracleLaw, game, oracle, challengeOracle, senderRed, splitSender,
         runState_sample_bind_eq, runState_pure_eq, map_bind, map_pure, ProbComp.eval_bind,
         ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, Prod.map_apply, id_eq]
-    | moderate n c? sc =>
+    | moderate n c? sc pb =>
       simp only [OracleGame.oracleLaw, game, oracle, moderateOracle, senderRed, splitSender,
         runState_sample_bind_eq, map_bind, ProbComp.eval_bind, PMF.map_bind]
       refine congrArg _ (funext fun ⟨ok, a₁⟩ => ?_)
@@ -609,33 +601,53 @@ sender was authenticated by that sender, up to sender-auth `eufAdv`, `coverAdv`,
 `eufAdv`, and commitment binding. -/
 theorem vouched_and_bound_std_euf [DecidableEq E] [DecidableEq R.Hdr] (rp : RpConfig R)
     (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .commit)
-    (hid : sa.DistinctIds) (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁) (defaultId : R.SenderId)
+    (hid : sa.DistinctIds) (hId : ∃ x₀ x₁ : Option R.SenderId, x₀ ≠ x₁)
     (A : Adversary R J E PS Ev β) :
     Pr[boundAndVouchedExp rp sa A] ≤
       (sa.scheme.eufAdv (senderAdv rp sa A) + coverAdv sa.covers (coverRed rp sa A)) +
         (rp.msch.eufAdv (authAdv rp sa A) +
-          Pr[(rp.commit.toScheme hId).bindingExperiment (bindRed rp sa defaultId A)]) := by
+          Pr[(rp.commit.toScheme hId).bindingExperiment (bindRed rp sa A)]) := by
   have hle : Pr[boundAndVouchedExp rp sa A] ≤ Pr[vouchedExp rp sa A] + Pr[bindingExp rp sa A] :=
     pr_exp_le_add fun z _ hw => by
       have h := of_decide_eq_true hw
       by_cases hv : Vouched z.2.rp
       · exact Or.inr (decide_eq_true fun hb => h ⟨hb, hv⟩)
       · exact Or.inl (decide_eq_true hv)
-  exact hle.trans (add_le_add (vouched_std rp sa A)
-    (binding_std_euf rp sa hmode hid hId defaultId A))
+  exact hle.trans (add_le_add (vouched_std rp sa A) (binding_std_euf rp sa hmode hid hId A))
 
 /-- **Joint binding and vouching in `Mode.commit` (`ufAdv`).** As `vouched_and_bound_std_euf`
 (assuming `sa.DistinctIds`), using `rp.msch.ufAdv`. -/
 theorem vouched_and_bound_std [DecidableEq E] [DecidableEq R.Hdr] (rp : RpConfig R)
     (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .commit)
-    (hid : sa.DistinctIds) (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁) (defaultId : R.SenderId)
+    (hid : sa.DistinctIds) (hId : ∃ x₀ x₁ : Option R.SenderId, x₀ ≠ x₁)
     (A : Adversary R J E PS Ev β) :
     Pr[boundAndVouchedExp rp sa A] ≤
       (sa.scheme.eufAdv (senderAdv rp sa A) + coverAdv sa.covers (coverRed rp sa A)) +
         (rp.msch.ufAdv (authAdv rp sa A) +
-          Pr[(rp.commit.toScheme hId).bindingExperiment (bindRed rp sa defaultId A)]) :=
-  (vouched_and_bound_std_euf rp sa hmode hid hId defaultId A).trans
+          Pr[(rp.commit.toScheme hId).bindingExperiment (bindRed rp sa A)]) :=
+  (vouched_and_bound_std_euf rp sa hmode hid hId A).trans
     (add_le_add le_rfl (add_le_add (AuthScheme.eufAdv_le_ufAdv _ _) le_rfl))
+
+/-- **Joint sender binding, presentation binding, and vouching in `Mode.commit` (`eufAdv`).**
+Pays only a single `rp.msch.eufAdv` term alongside `sa.scheme.eufAdv`, `coverAdv`, and
+`Commitment.Scheme.bindingExperiment`. -/
+theorem bound_presBound_and_vouched_std_euf [DecidableEq E] [DecidableEq R.Hdr] (rp : RpConfig R)
+    (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .commit)
+    (hchk : rp.checkPresBind = true) (hid : sa.DistinctIds)
+    (hId : ∃ x₀ x₁ : Option R.SenderId, x₀ ≠ x₁) (A : Adversary R J E PS Ev β) :
+    Pr[boundPresBoundAndVouchedExp rp sa A] ≤
+      (sa.scheme.eufAdv (senderAdv rp sa A) + coverAdv sa.covers (coverRed rp sa A)) +
+        (rp.msch.eufAdv (authAdv rp sa A) +
+          Pr[(rp.commit.toScheme hId).bindingExperiment (bindRed rp sa A)]) := by
+  have hle : Pr[boundPresBoundAndVouchedExp rp sa A] ≤
+      Pr[vouchedExp rp sa A] + Pr[boundAndPresBoundExp rp sa A] :=
+    pr_exp_le_add fun z _ hw => by
+      have h := of_decide_eq_true hw
+      by_cases hv : Vouched z.2.rp
+      · exact Or.inr (decide_eq_true fun ⟨hb, hp⟩ => h ⟨hb, hp, hv⟩)
+      · exact Or.inl (decide_eq_true hv)
+  exact hle.trans (add_le_add (vouched_std rp sa A)
+    (bound_and_presBound_commit_euf rp sa hmode hchk hid hId A))
 
 /-- When `sa.covers` satisfies `CoversRequest`, `Pr[vouchedExp]` is bounded purely by
 `sa.scheme.eufAdv (senderAdv rp sa A)`. -/

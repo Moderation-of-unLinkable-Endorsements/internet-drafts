@@ -49,8 +49,19 @@ This module defines the multi-challenge adaptive Moderator indistinguishability 
 * `hiding_prf_draft`, `hiding_prf_draft_fixed`: specializations to the exact proposed encoding
   `senderSaltInput nonce = "MOLE-Sender-Salt-v1" || 0x00 || nonce` (arbitrary-length `OctetString`
   nonces and fixed-length `FixedBytes n` nonces such as `n = 32`).
-* `isQueryBounded_hideAdvRed`, `isQueryBounded_prfDist`: explicit `q`-query bounds on both oracle
-  reductions.
+* **Authenticated-or-not hiding (`Option SenderId` and `Mode.commit`):** `OptHideQuery`,
+  `OptHideAdversary`, `comapHideAdv`, `hiding_auth_of_opt`, `hiding_opt_fresh_eq`,
+  `hiding_opt_fresh`, `hiding_opt_prf`, `hiding_opt_prf_finite`, `hiding_opt_prf_draft`,
+  `hiding_opt_prf_draft_32` instantiate `senderHidingGame` over `Option SenderId` (comparing any
+  two of `some id` and `none`, including authenticated versus unauthenticated, with `none` as the
+  reserved unauthenticated sender identifier). `computeComToHideAdv`,
+  `eval_senderHidingComputeComGame_commit`, `hiding_commit_computeCom_fresh_eq`,
+  `hiding_commit_computeCom_fresh`, `hiding_commit_computeCom_prf`, and
+  `hiding_commit_computeCom_prf_draft` prove the same directly for `senderHidingComputeComGame` in
+  `Mode.commit` (wired through `computeCom` over `Option (Principal J E)`). For the ablated
+  `Mode.commitOmitUnauth`, `omission_leaks_computeCom` in `Moderator.lean` shows advantage `1`.
+* `isQueryBounded_hideAdvRed`, `isQueryBounded_prfDist`, `isQueryBounded_comapHideAdv`,
+  `isQueryBounded_computeComToHideAdv`: explicit `q`-query bounds on all oracle reductions.
 * `sharedKeyHidingGame`, `sharedKeyHidingAdv`: the broken variant reusing `k_rp = k`, shown in
   `Necessity.lean` to have advantage `1 - sameSaltBindAdv` for any `id₀ ≠ id₁`
   (`shared_key_breaks_hiding_eq`, `shared_key_breaks_hiding_ge`), and advantage `1` under a
@@ -64,20 +75,26 @@ This module defines the multi-challenge adaptive Moderator indistinguishability 
   incurs an additional birthday-collision term of at most `q * (q - 1) / 2 ^ 257` (not mechanized
   here), because a repeated nonce repeats the PRF-derived salt; see `repeated_salt_breaks_hiding`
   and `repeated_salt_breaks_hiding_eq` in `Necessity.lean` for the attack when a salt repeats.
-* **Authenticated-versus-unauthenticated 1-bit leakage in `Mode.commit`:** `HideQuery` compares two
-  authenticated `SenderId` values, not `Option SenderId`. In `computeCom`, an authenticated
-  challenge emits `some c` while an unauthenticated challenge emits `none`, so on a mixed endpoint
-  (`allowUnauth = true`) the Moderator learns the 1-bit fact of whether the challenged request was
-  authenticated (unlike `Mode.keep`, where both emit `none`; see `hiding_keep_computeCom`).
+* **Authenticated-versus-unauthenticated presence:** Because `Mode.commit` commits to
+  `Option SenderId` on **every** spend context (mapping `none` to the reserved unauthenticated
+  identifier such as `"none" || 0x00`), `hiding_opt_*` and `hiding_commit_computeCom_*` hide both
+  *which* sender was challenged and *whether* the request was authenticated (provided the
+  commitment and tag have sender-independent length and structure, as in `boundSpendContext32`).
+  Omitting the commitment on unauthenticated requests (`Mode.commitOmitUnauth`) leaks that bit with
+  advantage `1` (`omission_leaks_computeCom` in `Moderator.lean`).
 * **Honest Relying Party:** `senderHidingGame` assumes an honest RP that samples `k_rp`
   independently of `k` and commits faithfully. Because the spend context is opaque to the Client, a
-  malicious RP can reveal `sender_id` to the Moderator without the Client detecting it.
+  malicious RP can reveal `sender_id` (or authentication status) to the Moderator without the
+  Client detecting it.
 * **No `post` (redemption) oracle, sender collusion, or side channels:** `senderHidingGame` gives
   the Moderator no `response_url` oracle. A malicious Moderator holding `k` that also controls or
   colludes with a candidate sender `id₀` can issue a receipt for `(n, c, sc)` and POST it as `id₀`
-  to test whether `n` was challenged to `id₀` (in both `Mode.commit` and `Mode.keep`). Ambient
-  credentials or signatures sent to the Moderator (sidecar isolation) and network/timing metadata
-  are likewise outside the game.
+  to test whether `n` was challenged to `id₀` (in both `Mode.commit` and `Mode.keep`). In
+  particular, on a mixed `allowUnauth = true` endpoint, anyone can POST as `none`, so a malicious
+  Moderator holding `k` can actively test whether `(n, c, sc)` was unauthenticated by minting a
+  receipt and POSTing it without authentication (a special case of colluding with the candidate
+  sender `none`, consuming the nonce if accepted). Ambient credentials or signatures sent to the
+  Moderator (sidecar isolation) and network/timing metadata are likewise outside the game.
 * **No random-oracle-model hiding proof for SHA-256:** this module assumes
   `Commitment.Scheme.hidingExperiment` directly. Hiding of `draftHashCommitment` instantiated with
   SHA-256 in the random-oracle model is not mechanized here (only its binding reduction to
@@ -93,9 +110,10 @@ open scoped NNReal
 
 /-! ### The adaptive Moderator hiding game -/
 
-/-- A single challenge query from the malicious Moderator: a nonce and two candidate (authenticated)
-sender identifiers. (In `senderHidingGame`, `SenderId` is not wrapped in `Option`, so
-authenticated-versus-unauthenticated presence in mixed `Mode.commit` is not hidden.) -/
+/-- A single challenge query from the malicious Moderator: a nonce and two candidate sender
+identifiers of arbitrary type `SenderId`. Instantiate `SenderId` with `Option X` (see
+`OptHideQuery`) to compare authenticated and unauthenticated requests (`some x` vs. `none`) in
+`Mode.commit`. -/
 structure HideQuery (Nonce SenderId : Type) where
   /-- The spend-challenge nonce (must be fresh; repeated nonces return `none`). -/
   nonce : Nonce
@@ -158,9 +176,10 @@ def senderHidingOracle {CK SenderId C Salt SaltSt K PA V T Nonce : Type} [Decida
 
 /-- **Multi-challenge adaptive Moderator hiding game.** Samples `ck`, `(authPub, ks)`, and the
 salt source's initial state **independently**, gives `(ck, authPub, ks ())` to the Moderator, and
-answers fresh-nonce queries with `(commitment, spend_context_tag)` for `q.select b`. Assumes an
-honest RP, compares only authenticated `SenderId` pairs (not `Option SenderId`), and provides no
-`post` (redemption) oracle; see the module's `Scope boundaries` section. -/
+answers fresh-nonce queries with `(commitment, spend_context_tag)` for `q.select b`. Parametric in
+`SenderId` (instantiate with `Option X` via `OptHideQuery` / `hiding_opt_*` to include
+authenticated-versus-unauthenticated comparisons). Assumes an honest RP and provides no `post`
+(redemption) oracle; see the module's `Scope boundaries` section. -/
 def senderHidingGame {CK SenderId C Salt SaltSt K PA V T Nonce : Type} [DecidableEq Nonce]
     (H : Credential.HashCommitment CK SenderId C Salt)
     (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
@@ -804,5 +823,392 @@ theorem hiding_prf_draft_fixed [Fintype Krp] [Nonempty Krp] (n : ℕ)
   hiding_prf_finite H hId defaultId hunif msch mkSpend F (senderSaltInputFixed_injective n) A hA
 
 end DraftEncoding
+
+/-! ### Authenticated-or-not hiding (`Option SenderId` and `Mode.commit`) -/
+
+/-- A Moderator hiding query comparing any two optional sender identifiers, including `some id`
+versus `none` (authenticated versus unauthenticated). -/
+abbrev OptHideQuery (Nonce SenderId : Type) : Type := HideQuery Nonce (Option SenderId)
+
+/-- A malicious Moderator adversary comparing arbitrary `Option SenderId` pairs (authenticated vs.
+authenticated, authenticated vs. unauthenticated, or unauthenticated vs. unauthenticated). -/
+abbrev OptHideAdversary (CK PA K Nonce SenderId C T : Type) : Type :=
+  HideAdversary CK PA K Nonce (Option SenderId) C T
+
+/-- Map a `HideAdversary` over `M` into one over `M'` by applying `f : M → M'` to both candidates of
+every query (for example, `f = some` to embed authenticated-only queries into `OptHideAdversary`,
+or `f = encodeOptSenderId` to reduce to `Deploy.Field`). -/
+def comapHideAdv {CK PA K Nonce M M' C T : Type} (f : M → M')
+    (A : HideAdversary CK PA K Nonce M C T) : HideAdversary CK PA K Nonce M' C T :=
+  fun pub => ProbOracleComp.simulate
+    (fun q : HideQuery Nonce M =>
+      ProbOracleComp.query (spec := HideSpec Nonce M' C T) ⟨q.nonce, f q.left, f q.right⟩)
+    (A pub)
+
+/-- `comapHideAdv` preserves any query bound `q`. -/
+theorem isQueryBounded_comapHideAdv {CK PA K Nonce M M' C T : Type} (f : M → M')
+    {A : HideAdversary CK PA K Nonce M C T} {q : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded q) (pub : HidePub CK PA K) :
+    (comapHideAdv f A pub).IsQueryBounded q :=
+  ProbOracleComp.IsQueryBounded.simulate
+    (fun _ => ProbOracleComp.IsQueryBounded.query _) (hA pub)
+
+private theorem runState_comapHide {Nonce M M' C T σ α : Type} (f : M → M')
+    (O : (q : HideQuery Nonce M') → StateT σ ProbComp (Option (C × T)))
+    (p : ProbOracleComp (HideSpec Nonce M C T) α) (s : σ) :
+    ((ProbOracleComp.simulate
+      (fun q : HideQuery Nonce M =>
+        ProbOracleComp.query (spec := HideSpec Nonce M' C T) ⟨q.nonce, f q.left, f q.right⟩)
+      p).runState O).run s =
+      (p.runState (fun q => O ⟨q.nonce, f q.left, f q.right⟩)).run s := by
+  induction p using ProbOracleComp.induction generalizing s with
+  | pure _ => rfl
+  | sample_bind _ _ ih =>
+    simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_sample,
+      runState_sample_bind_eq, ih]
+  | query_bind _ _ ih =>
+    simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
+      runState_query_bind_eq, ih]
+
+/-- Pulling a commitment back along `f : M → M'` preserves `senderHidingAdv` via `comapHideAdv`. -/
+theorem senderHidingAdv_comap {CK M M' C Salt SaltSt K PA V T Nonce : Type} [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK M' C Salt) (f : M → M')
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
+    (salts : SaltSource Nonce SaltSt Salt)
+    (A : HideAdversary CK PA K Nonce M C T) :
+    senderHidingAdv (commitComap H f) msch mkSpend salts A =
+      senderHidingAdv H msch mkSpend salts (comapHideAdv f A) := by
+  have hrun : ∀ b : Bool,
+      (senderHidingGame (commitComap H f) msch mkSpend salts b).run A =
+        (senderHidingGame H msch mkSpend salts b).run (comapHideAdv f A) := by
+    intro b
+    simp only [OracleGame.run, senderHidingGame, commitComap, comapHideAdv, runState_comapHide]
+    refine bind_congr fun ps => ?_
+    have ho : senderHidingOracle (commitComap H f) msch mkSpend salts.get b =
+        fun q => senderHidingOracle H msch mkSpend salts.get b ⟨q.nonce, f q.left, f q.right⟩ := by
+      funext q st
+      simp only [senderHidingOracle, commitComap, HideQuery.select]
+      cases b <;> rfl
+    dsimp only [commitComap] at ho
+    rw [ho]
+  simp only [senderHidingAdv, hrun]
+
+/-- Backwards-compatible corollary: authenticated-only hiding (`commitComap H some`) is immediately
+a special case of `Option SenderId` hiding via `comapHideAdv some`. -/
+theorem hiding_auth_of_opt {CK SenderId C Salt SaltSt K PA V T Nonce : Type} [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK (Option SenderId) C Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
+    (salts : SaltSource Nonce SaltSt Salt)
+    (A : HideAdversary CK PA K Nonce SenderId C T) :
+    senderHidingAdv (commitComap H some) msch mkSpend salts A =
+      senderHidingAdv H msch mkSpend salts (comapHideAdv some A) :=
+  senderHidingAdv_comap H some msch mkSpend salts A
+
+section OptHiding
+
+variable {CK SenderId C Salt K Krp PA V T Nonce In : Type} [DecidableEq C] [Nonempty SenderId]
+
+/-- **Authenticated-or-not hiding with fresh salts (exact hybrid identity).** Over
+`Option SenderId` (covering `some id` vs. `none` as well as `some id₀` vs. `some id₁`), a `q`-query
+Moderator's advantage with `SaltSource.fresh H.openGen` equals `q` times the single-commitment
+hiding advantage of `H.toScheme option_nontrivial` (using `none` as the fallback message). -/
+theorem hiding_opt_fresh_eq [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK (Option SenderId) C Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V) {q : ℕ}
+    (A : OptHideAdversary CK PA K Nonce SenderId C T) (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    senderHidingAdv H msch mkSpend (SaltSource.fresh H.openGen) A =
+      (q : ℝ≥0) * Adv[
+        (H.toScheme option_nontrivial).hidingExperiment
+          (senderHideOneRed H option_nontrivial none msch mkSpend q A) false,
+        (H.toScheme option_nontrivial).hidingExperiment
+          (senderHideOneRed H option_nontrivial none msch mkSpend q A) true] :=
+  hiding_fresh_eq H option_nontrivial none msch mkSpend A hA
+
+/-- **Authenticated-or-not hiding with fresh salts.** Inequality form of `hiding_opt_fresh_eq`. -/
+theorem hiding_opt_fresh [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK (Option SenderId) C Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V) {q : ℕ}
+    (A : OptHideAdversary CK PA K Nonce SenderId C T) (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    senderHidingAdv H msch mkSpend (SaltSource.fresh H.openGen) A ≤
+      (q : ℝ≥0) * Adv[
+        (H.toScheme option_nontrivial).hidingExperiment
+          (senderHideOneRed H option_nontrivial none msch mkSpend q A) false,
+        (H.toScheme option_nontrivial).hidingExperiment
+          (senderHideOneRed H option_nontrivial none msch mkSpend q A) true] :=
+  (hiding_opt_fresh_eq H msch mkSpend A hA).le
+
+/-- **Authenticated-or-not hiding with PRF-derived salts (arbitrary input domain).** Covers any
+pair in `Option SenderId`, including `some id` versus `none`. -/
+theorem hiding_opt_prf [DecidableEq Nonce] [DecidableEq In] [Fintype Salt] [Nonempty Salt]
+    (H : Credential.HashCommitment CK (Option SenderId) C Salt)
+    (hunif : ProbComp.eval H.openGen = PMF.uniformOfFintype Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
+    (keyGenRp : ProbComp Krp) (F : Krp → In → Salt) {enc : Nonce → In}
+    (henc : Function.Injective enc) {q : ℕ}
+    (A : OptHideAdversary CK PA K Nonce SenderId C T) (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    senderHidingAdv H msch mkSpend (SaltSource.prf keyGenRp F enc) A ≤
+      PRF.prfAdvantage keyGenRp F (prfDist H msch mkSpend enc false A) +
+        (q : ℝ≥0) * Adv[
+          (H.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed H option_nontrivial none msch mkSpend q A) false,
+          (H.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed H option_nontrivial none msch mkSpend q A) true] +
+        PRF.prfAdvantage keyGenRp F (prfDist H msch mkSpend enc true A) :=
+  hiding_prf H option_nontrivial none hunif msch mkSpend keyGenRp F henc A hA
+
+/-- **Authenticated-or-not hiding with PRF-derived salts (finite-domain `PRF.advantage`).** -/
+theorem hiding_opt_prf_finite [DecidableEq Nonce] [Fintype Krp] [Nonempty Krp]
+    [Fintype In] [DecidableEq In] [Fintype Salt] [Nonempty Salt]
+    (H : Credential.HashCommitment CK (Option SenderId) C Salt)
+    (hunif : ProbComp.eval H.openGen = PMF.uniformOfFintype Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : Nonce → C → V)
+    (F : Krp → In → Salt) {enc : Nonce → In} (henc : Function.Injective enc) {q : ℕ}
+    (A : OptHideAdversary CK PA K Nonce SenderId C T) (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    senderHidingAdv H msch mkSpend (SaltSource.prf (ProbComp.uniform Krp) F enc) A ≤
+      PRF.advantage F (prfDist H msch mkSpend enc false A) +
+        (q : ℝ≥0) * Adv[
+          (H.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed H option_nontrivial none msch mkSpend q A) false,
+          (H.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed H option_nontrivial none msch mkSpend q A) true] +
+        PRF.advantage F (prfDist H msch mkSpend enc true A) :=
+  hiding_prf_finite H option_nontrivial none hunif msch mkSpend F henc A hA
+
+/-- **Authenticated-or-not hiding with `senderSaltInput` (arbitrary-length nonces).** -/
+theorem hiding_opt_prf_draft [Fintype Salt] [Nonempty Salt]
+    (H : Credential.HashCommitment CK (Option SenderId) C Salt)
+    (hunif : ProbComp.eval H.openGen = PMF.uniformOfFintype Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : OctetString → C → V)
+    (keyGenRp : ProbComp Krp) (F : Krp → OctetString → Salt) {q : ℕ}
+    (A : OptHideAdversary CK PA K OctetString SenderId C T)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    senderHidingAdv H msch mkSpend (SaltSource.prf keyGenRp F senderSaltInput) A ≤
+      PRF.prfAdvantage keyGenRp F (prfDist H msch mkSpend senderSaltInput false A) +
+        (q : ℝ≥0) * Adv[
+          (H.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed H option_nontrivial none msch mkSpend q A) false,
+          (H.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed H option_nontrivial none msch mkSpend q A) true] +
+        PRF.prfAdvantage keyGenRp F (prfDist H msch mkSpend senderSaltInput true A) :=
+  hiding_prf_draft H option_nontrivial none hunif msch mkSpend keyGenRp F A hA
+
+/-- **Authenticated-or-not hiding with canonical 32-octet `SenderNonce` and `senderSaltInput32`.**
+Uses finite-domain `PRF.advantage` over the 52-octet input `"MOLE-Sender-Salt-v1" || 0x00 || nonce`
+(e.g. `Krp = Octets 32`, `Salt = SenderSalt`, `C = SenderCommitment`, `F = HMAC-SHA-256`). -/
+theorem hiding_opt_prf_draft_32 [Fintype Krp] [Nonempty Krp] [Fintype Salt] [Nonempty Salt]
+    (H : Credential.HashCommitment CK (Option SenderId) C Salt)
+    (hunif : ProbComp.eval H.openGen = PMF.uniformOfFintype Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : SenderNonce → C → V)
+    (F : Krp → Octets 52 → Salt) {q : ℕ}
+    (A : OptHideAdversary CK PA K SenderNonce SenderId C T)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    senderHidingAdv H msch mkSpend
+        (SaltSource.prf (ProbComp.uniform Krp) F senderSaltInput32) A ≤
+      PRF.advantage F (prfDist H msch mkSpend senderSaltInput32 false A) +
+        (q : ℝ≥0) * Adv[
+          (H.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed H option_nontrivial none msch mkSpend q A) false,
+          (H.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed H option_nontrivial none msch mkSpend q A) true] +
+        PRF.advantage F (prfDist H msch mkSpend senderSaltInput32 true A) :=
+  hiding_opt_prf_finite H hunif msch mkSpend F senderSaltInput32_injective A hA
+
+end OptHiding
+
+/-! ### `Mode.commit` hiding wired directly through `computeCom` -/
+
+section ComputeComHiding
+
+variable {R : RpTypes} {J E : Type}
+
+/-- Translate a `senderHidingComputeComGame` adversary (querying `Option (Principal J E)` and
+receiving `Option (Option R.Com × R.Tag)`) into an `OptHideAdversary` over `Option R.SenderId` by
+mapping each candidate with `Option.map ident` and wrapping returned commitments in `some`. -/
+def computeComToHideAdv (ident : Principal J E → R.SenderId)
+    (A : HidePub R.CK R.AuthPub R.AuthKey →
+      ProbOracleComp (fun _ : HideQuery ℕ (Option (Principal J E)) =>
+        Option (Option R.Com × R.Tag)) Bool) :
+    OptHideAdversary R.CK R.AuthPub R.AuthKey ℕ R.SenderId R.Com R.Tag :=
+  fun pub => ProbOracleComp.simulate
+    (fun q => do
+      let resp ← ProbOracleComp.query
+        (spec := HideSpec ℕ (Option R.SenderId) R.Com R.Tag)
+        ⟨q.nonce, q.left.map ident, q.right.map ident⟩
+      pure (resp.map fun p => (some p.1, p.2)))
+    (A pub)
+
+/-- `computeComToHideAdv` preserves any query bound `q`. -/
+theorem isQueryBounded_computeComToHideAdv (ident : Principal J E → R.SenderId)
+    {A : HidePub R.CK R.AuthPub R.AuthKey →
+      ProbOracleComp (fun _ : HideQuery ℕ (Option (Principal J E)) =>
+        Option (Option R.Com × R.Tag)) Bool} {q : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded q) (pub : HidePub R.CK R.AuthPub R.AuthKey) :
+    (computeComToHideAdv ident A pub).IsQueryBounded q :=
+  ProbOracleComp.IsQueryBounded.simulate
+    (fun _ => (ProbOracleComp.IsQueryBounded.query _).bind_pure) (hA pub)
+
+private theorem runState_computeComToHide {σ α : Type} (ident : Principal J E → R.SenderId)
+    (O : (q : OptHideQuery ℕ R.SenderId) → StateT σ ProbComp (Option (R.Com × R.Tag)))
+    (p : ProbOracleComp (fun _ : HideQuery ℕ (Option (Principal J E)) =>
+      Option (Option R.Com × R.Tag)) α) (s : σ) :
+    ((ProbOracleComp.simulate
+      (fun q : HideQuery ℕ (Option (Principal J E)) => do
+        let resp ← ProbOracleComp.query
+          (spec := HideSpec ℕ (Option R.SenderId) R.Com R.Tag)
+          ⟨q.nonce, q.left.map ident, q.right.map ident⟩
+        pure (resp.map fun x => (some x.1, x.2))) p).runState O).run s =
+      (p.runState (fun q st => do
+        let (resp, st') ← O ⟨q.nonce, q.left.map ident, q.right.map ident⟩ st
+        pure (resp.map fun x => (some x.1, x.2), st'))).run s := by
+  induction p using ProbOracleComp.induction generalizing s with
+  | pure _ => rfl
+  | sample_bind _ _ ih =>
+    simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_sample,
+      runState_sample_bind_eq, ih]
+  | query_bind _ _ ih =>
+    simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, bind_assoc, pure_bind,
+      runState_query_bind_eq, ih]
+
+/-- In `Mode.commit`, `senderHidingComputeComGame` has the exact same outcome distribution as
+`senderHidingGame` over `Option R.SenderId` against `computeComToHideAdv ident A` (because every
+challenge, including `none`, emits `some (rp.commit.com ck (who.map ident) r)`). -/
+theorem eval_senderHidingComputeComGame_commit (rp : RpConfig R)
+    (ident : Principal J E → R.SenderId) (hmode : rp.mode = .commit) (b : Bool)
+    (A : HidePub R.CK R.AuthPub R.AuthKey →
+      ProbOracleComp (fun _ : HideQuery ℕ (Option (Principal J E)) =>
+        Option (Option R.Com × R.Tag)) Bool) :
+    ProbComp.eval ((senderHidingComputeComGame rp ident b).run A) =
+      ProbComp.eval ((senderHidingGame rp.commit rp.msch (fun n c => Msg.spend n (some c))
+        rp.salts b).run (computeComToHideAdv ident A)) := by
+  congr 1
+  simp only [OracleGame.run, senderHidingComputeComGame, senderHidingGame, computeComToHideAdv,
+    runState_computeComToHide]
+  refine bind_congr fun ps => ?_
+  have ho : (fun (q : HideQuery ℕ (Option (Principal J E)))
+      (st : HideState R.CK R.AuthKey ℕ R.SaltSt (Msg R.Com R.Tag) R.Tag) =>
+        if q.nonce ∈ st.seen then pure (none, st)
+        else do
+          let (c?, _, ss') ← computeCom rp ident st.ck q.nonce (q.select b) st.saltSt
+          let v : Msg R.Com R.Tag := .spend q.nonce c?
+          let sc ← rp.msch.issue st.authKey st.authLog () v
+          pure (some (c?, sc), { st with
+            saltSt := ss'
+            seen := q.nonce :: st.seen
+            authLog := st.authLog ++ [Issued.mk () v sc] })) =
+      (fun q st => do
+        let (resp, st') ← senderHidingOracle rp.commit rp.msch (fun n c => Msg.spend n (some c))
+          rp.salts.get b ⟨q.nonce, q.left.map ident, q.right.map ident⟩ st
+        pure (resp.map fun x : R.Com × R.Tag => (some x.1, x.2), st')) := by
+    funext q st
+    simp only [senderHidingOracle, computeCom, hmode, HideQuery.select]
+    by_cases hs : q.nonce ∈ st.seen
+    · simp [hs]
+    · cases b <;> simp [hs]
+  rw [ho]
+
+/-- **Authenticated-or-not hiding in `Mode.commit` via `computeCom` (fresh salts, exact).** -/
+theorem hiding_commit_computeCom_fresh_eq
+    {R₀ : RpTypes} [DecidableEq R₀.Com] [Nonempty R₀.SenderId]
+    (rp : RpConfig { R₀ with SaltSt := List (ℕ × R₀.Salt) })
+    (ident : Principal J E → R₀.SenderId) (hmode : rp.mode = .commit)
+    (hsalts : rp.salts = SaltSource.fresh rp.commit.openGen) {q : ℕ}
+    (A : HidePub R₀.CK R₀.AuthPub R₀.AuthKey →
+      ProbOracleComp (fun _ : HideQuery ℕ (Option (Principal J E)) =>
+        Option (Option R₀.Com × R₀.Tag)) Bool)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    Adv[(senderHidingComputeComGame rp ident false).run A,
+      (senderHidingComputeComGame rp ident true).run A] =
+      (q : ℝ≥0) * Adv[
+        (rp.commit.toScheme option_nontrivial).hidingExperiment
+          (senderHideOneRed rp.commit option_nontrivial none rp.msch
+            (fun n c => Msg.spend n (some c)) q (computeComToHideAdv ident A)) false,
+        (rp.commit.toScheme option_nontrivial).hidingExperiment
+          (senderHideOneRed rp.commit option_nontrivial none rp.msch
+            (fun n c => Msg.spend n (some c)) q (computeComToHideAdv ident A)) true] := by
+  rw [eval_senderHidingComputeComGame_commit rp ident hmode false A,
+    eval_senderHidingComputeComGame_commit rp ident hmode true A, hsalts]
+  exact hiding_opt_fresh_eq rp.commit rp.msch (fun n c => Msg.spend n (some c))
+    (computeComToHideAdv ident A) (isQueryBounded_computeComToHideAdv ident hA)
+
+/-- **Authenticated-or-not hiding in `Mode.commit` via `computeCom` (fresh salts).** -/
+theorem hiding_commit_computeCom_fresh
+    {R₀ : RpTypes} [DecidableEq R₀.Com] [Nonempty R₀.SenderId]
+    (rp : RpConfig { R₀ with SaltSt := List (ℕ × R₀.Salt) })
+    (ident : Principal J E → R₀.SenderId) (hmode : rp.mode = .commit)
+    (hsalts : rp.salts = SaltSource.fresh rp.commit.openGen) {q : ℕ}
+    (A : HidePub R₀.CK R₀.AuthPub R₀.AuthKey →
+      ProbOracleComp (fun _ : HideQuery ℕ (Option (Principal J E)) =>
+        Option (Option R₀.Com × R₀.Tag)) Bool)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    Adv[(senderHidingComputeComGame rp ident false).run A,
+      (senderHidingComputeComGame rp ident true).run A] ≤
+      (q : ℝ≥0) * Adv[
+        (rp.commit.toScheme option_nontrivial).hidingExperiment
+          (senderHideOneRed rp.commit option_nontrivial none rp.msch
+            (fun n c => Msg.spend n (some c)) q (computeComToHideAdv ident A)) false,
+        (rp.commit.toScheme option_nontrivial).hidingExperiment
+          (senderHideOneRed rp.commit option_nontrivial none rp.msch
+            (fun n c => Msg.spend n (some c)) q (computeComToHideAdv ident A)) true] :=
+  (hiding_commit_computeCom_fresh_eq rp ident hmode hsalts A hA).le
+
+/-- **Authenticated-or-not hiding in `Mode.commit` via `computeCom` (PRF-derived salts).** -/
+theorem hiding_commit_computeCom_prf {In : Type} [DecidableEq R.Com] [Nonempty R.SenderId]
+    [DecidableEq In] [Fintype R.Salt] [Nonempty R.Salt]
+    (rp : RpConfig R) (ident : Principal J E → R.SenderId) (hmode : rp.mode = .commit)
+    (hunif : ProbComp.eval rp.commit.openGen = PMF.uniformOfFintype R.Salt)
+    (keyGenRp : ProbComp R.SaltSt) (F : R.SaltSt → In → R.Salt) {enc : ℕ → In}
+    (henc : Function.Injective enc) (hsalts : rp.salts = SaltSource.prf keyGenRp F enc) {q : ℕ}
+    (A : HidePub R.CK R.AuthPub R.AuthKey →
+      ProbOracleComp (fun _ : HideQuery ℕ (Option (Principal J E)) =>
+        Option (Option R.Com × R.Tag)) Bool)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let mkS : ℕ → R.Com → Msg R.Com R.Tag := fun n c => Msg.spend n (some c)
+    let A' := computeComToHideAdv ident A
+    Adv[(senderHidingComputeComGame rp ident false).run A,
+      (senderHidingComputeComGame rp ident true).run A] ≤
+      PRF.prfAdvantage keyGenRp F (prfDist rp.commit rp.msch mkS enc false A') +
+        (q : ℝ≥0) * Adv[
+          (rp.commit.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed rp.commit option_nontrivial none rp.msch mkS q A') false,
+          (rp.commit.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed rp.commit option_nontrivial none rp.msch mkS q A') true] +
+        PRF.prfAdvantage keyGenRp F (prfDist rp.commit rp.msch mkS enc true A') := by
+  dsimp only
+  rw [eval_senderHidingComputeComGame_commit rp ident hmode false A,
+    eval_senderHidingComputeComGame_commit rp ident hmode true A, hsalts]
+  exact hiding_opt_prf rp.commit hunif rp.msch (fun n c => Msg.spend n (some c))
+    keyGenRp F henc (computeComToHideAdv ident A) (isQueryBounded_computeComToHideAdv ident hA)
+
+/-- **Authenticated-or-not hiding in `Mode.commit` via `computeCom` (`senderSaltInput` PRF).**
+Specializes `hiding_commit_computeCom_prf` to `In = OctetString` with `senderSaltInput ∘ encNonce`
+(because `ℕ` is infinite, `enc : ℕ → In` cannot be injective for a finite `In`; use
+`hiding_opt_prf_draft_32` for 32-octet `SenderNonce` and `senderSaltInput32`). -/
+theorem hiding_commit_computeCom_prf_draft [DecidableEq R.Com] [Nonempty R.SenderId]
+    [Fintype R.Salt] [Nonempty R.Salt]
+    (rp : RpConfig R) (ident : Principal J E → R.SenderId) (hmode : rp.mode = .commit)
+    (hunif : ProbComp.eval rp.commit.openGen = PMF.uniformOfFintype R.Salt)
+    (keyGenRp : ProbComp R.SaltSt) (F : R.SaltSt → OctetString → R.Salt)
+    {encNonce : ℕ → OctetString} (henc : Function.Injective encNonce)
+    (hsalts : rp.salts = SaltSource.prf keyGenRp F (senderSaltInput ∘ encNonce)) {q : ℕ}
+    (A : HidePub R.CK R.AuthPub R.AuthKey →
+      ProbOracleComp (fun _ : HideQuery ℕ (Option (Principal J E)) =>
+        Option (Option R.Com × R.Tag)) Bool)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let mkS : ℕ → R.Com → Msg R.Com R.Tag := fun n c => Msg.spend n (some c)
+    let enc := senderSaltInput ∘ encNonce
+    let A' := computeComToHideAdv ident A
+    Adv[(senderHidingComputeComGame rp ident false).run A,
+      (senderHidingComputeComGame rp ident true).run A] ≤
+      PRF.prfAdvantage keyGenRp F (prfDist rp.commit rp.msch mkS enc false A') +
+        (q : ℝ≥0) * Adv[
+          (rp.commit.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed rp.commit option_nontrivial none rp.msch mkS q A') false,
+          (rp.commit.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed rp.commit option_nontrivial none rp.msch mkS q A') true] +
+        PRF.prfAdvantage keyGenRp F (prfDist rp.commit rp.msch mkS enc true A') :=
+  hiding_commit_computeCom_prf rp ident hmode hunif keyGenRp F
+    (senderSaltInput_injective.comp henc) hsalts A hA
+
+end ComputeComHiding
 
 end MoleSpec.RequestBinding.Sender

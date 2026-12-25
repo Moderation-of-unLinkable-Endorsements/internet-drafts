@@ -26,21 +26,32 @@ Request", proposed anchor `sender-binding`) as a concrete `MoleSpec.OracleGame` 
   unauthenticated request) alongside the spend nonce. The spend context carries `none` — nothing
   about the sender. On receipt delivery, the RP requires the nonce to have been issued and the
   request's derived sender identifier (as an `Option`) to match the stored one.
-* `Mode.commit` (stateless with respect to the sender): for an authenticated request, the RP
-  obtains a per-nonce secret salt from `SaltSource`, commits to `ident p` with
-  `HashCommitment.com`, and puts `some c` in the spend context (and `none` for an unauthenticated
-  request). On receipt delivery, the RP recomputes the expected `Option Com` from the delivering
-  request's verified sender, compares it to the body's `com`, and verifies the spend-context and
-  receipt authenticators. It does **not** inspect `RpState.chal` (which is pure ghost state in
-  `Mode.commit`, used only to state `Bound` and log collisions in `coll`); it checks only the
-  spent-nonce replay list `used`. An RP that additionally checks a pending-nonce table only
-  rejects more requests.
+* `Mode.commit` (stateless with respect to the sender): for **every** request — authenticated
+  (`some p`) or unauthenticated (`none`) — the RP obtains a per-nonce secret salt from `SaltSource`,
+  commits to `who.map ident : Option SenderId` (where `none` models the single reserved
+  unauthenticated sender identifier, such as `"none" || 0x00` in `Encoding.lean`) with
+  `HashCommitment.com`, and puts `some c` in the spend context. On receipt delivery, the RP rejects
+  any spend context with a missing commitment (`com = none`), recomputes the expected commitment
+  from the delivering request's verified `Option SenderId`, compares it to the body's `com`, and
+  verifies the spend-context and receipt authenticators. It does **not** inspect `RpState.chal`
+  (which is pure ghost state in `Mode.commit`, used only to state `Bound` and log collisions in
+  `coll`); it checks only the spent-nonce replay list `used`. An RP that additionally checks a
+  pending-nonce table only rejects more requests.
+* `Mode.commitOmitUnauth` (ablated pre-fix variant, kept for necessity proofs): commits only for
+  authenticated requests (`some p`) and emits `none` for unauthenticated requests. This leaks the
+  1-bit authentication status to the Moderator (`omission_leaks_computeCom`) and lets a malicious
+  Moderator holding the shared key `k` strip an authenticated challenge's commitment when
+  `allowUnauth = true` (`malMod_strip_omitUnauth` in `Moderator.lean`).
 * `Mode.unbound` (baseline): the spend context carries `none` and the RP does not compare senders,
   modeling the challenge flow prior to sender binding (used for `unbound_resign` and
   `unbound_strip_unauth`).
 
 In every mode, `RpConfig.allowUnauth` controls whether `response_url` accepts unauthenticated
-(`none`) receipt deliveries at all (default `false`).
+(`none`) receipt deliveries at all (default `false`). In addition, every spend and receipt carries
+an opaque 32-octet `PresentationBinding` (proposed section `presentation-binding`): `Msg.receipt`
+authenticates `(nonce, com, sc, pb)`, and when `RpConfig.checkPresBind = true` (the default),
+`postOracle` recomputes `rp.computePresBind req.hdr` from the non-receipt parts of the request and
+rejects unless `req.body.pb` matches it.
 
 ## Parties, identifiers, and adversary
 
@@ -56,9 +67,10 @@ The adversary receives `(ck, authPub, senderPub)` and drives four oracles:
 * `challenge who`: the RP issues a fresh counter nonce `n` and a spend context for `who` (which
   may be an honest sender, modeling a challenge triggered by a replayed request, so the proofs do
   not assume challenge-time freshness).
-* `moderate n com sc`: the Moderator verifies `Msg.spend n com` against `sc` and, if valid, issues
-  a receipt tag on `Msg.receipt n com sc` (covering the full spend context). The adversary may pay
-  for any valid spend context, modeling delegation of payment to an arbitrary Credential holder.
+* `moderate n com sc pb`: the Moderator verifies `Msg.spend n com` against `sc` and, if valid,
+  issues a receipt tag on `Msg.receipt n com sc pb` (covering the full spend context and the
+  32-octet `presentation_binding`). The adversary may pay for any valid spend context, modeling
+  delegation of payment to an arbitrary Credential holder.
 * `authn j req`: honest sender `j` authenticates a receipt-delivery request `req` of the
   adversary's choosing and returns the evidence over `covers req`.
 * `post who req ev`: delivers a receipt POST to `response_url` as `who` with optional evidence
@@ -77,13 +89,18 @@ The adversary receives `(ck, authPub, senderPub)` and drives four oracles:
   key-thumbprint, certificate-hash, or cookie-hash collision term; deployments deriving `sender_id`
   from a credential must justify `SenderAuth.DistinctIds` (or add the corresponding collision
   probability) separately.
-* **Honest Moderator / uncorrupted `rp.msch`:** `game` exposes no corruption oracle for `rp.msch`
-  and uses a single `Unit`-indexed key for both `Msg.spend` and `Msg.receipt`. In a shared-key HMAC
-  deployment where the Moderator holds `k`, `Mode.commit` binding and
-  `unauth_rejected_commit{,_euf}` assume an honest Moderator: when `allowUnauth = true`, a
-  malicious Moderator holding `k` can forge `Msg.spend n none` and `Msg.receipt n none sc'` to strip
-  an authenticated challenge's commitment without knowing `k_rp`. By contrast, `Mode.keep` preserves
-  `Bound` and `RejectsUnauth` even against a malicious Moderator (zero assumptions on `rp.msch`).
+* **Honest vs. malicious Moderator:** `game` exposes no corruption oracle for `rp.msch` and uses a
+  single `Unit`-indexed key for both `Msg.spend` and `Msg.receipt`, modeling an honest Moderator
+  (under which `Mode.commit` needs only `rp.msch` unforgeability plus commitment binding, and
+  `PresBound` needs only `rp.msch` unforgeability). For a **malicious Moderator** holding the
+  shared key `k` (and able to forge arbitrary `Msg.spend` and `Msg.receipt` tags, while not knowing
+  `k_rp`), see `MoleSpec.RequestBinding.Sender.Moderator`: `Mode.keep` preserves `Bound` with
+  probability `0` violation, and `Mode.commit` (with mandatory commitments on every spend context)
+  preserves `Bound` up to unforgeability of `rp.commit` viewed as a MAC keyed by the secret
+  per-nonce salt (plus a PRF term when salts come from `SaltSource.prf`). By contrast, a malicious
+  Moderator holding `k` *can* strip commitments in the ablated `Mode.commitOmitUnauth` when
+  `allowUnauth = true`, and *can* forge a receipt for an arbitrary `presentation_binding`
+  (`malMod_forges_presBind`).
 * **Single RP and abstract `Msg` (no `comap` bridge):** `game` models a single RP (cross-RP and
   origin binding live in `MoleSpec.Moderation`). `Msg` omits `SpendParams` (`spend`, `max_top_up`,
   `moderator_url`, `origin`) and the presentation `nullifier`, and no `AuthScheme.comap` bridge
@@ -162,41 +179,64 @@ inductive Mode where
   /-- Stateful binding: store the challenged sender identifier alongside the nonce; the spend
   context carries no commitment (`none`). -/
   | keep
-  /-- Stateless binding: place a salted commitment to the sender identifier in the spend context
-  and recompute it from the delivering request. -/
+  /-- Stateless binding: place a salted commitment to `Option SenderId` (using `none` for the
+  reserved unauthenticated sender identifier) in **every** spend context, reject any delivery
+  without a commitment, and recompute it from the delivering request. -/
   | commit
+  /-- Ablated pre-fix stateless binding (for necessity proofs only): commit only for authenticated
+  requests and omit the commitment (`none`) for unauthenticated requests. -/
+  | commitOmitUnauth
   /-- No sender binding (baseline before sender binding): the spend context carries `none`
   and the Relying Party does not compare senders. -/
   | unbound
   deriving DecidableEq, Repr
 
+/-- `Option α` has at least two distinct elements whenever `α` has at least one element. -/
+theorem option_nontrivial_of {α : Type} (x : α) : ∃ x₀ x₁ : Option α, x₀ ≠ x₁ :=
+  ⟨none, some x, by simp⟩
+
+/-- `Option α` has at least two distinct elements whenever `Nonempty α`. -/
+theorem option_nontrivial {α : Type} [Nonempty α] : ∃ x₀ x₁ : Option α, x₀ ≠ x₁ :=
+  let ⟨x⟩ := ‹Nonempty α›
+  option_nontrivial_of x
+
+/-- Pull a `Credential.HashCommitment` back along a message-encoding function `f : M → M'`. -/
+def commitComap {CK M M' C O : Type} (H : Credential.HashCommitment CK M' C O) (f : M → M') :
+    Credential.HashCommitment CK M C O where
+  keyGen := H.keyGen
+  com ck m r := H.com ck (f m) r
+  openGen := H.openGen
+
 /-! ### Messages and requests -/
 
 /-- Values authenticated between the Relying Party and the Moderator in the sender-binding game.
 This typed sum omits `SpendParams` and the presentation `nullifier` and is not bridged to
-`Encoding.lean` via `AuthScheme.comap`; see the module's scope boundaries. -/
+`Encoding.lean` via `AuthScheme.comap`; see the module's scope boundaries (and
+`MoleSpec.Moderation.PresentationBinding` for the multi-RP `Deploy.PresWireMsg` receipt bridge). -/
 inductive Msg (C T : Type) where
   /-- A spend context covering the challenge nonce and optional sender commitment. -/
   | spend (nonce : ℕ) (com : Option C)
-  /-- A receipt covering the full spend context: nonce, optional commitment, and spend-context
-  tag. -/
-  | receipt (nonce : ℕ) (com : Option C) (sc : T)
+  /-- A receipt covering the full spend context (nonce, optional commitment, and spend-context tag)
+  and the 32-octet `presentation_binding` verified by the Moderator. -/
+  | receipt (nonce : ℕ) (com : Option C) (sc : T) (pb : PresentationBinding)
   deriving DecidableEq
 
 /-- The `AuthRole` of a sender-binding protocol message. -/
 def Msg.role {C T : Type} : Msg C T → AuthRole
   | .spend _ _ => .spendContext
-  | .receipt _ _ _ => .receipt
+  | .receipt _ _ _ _ => .receipt
 
 /-- The body of a receipt-delivery POST to `response_url`. -/
 structure Body (C T : Type) where
   /-- The spend-challenge nonce. -/
   nonce : ℕ
-  /-- The optional sender commitment carried in the spend context. -/
+  /-- The optional sender commitment carried in the spend context (mandatory in `Mode.commit`). -/
   com : Option C
   /-- The authenticator tag on the spend context. -/
   sc : T
-  /-- The Moderator's receipt tag covering `(nonce, com, sc)`. -/
+  /-- The 32-octet `presentation_binding` carried in the receipt. -/
+  pb : PresentationBinding
+  /-- The Moderator's receipt tag covering `(nonce, com, sc, pb)`. -/
   rc : T
   deriving DecidableEq
 
@@ -376,14 +416,26 @@ structure RpConfig (R : RpTypes) where
   /-- The Relying Party–Moderator authenticator for spend contexts and receipts (MAC, signature,
   or out-of-band lookup). -/
   msch : AuthScheme Unit R.AuthKey R.AuthPub (Msg R.Com R.Tag) R.Tag
-  /-- The salted commitment used in `Mode.commit` to bind `SenderId` into the spend context. -/
-  commit : Credential.HashCommitment R.CK R.SenderId R.Com R.Salt
-  /-- The Relying Party's per-nonce salt source (used in `Mode.commit`). -/
+  /-- The salted commitment used in `Mode.commit` (and `Mode.commitOmitUnauth`) to bind
+  `Option SenderId` into the spend context, with `none` representing the reserved unauthenticated
+  sender identifier. -/
+  commit : Credential.HashCommitment R.CK (Option R.SenderId) R.Com R.Salt
+  /-- The Relying Party's per-nonce salt source (used in `Mode.commit` and `Mode.commitOmitUnauth`).
+  -/
   salts : SaltSource ℕ R.SaltSt R.Salt
-  /-- The binding mode in force (`keep`, `commit`, or `unbound`). -/
+  /-- The binding mode in force (`keep`, `commit`, `commitOmitUnauth`, or `unbound`). -/
   mode : Mode
   /-- Whether `response_url` also accepts unauthenticated (`none`) receipt deliveries. -/
   allowUnauth : Bool := false
+  /-- How the Relying Party recomputes the expected 32-octet `presentation_binding` from the
+  non-receipt parts `R.Hdr` of a received delivery request (including any Client-sent blinding
+  value and, for platform-signed requests, `Signature-Agent`). Because it depends only on `R.Hdr`,
+  it cannot depend on the receipt `Body` (which does not exist when the Client presents). -/
+  computePresBind : R.Hdr → PresentationBinding := fun _ => PresentationBinding.zero
+  /-- Whether the Relying Party checks `req.body.pb = computePresBind req.hdr` on receipt delivery
+  (mandatory in the proposed `presentation-binding` section; set to `false` only in necessity
+  counterexamples). -/
+  checkPresBind : Bool := true
 
 /-- An abstract sender-authentication mechanism (message signature, DPoP, client TLS certificate,
 TLS exporter value, cookie, or bearer token). -/
@@ -434,10 +486,12 @@ structure RpState (R : RpTypes) (J E : Type) where
   log : List (Accepted R J E) := []
   /-- Requests authenticated by honest senders via `Query.authn`, newest first. -/
   sent : List (J × Request R.Hdr R.Com R.Tag) := []
-  /-- Spend contexts `(nonce, com, sc)` for which the Moderator issued a receipt, newest first. -/
-  moderated : List (ℕ × Option R.Com × R.Tag) := []
-  /-- Ghost log of commitment collisions encountered on accepted POSTs, newest first. -/
-  coll : List (Commitment.BindingCollision R.SenderId R.Com R.Salt) := []
+  /-- Spend contexts and presentation bindings `(nonce, com, sc, pb)` for which the Moderator
+  issued a receipt, newest first. -/
+  moderated : List (ℕ × Option R.Com × R.Tag × PresentationBinding) := []
+  /-- Ghost log of commitment collisions over `Option R.SenderId` encountered on accepted POSTs,
+  newest first. -/
+  coll : List (Commitment.BindingCollision (Option R.SenderId) R.Com R.Salt) := []
 
 /-- The initial `RpState`. -/
 def RpState.init (R : RpTypes) (J E : Type) : RpState R J E := {}
@@ -463,8 +517,9 @@ abbrev Pub (R : RpTypes) (PS : Type) : Type := R.CK × R.AuthPub × PS
 inductive Query (R : RpTypes) (J E Ev : Type) where
   /-- Trigger a spend challenge from the RP for sender `who` (`none` if unauthenticated). -/
   | challenge (who : Option (Principal J E))
-  /-- Ask the Moderator to verify `(nonce, com, sc)` and issue a receipt covering it. -/
-  | moderate (nonce : ℕ) (com : Option R.Com) (sc : R.Tag)
+  /-- Ask the Moderator to verify `(nonce, com, sc)` and issue a receipt covering `(nonce, com, sc)`
+  and the 32-octet `presentation_binding` `pb`. -/
+  | moderate (nonce : ℕ) (com : Option R.Com) (sc : R.Tag) (pb : PresentationBinding)
   /-- Ask honest sender `j` to authenticate the receipt-delivery request `req`. -/
   | authn (j : J) (req : Request R.Hdr R.Com R.Tag)
   /-- Deliver a receipt POST `req` to `response_url` as `who` with optional evidence `ev`. -/
@@ -473,7 +528,7 @@ inductive Query (R : RpTypes) (J E Ev : Type) where
 /-- The response type of each sender-binding query. -/
 @[reducible] def Query.Resp (R : RpTypes) (Ev : Type) {J E : Type} : Query R J E Ev → Type
   | .challenge _ => ℕ × Option R.Com × R.Tag
-  | .moderate _ _ _ => Option R.Tag
+  | .moderate _ _ _ _ => Option R.Tag
   | .authn _ _ => Ev
   | .post _ _ _ => Bool
 
@@ -489,15 +544,24 @@ section Oracle
 variable {R : RpTypes} {J E SK PS Covered Ev : Type}
 
 /-- Compute the optional sender commitment (and optional salt used) for nonce `n` and sender `who`
-in the configured `Mode`, reading the salt source only in `Mode.commit` for `some p`. -/
+in the configured `Mode`. In `Mode.commit`, **every** request (including `none`, the reserved
+unauthenticated sender identifier) receives a salted commitment `some c`. In the ablated
+`Mode.commitOmitUnauth`, only `some p` receives a commitment. In `Mode.keep` and `Mode.unbound`,
+no commitment is computed and the salt source is untouched. -/
 def computeCom (rp : RpConfig R) (ident : Principal J E → R.SenderId) (ck : R.CK)
     (n : ℕ) (who : Option (Principal J E)) (saltSt : R.SaltSt) :
     ProbComp (Option R.Com × Option R.Salt × R.SaltSt) :=
-  match rp.mode, who with
-  | .commit, some p => do
+  match rp.mode with
+  | .commit => do
     let (r, saltSt') ← rp.salts.get n saltSt
-    pure (some (rp.commit.com ck (ident p) r), some r, saltSt')
-  | _, _ => pure (none, none, saltSt)
+    pure (some (rp.commit.com ck (who.map ident) r), some r, saltSt')
+  | .commitOmitUnauth =>
+    match who with
+    | some p => do
+      let (r, saltSt') ← rp.salts.get n saltSt
+      pure (some (rp.commit.com ck (some (ident p)) r), some r, saltSt')
+    | none => pure (none, none, saltSt)
+  | .keep | .unbound => pure (none, none, saltSt)
 
 /-- In `Mode.keep`, `computeCom` always returns `(none, none, saltSt)` regardless of `who`
 (including `some _` versus `none`), leaving the salt source untouched. -/
@@ -507,9 +571,21 @@ theorem computeCom_keep (rp : RpConfig R) (ident : Principal J E → R.SenderId)
     computeCom rp ident ck n who saltSt = pure (none, none, saltSt) := by
   simp [computeCom, hmode]
 
+/-- In `Mode.commit`, every outcome of `computeCom` carries a commitment (`isSome = true`),
+including when `who = none`. -/
+theorem computeCom_commit_isSome {rp : RpConfig R} {ident : Principal J E → R.SenderId}
+    (hmode : rp.mode = .commit) {ck : R.CK} {n : ℕ} {who : Option (Principal J E)}
+    {saltSt : R.SaltSt} {z : Option R.Com × Option R.Salt × R.SaltSt}
+    (hz : z ∈ (ProbComp.eval (computeCom rp ident ck n who saltSt)).support) :
+    z.1.isSome = true := by
+  simp only [computeCom, hmode, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+    PMF.mem_support_pure_iff] at hz
+  obtain ⟨⟨_, _⟩, -, rfl⟩ := hz
+  rfl
+
 /-- The stateful `Mode.keep` guard: the nonce must have been issued and the delivering request's
-optional derived sender identifier must equal the stored one. In `Mode.commit` and `Mode.unbound`,
-this guard always passes without reading `s.chal`. -/
+optional derived sender identifier must equal the stored one. In `Mode.commit`,
+`Mode.commitOmitUnauth`, and `Mode.unbound`, this guard always passes without reading `s.chal`. -/
 def keepGuard [DecidableEq R.SenderId] (mode : Mode) (ident : Principal J E → R.SenderId)
     (s : RpState R J E) (n : ℕ) (who : Option (Principal J E)) : Bool :=
   match mode with
@@ -517,27 +593,71 @@ def keepGuard [DecidableEq R.SenderId] (mode : Mode) (ident : Principal J E → 
     match s.chal n with
     | some orig => decide (who.map ident = orig.map ident)
     | none => false
-  | .commit | .unbound => true
+  | .commit | .commitOmitUnauth | .unbound => true
 
 /-- In `Mode.commit`, `keepGuard` ignores `s.chal` completely. -/
 @[simp] theorem keepGuard_commit [DecidableEq R.SenderId] (ident : Principal J E → R.SenderId)
     (s : RpState R J E) (n : ℕ) (who : Option (Principal J E)) :
     keepGuard .commit ident s n who = true := rfl
 
-/-- Record a commitment collision in the ghost log `s.coll` when an authenticated POST's derived
-identifier differs from the challenged identifier at nonce `n` yet produces the same commitment. -/
+/-- In `Mode.commitOmitUnauth`, `keepGuard` ignores `s.chal` completely. -/
+@[simp] theorem keepGuard_commitOmitUnauth [DecidableEq R.SenderId]
+    (ident : Principal J E → R.SenderId) (s : RpState R J E) (n : ℕ)
+    (who : Option (Principal J E)) :
+    keepGuard .commitOmitUnauth ident s n who = true := rfl
+
+/-- Deterministic early-rejection guard for `postOracle`: rejects a replayed nonce, a disallowed
+unauthenticated delivery, a failed `keepGuard`, a missing commitment (`com = none`) in
+`Mode.commit`, or a `presentation_binding` mismatch when `rp.checkPresBind = true`. -/
+def postEarlyReject [DecidableEq R.SenderId] (rp : RpConfig R)
+    (ident : Principal J E → R.SenderId) (s : RpState R J E)
+    (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag) : Bool :=
+  let b := req.body
+  decide (b.nonce ∈ s.used) || !(rp.allowUnauth || who.isSome) ||
+    !keepGuard rp.mode ident s b.nonce who ||
+    (rp.mode == .commit && b.com.isNone) ||
+    (rp.checkPresBind && decide (b.pb ≠ rp.computePresBind req.hdr))
+
+/-- Characterization of when `postEarlyReject` allows `postOracle` to proceed. -/
+theorem postEarlyReject_eq_false_iff [DecidableEq R.SenderId] (rp : RpConfig R)
+    (ident : Principal J E → R.SenderId) (s : RpState R J E)
+    (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag) :
+    postEarlyReject rp ident s who req = false ↔
+      req.body.nonce ∉ s.used ∧
+      (rp.allowUnauth || who.isSome) = true ∧
+      keepGuard rp.mode ident s req.body.nonce who = true ∧
+      (rp.mode = .commit → req.body.com.isSome = true) ∧
+      (rp.checkPresBind = true → req.body.pb = rp.computePresBind req.hdr) := by
+  simp only [postEarlyReject, Bool.or_eq_false_iff, decide_eq_false_iff_not, Bool.not_eq_false',
+    Bool.and_eq_false_iff, beq_eq_false_iff_ne, Option.isNone_eq_false_iff, not_not]
+  constructor
+  · rintro ⟨⟨⟨⟨hu, ha⟩, hk⟩, hc⟩, hp⟩
+    exact ⟨hu, ha, hk, fun hm => hc.resolve_left (not_not.mpr hm),
+      fun hcp => hp.resolve_left (by simp [hcp])⟩
+  · rintro ⟨hu, ha, hk, hc, hp⟩
+    refine ⟨⟨⟨⟨hu, ha⟩, hk⟩, ?_⟩, ?_⟩
+    · by_cases hm : rp.mode = .commit
+      · exact Or.inr (hc hm)
+      · exact Or.inl hm
+    · by_cases hcp : rp.checkPresBind = true
+      · exact Or.inr (hp hcp)
+      · exact Or.inl (Bool.eq_false_iff.mpr hcp)
+
+/-- Record a commitment collision in the ghost log `s.coll` when a POST's optional derived
+identifier differs from the challenged optional identifier at nonce `n` (including `some _` versus
+`none` in either direction) yet produces the same commitment. -/
 def recordColl [DecidableEq R.SenderId] [DecidableEq R.Com]
-    (com : R.CK → R.SenderId → R.Salt → R.Com) (ck : R.CK)
+    (com : R.CK → Option R.SenderId → R.Salt → R.Com) (ck : R.CK)
     (ident : Principal J E → R.SenderId) (s : RpState R J E)
     (n : ℕ) (who : Option (Principal J E)) (r? : Option R.Salt) :
-    List (Commitment.BindingCollision R.SenderId R.Com R.Salt) :=
-  match s.chal n, s.chalSalt n, who, r? with
-  | some (some p₀), some r₀, some p, some r₁ =>
-    let id₀ := ident p₀
-    let id₁ := ident p
+    List (Commitment.BindingCollision (Option R.SenderId) R.Com R.Salt) :=
+  match s.chal n, s.chalSalt n, r? with
+  | some orig, some r₀, some r₁ =>
+    let id₀ := orig.map ident
+    let id₁ := who.map ident
     let c₀ := com ck id₀ r₀
     if id₀ ≠ id₁ ∧ c₀ = com ck id₁ r₁ then ⟨c₀, id₀, r₀, id₁, r₁⟩ :: s.coll else s.coll
-  | _, _, _, _ => s.coll
+  | _, _, _ => s.coll
 
 /-- Update `RpState` after issuing a challenge for `who` with optional salt `r?`. -/
 def RpState.afterChallenge (s : RpState R J E) (who : Option (Principal J E))
@@ -550,7 +670,7 @@ def RpState.afterChallenge (s : RpState R J E) (who : Option (Principal J E))
 /-- Update `RpState` after accepting a receipt POST for `who` with request `req` and optional
 recomputed salt `r?`. -/
 def RpState.afterAccept [DecidableEq R.SenderId] [DecidableEq R.Com]
-    (com : R.CK → R.SenderId → R.Salt → R.Com) (ck : R.CK)
+    (com : R.CK → Option R.SenderId → R.Salt → R.Com) (ck : R.CK)
     (ident : Principal J E → R.SenderId) (s : RpState R J E)
     (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag)
     (r? : Option R.Salt) : RpState R J E :=
@@ -587,14 +707,15 @@ def challengeOracle (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     { st with saltSt := saltSt', rp := st.rp.afterChallenge who r?, auth := auth' })
 
 /-- Handle `Query.moderate`: verify the spend context and, if valid, issue a receipt tag covering
-`(nonce, com, sc)`. -/
-def moderateOracle (rp : RpConfig R) (nonce : ℕ) (com : Option R.Com) (sc : R.Tag) :
+`(nonce, com, sc, pb)`. -/
+def moderateOracle (rp : RpConfig R) (nonce : ℕ) (com : Option R.Com) (sc : R.Tag)
+    (pb : PresentationBinding) :
     StateT (GameState R J E SK Covered Ev) ProbComp (Option R.Tag) := fun st => do
   let (ok, auth₁) ← Auth.verifyOracle rp.msch () (.spend nonce com) sc st.auth
   if ok then do
-    let (rc, auth₂) ← Auth.issueOracle rp.msch () (.receipt nonce com sc) auth₁
+    let (rc, auth₂) ← Auth.issueOracle rp.msch () (.receipt nonce com sc pb) auth₁
     pure (some rc, { st with
-      rp := { st.rp with moderated := (nonce, com, sc) :: st.rp.moderated }
+      rp := { st.rp with moderated := (nonce, com, sc, pb) :: st.rp.moderated }
       auth := auth₂ })
   else
     pure (none, { st with auth := auth₁ })
@@ -608,24 +729,25 @@ def authnOracle (sa : R.SenderAuth J E SK PS Covered Ev) (j : J)
   let (σ, sAuth') ← Auth.issueOracle sa.scheme j (sa.covers req) st.senderAuth
   pure (σ, { st with rp := { st.rp with sent := (j, req) :: st.rp.sent }, senderAuth := sAuth' })
 
-/-- Handle `Query.post`: enforce single-use nonce, unauthenticated-request policy, `keepGuard`,
-recomputed commitment equality, spend-context and receipt verification, and sender evidence.
-Note that `Mode.commit` still updates `used` (on accept), `saltSt` (e.g. for `SaltSource.fresh`),
-and `auth` (for stateful `AuthScheme`s such as `Deploy.lookup`). Once the commitment matches, this
-procedure verifies *both* `Msg.spend` and `Msg.receipt` and invokes `verifySender` even if `ok1` or
-`ok2` is `false` (sound; at most enlarges `sa.scheme.eufAdv` on rejected POSTs). -/
+/-- Handle `Query.post`: enforce `postEarlyReject` (single-use nonce, unauthenticated-request
+policy, `keepGuard`, mandatory commitment in `Mode.commit`, and `presentation_binding` equality when
+`rp.checkPresBind = true`), recomputed commitment equality, spend-context and receipt verification
+(covering `b.pb`), and sender evidence. Note that `Mode.commit` still updates `used` (on accept),
+`saltSt` (e.g. for `SaltSource.fresh`), and `auth` (for stateful `AuthScheme`s such as
+`Deploy.lookup`). Once the commitment matches, this procedure verifies *both* `Msg.spend` and
+`Msg.receipt` and invokes `verifySender` even if `ok1` or `ok2` is `false` (sound; at most enlarges
+`sa.scheme.eufAdv` on rejected POSTs). -/
 def postOracle (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
     (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag) (ev : Option Ev) :
     StateT (GameState R J E SK Covered Ev) ProbComp Bool := fun st =>
   let b := req.body
-  if b.nonce ∈ st.rp.used || !(rp.allowUnauth || who.isSome) ||
-      !keepGuard rp.mode sa.ident st.rp b.nonce who then
+  if postEarlyReject rp sa.ident st.rp who req then
     pure (false, st)
   else do
     let (expectedCom, r?, saltSt') ← computeCom rp sa.ident st.ck b.nonce who st.saltSt
     if b.com = expectedCom then do
       let (ok1, auth₁) ← Auth.verifyOracle rp.msch () (.spend b.nonce b.com) b.sc st.auth
-      let (ok2, auth₂) ← Auth.verifyOracle rp.msch () (.receipt b.nonce b.com b.sc) b.rc auth₁
+      let (ok2, auth₂) ← Auth.verifyOracle rp.msch () (.receipt b.nonce b.com b.sc b.pb) b.rc auth₁
       let (ok3, sAuth') ← verifySender sa.scheme who (sa.covers req) ev st.senderAuth
       if ok1 && ok2 && ok3 then
         pure (true, { st with
@@ -642,7 +764,7 @@ def postOracle (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
 def oracle (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev) :
     (q : Query R J E Ev) → StateT (GameState R J E SK Covered Ev) ProbComp (q.Resp R Ev)
   | .challenge who => challengeOracle rp sa who
-  | .moderate n c sc => moderateOracle rp n c sc
+  | .moderate n c sc pb => moderateOracle rp n c sc pb
   | .authn j req => authnOracle sa j req
   | .post who req ev => postOracle rp sa who req ev
 
@@ -744,13 +866,13 @@ theorem postOracle_commit_indep_ghost (rp : RpConfig R)
     (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag) (ev : Option Ev)
     (st : GameState R J E SK Covered Ev) (chal' : ℕ → Option (Option (Principal J E)))
     (chalSalt' : ℕ → Option R.Salt)
-    (coll' : List (Commitment.BindingCollision R.SenderId R.Com R.Salt)) :
+    (coll' : List (Commitment.BindingCollision (Option R.SenderId) R.Com R.Salt)) :
     (fun z => (z.1, z.2.ck, z.2.saltSt, z.2.rp.next, z.2.rp.used, z.2.rp.log, z.2.rp.sent,
         z.2.rp.moderated, z.2.auth, z.2.senderAuth)) <$> postOracle rp sa who req ev
         { st with rp := { st.rp with chal := chal', chalSalt := chalSalt', coll := coll' } } =
       (fun z => (z.1, z.2.ck, z.2.saltSt, z.2.rp.next, z.2.rp.used, z.2.rp.log, z.2.rp.sent,
         z.2.rp.moderated, z.2.auth, z.2.senderAuth)) <$> postOracle rp sa who req ev st := by
-  simp only [postOracle, hmode, keepGuard_commit, Bool.not_true, Bool.or_false]
+  simp only [postOracle, postEarlyReject, hmode, keepGuard_commit, Bool.not_true, Bool.or_false]
   split_ifs
   · rfl
   · simp only [map_bind]
@@ -771,11 +893,11 @@ theorem postOracle_commit_verdict_indep_ghost (rp : RpConfig R)
     (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag) (ev : Option Ev)
     (st : GameState R J E SK Covered Ev) (chal' : ℕ → Option (Option (Principal J E)))
     (chalSalt' : ℕ → Option R.Salt)
-    (coll' : List (Commitment.BindingCollision R.SenderId R.Com R.Salt)) :
+    (coll' : List (Commitment.BindingCollision (Option R.SenderId) R.Com R.Salt)) :
     (fun z => z.1) <$> postOracle rp sa who req ev
         { st with rp := { st.rp with chal := chal', chalSalt := chalSalt', coll := coll' } } =
       (fun z => z.1) <$> postOracle rp sa who req ev st := by
-  simp only [postOracle, hmode, keepGuard_commit, Bool.not_true, Bool.or_false]
+  simp only [postOracle, postEarlyReject, hmode, keepGuard_commit, Bool.not_true, Bool.or_false]
   split_ifs
   · rfl
   · simp only [map_bind]
@@ -803,6 +925,40 @@ theorem challengeOracle_keep_indep_sender (rp : RpConfig R)
   simp only [challengeOracle, computeCom_keep rp sa.ident hmode, pure_bind, map_bind, map_pure,
     RpState.afterChallenge]
 
+omit [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
+  [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev] in
+/-- In `Mode.commit`, every spend context emitted by `challengeOracle` carries a commitment
+(`com.isSome = true`), including for unauthenticated requests (`who = none`). -/
+theorem challengeOracle_commit_isSome (rp : RpConfig R)
+    (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .commit)
+    (who : Option (Principal J E)) (st : GameState R J E SK Covered Ev)
+    {z : (ℕ × Option R.Com × R.Tag) × GameState R J E SK Covered Ev}
+    (hz : z ∈ (ProbComp.eval (challengeOracle rp sa who st)).support) :
+    z.1.2.1.isSome = true := by
+  simp only [challengeOracle, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+    PMF.mem_support_pure_iff] at hz
+  obtain ⟨⟨c?, r?, ss'⟩, hc, ⟨_, _⟩, -, rfl⟩ := hz
+  exact computeCom_commit_isSome hmode hc
+
+/-- In `Mode.commit`, `postOracle` immediately rejects any receipt whose spend context omits the
+commitment (`req.body.com = none`), leaving the entire `GameState` untouched. -/
+theorem postOracle_commit_rejects_none_com (rp : RpConfig R)
+    (sa : R.SenderAuth J E SK PS Covered Ev) (hmode : rp.mode = .commit)
+    (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag)
+    (hnone : req.body.com = none) (ev : Option Ev) (st : GameState R J E SK Covered Ev) :
+    postOracle rp sa who req ev st = pure (false, st) := by
+  simp [postOracle, postEarlyReject, hmode, hnone]
+
+/-- When `rp.checkPresBind = true`, `postOracle` immediately rejects any receipt whose
+`presentation_binding` differs from `rp.computePresBind req.hdr`, leaving `GameState` untouched. -/
+theorem postOracle_rejects_presBind_mismatch (rp : RpConfig R)
+    (sa : R.SenderAuth J E SK PS Covered Ev) (hchk : rp.checkPresBind = true)
+    (who : Option (Principal J E)) (req : Request R.Hdr R.Com R.Tag)
+    (hne : req.body.pb ≠ rp.computePresBind req.hdr) (ev : Option Ev)
+    (st : GameState R J E SK Covered Ev) :
+    postOracle rp sa who req ev st = pure (false, st) := by
+  simp [postOracle, postEarlyReject, hchk, hne]
+
 end Oracle
 
 /-! ### Security properties and experiments -/
@@ -826,8 +982,26 @@ authenticated sender (`some p`) is ever accepted on an unauthenticated request (
 def RejectsUnauth (s : RpState R J E) : Prop :=
   ∀ e ∈ s.log, e.sender = none → ∀ p, s.chal e.req.body.nonce ≠ some (some p)
 
-/-- **Bound-context unauthenticated rejection.** No receipt carrying a sender commitment
-(`com = some _`) is ever accepted on an unauthenticated request (`none`). -/
+/-- **Authenticated-for-unauthenticated rejection (reverse direction).** No receipt whose spend
+challenge was issued to an unauthenticated request (`none`) is ever accepted on an authenticated
+request (`some p`). -/
+def RejectsAuthForUnauth (s : RpState R J E) : Prop :=
+  ∀ e ∈ s.log, ∀ p, e.sender = some p → s.chal e.req.body.nonce ≠ some none
+
+/-- **Two-way authentication-status mismatch rejection.** Whenever one of the challenged and
+delivering requests was authenticated and the other was not, the receipt is rejected. -/
+def RejectsAuthMismatch (s : RpState R J E) : Prop :=
+  RejectsUnauth s ∧ RejectsAuthForUnauth s
+
+/-- **Mandatory commitment in `Mode.commit`.** Every accepted receipt POST carries a commitment
+(`com.isSome = true`); no spend context without a commitment is accepted. -/
+def RejectsMissingCom (s : RpState R J E) : Prop :=
+  ∀ e ∈ s.log, e.req.body.com.isSome = true
+
+/-- **Bound-context unauthenticated rejection (modes other than `Mode.commit`).** No receipt
+carrying a sender commitment (`com = some _`) is ever accepted on an unauthenticated request
+(`none`). In `Mode.commit`, unauthenticated requests instead carry a commitment to the reserved
+sentinel `none`, so `RejectsMissingCom` applies in place of `RejectsUnauthBoundCtx`. -/
 def RejectsUnauthBoundCtx (s : RpState R J E) : Prop :=
   ∀ e ∈ s.log, e.sender = none → e.req.body.com = none
 
@@ -835,10 +1009,21 @@ def RejectsUnauthBoundCtx (s : RpState R J E) : Prop :=
 def OnceEach (s : RpState R J E) : Prop :=
   (s.log.map fun e => e.req.body.nonce).Nodup
 
-/-- **Receipt authenticity.** Every accepted receipt POST carries a spend context `(nonce, com, sc)`
-for which the Moderator issued a receipt. -/
+/-- **Receipt authenticity.** Every accepted receipt POST carries a spend context and
+`presentation_binding` `(nonce, com, sc, pb)` for which the Moderator issued a receipt. -/
 def ReceiptBacked (s : RpState R J E) : Prop :=
-  ∀ e ∈ s.log, (e.req.body.nonce, e.req.body.com, e.req.body.sc) ∈ s.moderated
+  ∀ e ∈ s.log, (e.req.body.nonce, e.req.body.com, e.req.body.sc, e.req.body.pb) ∈ s.moderated
+
+/-- **Local presentation-binding check.** Every accepted receipt POST carries a `pb` equal to the
+Relying Party's own `computePb e.req.hdr`. -/
+def PresBindMatches (computePb : R.Hdr → PresentationBinding) (s : RpState R J E) : Prop :=
+  ∀ e ∈ s.log, e.req.body.pb = computePb e.req.hdr
+
+/-- **Presentation binding (Mode 2).** Every accepted receipt POST matches the Relying Party's
+recomputed `computePb e.req.hdr` **and** was moderated for that exact `presentation_binding`. -/
+def PresBound (computePb : R.Hdr → PresentationBinding) (s : RpState R J E) : Prop :=
+  ∀ e ∈ s.log, e.req.body.pb = computePb e.req.hdr ∧
+    (e.req.body.nonce, e.req.body.com, e.req.body.sc, computePb e.req.hdr) ∈ s.moderated
 
 /-- **Property 2 (full-request vouching).** Every receipt POST accepted for an honest sender `j`
 is a request (headers and body) that `j` authenticated (recorded in the final `s.sent`; this does
@@ -874,6 +1059,20 @@ theorem BoundId.rejectsUnauth {ident : Principal J E → R.SenderId} {s : RpStat
   intro e he hnone p hc
   have hid := h e he
   simp [hc, hnone] at hid
+
+/-- Identifier-level binding implies `RejectsAuthForUnauth` (with no injectivity assumption on
+`ident`). -/
+theorem BoundId.rejectsAuthForUnauth {ident : Principal J E → R.SenderId} {s : RpState R J E}
+    (h : BoundId ident s) : RejectsAuthForUnauth s := by
+  intro e he p hp hc
+  have hid := h e he
+  simp [hc, hp] at hid
+
+/-- Identifier-level binding implies two-way `RejectsAuthMismatch` (with no injectivity assumption
+on `ident`). -/
+theorem BoundId.rejectsAuthMismatch {ident : Principal J E → R.SenderId} {s : RpState R J E}
+    (h : BoundId ident s) : RejectsAuthMismatch s :=
+  ⟨h.rejectsUnauth, h.rejectsAuthForUnauth⟩
 
 /-- Computable decision procedure for `Bound`. -/
 instance instDecidableBound [DecidableEq J] [DecidableEq E] (s : RpState R J E) :
@@ -924,11 +1123,60 @@ instance instDecidableRejectsUnauthBoundCtx (s : RpState R J E) :
 instance instDecidableOnceEach (s : RpState R J E) : Decidable (OnceEach s) :=
   inferInstanceAs (Decidable (s.log.map fun e => e.req.body.nonce).Nodup)
 
+/-- Boolean test for whether `RejectsAuthForUnauth` is violated on `s`. -/
+def authForUnauthViolated (s : RpState R J E) : Bool :=
+  s.log.any fun e => e.sender.isSome && match s.chal e.req.body.nonce with
+    | some none => true
+    | _ => false
+
+/-- `authForUnauthViolated s = true` iff `¬ RejectsAuthForUnauth s`. -/
+@[simp] theorem authForUnauthViolated_eq_true_iff (s : RpState R J E) :
+    authForUnauthViolated s = true ↔ ¬ RejectsAuthForUnauth s := by
+  simp only [authForUnauthViolated, RejectsAuthForUnauth, List.any_eq_true, Bool.and_eq_true,
+    Option.isSome_iff_exists, not_forall, not_not]
+  constructor
+  · rintro ⟨e, he, ⟨p, hp⟩, hc⟩
+    cases hch : s.chal e.req.body.nonce with
+    | none => simp [hch] at hc
+    | some o =>
+      cases o with
+      | none => exact ⟨e, he, p, hp, hch⟩
+      | some _ => simp [hch] at hc
+  · rintro ⟨e, he, p, hp, hch⟩
+    exact ⟨e, he, ⟨p, hp⟩, by simp [hch]⟩
+
+/-- Computable decision procedure for `RejectsAuthForUnauth`. -/
+instance instDecidableRejectsAuthForUnauth (s : RpState R J E) :
+    Decidable (RejectsAuthForUnauth s) :=
+  decidable_of_iff (authForUnauthViolated s = false) (by
+    rw [← Bool.not_eq_true, authForUnauthViolated_eq_true_iff, not_not])
+
+/-- Computable decision procedure for `RejectsAuthMismatch`. -/
+instance instDecidableRejectsAuthMismatch (s : RpState R J E) :
+    Decidable (RejectsAuthMismatch s) :=
+  inferInstanceAs (Decidable (RejectsUnauth s ∧ RejectsAuthForUnauth s))
+
+/-- Computable decision procedure for `RejectsMissingCom`. -/
+instance instDecidableRejectsMissingCom (s : RpState R J E) : Decidable (RejectsMissingCom s) :=
+  inferInstanceAs (Decidable (∀ e ∈ s.log, e.req.body.com.isSome = true))
+
 /-- Computable decision procedure for `ReceiptBacked`. -/
 instance instDecidableReceiptBacked [DecidableEq R.Com] [DecidableEq R.Tag] (s : RpState R J E) :
     Decidable (ReceiptBacked s) :=
   inferInstanceAs (Decidable (∀ e ∈ s.log,
-    (e.req.body.nonce, e.req.body.com, e.req.body.sc) ∈ s.moderated))
+    (e.req.body.nonce, e.req.body.com, e.req.body.sc, e.req.body.pb) ∈ s.moderated))
+
+/-- Computable decision procedure for `PresBindMatches`. -/
+instance instDecidablePresBindMatches (computePb : R.Hdr → PresentationBinding)
+    (s : RpState R J E) : Decidable (PresBindMatches computePb s) :=
+  inferInstanceAs (Decidable (∀ e ∈ s.log, e.req.body.pb = computePb e.req.hdr))
+
+/-- Computable decision procedure for `PresBound`. -/
+instance instDecidablePresBound [DecidableEq R.Com] [DecidableEq R.Tag]
+    (computePb : R.Hdr → PresentationBinding) (s : RpState R J E) :
+    Decidable (PresBound computePb s) :=
+  inferInstanceAs (Decidable (∀ e ∈ s.log, e.req.body.pb = computePb e.req.hdr ∧
+    (e.req.body.nonce, e.req.body.com, e.req.body.sc, computePb e.req.hdr) ∈ s.moderated))
 
 /-- Boolean test for `Vouched`. -/
 def vouchedBool [DecidableEq J] [DecidableEq R.Hdr] [DecidableEq R.Com] [DecidableEq R.Tag]
@@ -1045,6 +1293,49 @@ def vouchedBodyExp (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
 def boundAndVouchedExp [DecidableEq E] [DecidableEq R.Hdr] (rp : RpConfig R)
     (sa : R.SenderAuth J E SK PS Covered Ev) (A : Adversary R J E PS Ev β) : Experiment :=
   exp rp sa (fun _ st => decide (¬ (Bound st.rp ∧ Vouched st.rp))) A
+
+/-- Experiment measuring acceptance of an unauthenticated challenge's receipt on an authenticated
+request (`¬ RejectsAuthForUnauth`). -/
+def authForUnauthExp (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
+    (A : Adversary R J E PS Ev β) : Experiment :=
+  exp rp sa (fun _ st => decide (¬ RejectsAuthForUnauth st.rp)) A
+
+/-- Experiment measuring either direction of authentication-status mismatch
+(`¬ RejectsAuthMismatch`). -/
+def authMismatchExp (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
+    (A : Adversary R J E PS Ev β) : Experiment :=
+  exp rp sa (fun _ st => decide (¬ RejectsAuthMismatch st.rp)) A
+
+/-- Experiment measuring acceptance of a spend context without a commitment
+(`¬ RejectsMissingCom`). -/
+def missingComExp (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
+    (A : Adversary R J E PS Ev β) : Experiment :=
+  exp rp sa (fun _ st => decide (¬ RejectsMissingCom st.rp)) A
+
+/-- Experiment measuring violation of the local `presentation_binding` equality check
+(`¬ PresBindMatches rp.computePresBind`). -/
+def presBindMatchExp (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
+    (A : Adversary R J E PS Ev β) : Experiment :=
+  exp rp sa (fun _ st => decide (¬ PresBindMatches rp.computePresBind st.rp)) A
+
+/-- Experiment measuring violation of Mode 2 presentation binding
+(`¬ PresBound rp.computePresBind`). -/
+def presBoundExp (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Covered Ev)
+    (A : Adversary R J E PS Ev β) : Experiment :=
+  exp rp sa (fun _ st => decide (¬ PresBound rp.computePresBind st.rp)) A
+
+/-- Experiment measuring violation of joint sender binding and presentation binding
+(`¬ (Bound ∧ PresBound rp.computePresBind)`). -/
+def boundAndPresBoundExp [DecidableEq E] (rp : RpConfig R)
+    (sa : R.SenderAuth J E SK PS Covered Ev) (A : Adversary R J E PS Ev β) : Experiment :=
+  exp rp sa (fun _ st => decide (¬ (Bound st.rp ∧ PresBound rp.computePresBind st.rp))) A
+
+/-- Experiment measuring violation of joint sender binding, presentation binding, and full-request
+vouching (`¬ (Bound ∧ PresBound rp.computePresBind ∧ Vouched)`). -/
+def boundPresBoundAndVouchedExp [DecidableEq E] [DecidableEq R.Hdr] (rp : RpConfig R)
+    (sa : R.SenderAuth J E SK PS Covered Ev) (A : Adversary R J E PS Ev β) : Experiment :=
+  exp rp sa (fun _ st =>
+    decide (¬ (Bound st.rp ∧ PresBound rp.computePresBind st.rp ∧ Vouched st.rp))) A
 
 end Experiments
 

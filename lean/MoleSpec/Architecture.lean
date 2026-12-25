@@ -404,10 +404,23 @@ by Client and Moderator from the Moderator's origin (Endorsement Protocol,
 `{#endorsement-presentation}`; Moderator Protocol, "Issuance", `DeriveRedemptionContext`). -/
 abbrev RedemptionContext : Type := Octets 16
 
-/-- The `challenge_digest` that an Endorsement presentation is bound to: 32 octets, derived
-from the redemption context and the exact Credential issuance request (Endorsement Protocol,
-`{#endorsement-presentation}`; Moderator Protocol, "Issuance", `DeriveChallengeDigest`). -/
+/-- The `challenge_digest` that an Endorsement or Credential presentation is bound to: 32 octets.
+For Credential issuance it is derived from the redemption context and the exact Credential issuance
+request (Endorsement Protocol, `{#endorsement-presentation}`; Moderator Protocol, "Issuance",
+`DeriveChallengeDigest`). Under the proposed `presentation-binding` section of the Moderator
+Protocol, Credential presentations and non-issuance Endorsement presentations derive it from
+`spend_context` (resp. `redemption_context`) and an opaque 32-octet `PresentationBinding`. -/
 abbrev ChallengeDigest : Type := Octets 32
+
+/-- The opaque 32-octet `presentation_binding` carried by every MOLE presentation under the proposed
+"Presentation Binding" section (proposed anchor `presentation-binding`) of the Moderator Protocol.
+The Client computes it under an application profile over what the presentation is for; MOLE itself
+treats the 32 octets as opaque and hashes them into `ChallengeDigest`. -/
+abbrev PresentationBinding : Type := Octets 32
+
+/-- The all-zero 32-octet `PresentationBinding` (used as a computable default or placeholder in
+fallback reductions and sender-only tests). -/
+def PresentationBinding.zero : PresentationBinding := fun _ => 0
 
 /-! ### Credit balances -/
 

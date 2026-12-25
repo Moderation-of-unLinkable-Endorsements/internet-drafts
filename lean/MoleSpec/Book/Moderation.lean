@@ -31,7 +31,10 @@ correspondence) proves every positive theorem; eleven explicit attack adversarie
 honest-trace check, {name}`honestAcceptAdversary`) show that every rule in `Fixes`, role
 separation, and (for tag-exact `S7`) strong unforgeability are needed; and a byte-level codec
 ({name}`WireCodec`, including an opaque-receipt variant) connects the protocol directly
-to the deployments and single-key reductions of {module}`MoleSpec.Deploy`.
+to the deployments and single-key reductions of {module}`MoleSpec.Deploy`. An additive extension,
+{module}`MoleSpec.Moderation.PresentationBinding`, carries the proposed 32-octet
+`presentation_binding` in presentations and receipts without modifying {name}`Msg` or
+`MoleSpec.Composed`.
 
 {moderationFlowFigure}
 
@@ -1502,3 +1505,144 @@ factor-`N`, `q`-query reduction to single-key `eufCmaExperiment`.
 {docstring MoleSpec.Moderation.WireCodec.S10_macTagged_le_vqForge}
 
 {docstring MoleSpec.Moderation.WireCodec.S10_sigAsym_le_sufCma}
+
+# Presentation binding in multi-RP moderation (proposed)
+%%%
+tag := "moderation-pres-binding"
+%%%
+
+{module}`MoleSpec.Moderation.PresentationBinding` is an additive extension for the proposed
+`presentation-binding` update, leaving {name}`Msg`, {name}`Deploy.WireMsg`, and `MoleSpec.Composed`
+unchanged. It has two parts:
+
+1. *Wire-message bridge ({name}`WireCodec.toPresWire`):* instantiates {name}`Msg` at
+   `Nf' = Nf × PresentationBinding` ({name}`PresMsg`) and maps it injectively into
+   {name}`Deploy.PresWireMsg`, where `.receipt` encodes {name}`Deploy.receiptFields` and
+   {name}`Deploy.presAsciiTaggedEnc` produces {name}`Deploy.receiptMacInput`
+   (`"MOLE-Receipt-v1" || 0x00 || fields`). Refunds pack the receipt via
+   {name}`Deploy.receiptWire` (`fields || tag`, at most `60084 < 65536` octets under
+   `WireCodec`'s `12000`-octet caps). {name}`WireCodec.macPresAsciiTaggedAuth` lifts `S7`,
+   `S7_payload`, `S9`, and `S10` and reduces to `Deploy.Mac.sufAdv` and single-key
+   `vqForgeExperiment` (loss `N`).
+2. *Protocol wrapper ({name}`PresQuery`, {name}`presHandler`, {name}`presToModAdv`,
+   {name}`presExp`):* because setting `Nf' = Nf × PresentationBinding` inside `State.Used` alone
+   would deduplicate `(nf, pb)` pairs instead of raw nullifiers `nf`, `presHandler` validates that
+   `rawPb` is present and exactly 32 octets, tracks accepted raw `(moderator, nf)` pairs in
+   `PresMeta.seenNf` (so rejected presentations never pollute it, and distinct `pb` values cannot
+   reuse a nullifier), and when `checkPb = true` rejects `deliver r x expectedPb` unless
+   `x.spent.nf.2 = expectedPb`. Each `PresQuery` issues at most one underlying `Moderation.Query`
+   (so `D.reduction` composed with `presToModAdv` stays within `2 * n` authenticator queries).
+
+:::callout (kind := "scope") (title := "Scope of the moderation presentation-binding wrapper")
+* Inherits `Moderation.Defs` and `Moderation.Bridge`: all Moderators are honest, `encSpendCtx`
+  packs plaintext `SpendParams` with `ctx` (unlike `{#receipts}`; see
+  {ref "moderation-bridge-opaque"}[Opaque-receipt bridge]), and corrupting a Relying Party reveals
+  `D.keyOf r`.
+* `expectedPb` is passed abstractly as the 32-octet value recomputed by the Relying Party for the
+  session-opening request (excluding the receipt and any digest containing it); it does not bind
+  later messages in an already-opened session. Application profiles, `Signature-Agent` coverage,
+  and Moderator-privacy blinding live in {ref "request-binding"}[Request Binding].
+* `MoleSpec.Composed` is not yet re-indexed onto `PresMsg`.
+:::
+
+{docstring MoleSpec.Moderation.PresSpent}
+
+{docstring MoleSpec.Moderation.PresReceipt}
+
+{docstring MoleSpec.Moderation.PresMsg}
+
+{docstring MoleSpec.Moderation.macPresAsciiTagged}
+
+{docstring MoleSpec.Moderation.macPresAsciiTagged_ufAdv}
+
+{docstring MoleSpec.Moderation.macPresAsciiTagged_eufAdv}
+
+{docstring MoleSpec.Moderation.WireCodec.encPresReceipt}
+
+{docstring MoleSpec.Moderation.WireCodec.encPresReceipt_injective}
+
+{docstring MoleSpec.Moderation.WireCodec.toPresWire}
+
+{docstring MoleSpec.Moderation.WireCodec.toPresWire_injective}
+
+{docstring MoleSpec.Moderation.WireCodec.toPresWire_isU16Nonempty}
+
+{docstring MoleSpec.Moderation.WireCodec.presAsciiTaggedEnc_comp_toPresWire_injective}
+
+{docstring MoleSpec.Moderation.WireCodec.presTaggedEnc_comp_toPresWire_injective}
+
+{docstring MoleSpec.Moderation.WireCodec.presDraftEnc_comp_toPresWire_injective}
+
+{docstring MoleSpec.Moderation.WireCodec.macPresAsciiTaggedAuth}
+
+{docstring MoleSpec.Moderation.WireCodec.macPresAsciiTaggedAuth_ufAdv}
+
+{docstring MoleSpec.Moderation.WireCodec.macPresAsciiTaggedAuth_eufAdv}
+
+{docstring MoleSpec.Moderation.WireCodec.S7_macPresAsciiTagged_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S7_payload_macPresAsciiTagged_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S9_macPresAsciiTagged_le}
+
+{docstring MoleSpec.Moderation.WireCodec.S10_macPresAsciiTagged_le}
+
+{docstring MoleSpec.Moderation.WireCodec.ufAdv_macPresAsciiTaggedAuth_le_vqForge}
+
+{docstring MoleSpec.Moderation.PresQuery}
+
+{docstring MoleSpec.Moderation.PresSession}
+
+{docstring MoleSpec.Moderation.PresMeta}
+
+{docstring MoleSpec.Moderation.presHandler}
+
+{docstring MoleSpec.Moderation.presToModAdv}
+
+{docstring MoleSpec.Moderation.presExp}
+
+{docstring MoleSpec.Moderation.pres_rejects_missing_pb}
+
+{docstring MoleSpec.Moderation.pres_rejects_bad_pb_len}
+
+{docstring MoleSpec.Moderation.pres_rejects_pb_mismatch}
+
+{docstring MoleSpec.Moderation.isQueryBounded_presToModAdv}
+
+{docstring MoleSpec.Moderation.isQueryBounded_presReduction}
+
+{docstring MoleSpec.Moderation.PresInv}
+
+{docstring MoleSpec.Moderation.presInv_of_mem_support}
+
+{docstring MoleSpec.Moderation.PresNullifierReuse}
+
+{docstring MoleSpec.Moderation.pres_nf_single_use_eq_zero}
+
+{docstring MoleSpec.Moderation.PresDeliverBound}
+
+{docstring MoleSpec.Moderation.PresDeliverBoundExact}
+
+{docstring MoleSpec.Moderation.pres_deliver_bound_le}
+
+{docstring MoleSpec.Moderation.pres_deliver_bound_exact_le}
+
+{docstring MoleSpec.Moderation.pres_deliver_bound_macPresAsciiTagged_le}
+
+{docstring MoleSpec.Moderation.pres_deliver_bound_macPresAsciiTagged_vqForge_le}
+
+A 3-query trace ({name}`presTraceAdv`) checks both honest acceptance (`Pr = 1`) and the two
+probability-`1` transplant attacks when `checkPb = false` or when the receipt authenticator drops
+`presentation_binding` ({name}`dropPresMsgPb`):
+
+{docstring MoleSpec.Moderation.presTraceAdv}
+
+{docstring MoleSpec.Moderation.isQueryBounded_presTraceAdv}
+
+{docstring MoleSpec.Moderation.pres_honest_accept_eq_one}
+
+{docstring MoleSpec.Moderation.pres_unchecked_pb_transplant_eq_one}
+
+{docstring MoleSpec.Moderation.dropPresMsgPb}
+
+{docstring MoleSpec.Moderation.pres_unauth_pb_transplant_eq_one}

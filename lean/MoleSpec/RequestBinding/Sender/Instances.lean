@@ -2,6 +2,7 @@ module
 
 public import MoleSpec.RequestBinding.Sender.Vouching
 public import MoleSpec.RequestBinding.Sender.Encoding
+public import MoleSpec.RequestBinding.Presentation
 public import MoleSpec.Deploy.MultiKey
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Terminal
@@ -116,6 +117,63 @@ theorem MethodSeparated.injective_encodeMethodId {J E : Type}
     Function.Injective fun p => encodeMethodId ⟨methodOf p, rawOf p⟩ :=
   encodeMethodId_injective.comp h.injective_taggedId
 
+/-- Every `AuthMethod.label` consists of non-NUL ASCII octets. -/
+theorem AuthMethod.isAsciiNoNul_label (m : AuthMethod) : IsAsciiNoNul m.label := by
+  cases m <;> decide
+
+/-- No `AuthMethod.label` equals the reserved unauthenticated label `"none"`. -/
+theorem AuthMethod.label_ne_unauth (m : AuthMethod) : m.label ≠ unauthMethodLabel := by
+  cases m <;> decide
+
+/-- Every `AuthMethod.label` is a `ValidAuthMethod`. -/
+theorem AuthMethod.validAuthMethod_label (m : AuthMethod) : ValidAuthMethod m.label :=
+  ⟨m.isAsciiNoNul_label, m.label_ne_unauth⟩
+
+/-- No `encodeMethodId` ever equals the reserved unauthenticated `unauthSenderId`
+(`"none" || 0x00`). -/
+theorem encodeMethodId_ne_unauthSenderId (t : TaggedId AuthMethod OctetString) :
+    encodeMethodId t ≠ unauthSenderId :=
+  labeledSenderId_ne_unauthSenderId t.method.zero_not_mem_label t.method.label_ne_unauth
+
+/-- Package a bounded `TaggedId AuthMethod OctetString` as an `AuthSenderId`. -/
+def encodeMethodAuthId (t : TaggedId AuthMethod OctetString)
+    (h : t.method.label.length + 1 + t.raw.length < 65536) : AuthSenderId where
+  method := t.method.label
+  value := t.raw
+  validMethod := t.method.validAuthMethod_label
+  fits := by
+    change (encodeMethodId t).length < 65536
+    rwa [length_encodeMethodId]
+
+/-- Encode an optional `TaggedId AuthMethod OctetString`, mapping `none` to the reserved
+`unauthSenderId` (`"none" || 0x00`). -/
+def encodeOptMethodId : Option (TaggedId AuthMethod OctetString) → OctetString
+  | none => unauthSenderId
+  | some t => encodeMethodId t
+
+/-- `encodeOptMethodId` is injective across all six methods, arbitrary raw octet strings, and the
+reserved unauthenticated identifier `none`. -/
+theorem encodeOptMethodId_injective : Function.Injective encodeOptMethodId := by
+  intro a b h
+  cases a with
+  | none =>
+    cases b with
+    | none => rfl
+    | some t => exact absurd h.symm (encodeMethodId_ne_unauthSenderId t)
+  | some t₁ =>
+    cases b with
+    | none => exact absurd h (encodeMethodId_ne_unauthSenderId t₁)
+    | some t₂ => exact congrArg some (encodeMethodId_injective h)
+
+/-- A `MethodSeparated` sender assignment extended with `none ↦ unauthSenderId` is injective into
+`OctetString`. -/
+theorem MethodSeparated.injective_encodeOptMethodId {J E : Type}
+    {methodOf : Principal J E → AuthMethod} {rawOf : Principal J E → OctetString}
+    (h : MethodSeparated methodOf rawOf) :
+    Function.Injective fun w : Option (Principal J E) =>
+      encodeOptMethodId (w.map fun p => ⟨methodOf p, rawOf p⟩) :=
+  encodeOptMethodId_injective.comp (Option.map_injective h.injective_taggedId)
+
 /-! ### Hash-based commitment using `senderCommitInput` -/
 
 /-- `Deploy.Field` is non-trivial (it contains `[]` and `[0]`). -/
@@ -171,6 +229,58 @@ theorem draftHashCommitment_binding_le_hashColl {CK C : Type} [DecidableEq C]
     have hxne : senderCommitInput w.opening₀.toList w.msg₀.val ≠
         senderCommitInput w.opening₁.toList w.msg₁.val := fun heq =>
       hne (Subtype.ext (senderCommitInput_inj_of_salt_length_eq (by simp) heq).2)
+    simp [hne, h₀, h₁, hxne]
+  · rw [PMF.pure_apply, ite_eq_right]
+    · exact zero_le
+    · intro h
+      have h' := h.symm
+      simp only [Bool.and_eq_true] at h'
+      exact hwin ⟨of_decide_eq_true h'.1.1, of_decide_eq_true h'.1.2, of_decide_eq_true h'.2⟩
+
+/-- Canonical 32-octet-salt, 32-octet-output `draftHashCommitment` over `Deploy.Field` (e.g.
+`CK = Unit`, `hash = fun _ => SHA-256`, `openGen = ProbComp.uniform SenderSalt`). -/
+def draftHashCommitment32 {CK : Type} (keyGen : ProbComp CK)
+    (hash : CK → OctetString → SenderCommitment) (openGen : ProbComp SenderSalt) :
+    Credential.HashCommitment CK Field SenderCommitment SenderSalt :=
+  draftHashCommitment 32 keyGen hash openGen
+
+/-- Canonical 32-octet `HashCommitment` over `Option AuthSenderId`, encoding `none` to the reserved
+`unauthSenderIdField` (`"none" || 0x00`) and `some s` to `s.toField` (`method || 0x00 || value`)
+via `encodeOptSenderId`. -/
+def draftOptHashCommitment32 {CK : Type} (keyGen : ProbComp CK)
+    (hash : CK → OctetString → SenderCommitment) (openGen : ProbComp SenderSalt) :
+    Credential.HashCommitment CK (Option AuthSenderId) SenderCommitment SenderSalt :=
+  commitComap (draftHashCommitment32 keyGen hash openGen) encodeOptSenderId
+
+/-- **Binding of `draftOptHashCommitment32` reduces to `hashCollExp`.** Because
+`senderCommitInput32_opt_injective` separates every authenticated sender and the reserved
+unauthenticated sentinel `"none" || 0x00` under 32-octet salts, any binding adversary yields a
+collision of `hash` with at least the same probability. -/
+theorem draftOptHashCommitment32_binding_le_hashColl {CK : Type}
+    (keyGen : ProbComp CK) (hash : CK → OctetString → SenderCommitment)
+    (openGen : ProbComp SenderSalt)
+    (B : CK → ProbComp (Commitment.BindingCollision (Option AuthSenderId) SenderCommitment
+      SenderSalt)) :
+    Pr[((draftOptHashCommitment32 keyGen hash openGen).toScheme
+        option_nontrivial).bindingExperiment B] ≤
+      Pr[hashCollExp keyGen hash fun ck =>
+        (fun w => (senderCommitInput32 w.opening₀ (encodeOptSenderId w.msg₀),
+          senderCommitInput32 w.opening₁ (encodeOptSenderId w.msg₁))) <$> B ck] := by
+  refine pr_le_of_eval_le ?_
+  simp only [Commitment.Scheme.bindingExperiment, hashCollExp, draftOptHashCommitment32,
+    draftHashCommitment32, draftHashCommitment, commitComap, senderCommitInput32,
+    Credential.HashCommitment.toScheme, ProbComp.eval_bind, ProbComp.eval_map, PMF.bind_map,
+    Function.comp_def]
+  refine PMF.bind_apply_mono_on_support _ true fun ck _ =>
+    PMF.bind_apply_mono_on_support _ true fun w _ => ?_
+  simp only [Commitment.Scheme.isBindingCollision, ProbComp.eval_pure]
+  by_cases hwin : w.msg₀ ≠ w.msg₁ ∧
+      hash ck (senderCommitInput w.opening₀.toList (encodeOptSenderId w.msg₀).val) = w.commitment ∧
+      hash ck (senderCommitInput w.opening₁.toList (encodeOptSenderId w.msg₁).val) = w.commitment
+  · obtain ⟨hne, h₀, h₁⟩ := hwin
+    have hxne : senderCommitInput w.opening₀.toList (encodeOptSenderId w.msg₀).val ≠
+        senderCommitInput w.opening₁.toList (encodeOptSenderId w.msg₁).val := fun heq =>
+      hne (Prod.mk.inj (senderCommitInput32_opt_injective heq)).2
     simp [hne, h₀, h₁, hxne]
   · rw [PMF.pure_apply, ite_eq_right]
     · exact zero_le
@@ -936,13 +1046,13 @@ theorem binding_signature_std [DecidableEq E] (rp : RpConfig R)
     (S : Signature.Scheme VK SK (R.Hdr × D) Ev) (N : ℕ)
     (ident : Principal (Fin N) E → R.SenderId) (dg : Body R.Com R.Tag → D)
     (hmode : rp.mode = .commit) (hid : Function.Injective ident)
-    (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁) (defaultId : R.SenderId)
+    (hId : ∃ x₀ x₁ : Option R.SenderId, x₀ ≠ x₁)
     (A : Adversary R (Fin N) E (Fin N → VK) Ev β) :
     Pr[bindingExp rp (signatureAuth S N ident dg) A] ≤
       rp.msch.ufAdv (authAdv rp (signatureAuth S N ident dg) A) +
         Pr[(rp.commit.toScheme hId).bindingExperiment
-          (bindRed rp (signatureAuth S N ident dg) defaultId A)] :=
-  binding_std rp (signatureAuth S N ident dg) hmode hid hId defaultId A
+          (bindRed rp (signatureAuth S N ident dg) A)] :=
+  binding_std rp (signatureAuth S N ident dg) hmode hid hId A
 
 /-- Joint binding and vouching in `Mode.keep` for `signatureAuth`, assuming
 `Function.Injective ident`, discharged to `Signature.Scheme.eufCmaExperiment` and `digestAdv` with
@@ -966,15 +1076,15 @@ theorem bound_and_vouched_signature_euf [DecidableEq E] [Inhabited R.Hdr] [Inhab
     [Inhabited Ev] (rp : RpConfig R) (S : Signature.Scheme VK SK (R.Hdr × D) Ev) (N : ℕ)
     (ident : Principal (Fin N) E → R.SenderId) (dg : Body R.Com R.Tag → D)
     (hmode : rp.mode = .commit) (hid : Function.Injective ident)
-    (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁) (defaultId : R.SenderId)
+    (hId : ∃ x₀ x₁ : Option R.SenderId, x₀ ≠ x₁)
     (A : Adversary R (Fin N) E (Fin N → VK) Ev β) :
     Pr[boundAndVouchedExp rp (signatureAuth S N ident dg) A] ≤
       ((N : ℝ) * Pr[S.eufCmaExperiment (signatureForger rp S N ident dg A)] +
         digestAdv dg (digestRed rp (signatureAuth S N ident dg) A)) +
       (rp.msch.eufAdv (authAdv rp (signatureAuth S N ident dg) A) +
         Pr[(rp.commit.toScheme hId).bindingExperiment
-          (bindRed rp (signatureAuth S N ident dg) defaultId A)]) := by
-  refine (vouched_and_bound_std_euf rp (signatureAuth S N ident dg) hmode hid hId defaultId A).trans
+          (bindRed rp (signatureAuth S N ident dg) A)]) := by
+  refine (vouched_and_bound_std_euf rp (signatureAuth S N ident dg) hmode hid hId A).trans
     (add_le_add (add_le_add ?_ ?_) le_rfl)
   · exact ofScheme_eufAdv_le_eufCma S N _
   · exact coverAdv_le_digestAdv (signatureCover_coversRequestDigest dg) _
@@ -986,15 +1096,15 @@ theorem bound_and_vouched_signature [DecidableEq E] [Inhabited R.Hdr] [Inhabited
     (rp : RpConfig R) (S : Signature.Scheme VK SK (R.Hdr × D) Ev) (N : ℕ)
     (ident : Principal (Fin N) E → R.SenderId) (dg : Body R.Com R.Tag → D)
     (hmode : rp.mode = .commit) (hid : Function.Injective ident)
-    (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁) (defaultId : R.SenderId)
+    (hId : ∃ x₀ x₁ : Option R.SenderId, x₀ ≠ x₁)
     (A : Adversary R (Fin N) E (Fin N → VK) Ev β) :
     Pr[boundAndVouchedExp rp (signatureAuth S N ident dg) A] ≤
       ((N : ℝ) * Pr[S.eufCmaExperiment (signatureForger rp S N ident dg A)] +
         digestAdv dg (digestRed rp (signatureAuth S N ident dg) A)) +
       (rp.msch.ufAdv (authAdv rp (signatureAuth S N ident dg) A) +
         Pr[(rp.commit.toScheme hId).bindingExperiment
-          (bindRed rp (signatureAuth S N ident dg) defaultId A)]) := by
-  refine (vouched_and_bound_std rp (signatureAuth S N ident dg) hmode hid hId defaultId A).trans ?_
+          (bindRed rp (signatureAuth S N ident dg) A)]) := by
+  refine (vouched_and_bound_std rp (signatureAuth S N ident dg) hmode hid hId A).trans ?_
   refine add_le_add (add_le_add ?_ ?_) le_rfl
   · exact ofScheme_eufAdv_le_eufCma S N _
   · exact coverAdv_le_digestAdv (signatureCover_coversRequestDigest dg) _
@@ -1062,13 +1172,13 @@ theorem binding_connection_keep [DecidableEq E] (rp : RpConfig R)
 theorem binding_connection_std [DecidableEq E] (rp : RpConfig R)
     (conn : AuthScheme J SK PS (Request R.Hdr R.Com R.Tag) Ev)
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .commit)
-    (hid : Function.Injective ident) (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁)
-    (defaultId : R.SenderId) (A : Adversary R J E PS Ev β) :
+    (hid : Function.Injective ident) (hId : ∃ x₀ x₁ : Option R.SenderId, x₀ ≠ x₁)
+    (A : Adversary R J E PS Ev β) :
     Pr[bindingExp rp (connectionAuth conn ident) A] ≤
       rp.msch.ufAdv (authAdv rp (connectionAuth conn ident) A) +
         Pr[(rp.commit.toScheme hId).bindingExperiment
-          (bindRed rp (connectionAuth conn ident) defaultId A)] :=
-  binding_std rp (connectionAuth conn ident) hmode hid hId defaultId A
+          (bindRed rp (connectionAuth conn ident) A)] :=
+  binding_std rp (connectionAuth conn ident) hmode hid hId A
 
 /-- Joint binding and vouching in `Mode.keep` for `connectionAuth`, assuming
 `Function.Injective ident`. -/
@@ -1087,14 +1197,14 @@ theorem bound_and_vouched_connection_keep [DecidableEq E] (rp : RpConfig R)
 theorem bound_and_vouched_connection_std [DecidableEq E] (rp : RpConfig R)
     (conn : AuthScheme J SK PS (Request R.Hdr R.Com R.Tag) Ev)
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .commit)
-    (hid : Function.Injective ident) (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁)
-    (defaultId : R.SenderId) (A : Adversary R J E PS Ev β) :
+    (hid : Function.Injective ident) (hId : ∃ x₀ x₁ : Option R.SenderId, x₀ ≠ x₁)
+    (A : Adversary R J E PS Ev β) :
     Pr[boundAndVouchedExp rp (connectionAuth conn ident) A] ≤
       conn.eufAdv (senderAdv rp (connectionAuth conn ident) A) +
         (rp.msch.ufAdv (authAdv rp (connectionAuth conn ident) A) +
           Pr[(rp.commit.toScheme hId).bindingExperiment
-            (bindRed rp (connectionAuth conn ident) defaultId A)]) := by
-  have h := vouched_and_bound_std rp (connectionAuth conn ident) hmode hid hId defaultId A
+            (bindRed rp (connectionAuth conn ident) A)]) := by
+  have h := vouched_and_bound_std rp (connectionAuth conn ident) hmode hid hId A
   simpa only [connectionAuth, coverAdv_eq_zero_of_coversRequest connectionCover_coversRequest,
     add_zero] using h
 
@@ -1135,13 +1245,13 @@ theorem binding_headersOnly_keep (rp : RpConfig R) (scheme : AuthScheme J SK PS 
 `Function.Injective ident`. -/
 theorem binding_headersOnly_std (rp : RpConfig R) (scheme : AuthScheme J SK PS R.Hdr Ev)
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .commit)
-    (hid : Function.Injective ident) (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁)
-    (defaultId : R.SenderId) (A : Adversary R J E PS Ev β) :
+    (hid : Function.Injective ident) (hId : ∃ x₀ x₁ : Option R.SenderId, x₀ ≠ x₁)
+    (A : Adversary R J E PS Ev β) :
     Pr[bindingExp rp (headersOnlyAuth scheme ident) A] ≤
       rp.msch.ufAdv (authAdv rp (headersOnlyAuth scheme ident) A) +
         Pr[(rp.commit.toScheme hId).bindingExperiment
-          (bindRed rp (headersOnlyAuth scheme ident) defaultId A)] :=
-  binding_std rp (headersOnlyAuth scheme ident) hmode hid hId defaultId A
+          (bindRed rp (headersOnlyAuth scheme ident) A)] :=
+  binding_std rp (headersOnlyAuth scheme ident) hmode hid hId A
 
 end HeadersOnlyBounds
 
@@ -1189,14 +1299,154 @@ theorem binding_bearer_keep (rp : RpConfig R) (keyGen : ProbComp (J → Ev))
 holder of the token), assuming `Function.Injective ident`. -/
 theorem binding_bearer_std (rp : RpConfig R) (keyGen : ProbComp (J → Ev))
     (ident : Principal J E → R.SenderId) (hmode : rp.mode = .commit)
-    (hid : Function.Injective ident) (hId : ∃ x₀ x₁ : R.SenderId, x₀ ≠ x₁)
-    (defaultId : R.SenderId) (A : Adversary R J E Unit Ev β) :
+    (hid : Function.Injective ident) (hId : ∃ x₀ x₁ : Option R.SenderId, x₀ ≠ x₁)
+    (A : Adversary R J E Unit Ev β) :
     Pr[bindingExp rp (bearerAuth keyGen ident) A] ≤
       rp.msch.ufAdv (authAdv rp (bearerAuth keyGen ident) A) +
         Pr[(rp.commit.toScheme hId).bindingExperiment
-          (bindRed rp (bearerAuth keyGen ident) defaultId A)] :=
-  binding_std rp (bearerAuth keyGen ident) hmode hid hId defaultId A
+          (bindRed rp (bearerAuth keyGen ident) A)] :=
+  binding_std rp (bearerAuth keyGen ident) hmode hid hId A
 
 end BearerBounds
+
+/-! ### 5. Platform-signed Mode 2 requests (`presentation_binding` covering `Signature-Agent`) -/
+
+/-- Non-receipt request header for a platform-signed Mode 2 delivery request: carries the
+`Presentation.PlatformBindingInput` (the platform's `Signature-Agent` and the remaining covered
+non-receipt request parts) together with the Client-chosen `blindLen`-octet random blinding value
+sent to the Relying Party (and withheld from the Moderator). -/
+@[ext] structure PlatformHdr (Agent ReqParts : Type) (blindLen : ℕ) where
+  /-- Covered platform input (`signatureAgent` and `requestParts`). -/
+  input : Presentation.PlatformBindingInput Agent ReqParts
+  /-- Fresh Client-chosen blinding value (at least 16 octets / 128 bits in `platformSigProfile`). -/
+  blind : Octets blindLen
+  deriving DecidableEq
+
+/-- Default `PlatformHdr` when `Agent` and `ReqParts` are inhabited (used for `signatureForger`). -/
+instance instInhabitedPlatformHdr {Agent ReqParts : Type} {blindLen : ℕ}
+    [Inhabited Agent] [Inhabited ReqParts] : Inhabited (PlatformHdr Agent ReqParts blindLen) :=
+  ⟨⟨⟨default, default⟩, fun _ => 0⟩⟩
+
+/-- Recompute `presentation_binding` for a `PlatformHdr` under a `Presentation.AppProfile` and a
+32-octet hash function (such as SHA-256). -/
+def platformComputePresBind {Agent ReqParts : Type}
+    (P : Presentation.AppProfile (Presentation.PlatformBindingInput Agent ReqParts))
+    (hash : OctetString → PresentationBinding)
+    (h : PlatformHdr Agent ReqParts P.blindLen) : PresentationBinding :=
+  P.eval hash h.blind h.input
+
+/-- Convert an optional `PlatformHdr` collision pair into an `OctetString × OctetString` collision
+finder for `MoleOnly.digestCollAdv` (falling back to `([], [])` on `none`). -/
+def platformCollToOctets {Agent ReqParts : Type}
+    (P : Presentation.AppProfile (Presentation.PlatformBindingInput Agent ReqParts))
+    (out : Option (PlatformHdr Agent ReqParts P.blindLen ×
+      PlatformHdr Agent ReqParts P.blindLen)) : OctetString × OctetString :=
+  match out with
+  | none => ([], [])
+  | some (h₁, h₂) => (P.encode h₁.blind h₁.input, P.encode h₂.blind h₂.input)
+
+/-- Collision advantage against `platformComputePresBind P hash` is bounded by
+`MoleOnly.digestCollAdv hash` (because `P.encode` is injective in `(blind, signatureAgent,
+requestParts)`). -/
+theorem pr_collExp_platformComputePresBind_le {Agent ReqParts : Type}
+    [DecidableEq Agent] [DecidableEq ReqParts]
+    (P : Presentation.AppProfile (Presentation.PlatformBindingInput Agent ReqParts))
+    (hash : OctetString → PresentationBinding)
+    (B : ProbComp (Option (PlatformHdr Agent ReqParts P.blindLen ×
+      PlatformHdr Agent ReqParts P.blindLen))) :
+    Pr[collExp (platformComputePresBind P hash) B] ≤
+      (MoleOnly.digestCollAdv hash (platformCollToOctets P <$> B) : ℝ) := by
+  rw [MoleOnly.coe_digestCollAdv]
+  refine pr_le_of_eval_le ?_
+  simp only [collExp, MoleOnly.collExperiment, Functor.map_map, ProbComp.eval_bind,
+    ProbComp.eval_map]
+  change (ProbComp.eval B).bind _ true ≤ (ProbComp.eval B).bind _ true
+  refine PMF.bind_apply_mono_on_support _ true fun out _ => ?_
+  cases out with
+  | none => simp [platformCollToOctets, ProbComp.eval_pure]
+  | some p =>
+    rcases p with ⟨h₁, h₂⟩
+    simp only [platformCollToOctets, platformComputePresBind, Presentation.AppProfile.eval,
+      ProbComp.eval_pure]
+    by_cases hc : h₁ ≠ h₂ ∧ hash (P.encode h₁.blind h₁.input) = hash (P.encode h₂.blind h₂.input)
+    · have hene : P.encode h₁.blind h₁.input ≠ P.encode h₂.blind h₂.input := fun heq => by
+        obtain ⟨hb, hi⟩ := P.encode_inj heq
+        exact hc.1 (PlatformHdr.ext hi hb)
+      simp [hc.1, hc.2, hene]
+    · simp [hc, PMF.pure_apply]
+
+section PlatformBounds
+
+variable {R₀ : RpTypes} {Agent ReqParts E VK SK D Ev β : Type}
+  [DecidableEq R₀.SenderId] [DecidableEq R₀.Com] [DecidableEq R₀.Tag]
+  [DecidableEq Agent] [DecidableEq ReqParts] [DecidableEq E] [DecidableEq D] [DecidableEq Ev]
+
+omit [DecidableEq E] in
+/-- **Platform-signed Mode 2: `Signature-Agent` binding.** When `rp.computePresBind` evaluates an
+`AppProfile` over `PlatformBindingInput Agent ReqParts` (such as `Presentation.platformSigProfile`)
+and `rp.checkPresBind = true`, an accepted receipt whose moderated `presentation_binding` came from
+`intended n` must carry the `Signature-Agent` of some header in `intended n`, except with
+probability at most `rp.msch.eufAdv` plus `MoleOnly.digestCollAdv hash`. -/
+theorem platform_sigAgent_bound_le {J SK' PS Covered : Type}
+    [DecidableEq J] [DecidableEq Covered]
+    (P : Presentation.AppProfile (Presentation.PlatformBindingInput Agent ReqParts))
+    (hash : OctetString → PresentationBinding)
+    (rp : RpConfig { R₀ with Hdr := PlatformHdr Agent ReqParts P.blindLen })
+    (sa : ({ R₀ with Hdr := PlatformHdr Agent ReqParts P.blindLen } : RpTypes).SenderAuth
+      J E SK' PS Covered Ev)
+    (hchk : rp.checkPresBind = true)
+    (hpb : rp.computePresBind = platformComputePresBind P hash)
+    (intended : ℕ → List (PlatformHdr Agent ReqParts P.blindLen))
+    (A : Adversary { R₀ with Hdr := PlatformHdr Agent ReqParts P.blindLen } J E PS Ev β) :
+    Pr[presProjExp rp sa (fun h => h.input.signatureAgent) intended A] ≤
+      rp.msch.eufAdv (authAdv rp sa A) +
+        (MoleOnly.digestCollAdv hash
+          (platformCollToOctets P <$> presCollRed rp sa intended A) : ℝ) := by
+  refine (presBound_proj_le rp sa hchk (fun h => h.input.signatureAgent) intended A).trans
+    (add_le_add le_rfl ?_)
+  rw [hpb]
+  exact pr_collExp_platformComputePresBind_le P hash _
+
+/-- **Platform-signed Mode 2: joint sender binding and presentation binding (`Mode.keep`).** -/
+theorem platform_bound_and_presBound_keep
+    (P : Presentation.AppProfile (Presentation.PlatformBindingInput Agent ReqParts))
+    (rp : RpConfig { R₀ with Hdr := PlatformHdr Agent ReqParts P.blindLen })
+    (S : Signature.Scheme VK SK (PlatformHdr Agent ReqParts P.blindLen × D) Ev) (N : ℕ)
+    (ident : Principal (Fin N) E → R₀.SenderId) (dg : Body R₀.Com R₀.Tag → D)
+    (hmode : rp.mode = .keep) (hchk : rp.checkPresBind = true) (hid : Function.Injective ident)
+    (A : Adversary { R₀ with Hdr := PlatformHdr Agent ReqParts P.blindLen }
+      (Fin N) E (Fin N → VK) Ev β) :
+    Pr[boundAndPresBoundExp rp (signatureAuth S N ident dg) A] ≤
+      rp.msch.eufAdv (authAdv rp (signatureAuth S N ident dg) A) :=
+  bound_and_presBound_keep rp (signatureAuth S N ident dg) hmode hchk hid A
+
+/-- **Platform-signed Mode 2: joint sender binding, presentation binding, and vouching
+(`Mode.commit`).** Composes all three guarantees for `signatureAuth` (RFC 9421 + `Content-Digest`)
+over `PlatformHdr`: presentation binding ties the receipt to `(Signature-Agent, requestParts,
+blind)`, sender binding ties the receipt to the challenged platform, and vouching ensures the
+honest platform signed the delivered `(hdr, dg body)`. -/
+theorem platform_bound_presBound_and_vouched_commit
+    [Inhabited Agent] [Inhabited ReqParts] [Inhabited D] [Inhabited Ev]
+    (P : Presentation.AppProfile (Presentation.PlatformBindingInput Agent ReqParts))
+    (rp : RpConfig { R₀ with Hdr := PlatformHdr Agent ReqParts P.blindLen })
+    (S : Signature.Scheme VK SK (PlatformHdr Agent ReqParts P.blindLen × D) Ev) (N : ℕ)
+    (ident : Principal (Fin N) E → R₀.SenderId) (dg : Body R₀.Com R₀.Tag → D)
+    (hmode : rp.mode = .commit) (hchk : rp.checkPresBind = true)
+    (hid : Function.Injective ident) (hId : ∃ x₀ x₁ : Option R₀.SenderId, x₀ ≠ x₁)
+    (A : Adversary { R₀ with Hdr := PlatformHdr Agent ReqParts P.blindLen }
+      (Fin N) E (Fin N → VK) Ev β) :
+    Pr[boundPresBoundAndVouchedExp rp (signatureAuth S N ident dg) A] ≤
+      ((N : ℝ) * Pr[S.eufCmaExperiment (signatureForger rp S N ident dg A)] +
+        digestAdv dg (digestRed (R := { R₀ with Hdr := PlatformHdr Agent ReqParts P.blindLen })
+          rp (signatureAuth S N ident dg) A)) +
+      (rp.msch.eufAdv (authAdv rp (signatureAuth S N ident dg) A) +
+        Pr[(rp.commit.toScheme hId).bindingExperiment
+          (bindRed rp (signatureAuth S N ident dg) A)]) := by
+  refine (bound_presBound_and_vouched_std_euf rp (signatureAuth S N ident dg)
+    hmode hchk hid hId A).trans (add_le_add (add_le_add ?_ ?_) le_rfl)
+  · exact ofScheme_eufAdv_le_eufCma S N _
+  · exact coverAdv_le_digestAdv (signatureCover_coversRequestDigest dg) _
+
+end PlatformBounds
 
 end MoleSpec.RequestBinding.Sender

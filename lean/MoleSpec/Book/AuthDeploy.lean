@@ -31,7 +31,9 @@ issued-tag collision resistance ({name}`AuthScheme.collAdv`). Next it checks the
 Protocol's byte-level encodings, exhibits cross-role collisions in the untagged format (minimal,
 realistic, empty-context, and four-octet-length `U16`) alongside its fragile `U16` injectivity zone
 and domain-separated repairs (single-octet {name}`taggedEnc` and proposed, non-normative ASCII
-{name}`asciiTaggedEnc`). Finally it instantiates MACs (including deterministic MACs such as HMAC),
+{name}`asciiTaggedEnc`), plus the additive byte-level encodings for the proposed 32-octet
+`presentation_binding` (`credPresentationInput`, `endorsePresentationInput`, `receiptFields`,
+`receiptMacInput`, and {name}`PresWireMsg`). Finally it instantiates MACs (including deterministic MACs such as HMAC),
 shared-key, asymmetric, and per-role digital signatures (plus general signature mauling), and
 counter-based and generator-based out-of-band lookups, and reduces i.i.d. multi-key MACs and
 signatures to single-key `cslib-frontier` forgery experiments.
@@ -552,6 +554,173 @@ example : taggedEnc collidingSpend ≠
   strings plus `0x00` (matching `DeriveRedemptionContext`'s convention). Any other injective,
   NUL-free label assignment is covered by {name}`labeledEnc_injective` once finalized by the draft.
 :::
+
+## Presentation-binding digests and receipt encodings (proposed)
+%%%
+tag := "auth-pres-enc"
+%%%
+
+To model the proposed `presentation-binding` and `endorsement-binding` extensions without altering
+{name}`WireMsg` (or `MoleSpec.Composed`), {module}`MoleSpec.Deploy.Encoding` adds the
+32-octet `presentation_binding` parsers, the `challenge_digest` hash inputs for Credential spends
+and non-issuance Endorsement presentations, the updated receipt encoding, and the additive
+{name}`PresWireMsg` type:
+
+```
+cred_input    = "MOLE-Credential-Presentation-v1" || 0x00
+                  || I2OSP(len(spend_context), 2) || spend_context
+                  || presentation_binding
+endorse_input = "MOLE-Endorsement-Presentation-v1" || 0x00
+                  || redemption_context || presentation_binding
+fields        = I2OSP(len(spend_context), 2) || spend_context
+                  || I2OSP(len(nullifier), 2) || nullifier
+                  || presentation_binding
+receipt_mac   = "MOLE-Receipt-v1" || 0x00 || fields
+receipt_wire  = fields || tag
+```
+
+Because `presentation_binding` is fixed at 32 octets ({name}`PresentationBinding`),
+{name}`credPresentationInput` and {name}`receiptFields` are both injective and prefix-free
+(`_append_inj`), and {name}`endorsePresentationInput` is injective even for arbitrary-length
+`redemption_context` (and prefix-free for 16-octet `RedemptionContext` in
+{name}`endorsePresentationInput16_append_inj`). Allowing a variable-length `presentation_binding`
+breaks both ({name}`endorsePresentationInput_collision_varLen` and
+{name}`receiptWire_collision_varPb`). Fallible {name}`credPresentationInput?` and
+{name}`parsePresentationBinding` reject `spend_context` longer than 65,535 octets as well as
+missing or non-32-octet `presentation_binding` values. Under {name}`presAsciiTaggedEnc`, `.receipt`
+equals {name}`receiptMacInput` ({name}`presAsciiTaggedEnc_receipt`), and every `receiptMacInput` is
+disjoint from every legacy {name}`asciiTaggedEnc` message ({name}`receiptMacInput_ne_asciiTaggedEnc`).
+Both presentation-digest inputs are pairwise disjoint from each other, from
+`"MOLE-Redemption-Issuance-v1"`, from `"MOLE-Endorsement-Redemption-Context-v1"`, and from all
+`asciiRoleLabel`, `presAsciiTaggedEnc`, `taggedEnc`, and `presTaggedEnc` encodings.
+
+{docstring MoleSpec.Deploy.labeled_ne_of_label_ne}
+
+{docstring MoleSpec.Deploy.parseField}
+
+{docstring MoleSpec.Deploy.parseField_eq_some_iff}
+
+{docstring MoleSpec.Deploy.parseField_eq_none_iff}
+
+{docstring MoleSpec.Deploy.parsePresentationBinding}
+
+{docstring MoleSpec.Deploy.parsePresentationBinding_eq_some_iff}
+
+{docstring MoleSpec.Deploy.parsePresentationBinding_eq_none_iff}
+
+{docstring MoleSpec.Deploy.parsePresentationBinding_toList}
+
+{docstring MoleSpec.Deploy.credPresentationInput}
+
+{docstring MoleSpec.Deploy.credPresentationInput?}
+
+{docstring MoleSpec.Deploy.credPresentationInput?_isSome_iff}
+
+{docstring MoleSpec.Deploy.credPresentationInput?_rejects_oversized}
+
+{docstring MoleSpec.Deploy.credPresentationInput?_rejects_missing_pb}
+
+{docstring MoleSpec.Deploy.credPresentationInput?_rejects_bad_pb_len}
+
+{docstring MoleSpec.Deploy.credPresentationInput_append_inj}
+
+{docstring MoleSpec.Deploy.credPresentationInput_inj}
+
+{docstring MoleSpec.Deploy.credPresentationInput_injective}
+
+{docstring MoleSpec.Deploy.derivePresentationDigest}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput16}
+
+{docstring MoleSpec.Deploy.deriveEndorsementPresentationDigest}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput_inj}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput_injective}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput16_append_inj}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput16_injective}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput_collision_varLen}
+
+{docstring MoleSpec.Deploy.redemptionIssuanceInput}
+
+{docstring MoleSpec.Deploy.redemptionIssuanceInput_inj}
+
+{docstring MoleSpec.Deploy.receiptFields}
+
+{docstring MoleSpec.Deploy.receiptMacInput}
+
+{docstring MoleSpec.Deploy.receiptWire}
+
+{docstring MoleSpec.Deploy.receiptFields_append_inj}
+
+{docstring MoleSpec.Deploy.receiptFields_inj}
+
+{docstring MoleSpec.Deploy.receiptFields_injective}
+
+{docstring MoleSpec.Deploy.receiptWire_inj}
+
+{docstring MoleSpec.Deploy.receiptMacInput_append_inj}
+
+{docstring MoleSpec.Deploy.receiptMacInput_injective}
+
+{docstring MoleSpec.Deploy.receiptFields_ne_legacy}
+
+{docstring MoleSpec.Deploy.receiptWire_collision_varPb}
+
+{docstring MoleSpec.Deploy.PresWireMsg}
+
+{docstring MoleSpec.Deploy.presDraftEnc}
+
+{docstring MoleSpec.Deploy.presTaggedEnc}
+
+{docstring MoleSpec.Deploy.presAsciiTaggedEnc}
+
+{docstring MoleSpec.Deploy.presAsciiTaggedEnc_receipt}
+
+{docstring MoleSpec.Deploy.presDraftEnc_injective_of_role}
+
+{docstring MoleSpec.Deploy.presDraftEnc_injective_of_u16}
+
+{docstring MoleSpec.Deploy.presDraftEnc_empty_ctx_collision}
+
+{docstring MoleSpec.Deploy.presTaggedEnc_append_inj}
+
+{docstring MoleSpec.Deploy.presTaggedEnc_injective}
+
+{docstring MoleSpec.Deploy.presAsciiTaggedEnc_injective}
+
+{docstring MoleSpec.Deploy.receiptMacInput_ne_asciiTaggedEnc}
+
+{docstring MoleSpec.Deploy.credPresentationInput_ne_endorsePresentationInput}
+
+{docstring MoleSpec.Deploy.credPresentationInput_ne_redemptionIssuanceInput}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput_ne_redemptionIssuanceInput}
+
+{docstring MoleSpec.Deploy.credPresentationInput_ne_redemptionContext}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput_ne_redemptionContext}
+
+{docstring MoleSpec.Deploy.credPresentationInput_ne_asciiRole}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput_ne_asciiRole}
+
+{docstring MoleSpec.Deploy.credPresentationInput_ne_presAsciiTaggedEnc}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput_ne_presAsciiTaggedEnc}
+
+{docstring MoleSpec.Deploy.credPresentationInput_ne_taggedEnc}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput_ne_taggedEnc}
+
+{docstring MoleSpec.Deploy.credPresentationInput_ne_presTaggedEnc}
+
+{docstring MoleSpec.Deploy.endorsePresentationInput_ne_presTaggedEnc}
 
 # Concrete deployments
 %%%

@@ -741,15 +741,15 @@ private def requestBindingFlowSvg : String := r##"
     <line x1="337" y1="200" x2="94" y2="200" stroke="#355568" stroke-width="1.4"
           marker-end="url(#mole-arr-r)"/>
     <text x="215" y="193" text-anchor="middle" class="svg-msg-sm">
-      2. moderate (n, com?, sc)
+      2. moderate (n, com?, sc, pb)
     </text>
     <line x1="94" y1="220" x2="337" y2="220" stroke="#355568" stroke-width="1.4"
           marker-end="url(#mole-arr-r)"/>
     <text x="215" y="233" text-anchor="middle" class="svg-msg-sm">
-      rc = tag(Msg.receipt n com? sc)
+      rc = tag(Msg.receipt n com? sc pb)
     </text>
     <text x="215" y="246" text-anchor="middle" class="svg-note">
-      any payer allowed · sees com? and k
+      any payer · sees com?, pb, and k
     </text>
 
     <!-- Step 3: post -->
@@ -759,7 +759,7 @@ private def requestBindingFlowSvg : String := r##"
       3. post who (hdr, body) ev?
     </text>
     <text x="465" y="247" text-anchor="middle" class="svg-note">
-      body = (n, com?, sc, rc) · check used &amp; ev
+      body = (n, com?, sc, pb, rc) · check pb, used, ev
     </text>
 
     <!-- Panel 3: Binding modes and key separation -->
@@ -784,20 +784,20 @@ private def requestBindingFlowSvg : String := r##"
     <text x="340" y="299" text-anchor="middle" class="svg-msg-sm"
           font-weight="600">Mode.commit (no chal[n])</text>
     <text x="340" y="315" text-anchor="middle" class="svg-note">
-      salt = F(k_rp, enc n) · k_rp ⊥ k
+      always some c (Option id) · k_rp ⊥ k
     </text>
     <text x="340" y="329" text-anchor="middle" class="svg-note">
-      Prop. 1: ≤ eufAdv + bind (honest Mod)
+      Prop. 1: euf+bind / bad Mod: PRF+q·vq
     </text>
     <text x="340" y="343" text-anchor="middle" class="svg-note">
-      Prop. 3: ≤ PRF₀ + q·hide + PRF₁
+      Prop. 3: ≤ PRF₀ + q·hide + PRF₁ (opt)
     </text>
 
     <rect x="458" y="282" width="206" height="70" rx="6" fill="#fbeaea" stroke="#d29a9a"/>
     <text x="561" y="299" text-anchor="middle" class="svg-msg-sm svg-warn"
           font-weight="600">Broken variants</text>
     <text x="561" y="315" text-anchor="middle" class="svg-note">
-      Mode.unbound: resign Pr = 1
+      unbound / omitUnauth: Pr = 1
     </text>
     <text x="561" y="329" text-anchor="middle" class="svg-note">
       k_rp = k: Adv = 1 − sameSaltBind
@@ -811,14 +811,19 @@ private def requestBindingFlowSvg : String := r##"
     (Endorsement redemption or Credential spend, with no separate sender credential) to sign an
     RFC 9421 request, while Mode 2 ties a MOLE Receipt to a separate sender credential. Middle: in
     Mode 2, the Relying Party issues <code>(n, com?, sc)</code>, any
-    Credential holder may obtain <code>rc</code> from the Moderator, and <code>post</code> delivers
-    <code>body</code> with optional sender evidence <code>ev</code>. Bottom: <code>Mode.keep</code>
-    stores <code>chal[n]</code> locally and sends no commitment; <code>Mode.commit</code> drops
-    <code>chal[n]</code> (still keeping the spent-nonce list <code>used</code>) and commits
-    with a salt derived under an independent RP-only key <code>k_rp</code> (emitting
-    <code>some c</code> vs. <code>none</code>, a 1-bit presence signal on mixed endpoints). In both
+    Credential holder may obtain <code>rc</code> (also authenticating the 32-octet
+    <code>presentation_binding</code> <code>pb</code>) from the Moderator, and <code>post</code>
+    delivers <code>body</code> with optional sender evidence <code>ev</code>. Bottom:
+    <code>Mode.keep</code> stores <code>chal[n]</code> locally and sends no commitment;
+    <code>Mode.commit</code> drops <code>chal[n]</code> (still keeping the spent-nonce list
+    <code>used</code>) and puts a mandatory commitment to <code>Option SenderId</code> (using the
+    reserved <code>"none" || 0x00</code> sentinel for unauthenticated requests) in every spend
+    context, salted under an independent RP-only key <code>k_rp</code>, hiding authenticated vs.
+    unauthenticated requests and staying bound even against a malicious Moderator holding
+    <code>k</code> (under a salt-keyed MAC assumption; the ablated
+    <code>Mode.commitOmitUnauth</code> keeps the 1-bit omission leak and stripping attack). In both
     modes, sender-level Property 1 (<code>Bound</code>) requires <code>DistinctIds</code>;
-    identifier-level <code>BoundId</code> and <code>RejectsUnauth</code> do not.
+    identifier-level <code>BoundId</code> and two-way <code>RejectsAuthMismatch</code> do not.
   </figcaption>
 </figure>
 "##

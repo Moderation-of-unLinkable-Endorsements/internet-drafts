@@ -10,14 +10,18 @@ This module transcribes the octet-string formulas of the proposed sender-binding
 `{#spend-context}` of the Moderator Protocol):
 
 ```
-salt          = HMAC(k_rp, "MOLE-Sender-Salt-v1" || 0x00 || nonce)
+sender_id     = method || 0x00 || value
+salt          = HMAC-SHA-256(k_rp, "MOLE-Sender-Salt-v1" || 0x00 || nonce)
 commitment    = SHA-256("MOLE-Sender-Commitment-v1" || 0x00 || salt ||
                         I2OSP(len(sender_id), 2) || sender_id)
 spend_context = nonce || commitment || HMAC(k, input || commitment)
 ```
 
-and the accompanying rule that `sender_id` begins with a label identifying the authentication
-mechanism from which it was derived.
+where `nonce`, `salt`, and `commitment` are 32 octets each, `k_rp` is a Relying-Party-only secret
+key of at least 32 octets (`k_rp ≠ k`), `method` is NUL-free ASCII, unauthenticated requests use
+the reserved identifier `"none" || 0x00` (`method = "none"`, empty `value`), `sender_id` longer than
+65535 octets is rejected, and any alternative construction fixes the lengths of `nonce`, `salt`, and
+`commitment` or precedes each with its length.
 
 ## What the byte-level analysis shows
 
@@ -62,9 +66,26 @@ mechanism from which it was derived.
   but collides with an unbound spend context if nonces vary in length
   (`boundSpendContextInput_draftEnc_collision_varNonce`), and inherits `draftEnc`'s `U32`
   spend-versus-refund collision (`boundSpendContextInput_draftEnc_refund_collision`).
-* **Method-labeled sender identifiers (`labeledSenderId`).** Separating a NUL-free method label
+* **Method-labeled sender identifiers and reserved unauthenticated sentinel (`labeledSenderId`,
+  `unauthSenderId`, `AuthSenderId`, `encodeOptSenderId`).** Separating a NUL-free ASCII method label
   from a raw identifier with `0x00` is injective (`labeledSenderId_inj`), whereas plain
-  concatenation without a delimiter collides (`unlabeledSenderId_collision`).
+  concatenation without a delimiter collides (`unlabeledSenderId_collision`). Reserving `"none"` for
+  unauthenticated requests (`unauthSenderId = "none" || 0x00`) ensures no authenticated sender
+  identifier equals `unauthSenderId` (`labeledSenderId_ne_unauthSenderId`,
+  `encodeOptSenderId_injective`), and `encodeAuthSenderId?` rejects non-ASCII, NUL-containing,
+  `"none"`, or `> 65535`-octet identifiers.
+* **Canonical 32-octet construction and length-prefixed alternatives.** `senderSaltInput32`,
+  `deriveSenderSalt32`, `senderCommitInput32`, `deriveSenderCommitment32`,
+  `boundSpendContextInput32`, and `boundSpendContext32` fix `nonce`, `salt`, and `commitment` to
+  `Octets 32` (with `ValidSaltKey` recording `32 ≤ k_rp.length`), proving injectivity,
+  prefix-freeness (including `senderCommitInput32_not_prefix`, blocking naive suffix extension on
+  `sender_id` of length `< 65536`), and disjointness from `Deploy.asciiTaggedEnc` and
+  `Deploy.presAsciiTaggedEnc` (with `boundSpendContextInput_asciiTaggedEnc_collision_varNonce` and
+  `senderCommitInput_collision_varSalt_labeled` as variable-length necessity checks).
+  `senderCommitInputLp`, `boundSpendContextInputLp`, `boundSpendContextLp`, and
+  `boundSpendContextInput_taggedEnc_lp_append_inj` cover the length-prefixed rule for
+  variable-length constructions. `MoleDomainLabel` proves pairwise domain separation across all
+  nine `MOLE-*-v1` labels.
 -/
 
 @[expose] public section
@@ -562,5 +583,575 @@ theorem unlabeledSenderId_collision :
     let r₂ := asciiOctets "c"
     l₁ ≠ l₂ ∧ l₁ ++ r₁ = l₂ ++ r₂ :=
   ⟨by decide, by decide⟩
+
+/-- `senderSaltLabel` contains no zero octet. -/
+theorem zero_not_mem_senderSaltLabel : (0 : Octet) ∉ senderSaltLabel := by decide
+
+/-- `senderCommitLabel` contains no zero octet. -/
+theorem zero_not_mem_senderCommitLabel : (0 : Octet) ∉ senderCommitLabel := by decide
+
+/-- **Variable-length salt collision on well-formed NUL-delimited `sender_id`s.** Even when both
+sender identifiers are valid `method || 0x00 || value` values of distinct methods (and both fit in
+two octets), omitting a fixed length or length prefix on `salt` allows a collision in
+`senderCommitInput`. -/
+theorem senderCommitInput_collision_varSalt_labeled :
+    let sid₂ : OctetString := labeledSenderId (asciiOctets "b") []
+    let sid₁ : OctetString :=
+      labeledSenderId (asciiOctets "a") (Deploy.i2osp 2 sid₂.length ++ sid₂)
+    let s₁ : OctetString := []
+    let s₂ : OctetString := Deploy.i2osp 2 sid₁.length ++ asciiOctets "a" ++ [0]
+    sid₁ ≠ sid₂ ∧ sid₁.length < 2 ^ 16 ∧ sid₂.length < 2 ^ 16 ∧
+      senderCommitInput s₁ sid₁ = senderCommitInput s₂ sid₂ :=
+  ⟨by decide, by decide, by decide, by decide⟩
+
+/-! ### Reserved unauthenticated `sender_id` and ASCII NUL-free method labels -/
+
+/-- The reserved method label `"none"` (4 octets) assigned to requests without authentication. -/
+def unauthMethodLabel : OctetString := asciiOctets "none"
+
+/-- The reserved `sender_id` shared by all unauthenticated requests: `"none" || 0x00` (5 octets,
+`method = "none"`, empty `value`). -/
+def unauthSenderId : OctetString := labeledSenderId unauthMethodLabel []
+
+/-- `unauthSenderId` is 5 octets long. -/
+@[simp] theorem length_unauthSenderId : unauthSenderId.length = 5 := by decide
+
+/-- `unauthSenderId` packaged as a `Deploy.Field` (`5 < 65536`). -/
+def unauthSenderIdField : Field := ⟨unauthSenderId, by decide⟩
+
+/-- An octet string consists strictly of non-NUL ASCII octets (`1 ≤ b ≤ 127`). -/
+def IsAsciiNoNul (m : OctetString) : Prop := ∀ b ∈ m, 0 < b.val ∧ b.val < 128
+
+/-- Computable decision procedure for `IsAsciiNoNul`. -/
+instance instDecidableIsAsciiNoNul (m : OctetString) : Decidable (IsAsciiNoNul m) :=
+  List.decidableBAll (fun b : Octet => 0 < b.val ∧ b.val < 128) m
+
+/-- Every `IsAsciiNoNul` octet string omits the `0x00` delimiter octet. -/
+theorem IsAsciiNoNul.zero_not_mem {m : OctetString} (h : IsAsciiNoNul m) : (0 : Octet) ∉ m :=
+  fun hm => Nat.lt_irrefl 0 (h 0 hm).1
+
+/-- `unauthMethodLabel` consists of non-NUL ASCII octets. -/
+theorem isAsciiNoNul_unauthMethodLabel : IsAsciiNoNul unauthMethodLabel := by decide
+
+/-- `unauthMethodLabel` contains no zero octet. -/
+theorem zero_not_mem_unauthMethodLabel : (0 : Octet) ∉ unauthMethodLabel :=
+  isAsciiNoNul_unauthMethodLabel.zero_not_mem
+
+/-- A valid method label for an *authenticated* request: non-NUL ASCII and distinct from the
+reserved `"none"` label. -/
+def ValidAuthMethod (m : OctetString) : Prop := IsAsciiNoNul m ∧ m ≠ unauthMethodLabel
+
+/-- Computable decision procedure for `ValidAuthMethod`. -/
+instance instDecidableValidAuthMethod (m : OctetString) : Decidable (ValidAuthMethod m) :=
+  inferInstanceAs (Decidable (IsAsciiNoNul m ∧ m ≠ unauthMethodLabel))
+
+/-- **No authenticated method produces the reserved unauthenticated `sender_id`.** For any NUL-free
+method label `m ≠ "none"` and any raw `value` (even empty or containing `0x00`),
+`labeledSenderId m value ≠ unauthSenderId`. -/
+theorem labeledSenderId_ne_unauthSenderId {m value : OctetString}
+    (hm : (0 : Octet) ∉ m) (hne : m ≠ unauthMethodLabel) :
+    labeledSenderId m value ≠ unauthSenderId :=
+  fun h => hne (labeledSenderId_inj hm zero_not_mem_unauthMethodLabel h).1
+
+/-- A well-formed authenticated `sender_id` in the proposed `sender-binding` example: a non-NUL
+ASCII `method ≠ "none"` and a `value` whose NUL-delimited encoding `method || 0x00 || value` is at
+most 65535 octets long. -/
+@[ext] structure AuthSenderId where
+  /-- Authentication-method label (non-NUL ASCII, not `"none"`). -/
+  method : OctetString
+  /-- Method-specific identifier value (arbitrary octets, may contain `0x00`). -/
+  value : OctetString
+  /-- `method` is non-NUL ASCII and not the reserved `"none"` label. -/
+  validMethod : ValidAuthMethod method
+  /-- `method || 0x00 || value` fits in a two-octet `I2OSP` length (`≤ 65535` octets). -/
+  fits : (labeledSenderId method value).length < 65536
+  deriving DecidableEq
+
+/-- Encode an `AuthSenderId` as a `Deploy.Field` (`method || 0x00 || value`). -/
+def AuthSenderId.toField (s : AuthSenderId) : Field :=
+  ⟨labeledSenderId s.method s.value, s.fits⟩
+
+/-- `AuthSenderId.toField` is injective. -/
+theorem AuthSenderId.toField_injective : Function.Injective AuthSenderId.toField := by
+  intro s₁ s₂ h
+  obtain ⟨hm, hv⟩ := labeledSenderId_inj s₁.validMethod.1.zero_not_mem
+    s₂.validMethod.1.zero_not_mem (congrArg Subtype.val h)
+  exact AuthSenderId.ext hm hv
+
+/-- No `AuthSenderId` encodes to `unauthSenderIdField`. -/
+theorem AuthSenderId.toField_ne_unauth (s : AuthSenderId) :
+    s.toField ≠ unauthSenderIdField := fun h =>
+  labeledSenderId_ne_unauthSenderId s.validMethod.1.zero_not_mem s.validMethod.2
+    (congrArg Subtype.val h)
+
+/-- `AuthSenderId` is nonempty (witnessed by method `"a"` and empty value). -/
+instance instNonemptyAuthSenderId : Nonempty AuthSenderId :=
+  ⟨⟨asciiOctets "a", [], by decide, by decide⟩⟩
+
+/-- Fallible encoder for an authenticated `sender_id`: rejects non-ASCII or NUL-containing method
+labels, the reserved `"none"` label, and encodings longer than 65535 octets. -/
+def encodeAuthSenderId? (method value : OctetString) : Option AuthSenderId :=
+  if hm : ValidAuthMethod method then
+    if hf : (labeledSenderId method value).length < 65536 then
+      some ⟨method, value, hm, hf⟩
+    else none
+  else none
+
+/-- `encodeAuthSenderId?` succeeds iff `ValidAuthMethod method` and the encoded length is
+`< 65536`. -/
+theorem encodeAuthSenderId?_isSome_iff (method value : OctetString) :
+    (encodeAuthSenderId? method value).isSome = true ↔
+      ValidAuthMethod method ∧ (labeledSenderId method value).length < 65536 := by
+  unfold encodeAuthSenderId?
+  split_ifs with hm hf
+  · simp [hm, hf]
+  · simp [hm, hf]
+  · simp [hm]
+
+/-- Map an optional authenticated sender identifier to its `Deploy.Field` wire encoding:
+`none` maps to the reserved `unauthSenderIdField` (`"none" || 0x00`), and `some s` maps to
+`s.toField` (`s.method || 0x00 || s.value`). -/
+def encodeOptSenderId : Option AuthSenderId → Field
+  | none => unauthSenderIdField
+  | some s => s.toField
+
+/-- Every authenticated `some s` encodes strictly differently from the unauthenticated `none`. -/
+theorem encodeOptSenderId_some_ne_none (s : AuthSenderId) :
+    encodeOptSenderId (some s) ≠ encodeOptSenderId none :=
+  s.toField_ne_unauth
+
+/-- **`encodeOptSenderId` is injective** across all authenticated senders and the reserved
+unauthenticated sender identifier. -/
+theorem encodeOptSenderId_injective : Function.Injective encodeOptSenderId := by
+  intro a b h
+  cases a with
+  | none =>
+    cases b with
+    | none => rfl
+    | some s => exact absurd h.symm s.toField_ne_unauth
+  | some s₁ =>
+    cases b with
+    | none => exact absurd h s₁.toField_ne_unauth
+    | some s₂ => exact congrArg some (AuthSenderId.toField_injective h)
+
+/-! ### Canonical fixed 32-octet construction (`nonce`, `salt`, `commitment`) -/
+
+/-- Canonical 32-octet spend-challenge nonce in the proposed `sender-binding` example. -/
+abbrev SenderNonce : Type := Octets 32
+
+/-- Canonical 32-octet sender-binding salt (HMAC-SHA-256 output). -/
+abbrev SenderSalt : Type := Octets 32
+
+/-- Canonical 32-octet sender commitment (SHA-256 output). -/
+abbrev SenderCommitment : Type := Octets 32
+
+/-- Minimum-length predicate for the Relying Party's secret salt key `k_rp` (at least 32 octets;
+independence from the shared RP–Moderator key `k` is enforced in the security games). -/
+def ValidSaltKey (kRp : OctetString) : Prop := 32 ≤ kRp.length
+
+/-- The canonical 52-octet HMAC-SHA-256 input for a 32-octet nonce:
+`"MOLE-Sender-Salt-v1" || 0x00 || nonce`. -/
+def senderSaltInput32 (nonce : SenderNonce) : Octets 52 :=
+  senderSaltInputFixed 32 nonce
+
+/-- **`senderSaltInput32` is injective** on 32-octet nonces. -/
+theorem senderSaltInput32_injective : Function.Injective senderSaltInput32 :=
+  senderSaltInputFixed_injective 32
+
+/-- Derive the 32-octet per-challenge salt via HMAC-SHA-256 (abstracted as `hmacSha256`) under the
+Relying Party's secret key `kRp`: `HMAC-SHA-256(k_rp, "MOLE-Sender-Salt-v1" || 0x00 || nonce)`. -/
+def deriveSenderSalt32 {K : Type} (hmacSha256 : K → Octets 52 → SenderSalt) (kRp : K)
+    (nonce : SenderNonce) : SenderSalt :=
+  hmacSha256 kRp (senderSaltInput32 nonce)
+
+/-- The canonical commitment hash input with a fixed 32-octet salt and a `Field`-bounded
+`sender_id` (`≤ 65535` octets):
+`"MOLE-Sender-Commitment-v1" || 0x00 || salt || I2OSP(len(sender_id), 2) || sender_id`. -/
+def senderCommitInput32 (salt : SenderSalt) (senderId : Field) : OctetString :=
+  senderCommitInput salt.toList senderId.val
+
+/-- The length of `senderCommitInput32 salt senderId` is `60 + senderId.val.length`. -/
+@[simp] theorem length_senderCommitInput32 (salt : SenderSalt) (senderId : Field) :
+    (senderCommitInput32 salt senderId).length = 60 + senderId.val.length := by
+  simp only [senderCommitInput32, length_senderCommitInput, FixedBytes.length_toList]
+
+/-- Compute the 32-octet sender commitment via SHA-256 (abstracted as `sha256`). -/
+def deriveSenderCommitment32 (sha256 : OctetString → SenderCommitment) (salt : SenderSalt)
+    (senderId : Field) : SenderCommitment :=
+  sha256 (senderCommitInput32 salt senderId)
+
+/-- **Prefix-freeness of `senderCommitInput32`.** -/
+theorem senderCommitInput32_append_inj {s₁ s₂ : SenderSalt} {id₁ id₂ : Field}
+    {rest₁ rest₂ : OctetString}
+    (h : senderCommitInput32 s₁ id₁ ++ rest₁ = senderCommitInput32 s₂ id₂ ++ rest₂) :
+    s₁ = s₂ ∧ id₁ = id₂ ∧ rest₁ = rest₂ := by
+  obtain ⟨hs, hid, hr⟩ := senderCommitInput_append_inj (by simp) id₁.property id₂.property h
+  exact ⟨List.ofFn_injective hs, Subtype.ext hid, hr⟩
+
+/-- `senderCommitInput32` uniquely determines the 32-octet salt and `Field` sender identifier. -/
+theorem senderCommitInput32_inj {s₁ s₂ : SenderSalt} {id₁ id₂ : Field}
+    (h : senderCommitInput32 s₁ id₁ = senderCommitInput32 s₂ id₂) :
+    s₁ = s₂ ∧ id₁ = id₂ := by
+  obtain ⟨hs, hid, -⟩ := senderCommitInput32_append_inj (rest₁ := []) (rest₂ := [])
+    (by simpa using h)
+  exact ⟨hs, hid⟩
+
+/-- **`senderCommitInput32` is injective** on `SenderSalt × Field`. -/
+theorem senderCommitInput32_injective :
+    Function.Injective fun p : SenderSalt × Field => senderCommitInput32 p.1 p.2 :=
+  senderCommitInput_fixed_injective 32
+
+/-- **No `senderCommitInput32` is a proper prefix of another.** In particular, for a fixed salt,
+appending any non-empty suffix (such as Merkle–Damgård padding plus extra octets) to
+`senderCommitInput32 s id₁` can never yield `senderCommitInput32 s id₂` for another `Field`-bounded
+`id₂ ≠ id₁`. (This rules out naive suffix extension; full secret-prefix MAC security of SHA-256
+remains an explicit assumption in `Sender.Moderator`.) -/
+theorem senderCommitInput32_not_prefix {s₁ s₂ : SenderSalt} {id₁ id₂ : Field}
+    (hne : (s₁, id₁) ≠ (s₂, id₂)) :
+    ¬ (senderCommitInput32 s₁ id₁ <+: senderCommitInput32 s₂ id₂) := by
+  rintro ⟨t, ht⟩
+  have h' : senderCommitInput32 s₁ id₁ ++ t = senderCommitInput32 s₂ id₂ ++ [] := by
+    simpa using ht
+  obtain ⟨rfl, rfl, -⟩ := senderCommitInput32_append_inj h'
+  exact hne rfl
+
+/-- **`senderCommitInput32` composed with `encodeOptSenderId` is injective** on
+`SenderSalt × Option AuthSenderId`, separating every authenticated sender and the reserved
+unauthenticated sender `"none" || 0x00`. -/
+theorem senderCommitInput32_opt_injective :
+    Function.Injective fun p : SenderSalt × Option AuthSenderId =>
+      senderCommitInput32 p.1 (encodeOptSenderId p.2) := by
+  rintro ⟨s₁, w₁⟩ ⟨s₂, w₂⟩ h
+  obtain ⟨rfl, hid⟩ := senderCommitInput32_inj h
+  exact Prod.ext rfl (encodeOptSenderId_injective hid)
+
+/-- The canonical bound spend-context MAC input with a fixed 32-octet commitment:
+`input || commitment`. -/
+def boundSpendContextInput32 (input : OctetString) (commitment : SenderCommitment) : OctetString :=
+  boundSpendContextInput input commitment.toList
+
+/-- **`boundSpendContextInput32` is injective** even for arbitrary-length `input`, because the
+trailing `commitment` is fixed at 32 octets. -/
+theorem boundSpendContextInput32_injective :
+    Function.Injective fun p : OctetString × SenderCommitment =>
+      boundSpendContextInput32 p.1 p.2 := by
+  rintro ⟨in₁, c₁⟩ ⟨in₂, c₂⟩ h
+  obtain ⟨hin, hc⟩ := boundSpendContextInput_inj_of_commitment_len (by simp) h
+  exact Prod.ext hin (List.ofFn_injective hc)
+
+/-- The canonical wire spend context with 32-octet `nonce` and 32-octet `commitment`:
+`nonce || commitment || tag`. -/
+def boundSpendContext32 (nonce : SenderNonce) (commitment : SenderCommitment) (tag : OctetString) :
+    OctetString :=
+  boundSpendContext nonce.toList commitment.toList tag
+
+/-- The length of `boundSpendContext32 n c t` is `64 + t.length` (independent of whether the
+challenged request was authenticated, provided `t.length` is fixed). -/
+@[simp] theorem length_boundSpendContext32 (nonce : SenderNonce) (commitment : SenderCommitment)
+    (tag : OctetString) :
+    (boundSpendContext32 nonce commitment tag).length = 64 + tag.length := by
+  simp only [boundSpendContext32, boundSpendContext, List.length_append, FixedBytes.length_toList]
+  omega
+
+/-- `boundSpendContext32` uniquely determines `nonce`, `commitment`, and `tag` (even for
+variable-length `tag`). -/
+theorem boundSpendContext32_inj {n₁ n₂ : SenderNonce} {c₁ c₂ : SenderCommitment}
+    {t₁ t₂ : OctetString}
+    (h : boundSpendContext32 n₁ c₁ t₁ = boundSpendContext32 n₂ c₂ t₂) :
+    n₁ = n₂ ∧ c₁ = c₂ ∧ t₁ = t₂ := by
+  obtain ⟨hn, hc, ht⟩ := boundSpendContext_inj (by simp) (by simp) h
+  exact ⟨List.ofFn_injective hn, List.ofFn_injective hc, ht⟩
+
+/-- **`boundSpendContext32` is injective** on `SenderNonce × SenderCommitment × OctetString`. -/
+theorem boundSpendContext32_injective :
+    Function.Injective fun p : SenderNonce × SenderCommitment × OctetString =>
+      boundSpendContext32 p.1 p.2.1 p.2.2 := by
+  rintro ⟨n₁, c₁, t₁⟩ ⟨n₂, c₂, t₂⟩ h
+  obtain ⟨rfl, rfl, rfl⟩ := boundSpendContext32_inj h
+  rfl
+
+/-- A canonical 32-octet-bound wire spend context is disjoint from any unbound `nonce' || tag'`
+with a 32-octet nonce and equal-length tag. -/
+theorem boundSpendContext32_ne_unbound (n₁ n₂ : SenderNonce) (c : SenderCommitment)
+    {t₁ t₂ : OctetString} (ht : t₁.length = t₂.length) :
+    boundSpendContext32 n₁ c t₁ ≠ n₂.toList ++ t₂ :=
+  boundSpendContext_ne_unbound (by simp) ht (fun h => by
+    have hl := congrArg List.length h
+    simp at hl)
+
+/-- Under the ASCII-labelled `Deploy.asciiTaggedEnc` (where `.spend` ends with an unprefixed
+`nonce`), appending a commitment `c` to a spend context with a fixed-length (e.g. 32-octet) nonce
+is injective in all spend parameters, the nonce, and `c` (even for variable-length `c`). -/
+theorem boundSpendContextInput_asciiTaggedEnc_inj {s₁ t₁ s₂ t₂ : U32}
+    {url₁ o₁ n₁ url₂ o₂ n₂ : Field} {c₁ c₂ : OctetString}
+    (hn : n₁.val.length = n₂.val.length)
+    (h : boundSpendContextInput (asciiTaggedEnc (.spend s₁ t₁ url₁ o₁ n₁)) c₁ =
+      boundSpendContextInput (asciiTaggedEnc (.spend s₂ t₂ url₂ o₂ n₂)) c₂) :
+    s₁ = s₂ ∧ t₁ = t₂ ∧ url₁ = url₂ ∧ o₁ = o₂ ∧ n₁ = n₂ ∧ c₁ = c₂ := by
+  simp only [boundSpendContextInput, asciiTaggedEnc, labeledEnc, WireMsg.role, draftEnc,
+    List.append_assoc, List.cons_append, List.append_cancel_left_eq, List.cons.injEq,
+    true_and] at h
+  obtain ⟨rfl, h₁⟩ := amount_append_inj h
+  obtain ⟨rfl, h₂⟩ := amount_append_inj h₁
+  obtain ⟨rfl, h₃⟩ := lp_append_inj h₂
+  obtain ⟨rfl, h₄⟩ := lp_append_inj h₃
+  obtain ⟨hn', hc'⟩ := List.append_inj h₄ hn
+  exact ⟨rfl, rfl, rfl, rfl, Subtype.ext hn', hc'⟩
+
+/-- Under `Deploy.asciiTaggedEnc`, a bound spend-context MAC input with a non-empty commitment is
+disjoint from every unbound `asciiTaggedEnc y` of any role (assuming equal-length, e.g. 32-octet,
+nonces when `y` is `.spend`). -/
+theorem boundSpendContextInput_asciiTaggedEnc_ne_asciiTaggedEnc (s t : U32) (url o n : Field)
+    {c : OctetString} (hc : c ≠ []) (y : WireMsg)
+    (hn : ∀ s' t' url' o' n', y = .spend s' t' url' o' n' → n.val.length = n'.val.length) :
+    boundSpendContextInput (asciiTaggedEnc (.spend s t url o n)) c ≠ asciiTaggedEnc y := by
+  intro h
+  have h' : asciiRoleLabel .spendContext ++
+      (0 :: (draftEnc (.spend s t url o n) ++ c)) =
+      asciiRoleLabel y.role ++ (0 :: draftEnc y) := by
+    simpa [boundSpendContextInput, asciiTaggedEnc, labeledEnc, WireMsg.role,
+      List.append_assoc] using h
+  obtain ⟨hl, -⟩ := append_zero_cons_inj (zero_not_mem_asciiRoleLabel .spendContext)
+    (zero_not_mem_asciiRoleLabel y.role) h'
+  have hrole := asciiRoleLabel_injective hl
+  cases y with
+  | receipt | refund => cases hrole
+  | spend s' t' url' o' n' =>
+    have hEq : boundSpendContextInput (asciiTaggedEnc (.spend s t url o n)) c =
+        boundSpendContextInput (asciiTaggedEnc (.spend s' t' url' o' n')) [] := by
+      simpa [boundSpendContextInput] using h
+    exact hc (boundSpendContextInput_asciiTaggedEnc_inj (hn _ _ _ _ _ rfl) hEq).2.2.2.2.2
+
+/-- Under `Deploy.presAsciiTaggedEnc`, a bound spend-context MAC input with a non-empty commitment
+is disjoint from every unbound `presAsciiTaggedEnc y` of any role (including receipts carrying a
+32-octet `presentation_binding`, assuming equal-length nonces when `y` is `.spend`). -/
+theorem boundSpendContextInput_asciiTaggedEnc_ne_presAsciiTaggedEnc (s t : U32) (url o n : Field)
+    {c : OctetString} (hc : c ≠ []) (y : PresWireMsg)
+    (hn : ∀ s' t' url' o' n', y = .spend s' t' url' o' n' → n.val.length = n'.val.length) :
+    boundSpendContextInput (asciiTaggedEnc (.spend s t url o n)) c ≠ presAsciiTaggedEnc y := by
+  intro h
+  have h' : asciiRoleLabel .spendContext ++
+      (0 :: (draftEnc (.spend s t url o n) ++ c)) =
+      asciiRoleLabel y.role ++ (0 :: presDraftEnc y) := by
+    simpa [boundSpendContextInput, asciiTaggedEnc, labeledEnc, presAsciiTaggedEnc, WireMsg.role,
+      List.append_assoc] using h
+  obtain ⟨hl, -⟩ := append_zero_cons_inj (zero_not_mem_asciiRoleLabel .spendContext)
+    (zero_not_mem_asciiRoleLabel y.role) h'
+  have hrole := asciiRoleLabel_injective hl
+  cases y with
+  | receipt | refund => cases hrole
+  | spend s' t' url' o' n' =>
+    have hEq : boundSpendContextInput (asciiTaggedEnc (.spend s t url o n)) c =
+        boundSpendContextInput (asciiTaggedEnc (.spend s' t' url' o' n')) [] := by
+      simpa [boundSpendContextInput, asciiTaggedEnc, labeledEnc, presAsciiTaggedEnc,
+        presDraftEnc, draftEnc, WireMsg.role, PresWireMsg.role] using h
+    exact hc (boundSpendContextInput_asciiTaggedEnc_inj (hn _ _ _ _ _ rfl) hEq).2.2.2.2.2
+
+/-- Specialization of `boundSpendContextInput_asciiTaggedEnc_ne_presAsciiTaggedEnc` to a canonical
+32-octet `SenderNonce` and 32-octet `SenderCommitment`. -/
+theorem boundSpendContextInput32_asciiTaggedEnc_ne_presAsciiTaggedEnc (s t : U32) (url o : Field)
+    (n : SenderNonce) (c : SenderCommitment) (y : PresWireMsg)
+    (hn : ∀ s' t' url' o' n', y = .spend s' t' url' o' n' → n'.val.length = 32) :
+    boundSpendContextInput32 (asciiTaggedEnc (.spend s t url o ⟨n.toList, by simp⟩)) c ≠
+      presAsciiTaggedEnc y :=
+  boundSpendContextInput_asciiTaggedEnc_ne_presAsciiTaggedEnc s t url o ⟨n.toList, by simp⟩
+    (fun hc => by have hl := congrArg List.length hc; simp at hl) y
+    (fun s' t' url' o' n' hy => by simp [hn s' t' url' o' n' hy])
+
+/-- **Variable-length nonce and commitment collision under `Deploy.asciiTaggedEnc`.** If both
+`nonce` and `commitment` may vary in length, octets `x` shift freely between the trailing
+unprefixed `nonce` and `commitment` (even with the `"MOLE-Spend-Context-v1"` role label). -/
+theorem boundSpendContextInput_asciiTaggedEnc_collision_varNonce (s t : U32) (url o n : Field)
+    (x c : OctetString) (hlen : n.val.length + x.length < 65536) :
+    let n' : Field := ⟨n.val ++ x, by simpa using hlen⟩
+    boundSpendContextInput (asciiTaggedEnc (.spend s t url o n)) (x ++ c) =
+      boundSpendContextInput (asciiTaggedEnc (.spend s t url o n')) c := by
+  simp [boundSpendContextInput, asciiTaggedEnc, labeledEnc, draftEnc, WireMsg.role,
+    List.append_assoc]
+
+/-! ### Length-prefixed alternatives for variable-length constructions -/
+
+/-- Length-prefixed commitment input for an alternative construction with a variable-length salt
+(`< 65536` octets):
+`"MOLE-Sender-Commitment-v1" || 0x00 || I2OSP(len(salt), 2) || salt || I2OSP(len(sender_id), 2) ||
+sender_id`. -/
+def senderCommitInputLp (salt senderId : Field) : OctetString :=
+  senderCommitLabel ++ (0 :: (lp salt ++ lp senderId))
+
+/-- `senderCommitInputLp` is prefix-free for arbitrary variable-length `Field` salts and sender
+identifiers. -/
+theorem senderCommitInputLp_append_inj {s₁ s₂ id₁ id₂ : Field} {rest₁ rest₂ : OctetString}
+    (h : senderCommitInputLp s₁ id₁ ++ rest₁ = senderCommitInputLp s₂ id₂ ++ rest₂) :
+    s₁ = s₂ ∧ id₁ = id₂ ∧ rest₁ = rest₂ := by
+  simp only [senderCommitInputLp, List.append_assoc, List.cons_append,
+    List.append_cancel_left_eq, List.cons.injEq, true_and] at h
+  obtain ⟨hs, h₁⟩ := lp_append_inj h
+  obtain ⟨hid, hr⟩ := lp_append_inj h₁
+  exact ⟨hs, hid, hr⟩
+
+/-- **`senderCommitInputLp` is injective** on `Field × Field`. -/
+theorem senderCommitInputLp_injective :
+    Function.Injective fun p : Field × Field => senderCommitInputLp p.1 p.2 := by
+  rintro ⟨s₁, id₁⟩ ⟨s₂, id₂⟩ h
+  obtain ⟨rfl, rfl, -⟩ := senderCommitInputLp_append_inj (rest₁ := []) (rest₂ := [])
+    (by simpa using h)
+  rfl
+
+/-- Length-prefixed bound spend-context MAC input for variable-length `input` and `commitment`:
+`I2OSP(len(input), 2) || input || I2OSP(len(commitment), 2) || commitment`. -/
+def boundSpendContextInputLp (input commitment : Field) : OctetString :=
+  lp input ++ lp commitment
+
+/-- `boundSpendContextInputLp` is prefix-free. -/
+theorem boundSpendContextInputLp_append_inj {in₁ in₂ c₁ c₂ : Field} {rest₁ rest₂ : OctetString}
+    (h : boundSpendContextInputLp in₁ c₁ ++ rest₁ = boundSpendContextInputLp in₂ c₂ ++ rest₂) :
+    in₁ = in₂ ∧ c₁ = c₂ ∧ rest₁ = rest₂ := by
+  simp only [boundSpendContextInputLp, List.append_assoc] at h
+  obtain ⟨hin, h₁⟩ := lp_append_inj h
+  obtain ⟨hc, hr⟩ := lp_append_inj h₁
+  exact ⟨hin, hc, hr⟩
+
+/-- **`boundSpendContextInputLp` is injective** on `Field × Field`. -/
+theorem boundSpendContextInputLp_injective :
+    Function.Injective fun p : Field × Field => boundSpendContextInputLp p.1 p.2 := by
+  rintro ⟨in₁, c₁⟩ ⟨in₂, c₂⟩ h
+  obtain ⟨rfl, rfl, -⟩ := boundSpendContextInputLp_append_inj (rest₁ := []) (rest₂ := [])
+    (by simpa using h)
+  rfl
+
+/-- When the spend-context input already length-prefixes its nonce (as in `Deploy.taggedEnc`),
+appending a length-prefixed commitment `lp c` is prefix-free (hence injective) for arbitrary
+variable-length `Field` nonces and commitments. -/
+theorem boundSpendContextInput_taggedEnc_lp_append_inj {x y : WireMsg} {c₁ c₂ : Field}
+    {rest₁ rest₂ : OctetString}
+    (h : boundSpendContextInput (taggedEnc x) (lp c₁) ++ rest₁ =
+      boundSpendContextInput (taggedEnc y) (lp c₂) ++ rest₂) :
+    x = y ∧ c₁ = c₂ ∧ rest₁ = rest₂ := by
+  simp only [boundSpendContextInput, List.append_assoc] at h
+  obtain ⟨hx, h₁⟩ := taggedEnc_append_inj h
+  obtain ⟨hc, hr⟩ := lp_append_inj h₁
+  exact ⟨hx, hc, hr⟩
+
+/-- Length-prefixed wire spend context for variable-length `nonce` and `commitment`:
+`I2OSP(len(nonce), 2) || nonce || I2OSP(len(commitment), 2) || commitment || tag`. -/
+def boundSpendContextLp (nonce commitment : Field) (tag : OctetString) : OctetString :=
+  lp nonce ++ (lp commitment ++ tag)
+
+/-- **`boundSpendContextLp` is injective** for arbitrary variable-length `Field` nonces and
+commitments and arbitrary-length tags. -/
+theorem boundSpendContextLp_inj {n₁ n₂ c₁ c₂ : Field} {t₁ t₂ : OctetString}
+    (h : boundSpendContextLp n₁ c₁ t₁ = boundSpendContextLp n₂ c₂ t₂) :
+    n₁ = n₂ ∧ c₁ = c₂ ∧ t₁ = t₂ := by
+  obtain ⟨hn, h₁⟩ := lp_append_inj h
+  obtain ⟨hc, ht⟩ := lp_append_inj h₁
+  exact ⟨hn, hc, ht⟩
+
+/-! ### Unified domain separation across all nine `MOLE-*-v1` labels -/
+
+/-- All nine NUL-terminated `"MOLE-*-v1"` ASCII domain-separation labels across the Moderator
+Protocol and the proposed role-separation, `sender-binding`, and `presentation-binding` updates. -/
+inductive MoleDomainLabel where
+  /-- `"MOLE-Spend-Context-v1"` (`Deploy.asciiRoleLabel .spendContext`). -/
+  | spendContext
+  /-- `"MOLE-Receipt-v1"` (`Deploy.asciiRoleLabel .receipt`). -/
+  | receipt
+  /-- `"MOLE-Refund-Context-v1"` (`Deploy.asciiRoleLabel .refundContext`). -/
+  | refundContext
+  /-- `"MOLE-Endorsement-Redemption-Context-v1"` (`DeriveRedemptionContext`). -/
+  | endorsementRedemptionContext
+  /-- `"MOLE-Redemption-Issuance-v1"` (`DeriveChallengeDigest`). -/
+  | redemptionIssuance
+  /-- `"MOLE-Credential-Presentation-v1"` (`DerivePresentationDigest`). -/
+  | credentialPresentation
+  /-- `"MOLE-Endorsement-Presentation-v1"` (non-issuance Endorsement presentation). -/
+  | endorsementPresentation
+  /-- `"MOLE-Sender-Salt-v1"` (sender-binding salt derivation). -/
+  | senderSalt
+  /-- `"MOLE-Sender-Commitment-v1"` (sender-binding commitment). -/
+  | senderCommitment
+  deriving DecidableEq, Repr
+
+/-- The ASCII octet string of each `MoleDomainLabel`. -/
+def MoleDomainLabel.octets : MoleDomainLabel → OctetString
+  | .spendContext => asciiRoleLabel .spendContext
+  | .receipt => asciiRoleLabel .receipt
+  | .refundContext => asciiRoleLabel .refundContext
+  | .endorsementRedemptionContext => endorseRedemptionContextLabel
+  | .redemptionIssuance => redemptionIssuanceLabel
+  | .credentialPresentation => credPresentationLabel
+  | .endorsementPresentation => endorsePresentationLabel
+  | .senderSalt => senderSaltLabel
+  | .senderCommitment => senderCommitLabel
+
+/-- None of the nine `MoleDomainLabel` strings contains a zero octet. -/
+theorem MoleDomainLabel.zero_not_mem (l : MoleDomainLabel) : (0 : Octet) ∉ l.octets := by
+  cases l <;> decide
+
+/-- All nine `MoleDomainLabel` strings are pairwise distinct. -/
+theorem MoleDomainLabel.octets_injective : Function.Injective MoleDomainLabel.octets := by
+  intro a b h
+  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
+/-- **Pairwise domain separation across all nine `MOLE-*-v1` labels.** Any two inputs prefixed by
+distinct `MoleDomainLabel`s and `0x00` are disjoint, regardless of their trailing payloads. -/
+theorem MoleDomainLabel.encode_ne_of_ne {l₁ l₂ : MoleDomainLabel} (hne : l₁ ≠ l₂)
+    (s₁ s₂ : OctetString) : l₁.octets ++ (0 :: s₁) ≠ l₂.octets ++ (0 :: s₂) :=
+  labeled_ne_of_label_ne s₁ s₂ l₁.zero_not_mem l₂.zero_not_mem
+    (fun h => hne (MoleDomainLabel.octets_injective h))
+
+/-- `senderSaltInput` never collides with any `Deploy.asciiRoleLabel`-prefixed input (including
+`asciiTaggedEnc`, `presAsciiTaggedEnc`, `receiptMacInput`, and bound `asciiTaggedEnc` spend
+contexts). -/
+theorem senderSaltInput_ne_asciiRole (nonce : OctetString) (r : AuthRole) (rest : OctetString) :
+    senderSaltInput nonce ≠ asciiRoleLabel r ++ (0 :: rest) :=
+  labeled_ne_of_label_ne _ _ zero_not_mem_senderSaltLabel
+    (zero_not_mem_asciiRoleLabel r) (by cases r <;> decide)
+
+/-- `senderCommitInput` never collides with any `Deploy.asciiRoleLabel`-prefixed input. -/
+theorem senderCommitInput_ne_asciiRole (salt senderId : OctetString) (r : AuthRole)
+    (rest : OctetString) :
+    senderCommitInput salt senderId ≠ asciiRoleLabel r ++ (0 :: rest) :=
+  labeled_ne_of_label_ne _ _ zero_not_mem_senderCommitLabel
+    (zero_not_mem_asciiRoleLabel r) (by cases r <;> decide)
+
+/-- `senderSaltInput` never collides with `Deploy.credPresentationInput`. -/
+theorem senderSaltInput_ne_credPresentationInput (nonce : OctetString) (sc : Field)
+    (pb : PresentationBinding) :
+    senderSaltInput nonce ≠ credPresentationInput sc pb :=
+  MoleDomainLabel.encode_ne_of_ne (l₁ := .senderSalt) (l₂ := .credentialPresentation)
+    (by decide) _ _
+
+/-- `senderCommitInput` never collides with `Deploy.credPresentationInput`. -/
+theorem senderCommitInput_ne_credPresentationInput (salt senderId : OctetString) (sc : Field)
+    (pb : PresentationBinding) :
+    senderCommitInput salt senderId ≠ credPresentationInput sc pb :=
+  MoleDomainLabel.encode_ne_of_ne (l₁ := .senderCommitment) (l₂ := .credentialPresentation)
+    (by decide) _ _
+
+/-- `senderSaltInput` never collides with `Deploy.endorsePresentationInput`. -/
+theorem senderSaltInput_ne_endorsePresentationInput (nonce rc : OctetString)
+    (pb : PresentationBinding) :
+    senderSaltInput nonce ≠ endorsePresentationInput rc pb :=
+  MoleDomainLabel.encode_ne_of_ne (l₁ := .senderSalt) (l₂ := .endorsementPresentation)
+    (by decide) _ _
+
+/-- `senderCommitInput` never collides with `Deploy.endorsePresentationInput`. -/
+theorem senderCommitInput_ne_endorsePresentationInput (salt senderId rc : OctetString)
+    (pb : PresentationBinding) :
+    senderCommitInput salt senderId ≠ endorsePresentationInput rc pb :=
+  MoleDomainLabel.encode_ne_of_ne (l₁ := .senderCommitment) (l₂ := .endorsementPresentation)
+    (by decide) _ _
+
+/-- `senderSaltInput` never collides with `Deploy.redemptionIssuanceInput`. -/
+theorem senderSaltInput_ne_redemptionIssuanceInput (nonce rc req : OctetString) :
+    senderSaltInput nonce ≠ redemptionIssuanceInput rc req :=
+  MoleDomainLabel.encode_ne_of_ne (l₁ := .senderSalt) (l₂ := .redemptionIssuance)
+    (by decide) _ _
+
+/-- `senderCommitInput` never collides with `Deploy.redemptionIssuanceInput`. -/
+theorem senderCommitInput_ne_redemptionIssuanceInput (salt senderId rc req : OctetString) :
+    senderCommitInput salt senderId ≠ redemptionIssuanceInput rc req :=
+  MoleDomainLabel.encode_ne_of_ne (l₁ := .senderCommitment) (l₂ := .redemptionIssuance)
+    (by decide) _ _
 
 end MoleSpec.RequestBinding.Sender

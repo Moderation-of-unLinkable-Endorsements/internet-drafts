@@ -9,6 +9,7 @@ open MoleSpec.Book.Style
 open Cslib Cslib.Crypto Cslib.Probability
 open scoped NNReal
 open MoleSpec
+open MoleSpec.RequestBinding.Presentation
 open MoleSpec.RequestBinding.MoleOnly
 open MoleSpec.RequestBinding.Sender
 
@@ -30,16 +31,25 @@ value, a cookie, or a bearer token—and attributes the spend to that sender. Wi
 together, anyone who obtains a Receipt can deliver it to `response_url` under their own
 credentials.
 
-The first five sections cover {module}`MoleSpec.RequestBinding.MoleOnly` (Mode 1: seven submodules
-plus the `RequestBinding.MoleOnly` barrel, 206 registered headline theorems), layering RFC 9421
-Section 2.5 signature bases, candidate `;body` framing, and `HashCR` collision-resistance bridges
-on top of {module}`MoleSpec.Endorsement` and {module}`MoleSpec.Credential`. The remaining eight
-sections cover {module}`MoleSpec.RequestBinding.Sender` (Mode 2: eight submodules plus the
-`RequestBinding.Sender` barrel, 187 registered headline theorems), transcribing the proposed
-`sender-binding` section ("Binding a Spend to the Sender of a Request") extending
-`{#spend-context}` of `draft-authors-mole-moderator-protocol` with sender binding (Property 1),
-sender vouching (Property 2), and Moderator hiding (Property 3), alongside byte-level encodings,
-four concrete sender-authenticator families, necessity counterexamples, and consistency witnesses.
+The opening section covers the shared {module}`MoleSpec.RequestBinding.Presentation` module
+(35 registered headline theorems), formalizing the proposed 32-octet opaque `presentation_binding`
+application-profile contract (`AppProfile`, `≥ 128`-bit blinding, collision composition,
+illustrative RFC 9421 and platform-signed `Signature-Agent` profiles, standard-model and
+random-oracle-model Moderator hiding, and guessing/linking attacks). The next six sections cover
+{module}`MoleSpec.RequestBinding.MoleOnly` (Mode 1: eight submodules plus the
+`RequestBinding.MoleOnly` barrel, 236 registered headline theorems), layering RFC 9421 Section 2.5
+signature bases, candidate `;body` framing, `HashCR` collision-resistance bridges, and the opaque
+`presentation_binding` generalization (`MoleOnly.PresentationBind`) on top of
+{module}`MoleSpec.Endorsement` and {module}`MoleSpec.Credential`. The remaining nine sections cover
+{module}`MoleSpec.RequestBinding.Sender` (Mode 2: nine submodules plus the `RequestBinding.Sender`
+barrel, 339 registered headline theorems), transcribing the updated proposed `sender-binding`
+section ("Binding a Spend to the Sender of a Request") extending `{#spend-context}` of
+`draft-authors-mole-moderator-protocol` (fixed 32-octet lengths, reserved `"none" || 0x00`
+unauthenticated sentinel, mandatory commitment in `Mode.commit`, two-way authentication-status
+rejection, authenticated-or-not hiding, and malicious-Moderator binding in `Sender.Moderator`)
+together with receipt-carried `presentation_binding` and platform-signed `Signature-Agent`
+composition, alongside four concrete sender-authenticator families, necessity counterexamples, and
+consistency witnesses.
 
 {requestBindingFlowFigure}
 
@@ -50,6 +60,14 @@ four concrete sender-authenticator families, necessity counterexamples, and cons
   * Topic / property
   * Main Lean results
   * Result
+*
+  * `Presentation`
+  * Shared: `AppProfile`, blinding, ROM hiding, attacks
+  * {name AppProfile.encode_injective}`AppProfile.encode_inj…`,
+    {name digestCollAdv_twoStage_sameHash_le}`…_twoStage_sameHash_le`,
+    {name}`presBind_rom_hiding_le_128`,
+    {name unblinded_presBind_guess_eq_one}`unblinded_…_eq_one`
+  * {badge "proved"}[≤ 2qH/2¹²⁸] / {badge "attack"}[1]
 *
   * `MoleOnly.Rfc9421`
   * Mode 1: RFC 9421, `;body`, `HashCR`
@@ -87,6 +105,14 @@ four concrete sender-authenticator families, necessity counterexamples, and cons
     {name moleOnly_act_reqBind_body_voleAct}`…_body_voleAct`,
     {name moleOnly_act_reqBind_amount_voleAct}`…_amount_voleAct`
   * {badge "proved"}[Discharged]
+*
+  * `MoleOnly.PresentationBind`
+  * Mode 1: opaque 32-octet `pb`, profiles, cross-purpose
+  * {name}`moleOnly_act_presBind_draft`,
+    {name moleOnly_act_reqBind_rfc9421_draft}`…_act_reqBind_rfc9421_draft`,
+    {name}`moleOnly_ihat_presBind_draft16`,
+    {name}`moleOnly_ihat_cross_purpose_bind`
+  * {badge "proved"}[Discharged] / {badge "attack"}[Bypass]
 *
   * `MoleOnly.Necessity`
   * Mode 1: 11 attacks + 2 DoS controls
@@ -139,10 +165,18 @@ four concrete sender-authenticator families, necessity counterexamples, and cons
     {name}`binding_headersOnly_std`, {name}`binding_bearer_std`
   * {badge "proved"}[Discharged]
 *
+  * `Sender.Moderator`
+  * Malicious-Moderator binding (`k` leaked) & ablations
+  * {name}`malMod_binding_keep`, {name}`malMod_binding_commit`,
+    {name malMod_binding_commit_draft32}`malMod_…_draft32`,
+    {name}`malMod_strip_omitUnauth`, {name}`omission_leaks_computeCom`
+  * {badge "proved"}[PRF + q·vq] / {badge "attack"}[1]
+*
   * `Sender.Necessity`
-  * 10 primary counterexamples + companions
+  * Sender, sentinel, and `pb` counterexamples + companions
   * {name}`unbound_resign`, {name}`headers_only_swap`, {name}`bearer_swap`,
-    {name}`shared_key_breaks_hiding_eq`, {name}`repeated_salt_breaks_hiding_eq`
+    {name}`unreserved_sentinel_strip`, {name}`unchecked_presBind_transplant`,
+    {name}`omitted_sigAgent_transplant`, {name}`shared_key_breaks_hiding_eq`
   * {badge "attack"}[1 / 1 − bind]
 *
   * `Sender.Witness`
@@ -153,6 +187,168 @@ four concrete sender-authenticator families, necessity counterexamples, and cons
 :::
 ::::
 
+# Shared: opaque `presentation_binding` and application profiles
+%%%
+tag := "reqbind-presentation"
+%%%
+
+{module}`MoleSpec.RequestBinding.Presentation` formalizes the application-profile contract for the
+proposed 32-octet opaque {name}`PresentationBinding` (proposed `presentation-binding` and
+`binding-profiles` sections), shared by Mode 1 ({ref "reqbind-m1-presbind"}[Mode 1 presentation
+binding]) and Mode 2 ({ref "reqbind-binding"}[Mode 2 binding] and
+{ref "reqbind-instances"}[Concrete instantiations]; byte-level `challenge_digest` and receipt
+encodings are in {ref "auth-pres-enc"}[Authenticators and Deployments], and the multi-RP moderation
+wrapper is in {ref "moderation-pres-binding"}[The Moderation Protocol]).
+
+Each {name}`AppProfile` specifies a NUL-free profile label, a fixed blinding-value length
+`blindLen ≥ 16` octets (`≥ 128` bits, {name}`AppProfile.blindBits_ge`), and an injective
+`encodeInput`, computing:
+
+```
+presentation_binding = hash(label || 0x00 || blind || encodeInput(x))
+```
+
+When `DerivePresentationDigest` (or the Endorsement presentation digest) and the inner
+`AppProfile` share the same `hash` (such as SHA-256),
+{name}`digestCollAdv_twoStage_sameHash_le` avoids a factor-2 union bound and gives a tight `1×`
+{name}`digestCollAdv` term via {name}`twoStageCollFinder` (while {name}`digestCollAdv_comp_le`
+handles distinct outer and inner hashes). Two illustrative, non-normative profiles are provided:
+{name}`rfc9421Profile` (wrapping {name}`SignatureBase.encodeBits` via
+{name}`encodeSignatureBaseOctets` for Mode 1) and {name}`platformSigProfile` (covering a
+platform's `Signature-Agent` alongside the non-receipt request parts for Mode 2, with
+{name}`platformInput_unprefixed_collision` showing why `Signature-Agent` must be length-prefixed).
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.blindBits_ge}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.card_blind_ge}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.encode}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.eval}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.toHashCommitment}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.encode_inj}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.encode_injective}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.encode_ne_labeled}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.encode_ne_of_label_ne}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.crossProfile_eq_implies_coll}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.keyedCollExp}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.binding_le_keyedColl}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.binding_le_digestCollAdv}
+
+{docstring MoleSpec.RequestBinding.Presentation.twoStageCollFinder}
+
+{docstring MoleSpec.RequestBinding.Presentation.digestCollAdv_comp_le}
+
+{docstring MoleSpec.RequestBinding.Presentation.digestCollAdv_twoStage_sameHash_le}
+
+{docstring MoleSpec.RequestBinding.Presentation.digestCollAdv_derivePresentationDigest_eq}
+
+{docstring MoleSpec.RequestBinding.Presentation.digestCollAdv_deriveEndorsementPresentationDigest_eq}
+
+{docstring MoleSpec.RequestBinding.Presentation.digestCollAdv_appProfile_eq}
+
+{docstring MoleSpec.RequestBinding.Presentation.PlatformBindingInput}
+
+{docstring MoleSpec.RequestBinding.Presentation.encodePlatformInput}
+
+{docstring MoleSpec.RequestBinding.Presentation.encodePlatformInput_injective}
+
+{docstring MoleSpec.RequestBinding.Presentation.platformInput_unprefixed_collision}
+
+{docstring MoleSpec.RequestBinding.Presentation.platformSigProfile}
+
+{docstring MoleSpec.RequestBinding.Presentation.encodeSignatureBaseOctets}
+
+{docstring MoleSpec.RequestBinding.Presentation.encodeSignatureBaseOctets_injective}
+
+{docstring MoleSpec.RequestBinding.Presentation.rfc9421Profile}
+
+{docstring MoleSpec.RequestBinding.Presentation.rfc9421ProfileLabel_ne_platformSigProfileLabel}
+
+{docstring MoleSpec.RequestBinding.Presentation.rfc9421Profile_ne_platformSigProfile}
+
+## Moderator privacy and necessity of fresh, secret blinding
+%%%
+tag := "reqbind-presentation-privacy"
+%%%
+
+Because the Moderator sees `presentation_binding` (and not the Client's blinding value `blind`,
+which is sent only to the Relying Party), {name}`presBind_hiding_eq` / {name}`presBind_hiding` /
+{name}`AppProfile.hiding_le` bound `q`-challenge standard-model hiding by `q` times
+`Commitment.Scheme.hidingExperiment`, and {name}`presBind_rom_hiding_le` /
+{name}`presBind_rom_hiding_le_128` prove single-challenge random-oracle-model hiding with advantage
+at most `2 * qH / 256 ^ P.blindLen ≤ 2 * qH / 2 ^ 128` for `qH` adaptive post-challenge
+random-oracle queries. Three paired attacks (each with an exact `1 - Pr[collision]` form for
+compressing hashes and an `= 1` form under non-collision) show why `blind` must be present, fresh
+per presentation, and withheld from the Moderator: omitting it enables 1-query offline guessing,
+reusing it enables 2-query linking, and sharing it with a colluding Relying Party enables 1-query
+guessing.
+
+:::callout (kind := "scope") (title := "Scope of application profiles and ROM hiding")
+* *Illustrative labels and canonical `SignatureBase` encoding:* `rfc9421ProfileLabel` and
+  `platformSigProfileLabel` are non-normative examples. {name}`encodeSignatureBaseOctets` wraps
+  globally injective {name}`SignatureBase.encodeBits`, not raw `SignatureBase.formatRfc9421`.
+* *Single-challenge ROM game:* {name}`presBindRomGame` fixes one challenge pair `(x₀, x₁)` before
+  sampling a uniform `blind`, followed by `qH` adaptive post-challenge random-oracle queries (no
+  pre-challenge RO phase and no multi-challenge ROM hybrid). It requires an honest Client and a
+  non-colluding Relying Party ({name}`colluding_rp_presBind_guess_eq_one`).
+* *Fixed `blindLen` and unkeyed hashes:* `AppProfile` fixes `blindLen ≥ 16` with a NUL-delimited
+  label; other injective encodings (e.g. length-prefixed variable-length blinds of `≥ 128` bits)
+  are outside this struct. As elsewhere, unkeyed `digestCollAdv` is meaningful only against the
+  explicit collision-finding reduction.
+:::
+
+{docstring MoleSpec.RequestBinding.Presentation.presBindHidingGame}
+
+{docstring MoleSpec.RequestBinding.Presentation.presBindHidingAdv}
+
+{docstring MoleSpec.RequestBinding.Presentation.presBind_hiding_eq}
+
+{docstring MoleSpec.RequestBinding.Presentation.presBind_hiding}
+
+{docstring MoleSpec.RequestBinding.Presentation.AppProfile.hiding_le}
+
+{docstring MoleSpec.RequestBinding.Presentation.presBindRomGame}
+
+{docstring MoleSpec.RequestBinding.Presentation.presBindRomAdv}
+
+{docstring MoleSpec.RequestBinding.Presentation.presBind_rom_hiding_le}
+
+{docstring MoleSpec.RequestBinding.Presentation.presBind_rom_hiding_le_128}
+
+{docstring MoleSpec.RequestBinding.Presentation.rfc9421Profile_rom_hiding_le_128}
+
+{docstring MoleSpec.RequestBinding.Presentation.isQueryBounded_unblindedGuessAttacker}
+
+{docstring MoleSpec.RequestBinding.Presentation.unblinded_presBind_guess_eq}
+
+{docstring MoleSpec.RequestBinding.Presentation.unblinded_presBind_guess_eq_one}
+
+{docstring MoleSpec.RequestBinding.Presentation.isQueryBounded_reusedBlindLinkAttacker}
+
+{docstring MoleSpec.RequestBinding.Presentation.reused_blind_presBind_link_eq}
+
+{docstring MoleSpec.RequestBinding.Presentation.reused_blind_presBind_link_eq_one}
+
+{docstring MoleSpec.RequestBinding.Presentation.isQueryBounded_colludingRpAttacker}
+
+{docstring MoleSpec.RequestBinding.Presentation.colluding_rp_presBind_guess_eq}
+
+{docstring MoleSpec.RequestBinding.Presentation.colluding_rp_presBind_guess_eq_one}
+
+{docstring MoleSpec.RequestBinding.Presentation.unblinded_presBind_guess_witness}
+
 # Mode 1: RFC 9421 and `;body` framing
 %%%
 tag := "reqbind-m1-rfc9421"
@@ -162,9 +358,11 @@ tag := "reqbind-m1-rfc9421"
 (33 headline theorems). A Client computes a canonical RFC 9421 Section 2.5 {name}`SignatureBase`
 from its inner HTTP request and feeds a digest of that base (paired with `spend_context` for
 Credential spends) into the MOLE proof's `challenge_digest`. No concrete domain-separation tag or
-length-prefixed framing is fixed in the abstract binding structures; a deployment should hash with
-a domain-separated framing such as `SHA-256(dst || Signature-Base)`, and cross-protocol replay is
-outside the model.
+length-prefixed framing is fixed in the abstract `IhatReqBinding` / `SpendReqBinding` structures;
+the proposed domain-separated `"MOLE-Credential-Presentation-v1"` and
+`"MOLE-Endorsement-Presentation-v1"` framings (with an inner {name}`AppProfile` such as
+{name}`rfc9421Profile`) are instantiated in {ref "reqbind-m1-presbind"}[Mode 1 presentation
+binding].
 
 ## Requests, signature bases, and verifier policy
 %%%
@@ -1112,6 +1310,124 @@ distinct HTTP requests (even distinct `nonce` or `created`) on *continuing* upda
 
 {docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_spendPrivDistinct_hideReduction}
 
+# Mode 1: opaque `presentation_binding` for spends and Endorsements
+%%%
+tag := "reqbind-m1-presbind"
+%%%
+
+{module}`MoleSpec.RequestBinding.MoleOnly.PresentationBind` generalizes Mode 1 to the proposed
+opaque 32-octet `presentation_binding` interface, layering directly over
+{module}`MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind` and {module}`MoleSpec.Endorsement`
+without changing their proofs.
+
+* *Credential spends ({name}`SpendPresBinding`):* `spendDigest : SCtx → PresentationBinding → Chal`,
+  with canonical {name}`SpendPresBinding.draft` calling {name}`Deploy.derivePresentationDigest`
+  (`"MOLE-Credential-Presentation-v1"`). {name}`SpendPresBinding.toOpaqueReqBinding` embeds
+  `(sctx, pb)` in `spendSignGame`'s `SCtx` slot, and {name}`moleOnly_act_presBind` uses a dedicated
+  {name}`spendPresCollFinder` so the ignored dummy `SignatureBase` never causes a trivial
+  collision. {name}`SpendPresBinding.toBlindedReqBinding` pairs `sctx` with a per-presentation
+  `Octets P.blindLen` (visible to the adversary in the binding game, which is conservative for
+  binding; privacy is in {ref "reqbind-presentation-privacy"}[Moderator privacy]), yielding
+  two-stage, tight `1×` shared-hash, {name}`rfc9421Profile`, and VOLE-ACT-discharged bounds.
+* *Endorsements ({name}`IhatPresBinding`):* passes `ctx_red` directly into
+  `Endorsement.Binding.digest` (unlike `IhatReqBinding.toEndorsementBinding`), with canonical
+  {name}`IhatPresBinding.draft` and {name}`IhatPresBinding.draft16` calling
+  {name}`Deploy.deriveEndorsementPresentationDigest` (`"MOLE-Endorsement-Presentation-v1"`), and
+  {name}`IhatPresBinding.toReqBindingAt` reusing single-origin `EndorsementBind` theorems
+  (`fastPath_equiv`, `S1`, `S2`). {name}`moleOnly_ihat_cross_purpose_bind` separates non-issuance
+  presentations from `"MOLE-Redemption-Issuance-v1"` Credential issuance with *no*
+  `digestCollAdv red` term, because the two labels differ for all `redemption_context` values.
+* *Keeping `presentation_binding` out of `redemption_context`:*
+  {name}`ihatPres_coord_indep_pb` and {name}`ihatPres_nullifier_indep_pb` show that `pb` does not
+  change the nullifier, while {name}`pb_in_redemptionContext_bypasses_limit` and
+  {name}`pb_in_redemptionContext_valid_witness` show that mixing `pb` into `redemption_context`
+  yields arbitrarily many valid `showIndex = 0` presentations with distinct nullifiers under
+  `presentation_limit = 1`.
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SpendPresBinding}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SpendPresBinding.draft}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SpendPresBinding.toOpaqueReqBinding}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SpendPresBinding.toBlindedReqBinding}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.spendPresCollFinder}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.credPresentationInput_empty_ne_nonempty}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_presBind}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_presBind_draft}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_pres_S5}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_pres_S4}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_pres_H2}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_pres_S6}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_profile}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_draft_sameHash}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_rfc9421_draft}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_presBind_draft_voleAct}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_draft_voleAct}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.IhatPresBinding}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.IhatPresBinding.draft}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.IhatPresBinding.draft16}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.IhatPresBinding.withProfile}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.IhatPresBinding.toReqBindingAt}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.IhatPresBinding.toReqBindingAt_bind_eq}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.ihat_crAdv_le_digestCollAdv}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_presBind}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_presBind_discharge}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_presBind_draft}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_presBind_draft16}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_profile_bind}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_profile_bind_draft_sameHash}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_rfc9421_bind}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.ihat_rfc9421_req_eq_or_body_coll}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.endorsePres_ne_issuance_or_coll}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.endorsePurposeInput}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.endorsePurposeInput_ne_of_isLeft_ne}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.endorsePurposeBinding}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_cross_purpose_bind}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.ihatPres_coord_indep_pb}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.ihatPres_nullifier_indep_pb}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.pb_in_redemptionContext_distinct_coords}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.pb_in_redemptionContext_bypasses_limit}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.pb_in_redemptionContext_valid_witness}
+
 # Mode 1: necessity and sharpness
 %%%
 tag := "reqbind-m1-necessity"
@@ -1496,14 +1812,21 @@ tag := "reqbind-encoding"
 the proposed `sender-binding` extension to `{#spend-context}`:
 
 ```
-salt          = HMAC(k_rp, "MOLE-Sender-Salt-v1"
-                  || 0x00 || nonce)
+salt          = HMAC-SHA-256(k_rp, "MOLE-Sender-Salt-v1"
+                  || 0x00 || nonce)               -- 32 octets
 commitment    = SHA-256("MOLE-Sender-Commitment-v1"
                   || 0x00 || salt
-                  || I2OSP(len(sender_id), 2) || sender_id)
+                  || I2OSP(len(sender_id), 2) || sender_id)  -- 32 octets
 spend_context = nonce || commitment
                   || HMAC(k, input || commitment)
 ```
+
+In the updated `sender-binding` construction, `nonce`, `salt`, and `commitment` are each fixed to
+32 octets ({name}`SenderNonce`, {name}`SenderSalt`, {name}`SenderCommitment`), `sender_id` carries
+a NUL-delimited ASCII mechanism label, and unauthenticated requests share the reserved sentinel
+`"none" || 0x00` ({name}`unauthSenderId`). The general-length encodings and their variable-length
+collision counterexamples are retained alongside the fixed 32-octet and length-prefixed (`*Lp`)
+constructions as necessity proofs.
 
 Here {name}`senderSaltInput` has length `20 + nonce.length` (19-octet label plus `0x00`) and is
 unconditionally injective on both arbitrary-length `OctetString` and fixed-length `FixedBytes n`
@@ -1604,13 +1927,15 @@ not even require `c ≠ []`).
 
 Domain-separation lemmas prove that {name}`senderSaltInput` and {name}`senderCommitInput` are
 disjoint from each other, from every {name}`Deploy.taggedEnc` message, from
-`boundSpendContextInput (taggedEnc _) _`, and from the
-`"MOLE-Endorsement-Redemption-Context-v1" || 0x00` prefix. (Disjointness from
-`MOLE-Redemption-Issuance-v1`, `MOLE-EC-IHAT-ctx_red-v1`, or `draftEnc (.receipt ...)` is not
-proved here; and domain separation alone never permits reusing `k_rp = k`, as
-{name}`shared_key_breaks_hiding_eq` proves below.) Finally, {name}`labeledSenderId` separates a
-NUL-free mechanism label from a raw identifier with `0x00`, whereas undelimited concatenation
-collides.
+`boundSpendContextInput (taggedEnc _) _`, from all three `Deploy.asciiRoleLabel` prefixes, from
+`"MOLE-Endorsement-Redemption-Context-v1" || 0x00`, from `"MOLE-Redemption-Issuance-v1" || 0x00`,
+and from both presentation-digest inputs (`"MOLE-Credential-Presentation-v1"` and
+`"MOLE-Endorsement-Presentation-v1"`), unified in the 9-label {name}`MoleDomainLabel` enumeration.
+(Disjointness from `MOLE-EC-IHAT-ctx_red-v1` or untagged `draftEnc (.receipt ...)` is not proved
+here; and domain separation alone never permits reusing `k_rp = k`, as
+{name}`shared_key_breaks_hiding_eq` and {name}`malMod_shared_key_breaks_binding` prove below.)
+Finally, {name}`labeledSenderId` separates a NUL-free mechanism label from a raw identifier with
+`0x00`, whereas undelimited concatenation collides.
 
 {docstring MoleSpec.RequestBinding.Sender.senderSaltInput_ne_senderCommitInput}
 
@@ -1632,6 +1957,145 @@ collides.
 
 {docstring MoleSpec.RequestBinding.Sender.unlabeledSenderId_collision}
 
+## Fixed 32-octet encodings, reserved sentinel, and 9-label separation
+%%%
+tag := "reqbind-encoding-32"
+%%%
+
+{name}`AuthSenderId` packages a NUL-free ASCII method label (distinct from `"none"`, via
+{name}`ValidAuthMethod`) with a value whose combined `labeledSenderId` fits in `Deploy.Field`
+(`< 65536` octets; {name}`encodeAuthSenderId?` is the fallible builder). {name}`encodeOptSenderId`
+maps `some id` to `id.toField` and `none` to the reserved 5-octet {name}`unauthSenderId`
+(`"none" || 0x00`), and is injective with `some id` always disjoint from `none`. The canonical
+32-octet encodings ({name}`senderSaltInput32`, {name}`senderCommitInput32`,
+{name}`boundSpendContextInput32`, {name}`boundSpendContext32`) are unconditionally injective;
+{name}`senderCommitInput32_not_prefix` shows no valid commitment input is a strict prefix of
+another (ruling out naive Merkle–Damgård suffix extension, though not replacing the explicit
+secret-prefix MAC assumption in {ref "reqbind-moderator"}[Malicious-Moderator binding]). For
+alternative constructions with variable-length salts or commitments, the length-prefixed `*Lp`
+variants restore injectivity and prefix-freeness. Note that even with `Deploy.asciiTaggedEnc`,
+variable-length nonces still collide when appending a commitment
+({name}`boundSpendContextInput_asciiTaggedEnc_collision_varNonce`), whereas fixed-length nonces
+give injectivity and separation from both `asciiTaggedEnc` and `presAsciiTaggedEnc`.
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInput_collision_varSalt_labeled}
+
+{docstring MoleSpec.RequestBinding.Sender.unauthSenderId}
+
+{docstring MoleSpec.RequestBinding.Sender.IsAsciiNoNul}
+
+{docstring MoleSpec.RequestBinding.Sender.ValidAuthMethod}
+
+{docstring MoleSpec.RequestBinding.Sender.labeledSenderId_ne_unauthSenderId}
+
+{docstring MoleSpec.RequestBinding.Sender.AuthSenderId}
+
+{docstring MoleSpec.RequestBinding.Sender.AuthSenderId.toField_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.AuthSenderId.toField_ne_unauth}
+
+{docstring MoleSpec.RequestBinding.Sender.encodeAuthSenderId?}
+
+{docstring MoleSpec.RequestBinding.Sender.encodeAuthSenderId?_isSome_iff}
+
+{docstring MoleSpec.RequestBinding.Sender.encodeOptSenderId}
+
+{docstring MoleSpec.RequestBinding.Sender.encodeOptSenderId_some_ne_none}
+
+{docstring MoleSpec.RequestBinding.Sender.encodeOptSenderId_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.SenderNonce}
+
+{docstring MoleSpec.RequestBinding.Sender.SenderSalt}
+
+{docstring MoleSpec.RequestBinding.Sender.SenderCommitment}
+
+{docstring MoleSpec.RequestBinding.Sender.ValidSaltKey}
+
+{docstring MoleSpec.RequestBinding.Sender.senderSaltInput32}
+
+{docstring MoleSpec.RequestBinding.Sender.deriveSenderSalt32}
+
+{docstring MoleSpec.RequestBinding.Sender.senderSaltInput32_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInput32}
+
+{docstring MoleSpec.RequestBinding.Sender.deriveSenderCommitment32}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInput32_append_inj}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInput32_inj}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInput32_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInput32_not_prefix}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInput32_opt_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextInput32}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextInput32_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContext32}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContext32_inj}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContext32_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContext32_ne_unbound}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextInput_asciiTaggedEnc_inj}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextInput_asciiTaggedEnc_ne_asciiTaggedEnc}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextInput_asciiTaggedEnc_ne_presAsciiTaggedEnc}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextInput32_asciiTaggedEnc_ne_presAsciiTaggedEnc}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextInput_asciiTaggedEnc_collision_varNonce}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInputLp}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInputLp_append_inj}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInputLp_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextInputLp}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextInputLp_append_inj}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextInputLp_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextInput_taggedEnc_lp_append_inj}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextLp}
+
+{docstring MoleSpec.RequestBinding.Sender.boundSpendContextLp_inj}
+
+{docstring MoleSpec.RequestBinding.Sender.MoleDomainLabel}
+
+{docstring MoleSpec.RequestBinding.Sender.MoleDomainLabel.zero_not_mem}
+
+{docstring MoleSpec.RequestBinding.Sender.MoleDomainLabel.octets_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.MoleDomainLabel.encode_ne_of_ne}
+
+{docstring MoleSpec.RequestBinding.Sender.senderSaltInput_ne_asciiRole}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInput_ne_asciiRole}
+
+{docstring MoleSpec.RequestBinding.Sender.senderSaltInput_ne_credPresentationInput}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInput_ne_credPresentationInput}
+
+{docstring MoleSpec.RequestBinding.Sender.senderSaltInput_ne_endorsePresentationInput}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInput_ne_endorsePresentationInput}
+
+{docstring MoleSpec.RequestBinding.Sender.senderSaltInput_ne_redemptionIssuanceInput}
+
+{docstring MoleSpec.RequestBinding.Sender.senderCommitInput_ne_redemptionIssuanceInput}
+
 # Mode 2: game model, modes, and salt sources
 %%%
 tag := "reqbind-defs"
@@ -1644,18 +2108,26 @@ authentication the adversary controls), with `none : Option (Principal J E)` for
 requests. {name}`MethodSeparated` captures per-mechanism injectivity and yields an injective
 {name}`TaggedId` map.
 
-{name RequestBinding.Sender.Mode}`Mode` selects one of three Relying Party behaviors, while
+{name RequestBinding.Sender.Mode}`Mode` selects one of four Relying Party behaviors, while
 `RpConfig.allowUnauth` (default `false`) controls whether `response_url` accepts `none` deliveries
-at all:
+at all, and `RpConfig.checkPresBind` (default `true`) controls whether `postOracle` checks
+`req.body.pb = rp.computePresBind req.hdr`:
 
 * `Mode.keep` (stateful): stores the challenged `Option (Principal J E)` in `RpState.chal` and puts
   `none` in the spend context. On `post`, `keepGuard` requires the nonce to have been issued and
   the derived `Option SenderId` to match.
-* `Mode.commit` (stateless with respect to the sender): fetches a per-nonce salt from
-  {name}`SaltSource`, commits to `ident p` via `HashCommitment.com`, and puts `some c` in the spend
-  context (`none` for unauthenticated requests). On `post`, the Relying Party recomputes the
-  expected `Option Com` and checks only the spent-nonce list `used`—never `chal`, `chalSalt`, or
+* `Mode.commit` (stateless with respect to the sender, mandatory commitment): fetches a per-nonce
+  salt from {name}`SaltSource`, commits to `who.map ident : Option SenderId` (including `none`,
+  mapped to the reserved `"none" || 0x00` sentinel in `draftOptHashCommitment32`), and *always*
+  puts `some c` in the spend context ({name}`computeCom_commit_isSome`,
+  {name}`challengeOracle_commit_isSome`). On `post`, the Relying Party immediately rejects any
+  spend context with `com = none` ({name}`postOracle_commit_rejects_none_com`), recomputes the
+  expected `some c`, and checks only the spent-nonce list `used`—never `chal`, `chalSalt`, or
   `coll`.
+* `Mode.commitOmitUnauth` (ablated legacy stateless mode): commits to `some (ident p)` for
+  authenticated requests and omits the commitment (`none`) for unauthenticated requests. Retained
+  solely to prove the 1-bit omission leak ({name}`omission_leaks_computeCom`) and the
+  malicious-Moderator stripping attack ({name}`malMod_strip_omitUnauth`).
 * `Mode.unbound` (baseline): puts `none` in the spend context and never compares senders.
 
 {docstring MoleSpec.RequestBinding.Sender.Principal}
@@ -1695,11 +2167,12 @@ the same salt).
 
 The adversary receives `(ck, authPub, senderPub)` and calls four oracles in {name}`Query`:
 `challenge who` (fresh counter nonce `n : ℕ`, allowed even for honest `who` to model replayed
-challenge-triggering requests), `moderate n com sc` (verifies `Msg.spend n com` and issues a
-receipt on `Msg.receipt n com sc` for any caller), `authn j req` (returns honest sender `j`'s
-evidence over `sa.covers req`), and `post who req ev`. Once `postOracle` passes the `used`,
-`allowUnauth`, `keepGuard`, and `b.com = expectedCom` checks, it verifies _both_ `Msg.spend` and
-`Msg.receipt` and calls `verifySender` _even when_ `ok1` or `ok2` is `false` (no short-circuiting),
+challenge-triggering requests), `moderate n com sc pb` (verifies `Msg.spend n com` and issues a
+receipt on `Msg.receipt n com sc pb` for any caller, recording `(n, com, sc, pb)` in `moderated`),
+`authn j req` (returns honest sender `j`'s evidence over `sa.covers req`), and `post who req ev`.
+Once `postOracle` passes {name}`postEarlyReject` (`used`, `allowUnauth`, `keepGuard`, mandatory
+`com.isSome` in `Mode.commit`, and `pb = computePresBind hdr` when `checkPresBind = true`) and
+`b.com = expectedCom`, it verifies _both_ `Msg.spend` and `Msg.receipt` and calls `verifySender` _even when_ `ok1` or `ok2` is `false` (no short-circuiting),
 updating `auth` (including `auth.forgeries`, which reads `auth.log`) and `senderAuth` on both
 accept and reject.
 
@@ -1732,7 +2205,19 @@ fields (`ck`, `saltSt`, `rp.next`, `rp.used`, `rp.log`, `rp.sent`, `rp.moderated
 
 {docstring MoleSpec.RequestBinding.Sender.postOracle_commit_verdict_indep_ghost}
 
-The eight security predicates evaluated on `RpState` define the experiments for Properties 1 and 2:
+{docstring MoleSpec.RequestBinding.Sender.postEarlyReject}
+
+{docstring MoleSpec.RequestBinding.Sender.computeCom_commit_isSome}
+
+{docstring MoleSpec.RequestBinding.Sender.challengeOracle_commit_isSome}
+
+{docstring MoleSpec.RequestBinding.Sender.postOracle_commit_rejects_none_com}
+
+{docstring MoleSpec.RequestBinding.Sender.postOracle_rejects_presBind_mismatch}
+
+The security predicates evaluated on `RpState` define the experiments for Properties 1 and 2,
+two-way authentication-status rejection, mandatory commitments, and receipt-carried
+`presentation_binding`:
 
 {docstring MoleSpec.RequestBinding.Sender.Bound}
 
@@ -1740,7 +2225,17 @@ The eight security predicates evaluated on `RpState` define the experiments for 
 
 {docstring MoleSpec.RequestBinding.Sender.RejectsUnauth}
 
+{docstring MoleSpec.RequestBinding.Sender.RejectsAuthForUnauth}
+
+{docstring MoleSpec.RequestBinding.Sender.RejectsAuthMismatch}
+
+{docstring MoleSpec.RequestBinding.Sender.RejectsMissingCom}
+
 {docstring MoleSpec.RequestBinding.Sender.RejectsUnauthBoundCtx}
+
+{docstring MoleSpec.RequestBinding.Sender.PresBindMatches}
+
+{docstring MoleSpec.RequestBinding.Sender.PresBound}
 
 {docstring MoleSpec.RequestBinding.Sender.OnceEach}
 
@@ -1759,13 +2254,15 @@ The eight security predicates evaluated on `RpState` define the experiments for 
    by `sa.scheme.keyGen`, and `Query.post` supplies `who` explicitly instead of resolving `who`
    from `ev`. There is no `keyGen`, key-thumbprint, certificate-hash, or cookie-hash collision
    term; deployments must justify {name}`SenderAuth.DistinctIds` separately.
-4. *Honest Moderator / uncorrupted `rp.msch` in `Mode.commit`:* `game` uses a single `Unit`-indexed
-   key for `Msg.spend` and `Msg.receipt` with no corruption oracle. In a shared-key HMAC deployment
-   where the Moderator holds `k`, a malicious Moderator can forge `Msg.spend n none` and
-   `Msg.receipt n none sc'` when `allowUnauth = true` to strip a commitment without knowing `k_rp`.
-   By contrast, in `Mode.keep`, `BoundId`, `RejectsUnauth`, and (assuming `sa.DistinctIds`) `Bound`
-   hold even against a malicious Moderator (zero assumptions on `rp.msch`; note
-   {name}`receipt_backed_le` still uses `rp.msch.eufAdv` in every mode).
+4. *Honest vs. malicious Moderator:* `game` (used in `Binding.lean` and `Vouching.lean`) keeps the
+   `Unit`-indexed `rp.msch` key `k` uncorrupted, modeling an honest Moderator. A malicious
+   Moderator holding `k` is modeled separately in {module}`MoleSpec.RequestBinding.Sender.Moderator`
+   ({ref "reqbind-moderator"}[Malicious-Moderator binding]): in the ablated
+   `Mode.commitOmitUnauth` with `allowUnauth = true`, it strips commitments with `Pr = 1`
+   ({name}`malMod_strip_omitUnauth`), whereas in mandatory-commitment `Mode.commit` sender binding
+   still holds under a secret-salt MAC assumption on `rp.commit` with `k_rp` independent of `k`,
+   and in `Mode.keep` it holds unconditionally (`Pr = 0`). Receipt-level `PresBound` and
+   {name}`receipt_backed_le` still require an honest Moderator ({name}`malMod_forges_presBind`).
 5. *Single RP, abstract `Msg`, no `comap` bridge:* cross-RP and origin binding live in
    {ref "moderation"}[The Moderation Protocol]. {name}`Msg` omits `SpendParams` and `nullifier`,
    and no `AuthScheme.comap` bridge to `Encoding.lean` is proved here; bridging to
@@ -1818,11 +2315,16 @@ collision recorded in the ghost list `coll` shares the _same_ salt
 
 {docstring MoleSpec.RequestBinding.Sender.coll_sameSalt_of_consistent}
 
-In `Mode.keep`, {name}`binding_keep_id` and {name}`unauth_rejected_keep` have violation probability
-`0` with no cryptographic assumptions, and sender-level {name}`binding_keep` has violation
-probability `0` assuming `sa.DistinctIds` (all three even when `allowUnauth = true` and against a
-malicious Moderator). In _any_ mode, `onceEach_game` and `unauth_rejected_bound_context` have
-violation probability `0`, and setting
+In `Mode.keep`, {name}`binding_keep_id`, {name}`unauth_rejected_keep`,
+{name}`auth_for_unauth_rejected_keep`, and {name}`auth_mismatch_rejected_keep` have violation
+probability `0` with no cryptographic assumptions, and sender-level {name}`binding_keep` has
+violation probability `0` assuming `sa.DistinctIds` (all even when `allowUnauth = true` and against
+a malicious Moderator). In _any_ mode, `onceEach_game` has violation probability `0`, and
+{name}`presBind_matches_eq_zero` holds whenever `checkPresBind = true`. In `Mode.commit`,
+{name}`commit_rejects_missing_com` has violation probability `0` (rejecting every `com = none`
+spend context),
+while {name}`unauth_rejected_bound_context` holds for `rp.mode ≠ .commit` (since in `Mode.commit`,
+unauthenticated requests intentionally carry a commitment to `none`). Setting
 `allowUnauth = false` rejects every unauthenticated POST (`log.any (·.sender.isNone)`). Three
 length bounds cap `log`, `sent`, and `coll` by `q` for any `q`-query adversary.
 
@@ -1833,6 +2335,14 @@ length bounds cap `log`, `sent`, and `coll` by `q` for any `q`-query adversary.
 {docstring MoleSpec.RequestBinding.Sender.binding_keep}
 
 {docstring MoleSpec.RequestBinding.Sender.unauth_rejected_keep}
+
+{docstring MoleSpec.RequestBinding.Sender.auth_for_unauth_rejected_keep}
+
+{docstring MoleSpec.RequestBinding.Sender.auth_mismatch_rejected_keep}
+
+{docstring MoleSpec.RequestBinding.Sender.commit_rejects_missing_com}
+
+{docstring MoleSpec.RequestBinding.Sender.presBind_matches_eq_zero}
 
 {docstring MoleSpec.RequestBinding.Sender.unauth_rejected_of_not_allowUnauth}
 
@@ -1848,21 +2358,31 @@ length bounds cap `log`, `sent`, and `coll` by `q` for any `q`-query adversary.
 
 In `Mode.commit`, {name}`authAdv` simulates the game against `Auth.game rp.msch` using at most
 `2 * q` queries (since `moderate` and `post` each make up to two `rp.msch` calls). That yields
-payload-level receipt backing {name}`receipt_backed_le` (matching `(nonce, com, sc)`, not
-tag-exact `rc`) and, on a mixed endpoint with `allowUnauth = true`,
-{name}`unauth_rejected_commit_euf` / {name}`unauth_rejected_commit` (needing neither commitment
-binding nor `DistinctIds`).
+payload-level receipt backing {name}`receipt_backed_le` (matching `(nonce, com, sc, pb)`, not
+tag-exact `rc`) and, when `checkPresBind = true`, {name}`pres_bound_le` (and
+{name}`bound_and_presBound_keep` in `Mode.keep`). Because `Mode.commit` commits to `none` for
+unauthenticated requests, rejecting authentication-status mismatches in *both* directions
+({name}`unauth_rejected_commit_sameSalt` / `_euf` / `unauth_rejected_commit`,
+{name}`auth_for_unauth_rejected_commit_sameSalt` / `_euf`, and
+{name}`auth_mismatch_rejected_commit_sameSalt` / `_euf`) pays `eufAdv` (or `ufAdv`) plus
+commitment binding on `Option SenderId`, still needing no `DistinctIds` (whereas ablated
+{name}`unauth_rejected_commitOmitUnauth_euf` pays only `eufAdv` against an honest Moderator).
 
 For sender-level binding (requiring `sa.DistinctIds` in {name}`binding_std_sameSalt`,
 {name}`binding_std_euf`, and {name}`binding_std`), because the Relying Party recomputes the salt
-itself, a consistent salt source needs only *same-salt* binding ({name}`binding_std_sameSalt`, via
-{name}`sameSaltBindAdv`, strictly weaker than `Commitment.Scheme.bindingExperiment`, as
-{name}`sameSaltBindAdv_le_bindingExperiment` and {name}`Witness.xorCommit` show). For an
-_arbitrary_ salt source, {name}`binding_std_euf` and {name}`binding_std` (and identifier-level
-{name}`binding_std_id`, without `DistinctIds`, using `ufAdv`) reduce directly to
-`bindingExperiment`, given a nontriviality witness `hId` and fallback
-`defaultId`. Both oracle-free reductions `bindRed` and `sameSaltRed` return the most recently
-recorded collision (`coll.head?`, since `coll` is newest-first).
+itself, a consistent salt source needs only *same-salt* binding ({name}`binding_std_sameSalt` and
+{name}`binding_std_id_sameSalt`, via {name}`sameSaltBindAdv`, strictly weaker than
+`Commitment.Scheme.bindingExperiment`, as {name}`sameSaltBindAdv_le_bindingExperiment` and
+{name}`Witness.xorCommit` show). For an _arbitrary_ salt source, {name}`binding_std_euf` and
+{name}`binding_std` (and identifier-level {name}`binding_std_id_euf` / {name}`binding_std_id`,
+without `DistinctIds`) reduce directly to `bindingExperiment`, given a nontriviality witness
+`hId : ∃ x₀ x₁ : Option R.SenderId, x₀ ≠ x₁` (no `defaultId` argument is needed because `none`
+serves as the fallback). Joint {name}`bound_and_presBound_commit_sameSalt` and
+{name}`bound_and_presBound_commit_euf` combine `Bound` and `PresBound` with a *single* `eufAdv`
+term, and {name}`presBound_proj_le` / {name}`presBound_intended_le` lift `PresBound` to any header
+projection `proj` (such as `Signature-Agent`) up to `collExp rp.computePresBind`. Both oracle-free
+reductions `bindRed` and `sameSaltRed` return the most recently recorded collision (`coll.head?`,
+since `coll` is newest-first).
 
 {docstring MoleSpec.RequestBinding.Sender.authAdv}
 
@@ -1887,6 +2407,40 @@ recorded collision (`coll.head?`, since `coll` is newest-first).
 {docstring MoleSpec.RequestBinding.Sender.binding_std_euf}
 
 {docstring MoleSpec.RequestBinding.Sender.binding_std}
+
+{docstring MoleSpec.RequestBinding.Sender.pres_bound_le}
+
+{docstring MoleSpec.RequestBinding.Sender.bound_and_presBound_keep}
+
+{docstring MoleSpec.RequestBinding.Sender.unauth_rejected_commitOmitUnauth_euf}
+
+{docstring MoleSpec.RequestBinding.Sender.binding_std_id_sameSalt}
+
+{docstring MoleSpec.RequestBinding.Sender.binding_std_id_euf}
+
+{docstring MoleSpec.RequestBinding.Sender.unauth_rejected_commit_sameSalt}
+
+{docstring MoleSpec.RequestBinding.Sender.auth_for_unauth_rejected_commit_sameSalt}
+
+{docstring MoleSpec.RequestBinding.Sender.auth_for_unauth_rejected_commit_euf}
+
+{docstring MoleSpec.RequestBinding.Sender.auth_mismatch_rejected_commit_sameSalt}
+
+{docstring MoleSpec.RequestBinding.Sender.auth_mismatch_rejected_commit_euf}
+
+{docstring MoleSpec.RequestBinding.Sender.bound_and_presBound_commit_sameSalt}
+
+{docstring MoleSpec.RequestBinding.Sender.bound_and_presBound_commit_euf}
+
+{docstring MoleSpec.RequestBinding.Sender.collExp}
+
+{docstring MoleSpec.RequestBinding.Sender.PresProjBound}
+
+{docstring MoleSpec.RequestBinding.Sender.presCollRed}
+
+{docstring MoleSpec.RequestBinding.Sender.presBound_proj_le}
+
+{docstring MoleSpec.RequestBinding.Sender.presBound_intended_le}
 
 # Mode 2, Property 2: sender vouching
 %%%
@@ -1946,6 +2500,8 @@ zero `rp.msch` or commitment cost, matching {name}`vouched_and_bound_std_euf` an
 {docstring MoleSpec.RequestBinding.Sender.vouched_and_bound_std_euf}
 
 {docstring MoleSpec.RequestBinding.Sender.vouched_and_bound_std}
+
+{docstring MoleSpec.RequestBinding.Sender.bound_presBound_and_vouched_std_euf}
 
 {docstring MoleSpec.RequestBinding.Sender.vouched_of_coversRequest}
 
@@ -2043,21 +2599,69 @@ uniform finite `Krp` (targeting `PRF.advantage`).
 
 {docstring MoleSpec.RequestBinding.Sender.hiding_prf_draft_fixed}
 
+## Authenticated-or-not hiding (`Option SenderId` and `computeCom`)
+%%%
+tag := "reqbind-hiding-opt"
+%%%
+
+Because `Mode.commit` now commits to every `Option SenderId` (including `none`),
+{name}`OptHideQuery` and the `hiding_opt_*` theorems compare *any* two `Option SenderId` values,
+including `some id` versus `none` (with {name}`hiding_opt_prf_draft_32` specializing to 32-octet
+`SenderNonce` and {name}`senderSaltInput32`, and {name}`hiding_auth_of_opt` recovering
+authenticated-only hiding as a corollary via {name}`senderHidingAdv_comap`). The
+`hiding_commit_computeCom_*` theorems wire this directly through `Sender.Defs`'s
+{name}`computeCom` in {name}`senderHidingComputeComGame`, matching {name}`hiding_keep_computeCom`
+and contrasting with {name}`omission_leaks_computeCom` (`Adv = 1`) in `Mode.commitOmitUnauth`.
+
+{docstring MoleSpec.RequestBinding.Sender.OptHideQuery}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_comapHideAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.senderHidingAdv_comap}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_auth_of_opt}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_opt_fresh_eq}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_opt_fresh}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_opt_prf}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_opt_prf_finite}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_opt_prf_draft}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_opt_prf_draft_32}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_computeComToHideAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.eval_senderHidingComputeComGame_commit}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_commit_computeCom_fresh_eq}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_commit_computeCom_fresh}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_commit_computeCom_prf}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_commit_computeCom_prf_draft}
+
 :::callout (kind := "caution") (title := "Scope boundaries of Moderator hiding")
 1. *Nonce uniqueness (birthday term not mechanized):* {name}`senderHidingGame` returns `none` on
    repeated nonces. A stateless RP sampling uniform random 32-octet nonces incurs an additional
    birthday-collision term of at most `q * (q - 1) / 2 ^ 257` (not mechanized here), because a
    repeated nonce repeats the PRF-derived salt.
-2. *1-bit leakage on mixed `Mode.commit` endpoints:* {name}`HideQuery` compares two authenticated
-   `SenderId` values, not `Option SenderId`. When `allowUnauth = true`, `Mode.commit` emits
-   `some c` versus `none`, leaking whether the challenged request was authenticated (unlike
-   `Mode.keep`, covered by {name}`hiding_keep_computeCom`).
+2. *Mandatory commitment eliminates the passive 1-bit omission leak:* in `Mode.commit`,
+   `hiding_opt_*` and `hiding_commit_computeCom_*` cover `some id` versus `none` as well as two
+   authenticated senders. The 1-bit presence leak remains only in the ablated
+   `Mode.commitOmitUnauth` ({name}`omission_leaks_computeCom`, `Adv = 1`).
 3. *Honest Relying Party:* the spend context is opaque to the Client, so a malicious RP can leak
    `sender_id` to the Moderator undetected.
 4. *No `post` oracle, sender collusion, or side channels:* a malicious Moderator holding `k` that
-   colludes with candidate sender `id₀` can mint a receipt for `(n, c, sc)` and POST it as `id₀` to
-   test whether `n` was challenged to `id₀` (in _both_ `Mode.keep` and `Mode.commit`). Ambient
-   credentials sent to the Moderator and network/timing metadata are likewise outside the game.
+   colludes with candidate sender `id₀` can mint a receipt for `(n, c, sc, pb)` and POST it as
+   `id₀` to test whether `n` was challenged to `id₀` (and, when `allowUnauth = true`, can actively
+   POST as `none` to test whether `n` was unauthenticated, in _both_ `Mode.keep` and
+   `Mode.commit`). Ambient credentials sent to the Moderator and network/timing metadata are
+   likewise outside the game.
 5. *No ROM hiding proof for SHA-256:* `hiding_prf*` assumes `Commitment.Scheme.hidingExperiment`
    directly; random-oracle-model hiding for {name}`draftHashCommitment` with SHA-256 is not
    mechanized here (only its binding reduction to {name}`hashCollExp` in
@@ -2137,6 +2741,24 @@ proof is included).
 {docstring MoleSpec.RequestBinding.Sender.hashCollExp}
 
 {docstring MoleSpec.RequestBinding.Sender.draftHashCommitment_binding_le_hashColl}
+
+{docstring MoleSpec.RequestBinding.Sender.AuthMethod.isAsciiNoNul_label}
+
+{docstring MoleSpec.RequestBinding.Sender.AuthMethod.label_ne_unauth}
+
+{docstring MoleSpec.RequestBinding.Sender.AuthMethod.validAuthMethod_label}
+
+{docstring MoleSpec.RequestBinding.Sender.encodeMethodId_ne_unauthSenderId}
+
+{docstring MoleSpec.RequestBinding.Sender.encodeOptMethodId}
+
+{docstring MoleSpec.RequestBinding.Sender.encodeOptMethodId_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.MethodSeparated.injective_encodeOptMethodId}
+
+{docstring MoleSpec.RequestBinding.Sender.draftOptHashCommitment32}
+
+{docstring MoleSpec.RequestBinding.Sender.draftOptHashCommitment32_binding_le_hashColl}
 
 As the existential-unforgeability counterpart of {name}`Deploy.Sig.sufAdv_le_sufCma` (which
 `Deploy.MultiKey` does not itself provide), {name}`toEufForger` reduces i.i.d. `Fin N`
@@ -2218,16 +2840,202 @@ request components.
 
 {docstring MoleSpec.RequestBinding.Sender.binding_bearer_std}
 
+## Platform-signed requests and `Signature-Agent` composition
+%%%
+tag := "reqbind-instances-platform"
+%%%
+
+When a platform signs requests on behalf of a Client, {name}`PlatformHdr` pairs a
+{name}`PlatformBindingInput` (`signatureAgent` plus non-receipt `requestParts`) with the Client's
+blinding value, and {name}`platformComputePresBind` evaluates an {name}`AppProfile` (such as
+{name}`platformSigProfile`). The theorems below compose the two orthogonal guarantees:
+`presentation_binding` binds *what* the spend is for (including `Signature-Agent`), while Mode 2
+sender binding and vouching limit *who* can deliver the receipt. (Here
+`platform_bound_presBound_and_vouched_commit` checks `PresBound` against `rp.computePresBind`;
+`platform_sigAgent_bound_le` adds `digestCollAdv hash` to tie `Signature-Agent` itself when
+`rp.computePresBind = platformComputePresBind P hash`.)
+
+{docstring MoleSpec.RequestBinding.Sender.PlatformHdr}
+
+{docstring MoleSpec.RequestBinding.Sender.platformComputePresBind}
+
+{docstring MoleSpec.RequestBinding.Sender.platformCollToOctets}
+
+{docstring MoleSpec.RequestBinding.Sender.pr_collExp_platformComputePresBind_le}
+
+{docstring MoleSpec.RequestBinding.Sender.platform_sigAgent_bound_le}
+
+{docstring MoleSpec.RequestBinding.Sender.platform_bound_and_presBound_keep}
+
+{docstring MoleSpec.RequestBinding.Sender.platform_bound_presBound_and_vouched_commit}
+
+# Mode 2: malicious-Moderator sender binding
+%%%
+tag := "reqbind-moderator"
+%%%
+
+In a shared-key MAC deployment, the Moderator holds the same key `k` as the Relying Party and can
+forge arbitrary `Msg.spend` and `Msg.receipt` tags.
+{module}`MoleSpec.RequestBinding.Sender.Moderator` defines {name}`malModGame`, which runs the
+*exact* `challengeOracle`, `moderateOracle`, `authnOracle`, and `postOracle` of `Sender.Defs`,
+hands `k` to the adversary in {name}`MalModPub`, and adds `MalModQuery.forge` (calling
+`Auth.issueOracle rp.msch` on any `Msg`, so stateful/lookup authenticators and randomized
+signatures are also covered). The Relying Party's salt source `rp.salts` (e.g. `k_rp`) stays secret
+and independent of `k`.
+
+In `Mode.keep`, binding and two-way auth-mismatch violations remain `Pr = 0` unconditionally, and in
+`Mode.commit`, accepting a missing commitment has `Pr = 0`. For `Mode.commit`,
+{name}`malMod_bindingId_le_saltMac` reduces `malModBindingIdExp` (covering both issued and unissued
+nonces, without a pending-nonce table) to {name}`saltMacGame` via {name}`malModMacAdv` (`≤ q`
+queries, and at most *one* `issue` query per nonce/salt by
+{name}`malModMacAdv_one_issue_per_nonce`). Three downstream steps discharge `saltMacGame`:
+
+1. *`SaltSource.ofFn` → {name}`commitMac`:* {name}`malMod_binding_commit` (and `_id`, `_uf`,
+   `malMod_auth_mismatch_commit`) bounds violation by `(commitMac rp.commit saltGen).eufAdv` (zero
+   `corrupt` queries, `≤ q` queries).
+2. *`SaltSource.prf` → `SaltSource.fresh`:* {name}`pr_saltMac_prf_le_fresh` and
+   {name}`malMod_binding_commit_prf` pay *one* `q`-query `PRF.prfAdvantage` term for injective
+   `enc`.
+3. *`SaltSource.fresh` → single-key `vqForgeExperiment`:* {name}`slotMacAdv` allocates at most `q`
+   distinct nonces into `Fin q` i.i.d. salt slots (via an identical-until-bad overflow hop and
+   lazy-to-eager kernel coupling), discharging via {name}`Deploy.Mac.sufAdv_le_vqForge` to
+   `q * Pr[vqForgeExperiment ...]` ({name}`malMod_binding_commit_fresh_vqForge`,
+   {name}`malMod_binding_commit_prf_vqForge`, and {name}`malMod_binding_commit_draft32` for the
+   canonical 32-octet {name}`draftOptHashCommitment32` and {name}`senderSaltInput`, with
+   {name}`isQueryBounded_malModVqForger`).
+
+:::callout (kind := "caution") (title := "Assumptions and scope of malicious-Moderator binding")
+* *Secret-salt MAC assumption (stronger than hiding + binding):* `r ↦ (id ↦ H.com ck id r)` is
+  treated as a MAC keyed by the secret salt `r` (at most one tag query per salt, plus verification
+  queries from `post`). {name}`malMod_malleable_commit_breaks_binding` (instantiated on
+  {name}`Witness.optAddCommit`) proves hiding plus same-salt binding alone does *not* suffice. For
+  `SHA-256("MOLE-Sender-Commitment-v1" || 0x00 || salt || I2OSP(len(sender_id), 2) || sender_id)`,
+  {name}`senderCommitInput32_not_prefix` rules out naive Merkle–Damgård suffix extension for
+  `len(sender_id) < 65536`, but full secret-prefix MAC unforgeability of SHA-256 is an *explicit
+  assumption* (`vqForgeExperiment` / `commitMac.eufAdv`), not proved in the ROM or from collision
+  resistance here.
+* *Independent `k_rp` and distinct nonces:* reusing `k_rp = k` breaks binding with `Pr = 1`
+  ({name}`malMod_shared_key_breaks_binding`). Because `malModGame` uses `ℕ` counter nonces,
+  `malMod_binding_commit_draft32` takes an injective `encNonce : ℕ → OctetString`; random 32-octet
+  nonces incur an unmechanized birthday term `≤ q * (q - 1) / 2 ^ 257`.
+* *Receipt `presentation_binding` is not protected against a malicious Moderator:* holding `k`, the
+  Moderator can forge a receipt for any `pb` without calling `moderate`
+  ({name}`malMod_forges_presBind`, `Pr = 1`), even while sender binding still holds.
+:::
+
+{docstring MoleSpec.RequestBinding.Sender.MalModPub}
+
+{docstring MoleSpec.RequestBinding.Sender.MalModQuery}
+
+{docstring MoleSpec.RequestBinding.Sender.malModGame}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_keep_id}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_keep}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_auth_mismatch_keep}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_commit_rejects_missing_com}
+
+{docstring MoleSpec.RequestBinding.Sender.SaltMacQuery}
+
+{docstring MoleSpec.RequestBinding.Sender.saltMacGame}
+
+{docstring MoleSpec.RequestBinding.Sender.commitMacAt}
+
+{docstring MoleSpec.RequestBinding.Sender.commitMac}
+
+{docstring MoleSpec.RequestBinding.Sender.malModMacAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_malModMacAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.malModMacAdv_one_issue_per_nonce}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_bindingId_le_saltMac}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_bindingIdAt_le_saltMac}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_saltMacToAuth}
+
+{docstring MoleSpec.RequestBinding.Sender.pr_saltMac_ofFn_le_commitMac}
+
+{docstring MoleSpec.RequestBinding.Sender.malModCommitAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_malModCommitAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_id}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_uf}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_auth_mismatch_commit}
+
+{docstring MoleSpec.RequestBinding.Sender.saltMacPrfDist}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_saltMacPrfDist}
+
+{docstring MoleSpec.RequestBinding.Sender.pr_saltMac_prf_le_fresh}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_prf}
+
+{docstring MoleSpec.RequestBinding.Sender.slotMacAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_slotMacAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.pr_saltMac_fresh_le_vqForge}
+
+{docstring MoleSpec.RequestBinding.Sender.malModVqForger}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_malModVqForger}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_fresh_vqForge}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_prf_vqForge}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_draft32}
+
+{docstring MoleSpec.RequestBinding.Sender.malModSharedKeyGame}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_malModStripAttacker}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_malModStripMacAttacker}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_omissionAttacker}
+
+{docstring MoleSpec.RequestBinding.Sender.omission_leaks_computeCom}
+
+{docstring MoleSpec.RequestBinding.Sender.omission_leaks_computeCom_guess}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_malModMaulAttacker}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_malModForgePbAttacker}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_strip_omitUnauth}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_strip_omitUnauth_binding}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_strip_omitUnauth_mac}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_shared_key_breaks_binding}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_malleable_commit_breaks_binding}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_forges_presBind}
+
 # Mode 2: necessity and sharpness
 %%%
 tag := "reqbind-necessity"
 %%%
 
-{module}`MoleSpec.RequestBinding.Sender.Necessity` gives ten primary counterexamples (plus
-companions) showing that each core requirement is necessary for _any_ complete `rp.msch` (MACs,
-randomized signatures, or lookups—not only deterministic MACs). Four other drops—`rp.msch`
-unforgeability in `Mode.commit`, `enc` injectivity in `hiding_prf`, a public constant salt
-`SaltSource.const`, and the `used` replay check—are not separately modeled here.
+{module}`MoleSpec.RequestBinding.Sender.Necessity` gives the ten original primary counterexamples
+(plus companions) together with six additional counterexamples for an unreserved unauthenticated
+sentinel and missing `presentation_binding` checks, showing that each core requirement is necessary
+for _any_ complete `rp.msch` (MACs, randomized signatures, or lookups—not only deterministic MACs).
+Malicious-Moderator (`rp.msch`-forging) and `Mode.commitOmitUnauth` attacks are in
+{ref "reqbind-moderator"}[Malicious-Moderator binding]; three other drops—`enc` injectivity in
+`hiding_prf`, a public constant salt `SaltSource.const`, and the `used` replay check—are not
+separately modeled here.
 
 ::::scroll
 :::table +header (align := left)
@@ -2407,6 +3215,24 @@ example {CK C K PA V T : Type} [DecidableEq C]
 
 {docstring MoleSpec.RequestBinding.Sender.repeated_salt_breaks_hiding_ge}
 
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_postFromAttacker}
+
+{docstring MoleSpec.RequestBinding.Sender.unreserved_sentinel_strip}
+
+{docstring MoleSpec.RequestBinding.Sender.unreserved_sentinel_upgrade}
+
+{docstring MoleSpec.RequestBinding.Sender.dropReceiptPb}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_presTransplantAttacker}
+
+{docstring MoleSpec.RequestBinding.Sender.unchecked_presBind_transplant}
+
+{docstring MoleSpec.RequestBinding.Sender.unauth_presBind_transplant}
+
+{docstring MoleSpec.RequestBinding.Sender.omitted_field_presBind_transplant}
+
+{docstring MoleSpec.RequestBinding.Sender.omitted_sigAgent_transplant}
+
 # Mode 2: honest traces and consistency witnesses
 %%%
 tag := "reqbind-witness"
@@ -2414,41 +3240,57 @@ tag := "reqbind-witness"
 
 {module}`MoleSpec.RequestBinding.Sender.Witness` checks non-degeneracy with honest-spend traces
 (`honestSpendAdv`, `≤ 4` queries; `honestUnauthAdv`, `≤ 3` queries; note `_hmode` is unused in
-{name}`honest_spend_commit` because consistency suffices in any mode) and instantiates the core
-positive bounds and all ten primary necessity counterexamples on concrete types (finite senders,
-IDs, headers, salts, commitments, and PRF domains; `ℕ` lookup tags and `List (ℕ × Fin 2)` salt
-state; companion
+{name}`honest_spend_commit` because consistency suffices in any mode, and
+{name}`honest_unauth_succeeds` takes `rp.salts.Consistent` and checks `PresBound`) and instantiates
+the core positive bounds and necessity counterexamples on concrete types (finite senders,
+IDs, headers, salts, commitments, and PRF domains; `ℕ` lookup tags and `List (ℕ × Fin 2)` /
+`List (ℕ × Fin 3)` / `List (ℕ × (Option (Fin 2) → Fin 256))` salt state; companion
 variants `colliding_commit_resign`, `*_body`, `*_guess`, and `*_eq`/`*_ge` are not separately
 instantiated).
 
 :::callout (kind := "caution") (title := "What the concrete Sender witnesses prove")
 * *Soundness (`soundTypes`: `J = E = Fin 2`, `SenderId = Fin 4`):* {name}`Witness.pairCommit`
-  outputs `(id, salt)` (perfectly binding) alongside {name}`Deploy.lookup` (`ufAdv = 0`), giving
-  `Pr = 0` for every adversary; {name}`Witness.vouched_connection_eq_zero` invokes
-  {name}`vouched_connection_uf`.
+  outputs `(id?, salt)` over `Option (Fin 4)` (perfectly binding) alongside {name}`Deploy.lookup`
+  (`ufAdv = 0`) and {name}`Witness.soundPb`, giving `Pr = 0` for every adversary (including joint
+  {name}`Witness.bound_and_presBound_commit_eq_zero`); {name}`Witness.vouched_connection_eq_zero`
+  invokes {name}`vouched_connection_uf`.
 * *Signatures ({name}`Witness.echoSig`):* `echoSig` is a hypothesis-inhabitation witness only,
   _not_ EUF-CMA-secure (a 0-query forger outputting `(m, some m)` wins with probability `1`).
   {name}`Witness.vouched_signature_of_scheme` is parametric in any `Signature.Scheme` (`N = 2`,
   `dg = id`); {name}`Witness.vouched_signature_zero_query_eq_zero` holds only for the trivial
   adversary `fun _ => pure ()`; and {name}`Witness.binding_signature_eq_zero` uses `VK = Unit`.
-* *Hiding and same-salt binding ({name}`Witness.xorCommit`, {name}`Witness.tablePrf`,
-  {name}`Witness.tableMac`):* `xorCommit` computes `x + r` in `Fin 2` with uniform `r`, achieving
-  _both_ perfect hiding and `sameSaltBindAdv = 0` (on `xorTypes`, `J = E = Unit`,
-  `SenderId = Fin 2`), while failing distinct-opening `bindingExperiment` with probability `1`
-  ({name}`Witness.xor_bindingExperiment_eq_one`). {name}`Witness.tableMac` produces a 1-bit tag
-  and is _not_ unforgeable; it is used solely in hiding witnesses where the Moderator already holds
-  `k`. {name}`Witness.hiding_fresh_eq_zero` invokes {name}`hiding_fresh_eq`, and
-  {name}`Witness.hiding_prf_draft_fixed_eq_zero` covers 32-octet `FixedBytes 32` nonces.
+* *Hiding, same-salt binding, and malleability ({name}`Witness.xorCommit`,
+  {name}`Witness.optAddCommit`, {name}`Witness.tablePrf`, {name}`Witness.tableMac`):* `xorCommit`
+  computes `x + r` in `Fin 2` with uniform `r`, achieving _both_ perfect hiding and
+  `sameSaltBindAdv = 0`, while failing distinct-opening `bindingExperiment` with probability `1`
+  ({name}`Witness.xor_bindingExperiment_eq_one`). Over `Option (Fin 2)` (on `xorTypes`,
+  `J = E = Unit`, `SenderId = Fin 2`, `Salt = Com = Fin 3`), {name}`Witness.optAddCommit` computes
+  `encOptFin2 x + r` in `Fin 3`, giving `Adv = 0` authenticated-or-not hiding and `Pr = 0`
+  honest-Moderator binding ({name}`Witness.xor_binding_std_sameSalt_eq_zero`), yet `Pr = 1`
+  malicious-Moderator malleability via `c ↦ c + 1` ({name}`Witness.malMod_malleable_commit_eq_one`).
+  {name}`Witness.malMod_binding_commit_fresh_vqForge_le` and
+  {name}`Witness.platform_sigAgent_bound_witness_le` are hypothesis-inhabitation instantiations
+  retaining the explicit `vqForgeExperiment` and `digestCollAdv hash` RHS terms.
+  {name}`Witness.tableMac` produces a 1-bit tag and is _not_ unforgeable; it is used solely in
+  hiding witnesses where the Moderator already holds `k`. {name}`Witness.hiding_fresh_eq_zero`
+  invokes {name}`hiding_fresh_eq`, and {name}`Witness.hiding_prf_draft_fixed_eq_zero` /
+  {name}`Witness.hiding_opt_prf_draft_32_eq_zero` cover 32-octet nonces.
 :::
 
 ```lean
 example :
     Pr[bindingExp (Witness.soundRp .unbound)
-        Witness.soundConn (resignAttacker 0 0 false)] = 1 ∧
+        Witness.soundConn
+        (resignAttacker 0 0 false
+          (Witness.soundPb false))] = 1 ∧
     Pr[bindingExp (Witness.soundRp .commit)
-        Witness.soundConn (resignAttacker 0 0 false)] = 0 ∧
+        Witness.soundConn
+        (resignAttacker 0 0 false
+          (Witness.soundPb false))] = 0 ∧
     Pr[bindingExp (Witness.soundRp .keep)
-        Witness.soundConn (resignAttacker 0 0 false)] = 0 :=
+        Witness.soundConn
+        (resignAttacker 0 0 false
+          (Witness.soundPb false))] = 0 :=
   ⟨Witness.unbound_resign_eq_one,
    Witness.binding_std_eq_zero _,
    Witness.binding_keep_eq_zero _⟩
@@ -2570,3 +3412,47 @@ example :
 {docstring MoleSpec.RequestBinding.Sender.Witness.shared_key_breaks_hiding_eq_one}
 
 {docstring MoleSpec.RequestBinding.Sender.Witness.repeated_salt_breaks_hiding_eq_one}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.soundPb}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.bound_and_presBound_commit_eq_zero}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.encOptFin2}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.encOptFin2_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.optAddCommit}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.optAddCommit_perfectlyHiding}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.optAddCommit_hiding_eq_zero}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.optAddCommit_sameSaltBindAdv_eq_zero}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.hiding_opt_prf_draft_32_eq_zero}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.hiding_commit_computeCom_fresh_eq_zero}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.malMod_binding_keep_eq_zero}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.malMod_binding_commit_fresh_vqForge_le}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.malMod_strip_omitUnauth_eq_one}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.omission_leaks_computeCom_eq_one}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.malMod_malleable_commit_eq_one}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.malMod_forges_presBind_eq_one}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.unreserved_sentinel_strip_eq_one}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.unreserved_sentinel_upgrade_eq_one}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.unchecked_presBind_transplant_eq_one}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.unauth_presBind_transplant_eq_one}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.omitted_sigAgent_transplant_eq_one}
+
+{docstring MoleSpec.RequestBinding.Sender.Witness.platform_sigAgent_bound_witness_le}

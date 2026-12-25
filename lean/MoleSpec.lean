@@ -26,15 +26,18 @@ module imports all of them. The book that presents them is a separate library, `
   and binding ablation counterexamples.
 * `MoleSpec.Auth`, `MoleSpec.Deploy`, `MoleSpec.Moderation`: authenticated values (including
   tag-collision advantage and three-way forgery splits), concrete encodings and deployments (MAC,
-  signature, per-role signature, lookup, and parameterized `lookupGen`), and the moderation
-  protocol with its security bounds, temporal trace wrapper, opaque-receipt bridge, and necessity
-  counterexamples.
+  signature, per-role signature, lookup, parameterized `lookupGen`, and proposed
+  `presentation_binding` digest and `PresWireMsg` receipt encodings), and the moderation protocol
+  with its security bounds, temporal trace wrapper, opaque-receipt bridge, additive
+  `presentation_binding` wrapper, and necessity counterexamples.
 * `MoleSpec.Composed`: the composed three-layer protocol joining Endorsements, 16-bit Credentials
   and Moderation, with explicit single-layer reductions, end-to-end security (including
   simultaneous, split, and `revGame` companion bounds) and unlinkability bounds, and consistency
   witnesses.
-* `MoleSpec.RequestBinding`: request binding for MOLE, covering both Mode 1 MOLE-only HTTP request
-  signing for Endorsements and Credential spends (`MoleSpec.RequestBinding.MoleOnly`) and Mode 2
-  sender (requester) binding with a separate sender authenticator
-  (`MoleSpec.RequestBinding.Sender`).
+* `MoleSpec.RequestBinding`: request binding for MOLE, covering shared opaque 32-octet
+  `presentation_binding` application profiles and Moderator privacy
+  (`MoleSpec.RequestBinding.Presentation`), Mode 1 MOLE-only HTTP request signing and opaque
+  presentation binding for Endorsements and Credential spends (`MoleSpec.RequestBinding.MoleOnly`),
+  and Mode 2 sender (requester) binding, malicious-Moderator binding, and receipt-carried
+  `presentation_binding` with a separate sender authenticator (`MoleSpec.RequestBinding.Sender`).
 -/

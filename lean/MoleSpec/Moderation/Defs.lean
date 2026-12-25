@@ -52,7 +52,9 @@ of the refunds it has granted is all that this layer sees of it.
   challenge via `nonce`). `MoleSpec.Moderation.Bridge` reconciles this by packing serialized
   `params` together with `ctx` into `WireMsg.receipt.spendContext`. Also, `present` permits
   reusing one `spend_context` with two distinct nullifiers, which only costs the Client an extra
-  spend.
+  spend. The proposed `presentation-binding` extension (adding an opaque 32-octet
+  `presentation_binding` to presentations and receipts, with `Deploy.PresWireMsg` and
+  `Deploy.receiptMacInput`) is modeled additively in `MoleSpec.Moderation.PresentationBinding`.
 * **Updates and idempotency.** The Moderator finds the presentation a receipt belongs to in its
   own records (`State.presentationOf`). `Deployment.applyUpdate` unconditionally deduplicates
   repeated requests for the same `(presentation, amount)` even when `FIX_ONE_UPDATE` is off

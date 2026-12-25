@@ -435,6 +435,18 @@ the adversary `A`, `ufAdv`, `eufAdv`, and `collAdv` abbreviate `auth.ufAdv`, `au
     `zeroDefault` + `oneUpdate` (`S10`); `spendNonce` + `orig` (`S8_global_ctx`)
   * {badge "zero"}[Pr = 0]
   * any / `≤ 2 * n`
+*
+  * `presentation_binding` (additive)
+  * {name Moderation.pres_nf_single_use_eq_zero}`pres_nf_single_use_eq_zero`,
+    {name Moderation.pres_deliver_bound_le}`pres_deliver_bound_le`,
+    {name Moderation.pres_deliver_bound_exact_le}`…_exact_le`,
+    {name Moderation.pres_deliver_bound_macPresAsciiTagged_vqForge_le}`…_vqForge_le`,
+    {name Moderation.WireCodec.S7_macPresAsciiTagged_le}`S7_macPresAsciiTagged_le`,
+    {name Moderation.pres_honest_accept_eq_one}`pres_honest_accept_eq_one`
+  * `checkPb = true` (`_deliver_bound*`); `origin ∨ Injective keyOf` (`_exact_le`);
+    `presAsciiTaggedEnc` (`receiptMacInput`); `Complete` (honest trace)
+  * {badge "zero"}[0] / {badge "proved"}[≤ euf / N·vq]
+  * `≤ 2 * n` (`N ×` for `vqForge`; `≤ 3` honest)
 :::
 ::::
 
@@ -795,6 +807,30 @@ security parameter in `*_keyed` and `HashCR` bridges).
   * Both carriers; both modes (ACT); `order ≠ .polluting` (IHAT); `maxBodyBytes = none` (wire)
   * {badge "proved"}[Pr = 1]
   * `2` / `3` / `2` / `2`
+*
+  * Shared `AppProfile` & `pb` privacy
+  * {name Presentation.AppProfile.encode_injective}`encode_injective`,
+    {name Presentation.digestCollAdv_twoStage_sameHash_le}`…_twoStage_sameHash_le`,
+    {name Presentation.presBind_hiding}`presBind_hiding`,
+    {name Presentation.presBind_rom_hiding_le_128}`presBind_rom_hiding_le_128`,
+    {name Presentation.rfc9421Profile_rom_hiding_le_128}`rfc9421Profile_…_128`
+  * NUL-free label, `blindLen ≥ 16`, inj. `encodeInput`; single fixed `(x₀, x₁)` and `qH`
+    post-challenge RO queries (ROM); honest Client & non-colluding RP
+  * {badge "proved"}[≤ q·hide / 2qH/2¹²⁸]
+  * `q ×` Com / `qH` RO
+*
+  * 1a/1b opaque `pb` (`PresentationBind`)
+  * {name MoleOnly.moleOnly_act_presBind_draft}`…_act_presBind_draft`,
+    {name MoleOnly.moleOnly_act_presBind_draft_voleAct}`…_voleAct`,
+    {name MoleOnly.moleOnly_act_reqBind_rfc9421_draft}`…_act_reqBind_rfc9421_draft`,
+    {name MoleOnly.moleOnly_ihat_presBind_draft16}`…_ihat_presBind_draft16`,
+    {name MoleOnly.moleOnly_ihat_rfc9421_bind}`…_ihat_rfc9421_bind`,
+    {name MoleOnly.moleOnly_ihat_cross_purpose_bind}`…_cross_purpose_bind`,
+    {name MoleOnly.ihatPres_nullifier_indep_pb}`ihatPres_nullifier_indep_pb`
+  * `DerivePresentationDigest` / `"MOLE-Endorsement-Presentation-v1"`; tight `1×` `digestCollAdv`
+    when sharing `hash`; no `red`-coll term in `_cross_purpose_bind`
+  * {badge "proved"}[Discharged] / {badge "zero"}[eq]
+  * Same as 1a / 1b
 :::
 ::::
 
@@ -828,27 +864,50 @@ number of honest signers in `signatureAuth`.
     {name RequestBinding.Sender.binding_std_euf}`…_euf`,
     {name RequestBinding.Sender.binding_std}`binding_std`,
     {name RequestBinding.Sender.binding_std_id}`…_id`
-  * `mode = .commit`; `Consistent` (`_sameSalt`); `DistinctIds` (except `_id`); `hId`, `defaultId`
-    (except `_sameSalt`)
+  * `mode = .commit`; `Consistent` (`_sameSalt`); `DistinctIds` (except `_id`); `hId` on
+    `Option SenderId` (except `_sameSalt`; `none` is fallback)
   * {badge "proved"}[Discharged] `≤ euf/uf + bind`
   * `≤ 2q` `msch`; 0-q `bindRed`
 *
-  * Unauth rejection
+  * Unauth / two-way mismatch & missing `com`
   * {name RequestBinding.Sender.unauth_rejected_keep}`…_keep`,
+    {name RequestBinding.Sender.auth_mismatch_rejected_keep}`auth_mismatch_…_keep`,
+    {name RequestBinding.Sender.commit_rejects_missing_com}`commit_rejects_missing_com`,
     {name RequestBinding.Sender.unauth_rejected_of_not_allowUnauth}`…_not_allowUnauth`,
     {name RequestBinding.Sender.no_unauth_accepted_of_not_allowUnauth}`no_unauth_…`,
     {name RequestBinding.Sender.unauth_rejected_bound_context}`…_bound_context`,
+    {name RequestBinding.Sender.unauth_rejected_commitOmitUnauth_euf}`…_commitOmitUnauth_euf`,
     {name RequestBinding.Sender.unauth_rejected_commit_euf}`…_commit_euf`,
-    {name RequestBinding.Sender.unauth_rejected_commit}`…_commit`
-  * `keep` / `¬allowUnauth` / `com = some _` / `commit` (no `DistinctIds` or binding)
-  * {badge "zero"}[0] / {badge "proved"}[≤ euf/uf]
+    {name RequestBinding.Sender.auth_for_unauth_rejected_commit_euf}`auth_for_unauth_…_euf`,
+    {name RequestBinding.Sender.auth_mismatch_rejected_commit_euf}`auth_mismatch_…_euf`
+  * `keep` / `¬allowUnauth` / `mode ≠ .commit` (`_bound_context`) / `commitOmitUnauth` (`≤ euf`) /
+    `commit` (no `DistinctIds`; includes `bind` or `sameSaltBindAdv` for `none` vs. `some id`)
+  * {badge "zero"}[0] / {badge "proved"}[≤ euf (+ bind)]
   * Uncond. / `≤ 2q` `msch`
 *
-  * Replay & receipt
+  * Malicious-Moderator Prop. 1
+  * {name RequestBinding.Sender.malMod_binding_keep}`malMod_binding_keep`,
+    {name RequestBinding.Sender.malMod_commit_rejects_missing_com}`…_rejects_missing_com`,
+    {name RequestBinding.Sender.malMod_binding_commit}`malMod_binding_commit`,
+    {name RequestBinding.Sender.malMod_auth_mismatch_commit}`…_auth_mismatch_commit`,
+    {name RequestBinding.Sender.malMod_binding_commit_prf_vqForge}`…_prf_vqForge`,
+    {name RequestBinding.Sender.malMod_binding_commit_draft32}`…_draft32`
+  * Adversary holds `k` + `forge`; `k_rp` indep. of `k`; `DistinctIds` (except `_id`,
+    `_auth_mismatch`); inj. `enc`; `CK = Unit` (`_prf_vqForge`, `_draft32`); `≤ 1` `issue`/nonce
+  * {badge "zero"}[0] / {badge "proved"}[≤ PRF + q·vq]
+  * `≤ q` PRF, `≤ q` `vqForge` (`q ×`)
+*
+  * Replay, receipt & `pb`
   * {name RequestBinding.Sender.onceEach_game}`onceEach_game`,
-    {name RequestBinding.Sender.receipt_backed_le}`receipt_backed_le`
-  * Any mode (payload `(nonce, com, sc)`, not `rc`)
-  * {badge "zero"}[0] / {badge "proved"}[≤ eufAdv]
+    {name RequestBinding.Sender.receipt_backed_le}`receipt_backed_le`,
+    {name RequestBinding.Sender.presBind_matches_eq_zero}`presBind_matches_eq_zero`,
+    {name RequestBinding.Sender.pres_bound_le}`pres_bound_le`,
+    {name RequestBinding.Sender.bound_and_presBound_commit_euf}`bound_and_presBound_…_euf`,
+    {name RequestBinding.Sender.presBound_proj_le}`presBound_proj_le`,
+    {name RequestBinding.Sender.platform_sigAgent_bound_le}`platform_sigAgent_bound_le`
+  * Any mode (`(nonce, com, sc, pb)`, not `rc`); `checkPresBind = true` for `pres*`; honest
+    Moderator for `pres_bound*`
+  * {badge "zero"}[0] / {badge "proved"}[≤ euf (+ bind/coll)]
   * Uncond. / `≤ 2q` `msch`
 *
   * Prop. 2 (vouching)
@@ -863,11 +922,13 @@ number of honest signers in `signatureAuth`.
   * {badge "proved"}[Discharged] `≤ euf + cover/dg`
   * `≤ q` `sa.scheme`
 *
-  * Joint Prop. 1 + 2
+  * Joint Prop. 1 + 2 (+ `pb`)
   * {name RequestBinding.Sender.vouched_keep}`vouched_keep`,
     {name RequestBinding.Sender.vouched_and_bound_std_euf}`…_std_euf`,
-    {name RequestBinding.Sender.vouched_and_bound_std}`vouched_and_bound_std`
-  * `DistinctIds`; `keep` or `commit` (`hId`, `defaultId`)
+    {name RequestBinding.Sender.vouched_and_bound_std}`vouched_and_bound_std`,
+    {name RequestBinding.Sender.bound_presBound_and_vouched_std_euf}`bound_presBound_…_euf`,
+    {name RequestBinding.Sender.platform_bound_presBound_and_vouched_commit}`platform_…_commit`
+  * `DistinctIds`; `keep` or `commit` (`hId` on `Option SenderId`); `checkPresBind = true` (`pb`)
   * {badge "proved"}[Discharged] Prop. 2 (+ Prop. 1)
   * `≤ q` `sa` (+ `≤ 2q` `msch`)
 *
@@ -884,9 +945,13 @@ number of honest signers in `signatureAuth`.
     {name RequestBinding.Sender.hiding_prf}`hiding_prf`,
     {name RequestBinding.Sender.hiding_prf_finite}`…_finite`,
     {name RequestBinding.Sender.hiding_prf_draft}`…_draft`,
-    {name RequestBinding.Sender.hiding_prf_draft_fixed}`…_draft_fixed`
-  * Distinct nonces; `q`-bounded `A`, `hId`, `defaultId`; `k_rp` indep. of `k`, inj. `enc`, uniform
-    `openGen` (`prf*`); uniform finite `Krp` (`_finite`, `_draft_fixed`; finite `In` for `_finite`)
+    {name RequestBinding.Sender.hiding_prf_draft_fixed}`…_draft_fixed`,
+    {name RequestBinding.Sender.hiding_opt_fresh}`hiding_opt_fresh`,
+    {name RequestBinding.Sender.hiding_opt_prf_draft_32}`…_opt_prf_draft_32`,
+    {name RequestBinding.Sender.hiding_commit_computeCom_prf_draft}`…_computeCom_prf_draft`
+  * Distinct nonces; `q`-bounded `A`; `hId`, `defaultId` (or `Option SenderId` for `_opt_*` /
+    `_computeCom_*`, covering `some id` vs. `none`); `k_rp` indep. of `k`, inj. `enc`, uniform
+    `openGen` (`prf*`); uniform finite `Krp` (`_finite`, `_draft_fixed`, `_draft_32`)
   * {badge "proved"}[Discharged] `q·hide` (`fresh`, `=`/`≤`) / `PRF₀ + q·hide + PRF₁`
   * `q ×` 1-msg Com (+ `2 × ≤ q` PRF for `prf*`)
 *
@@ -903,7 +968,7 @@ number of honest signers in `signatureAuth`.
   * {name RequestBinding.Sender.honest_spend_keep}`honest_spend_keep`,
     {name RequestBinding.Sender.honest_spend_commit}`…_commit`,
     {name RequestBinding.Sender.honest_unauth_succeeds}`honest_unauth_succeeds`
-  * `Complete` (`Consistent` for `_commit`; `allowUnauth` for unauth)
+  * `Complete` (`Consistent` for `_commit` and unauth; `allowUnauth` for unauth; checks `PresBound`)
   * {badge "proved"}[Pr = 1]
   * `≤ 4` / `≤ 4` / `≤ 3`
 :::
@@ -1144,6 +1209,14 @@ tag := "discharged-notions"
     {name RequestBinding.Sender.hiding_prf}`hiding_prf`,
     {name RequestBinding.Sender.hiding_prf_finite}`hiding_prf_finite`
   * Two `q`-query `PRF.prfAdvantage` / `PRF.advantage` terms + `q × hidingExperiment`
+*
+  * {name RequestBinding.Sender.saltMacGame}`saltMacGame` (malicious Moderator)
+  * {name RequestBinding.Sender.malMod_bindingId_le_saltMac}`malMod_bindingId_le_saltMac`,
+    {name RequestBinding.Sender.pr_saltMac_ofFn_le_commitMac}`pr_saltMac_ofFn_le_commitMac`,
+    {name RequestBinding.Sender.pr_saltMac_prf_le_fresh}`pr_saltMac_prf_le_fresh`,
+    {name RequestBinding.Sender.pr_saltMac_fresh_le_vqForge}`pr_saltMac_fresh_le_vqForge`
+  * `commitMac.eufAdv` (`ofFn`), or one `q`-query `PRF.prfAdvantage` + `q × vqForgeExperiment` on
+    `commitMacAt` (`≤ 1` `issue` per nonce)
 :::
 ::::
 
@@ -1305,19 +1378,34 @@ The `Used by` column lists base-layer and request-binding goals; the composed `e
   * {badge "assumed"}[Assumed]
 *
   * RP-only sender-salt PRF
-  * `PRF.prfAdvantage` / `PRF.advantage` (independent `k_rp`, two `q`-query terms)
-  * `Sender` Prop. 3 (`hiding_prf*`)
+  * `PRF.prfAdvantage` / `PRF.advantage` (independent `k_rp`; 2 terms for hiding, 1 for `malMod`)
+  * `Sender` Prop. 3 (`hiding_prf*`), `malMod_binding_commit_prf*`
   * {badge "assumed"}[Assumed]
 *
   * Sender commitment (hiding)
   * Single-message `Commitment.Scheme.hidingExperiment` (no SHA-256 ROM proof)
-  * `Sender` Prop. 3 (`Mode.commit`)
+  * `Sender` Prop. 3 (`Mode.commit`, incl. `Option SenderId`)
   * {badge "assumed"}[Assumed]
 *
   * Sender commitment (binding)
   * {name RequestBinding.Sender.hashCollExp}`hashCollExp` / `bindingExperiment` /
     {name RequestBinding.Sender.sameSaltBindAdv}`sameSaltBindAdv` (when not lifted)
-  * `Sender` Prop. 1 (`Mode.commit`)
+  * `Sender` Prop. 1 (`Mode.commit`, honest Moderator)
+  * {badge "assumed"}[Assumed]
+*
+  * Sender commitment (secret-salt MAC)
+  * `vqForgeExperiment` on {name RequestBinding.Sender.commitMacAt}`commitMacAt` /
+    {name RequestBinding.Sender.commitMac}`commitMac.eufAdv` (explicit secret-prefix MAC
+    assumption for SHA-256; not discharged in ROM or from CR; `senderCommitInput32_not_prefix`
+    blocks only naive suffix extension)
+  * `Sender.Moderator` (`Mode.commit`, malicious Moderator)
+  * {badge "assumed"}[Assumed]
+*
+  * Presentation-binding hash (CR & hiding)
+  * `digestCollAdv` / {name Presentation.AppProfile.keyedCollExp}`keyedCollExp` /
+    {name RequestBinding.Sender.collExp}`collExp`; `hidingExperiment` or random oracle
+    ({name Presentation.presBindRomGame}`presBindRomGame`, `≤ 2qH / 2 ^ 128`)
+  * `Presentation`, `MoleOnly.PresentationBind`, `Sender` `PresProjBound` / `platform_*`
   * {badge "assumed"}[Assumed]
 *
   * Request body digest
@@ -1448,8 +1536,10 @@ tag := "modeling-boundaries"
   global `encode_injective`, cannot wrap it directly; use fixed-parameter
   `digestCollAdv_le_collisionExperiment_on`). `HashCR` fixes `valid = true` (no `< 2 ^ 64`-bit
   limit) and non-dependent `Digest` (concrete single-`n` only for fixed finite `Digest` such as
-  `Octets 32`), with a fixed shared `d` in end-to-end discharges; no concrete domain-separation tag
-  or length-prefixed framing is fixed, so cross-protocol replay is outside the model. The `;body` /
+  `Octets 32`), with a fixed shared `d` in end-to-end discharges; `EndorsementBind` and
+  `CredentialSpendBind` fix no concrete domain-separation tag or length-prefixed framing, whereas
+  `MoleOnly.PresentationBind` instantiates the proposed `"MOLE-Credential-Presentation-v1"` and
+  `"MOLE-Endorsement-Presentation-v1"` inputs (with illustrative `rfc9421ProfileLabel`). The `;body` /
   `application/http-signed-body+cbor` framing is a candidate/prototype (not standardized);
   `DeterministicEnvelopeCodec` omits `< 2 ^ 64` CBOR bounds, RFC 8941 `key` syntax, and unique
   `Proof` encoding, allows nested envelopes and `GET`/`HEAD`, and `extractBody` permits absent wire
@@ -1490,16 +1580,27 @@ tag := "modeling-boundaries"
   separately from Mode 1 above. Mode 2 does not prove who paid, uses a static `J`/`E`
   sender partition and static key-independent `SenderAuth.ident` (no `keyGen`/thumbprint/hash
   collision term), models a single RP with abstract `Msg` (no `AuthScheme.comap` bridge to
-  `Encoding.lean`), assumes an honest Moderator (uncorrupted `Unit`-indexed `rp.msch`) in
-  `Mode.commit` (unlike `Mode.keep`), returns `Ev` directly from `Query.authn`, permits whole-POST
+  `Encoding.lean`), and in `Binding.lean` assumes an honest Moderator (uncorrupted `Unit`-indexed
+  `rp.msch`) in `Mode.commit` and for `PresBound`. `Sender.Moderator` (`malModGame`) lifts the
+  honest-Moderator assumption for sender binding by handing `k` and `MalModQuery.forge` to the
+  adversary, reducing mandatory-commitment `Mode.commit` to an explicit secret-salt MAC assumption
+  (`commitMac.eufAdv` or `PRF.prfAdvantage + q * vqForgeExperiment`, not discharged from SHA-256 in
+  the ROM; `malMod_forges_presBind` shows receipt-level `PresBound` still requires an honest
+  Moderator). `Sender.game` returns `Ev` directly from `Query.authn`, permits whole-POST
   forwarding, checks `Vouched`/`VouchedBody` on final `s.sent`, and uses unbounded `ℕ` counter
   nonces (no session continuation or TLS internals). `senderHidingGame` enforces distinct nonces
-  (omitting the `q * (q - 1) / 2 ^ 257` birthday term for random 32-octet nonces), omits the 1-bit
-  authenticated-vs.-unauthenticated leakage on mixed `Mode.commit` endpoints, assumes an honest RP,
-  gives no `post` oracle or sender collusion, and proves no ROM hiding for SHA-256 (`CK = Unit`
-  carries the unkeyed-hash caveat). `signatureCover` assumes the RP verifies `Content-Digest`,
-  injective signature-base serialization, and covered-only `Hdr`; `AuthMethod` labels are
-  illustrative and non-standardized; see {ref "request-binding"}[Request Binding].
+  (omitting the `q * (q - 1) / 2 ^ 257` birthday term for random 32-octet nonces, which also applies
+  to `malMod_binding_commit_draft32`), covers `some id` vs. `none` in `Mode.commit` via
+  `hiding_opt_*` and `hiding_commit_computeCom_*` (while ablated `Mode.commitOmitUnauth` retains
+  the 1-bit omission leak and stripping attack), assumes an honest RP, gives no `post` oracle or
+  sender collusion (so active `none` probing on `allowUnauth = true` endpoints is outside the
+  hiding game), and proves no ROM hiding for SHA-256 (`CK = Unit` carries the unkeyed-hash caveat).
+  `signatureCover` assumes the RP verifies `Content-Digest`, injective signature-base
+  serialization, and covered-only `Hdr`; `AuthMethod`, `rfc9421ProfileLabel`, and
+  `platformSigProfileLabel` are illustrative and non-standardized; `Moderation.PresentationBinding`
+  and `Deploy.PresWireMsg` are additive (leaving `MoleSpec.Composed` on `Moderation.Msg`); and
+  `presBindRomGame` is single-challenge with no pre-challenge RO phase; see
+  {ref "request-binding"}[Request Binding].
 
 # Concrete query-overhead index
 %%%
@@ -2002,6 +2103,47 @@ below indexes the main theorems:
   * —
   * `4` / `3`
   * `Sender.game` (honest traces)
+*
+  * {name RequestBinding.Sender.isQueryBounded_comapHideAdv}`Sender.…_comapHideAdv`,
+    {name RequestBinding.Sender.isQueryBounded_computeComToHideAdv}`…_computeComToHideAdv`
+  * `q`
+  * `q`
+  * `senderHidingGame` (`Option SenderId`)
+*
+  * {name RequestBinding.Sender.isQueryBounded_malModMacAdv}`Sender.…_malModMacAdv`,
+    {name RequestBinding.Sender.isQueryBounded_saltMacToAuth}`…_saltMacToAuth`,
+    {name RequestBinding.Sender.isQueryBounded_malModCommitAdv}`…_malModCommitAdv`,
+    {name RequestBinding.Sender.isQueryBounded_saltMacPrfDist}`…_saltMacPrfDist`,
+    {name RequestBinding.Sender.isQueryBounded_slotMacAdv}`…_slotMacAdv`,
+    {name RequestBinding.Sender.isQueryBounded_malModVqForger}`…_malModVqForger`
+  * `q`
+  * `q`
+  * `saltMacGame` / `commitMac` / `PRF` / `Fin q` MAC / `vqForge`
+*
+  * {name RequestBinding.Sender.isQueryBounded_postFromAttacker}`Sender.…_postFromAttacker`,
+    {name RequestBinding.Sender.isQueryBounded_presTransplantAttacker}`…_presTransplantAttacker`,
+    {name RequestBinding.Sender.isQueryBounded_malModStripAttacker}`…_malModStripAttacker`,
+    {name RequestBinding.Sender.isQueryBounded_malModStripMacAttacker}`…_malModStripMacAttacker`,
+    {name RequestBinding.Sender.isQueryBounded_omissionAttacker}`…_omissionAttacker`,
+    {name RequestBinding.Sender.isQueryBounded_malModMaulAttacker}`…_malModMaulAttacker`,
+    {name RequestBinding.Sender.isQueryBounded_malModForgePbAttacker}`…_malModForgePbAttacker`
+  * —
+  * `3` / `3` / `4` / `2` / `1` / `4` / `3`
+  * `Sender.game` / `malModGame` / `computeCom` hiding
+*
+  * {name Presentation.isQueryBounded_unblindedGuessAttacker}`Presentation.…_unblindedGuess…`,
+    {name Presentation.isQueryBounded_reusedBlindLinkAttacker}`…_reusedBlindLink…`,
+    {name Presentation.isQueryBounded_colludingRpAttacker}`…_colludingRp…`
+  * —
+  * `1` / `2` / `1`
+  * `presBind*HidingGame` (attacks)
+*
+  * {name Moderation.isQueryBounded_presToModAdv}`Moderation.…_presToModAdv`,
+    {name Moderation.isQueryBounded_presReduction}`…_presReduction`,
+    {name Moderation.isQueryBounded_presTraceAdv}`…_presTraceAdv`
+  * `n` / `n` / —
+  * `n` / `2 * n` / `3`
+  * `Moderation.Query` / `Auth.game` / `PresQuery`
 :::
 ::::
 
@@ -2009,10 +2151,11 @@ The live-key binding reduction `Config.bindingRedAt` is an `Endorsement.Binder` 
 oracle-free `ProbComp` callbacks (`issue` and `finish`) resume phases 2 and 3 (`A.issue` and
 `A.run`) locally from the embedded snapshot `snap`, so it needs no `IsQueryBounded` theorem.
 Likewise, `Endorsement.adaptiveCollisionFinder`, the `RequestBinding.Sender` collision and adapter
-reductions (`bindRed`, `sameSaltRed`, `coverRed`, `bodyCoverRed`, `digestRed`, `sharedKeyCollRed`,
-`repeatedSaltCollRed`, `toBindingAdv`, and `senderHideOneRed` wrapping `hideOneReduction`), and the
-`RequestBinding.MoleOnly` collision, binding, and adapter reductions (`ihatSigBaseCollFinder`,
-`ihatOriginCollFinder`, `ihatBodyCollFinder`, `spendDigestCollFinder`, `spendBodyCollFinder`,
+reductions (`bindRed`, `sameSaltRed`, `coverRed`, `bodyCoverRed`, `digestRed`, `presCollRed`,
+`sharedKeyCollRed`, `repeatedSaltCollRed`, `toBindingAdv`, and `senderHideOneRed` wrapping
+`hideOneReduction`), `Presentation.twoStageCollFinder`, and the `RequestBinding.MoleOnly` collision,
+binding, and adapter reductions (`ihatSigBaseCollFinder`, `ihatOriginCollFinder`,
+`ihatBodyCollFinder`, `spendDigestCollFinder`, `spendPresCollFinder`, `spendBodyCollFinder`,
 `bindCollReduction`, `bindOpenCollReduction`, `ihatWireBinder`, `IhatReqBinder.toBinder`,
 `ihatTransplantBinder`, `HashCR.toFinder`, and `HashCR.toConstFinder`, alongside upstream
 `uniformReduction`, `targetHider`, `ihatOmufTagCollider`, `ihatOmufComBinder`,
@@ -2060,7 +2203,7 @@ A separate lightweight workflow (`.github/workflows/lean-refs.yml`) runs
 edits are checked without rebuilding Lean.
 
 The axiom audit inspects *every* declaration stored in every compiled `MoleSpec.*` module—currently
-15,247 declarations across 88 modules (88 on disk), including instances, generated declarations,
+16,889 declarations across 92 modules (92 on disk), including instances, generated declarations,
 and private helper lemmas—excluding only the prose and examples under `MoleSpec.Book.*` (which
 render to 14 HTML pages in `_site`). All protocol layers, their three-layer composition, and both
 Mode 1 and Mode 2 request binding are included; no placeholder modules remain. It enforces four
@@ -2076,15 +2219,16 @@ invariants:
    `T.ctorIdx` and `T.ctorIdx._impl` on safe inductives with `numCtors ≠ 1`, and `f._unsafe_rec`
    matching a safe, non-extern recursive definition `f` of the same type.
 3. *Complete module coverage:* every non-book `.lean` module on disk (`MoleSpec.lean` and
-   `MoleSpec/` excluding `MoleSpec/Book/`) must be imported by {module}`MoleSpec` (88 loaded, 88 on
+   `MoleSpec/` excluding `MoleSpec/Book/`) must be imported by {module}`MoleSpec` (92 loaded, 92 on
    disk), so an unimported file cannot bypass the audit.
 4. *Duplicate-free headline registry:* across the scaffold (11), the five base-layer barrel modules
-   (588), the composition suite (193), the Mode 2 sender-binding suite (187), and the Mode 1
-   MOLE-only request-binding suite (206), 1,185 unique headline theorems are registered in
-   `scripts/CheckAxioms.lean` and checked to be distinct, present, and theorems in the compiled
-   environment (`Architecture`: 5, `Games`: 6, `Endorsement`: 98, `Credential`: 156, `Auth`: 23,
-   `Deploy`: 104, `Moderation`: 207, `Composed`: 193, `RequestBinding.Sender`: 187,
-   `RequestBinding.MoleOnly`: 206; the `Credential` group includes
+   (666), the composition suite (193), the shared presentation-binding module (35), the Mode 2
+   sender-binding suite (339), and the Mode 1 MOLE-only request-binding suite (236), 1,480 unique
+   headline theorems are registered in `scripts/CheckAxioms.lean` and checked to be distinct,
+   present, and theorems in the compiled environment (`Architecture`: 5, `Games`: 6,
+   `Endorsement`: 98, `Credential`: 156, `Auth`: 23, `Deploy`: 152, `Moderation`: 237,
+   `Composed`: 193, `RequestBinding.Presentation`: 35, `RequestBinding.Sender`: 339,
+   `RequestBinding.MoleOnly`: 236; the `Credential` group includes
    {name OracleGame.run_of_readOnly}`OracleGame.run_of_readOnly`,
    {name OracleGame.toOuterMeasure_bad_eq_of_identicalUntilBad}`…_identicalUntilBad`, and
    {name OracleGame.eval_run_eq_of_kernel}`OracleGame.eval_run_eq_of_kernel`, and the `Deploy`

@@ -109,8 +109,8 @@ SECTION_REF_PATTERNS: tuple[tuple[re.Pattern[str], bool], ...] = (
 )
 
 HEADLINE_DECL_RE = re.compile(r"\bdef\s+headlineTheorems\b.*?:=\s*#?\[", re.DOTALL)
-HEADLINE_NAME_RE = re.compile(r"`(MoleSpec(?:\.[A-Za-z0-9_']+)+)")
-MOLESPEC_FULL_RE = re.compile(r"^MoleSpec(?:\.[A-Za-z0-9_']+)+$")
+HEADLINE_NAME_RE = re.compile(r"`(MoleSpec(?:\.[A-Za-z0-9_'?]+)+)")
+MOLESPEC_FULL_RE = re.compile(r"^MoleSpec(?:\.[A-Za-z0-9_'?]+)+$")
 MOLE_PREFIX_TYPO_RE = re.compile(r"^Mole[A-Za-z0-9_']*\.", re.IGNORECASE)
 CAP_DOTTED_RE = re.compile(r"^[A-Z][A-Za-z0-9_']*(?:\.[A-Za-z0-9_']+)+$")
 STRICT_MODULE_RE = re.compile(r"^lean/MoleSpec(?:/[A-Za-z0-9_-]+)*\.lean$")
@@ -137,18 +137,18 @@ MUTUAL_RE = re.compile(r"^mutual\s*$")
 END_RE = re.compile(r"^end(?:\s+[A-Za-z0-9_.']+)?$")
 THM_RE = re.compile(
     r"^(?:@\[[^\]]*\]\s*)*(?:protected\s+|noncomputable\s+|public\s+)*"
-    r"(?:theorem|lemma)\s+([A-Za-z0-9_.']+)"
+    r"(?:theorem|lemma)\s+([A-Za-z0-9_.'?]+)"
 )
 NON_THM_RE = re.compile(
     r"^(?:@\[[^\]]*\]\s*)*(?:protected\s+|noncomputable\s+|public\s+)*"
-    r"(structure|inductive|class|def|abbrev)\s+([A-Za-z0-9_.']+)"
+    r"(structure|inductive|class|def|abbrev)\s+([A-Za-z0-9_.'?]+)"
 )
 CTOR_RE = re.compile(r"^\|\s*([A-Za-z_][A-Za-z0-9_']*)")
 DOC_TITLE_RE = re.compile(r'^#doc\s*\(\s*Manual\s*\)\s*"([^"]+)"', re.MULTILINE)
 INCLUDE_RE = re.compile(r"\{include\s+0\s+(MoleSpec\.Book\.[A-Za-z0-9_.]+)\}")
 META_FILE_RE = re.compile(r'^\s*file\s*:=\s*"([^"]+)"', re.MULTILINE)
 META_TAG_RE = re.compile(r'^\s*tag\s*:=\s*"([^"]+)"', re.MULTILINE)
-DOCSTRING_RE = re.compile(r"\{docstring\s+([A-Za-z0-9_.']+)")
+DOCSTRING_RE = re.compile(r"\{docstring\s+([A-Za-z0-9_.'?]+)")
 OPEN_MOLESPEC_RE = re.compile(
     r"^open\s+(?!scoped\b)(?:[A-Za-z0-9_.']+\s+)*MoleSpec(?:\s|$)", re.MULTILINE
 )
@@ -508,6 +508,11 @@ def _leading_meta_file(text: str, pos: int) -> str | None:
     return match.group(1) if match else None
 
 
+def _verso_anchor_id(name: str) -> str:
+    """Map a Lean declaration name to Verso's rendered HTML ``id`` attribute."""
+    return name.replace(".", "___").replace("?", "___")
+
+
 def _book_source_ids(text: str, lean_idx: LeanIndex | None = None) -> set[str]:
     ids: set[str] = set()
     opens_molespec = bool(OPEN_MOLESPEC_RE.search(text))
@@ -518,9 +523,9 @@ def _book_source_ids(text: str, lean_idx: LeanIndex | None = None) -> set[str]:
             and not name.startswith("MoleSpec.")
             and (lean_idx is None or qualified in lean_idx.theorems)
         ):
-            ids.add(qualified.replace(".", "___"))
+            ids.add(_verso_anchor_id(qualified))
         else:
-            ids.add(name.replace(".", "___"))
+            ids.add(_verso_anchor_id(name))
     ids.update(META_TAG_RE.findall(text))
     return ids
 
@@ -1004,7 +1009,7 @@ def _check_entry_pairing(
     if book is not None:
         used_pages: set[str] = set()
         for thm in entry_thms:
-            anchor_id = thm.replace(".", "___")
+            anchor_id = _verso_anchor_id(thm)
             matched_pages = [
                 p for p in entry_pages if anchor_id in book.pages.get(p, set())
             ]
@@ -1020,7 +1025,7 @@ def _check_entry_pairing(
                 continue
             page_text = book.texts[page]
             if not any(
-                thm.replace(".", "___") in page_text
+                _verso_anchor_id(thm) in page_text
                 or thm in page_text
                 or re.search(rf"\b{re.escape(thm.rsplit('.', 1)[-1])}\b", page_text)
                 for thm in entry_thms

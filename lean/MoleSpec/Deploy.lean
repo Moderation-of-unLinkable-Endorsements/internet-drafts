@@ -24,8 +24,13 @@ encodings as octet strings and single-key reductions.
   four-octet-length `U16` collisions (`draftEnc_empty_ctx_collision`, `draftEnc4_u16_collision`),
   within-role and `U16` non-empty-context injectivity (`draftEnc_injective_of_role`,
   `draftEnc_injective_of_u16`), and the domain-separated encoding `taggedEnc`
-  (`taggedEnc_injective`), plus generic NUL-terminated `labeledEnc` and ASCII-labeled
-  `asciiTaggedEnc` (`asciiTaggedEnc_injective`).
+  (`taggedEnc_injective`), generic NUL-terminated `labeledEnc` and ASCII-labeled
+  `asciiTaggedEnc` (`asciiTaggedEnc_injective`), and the additive proposed `presentation_binding`
+  encodings (`parseField`, `parsePresentationBinding`, `credPresentationInput`,
+  `credPresentationInput?`, `endorsePresentationInput`, `endorsePresentationInput16`,
+  `redemptionIssuanceInput`, `receiptFields`, `receiptMacInput`, `receiptWire`, and `PresWireMsg`
+  with `presDraftEnc`, `presTaggedEnc`, and `presAsciiTaggedEnc`) plus injectivity, prefix-freeness,
+  variable-length collision ablations, and cross-label domain separation.
 * `MoleSpec.Deploy.Instances`: MAC (including deterministic MACs such as HMAC via `Mac.ofDet` with
   `ofDet_eufAdv_eq_sufAdv`, tagged, draft, and per-role-keyed deployments), digital signature
   (shared-key-per-index `sigTagged`, distinct-RP/Moderator-key `sigAsym`, EUF-CMA-preserving
@@ -155,6 +160,55 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Deploy.macAsciiTagged_ufAdv_le_vqForge,
 `MoleSpec.Deploy.sigAsciiTagged_ufAdv_le_sufCma,
 `MoleSpec.Deploy.isQueryBounded_sigPerRoleSufForger,
-`MoleSpec.Deploy.sigPerRole_ufAdv_le_sufCma
+`MoleSpec.Deploy.sigPerRole_ufAdv_le_sufCma,
+-- MoleSpec.Deploy: presentation-binding digests, receipt fields, and PresWireMsg
+`MoleSpec.Deploy.labeled_ne_of_label_ne,
+`MoleSpec.Deploy.parseField_eq_some_iff,
+`MoleSpec.Deploy.parseField_eq_none_iff,
+`MoleSpec.Deploy.parsePresentationBinding_eq_some_iff,
+`MoleSpec.Deploy.parsePresentationBinding_eq_none_iff,
+`MoleSpec.Deploy.parsePresentationBinding_toList,
+`MoleSpec.Deploy.credPresentationInput?_isSome_iff,
+`MoleSpec.Deploy.credPresentationInput?_rejects_oversized,
+`MoleSpec.Deploy.credPresentationInput?_rejects_missing_pb,
+`MoleSpec.Deploy.credPresentationInput?_rejects_bad_pb_len,
+`MoleSpec.Deploy.credPresentationInput_append_inj,
+`MoleSpec.Deploy.credPresentationInput_inj,
+`MoleSpec.Deploy.credPresentationInput_injective,
+`MoleSpec.Deploy.endorsePresentationInput_inj,
+`MoleSpec.Deploy.endorsePresentationInput_injective,
+`MoleSpec.Deploy.endorsePresentationInput16_append_inj,
+`MoleSpec.Deploy.endorsePresentationInput16_injective,
+`MoleSpec.Deploy.endorsePresentationInput_collision_varLen,
+`MoleSpec.Deploy.redemptionIssuanceInput_inj,
+`MoleSpec.Deploy.receiptFields_append_inj,
+`MoleSpec.Deploy.receiptFields_inj,
+`MoleSpec.Deploy.receiptFields_injective,
+`MoleSpec.Deploy.receiptWire_inj,
+`MoleSpec.Deploy.receiptMacInput_append_inj,
+`MoleSpec.Deploy.receiptMacInput_injective,
+`MoleSpec.Deploy.receiptFields_ne_legacy,
+`MoleSpec.Deploy.receiptWire_collision_varPb,
+`MoleSpec.Deploy.presAsciiTaggedEnc_receipt,
+`MoleSpec.Deploy.presDraftEnc_injective_of_role,
+`MoleSpec.Deploy.presDraftEnc_injective_of_u16,
+`MoleSpec.Deploy.presDraftEnc_empty_ctx_collision,
+`MoleSpec.Deploy.presTaggedEnc_append_inj,
+`MoleSpec.Deploy.presTaggedEnc_injective,
+`MoleSpec.Deploy.presAsciiTaggedEnc_injective,
+`MoleSpec.Deploy.receiptMacInput_ne_asciiTaggedEnc,
+`MoleSpec.Deploy.credPresentationInput_ne_endorsePresentationInput,
+`MoleSpec.Deploy.credPresentationInput_ne_redemptionIssuanceInput,
+`MoleSpec.Deploy.endorsePresentationInput_ne_redemptionIssuanceInput,
+`MoleSpec.Deploy.credPresentationInput_ne_redemptionContext,
+`MoleSpec.Deploy.endorsePresentationInput_ne_redemptionContext,
+`MoleSpec.Deploy.credPresentationInput_ne_asciiRole,
+`MoleSpec.Deploy.endorsePresentationInput_ne_asciiRole,
+`MoleSpec.Deploy.credPresentationInput_ne_presAsciiTaggedEnc,
+`MoleSpec.Deploy.endorsePresentationInput_ne_presAsciiTaggedEnc,
+`MoleSpec.Deploy.credPresentationInput_ne_taggedEnc,
+`MoleSpec.Deploy.endorsePresentationInput_ne_taggedEnc,
+`MoleSpec.Deploy.credPresentationInput_ne_presTaggedEnc,
+`MoleSpec.Deploy.endorsePresentationInput_ne_presTaggedEnc
 ```
 -/

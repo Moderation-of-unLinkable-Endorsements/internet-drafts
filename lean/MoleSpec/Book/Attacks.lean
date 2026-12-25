@@ -475,6 +475,24 @@ remaining, non-ablated primitives.
   * `.fastPath` / `.verifyFirst` ({badge "zero"}[Pr = 0]) →
     {name MoleOnly.fastPath_no_polluting_dos_eq_zero}`fastPath_no_…_eq_zero`,
     {name MoleOnly.verifyFirst_no_polluting_dos_eq_zero}`verifyFirst_no_…_eq_zero`
+*
+  * `pb` mixed into `redemption_context`
+  * Mode 1a rate limit
+  * {badge "attack"}[Bypass]
+    {name MoleOnly.pb_in_redemptionContext_bypasses_limit}`pb_in_redemptionContext_bypasses_limit`,
+    {name MoleOnly.pb_in_redemptionContext_valid_witness}`…_valid_witness`
+  * Keep `pb` in `challenge_digest` only →
+    {name MoleOnly.ihatPres_nullifier_indep_pb}`ihatPres_nullifier_indep_pb`
+*
+  * Unblinded / reused-blind / RP-leaked `pb`
+  * `pb` Moderator privacy
+  * {badge "sharp"}[1 / 1 − coll]
+    {name Presentation.unblinded_presBind_guess_eq_one}`unblinded_…_eq_one`,
+    {name Presentation.reused_blind_presBind_link_eq_one}`reused_blind_…_eq_one`,
+    {name Presentation.colluding_rp_presBind_guess_eq_one}`colluding_rp_…_eq_one` (`≤ 1`/`2`/`1` q)
+  * Fresh secret `≥ 128`-bit blind (honest RP) →
+    {name Presentation.presBind_hiding}`presBind_hiding`,
+    {name Presentation.presBind_rom_hiding_le_128}`presBind_rom_hiding_le_128`
 :::
 ::::
 
@@ -483,14 +501,25 @@ remaining, non-ablated primitives.
 tag := "attacks-request-binding"
 %%%
 
-All ten primary counterexamples (plus companions) live in `MoleSpec.RequestBinding.Sender` (see
-{ref "reqbind-necessity"}[Request Binding]); byte-level encoding collisions
+All Mode 2 counterexamples (the ten original primary attacks, plus the sentinel,
+`presentation_binding`, and malicious-Moderator attacks and companions) live in
+`MoleSpec.RequestBinding.Sender` (and multi-RP `pb` transplants in
+`MoleSpec.Moderation.PresentationBinding`; see {ref "reqbind-necessity"}[Request Binding] and
+{ref "reqbind-moderator"}[Malicious-Moderator binding]); byte-level encoding collisions
 ({name RequestBinding.Sender.senderCommitInput_collision_varSalt}`senderCommitInput_…_varSalt`,
+{name RequestBinding.Sender.senderCommitInput_collision_varSalt_labeled}`…_varSalt_labeled`,
 {name RequestBinding.Sender.senderCommitInputNoLen_not_prefixFree}`…NoLen_not_prefixFree`,
+{name RequestBinding.Sender.boundSpendContextInput_collision_varLen}`…_varLen`,
 {name RequestBinding.Sender.boundSpendContextInput_draftEnc_collision_varNonce}`…_varNonce`,
+{name RequestBinding.Sender.boundSpendContextInput_asciiTaggedEnc_collision_varNonce}`…_ascii_varNonce`,
 {name RequestBinding.Sender.boundSpendContextInput_draftEnc_refund_collision}`…_refund_collision`,
-{name RequestBinding.Sender.unlabeledSenderId_collision}`unlabeledSenderId_collision`) are in
-{ref "reqbind-encoding"}[Byte-level encodings].
+{name RequestBinding.Sender.unlabeledSenderId_collision}`unlabeledSenderId_collision`, plus
+{name Deploy.endorsePresentationInput_collision_varLen}`endorsePres…_varLen`,
+{name Deploy.receiptWire_collision_varPb}`receiptWire_…_varPb`,
+{name Deploy.presDraftEnc_empty_ctx_collision}`presDraftEnc_empty_ctx_…`, and
+{name Presentation.platformInput_unprefixed_collision}`platformInput_unprefixed_…`) are in
+{ref "reqbind-encoding"}[Byte-level encodings] and {ref "auth-pres-enc"}[Presentation-binding
+encodings].
 
 ::::scroll
 :::table +header (align := left)
@@ -572,6 +601,52 @@ All ten primary counterexamples (plus companions) live in `MoleSpec.RequestBindi
     {name RequestBinding.Sender.repeated_salt_breaks_hiding_eq}`…_eq`,
     {name RequestBinding.Sender.repeated_salt_breaks_hiding_ge}`…_ge` (`≤ 2` q)
   * Fresh / PRF per-nonce salt → {name RequestBinding.Sender.hiding_prf_draft}`hiding_prf_draft`
+*
+  * `Mode.commitOmitUnauth` (omit `com` on `none`)
+  * Hiding & bad-Mod `RejectsUnauth`
+  * {badge "attack"}[1]
+    {name RequestBinding.Sender.omission_leaks_computeCom}`omission_leaks_computeCom` (`≤ 1` q),
+    {name RequestBinding.Sender.malMod_strip_omitUnauth}`malMod_strip_omitUnauth` (`≤ 4` q),
+    {name RequestBinding.Sender.malMod_strip_omitUnauth_mac}`…_mac` (`≤ 2` q)
+  * Mandatory `some c` in `Mode.commit` →
+    {name RequestBinding.Sender.hiding_commit_computeCom_prf}`hiding_commit_…_prf`,
+    {name RequestBinding.Sender.malMod_binding_commit_prf_vqForge}`malMod_…_prf_vqForge`
+*
+  * Unreserved `none` sentinel
+  * Two-way auth status
+  * {badge "attack"}[Pr = 1]
+    {name RequestBinding.Sender.unreserved_sentinel_strip}`unreserved_sentinel_strip`,
+    {name RequestBinding.Sender.unreserved_sentinel_upgrade}`…_upgrade` (`≤ 3` q)
+  * Reserved `"none" || 0x00` →
+    {name RequestBinding.Sender.encodeOptSenderId_injective}`encodeOptSenderId_injective`,
+    {name RequestBinding.Sender.auth_mismatch_rejected_commit_euf}`auth_mismatch_…_euf`
+*
+  * `k_rp = k` or malleable `com` (bad Mod)
+  * Bad-Mod `Bound`
+  * {badge "attack"}[Pr = 1]
+    {name RequestBinding.Sender.malMod_shared_key_breaks_binding}`malMod_shared_key_…`,
+    {name RequestBinding.Sender.malMod_malleable_commit_breaks_binding}`malMod_malleable_…` (`≤ 4` q)
+  * Indep. `k_rp` + salt-keyed MAC →
+    {name RequestBinding.Sender.malMod_binding_commit_draft32}`malMod_…_draft32`
+*
+  * Unchecked / unauth `pb` or omitted `Signature-Agent`
+  * `PresBound` / `PresProjBound`
+  * {badge "attack"}[Pr = 1]
+    {name RequestBinding.Sender.unchecked_presBind_transplant}`unchecked_presBind_…`,
+    {name RequestBinding.Sender.unauth_presBind_transplant}`unauth_presBind_…`,
+    {name RequestBinding.Sender.omitted_sigAgent_transplant}`omitted_sigAgent_…`,
+    {name Moderation.pres_unchecked_pb_transplant_eq_one}`pres_unchecked_pb_…`,
+    {name Moderation.pres_unauth_pb_transplant_eq_one}`pres_unauth_pb_…` (`≤ 3` q)
+  * Auth `pb` in receipt + `checkPresBind = true` + `platformSigProfile` →
+    {name RequestBinding.Sender.pres_bound_le}`pres_bound_le`,
+    {name RequestBinding.Sender.platform_sigAgent_bound_le}`platform_sigAgent_bound_le`,
+    {name Moderation.pres_deliver_bound_le}`pres_deliver_bound_le`
+*
+  * Malicious Moderator holding `k` (scope boundary)
+  * `PresBound` (any mode)
+  * {badge "attack"}[Pr = 1]
+    {name RequestBinding.Sender.malMod_forges_presBind}`malMod_forges_presBind` (`≤ 3` q)
+  * Requires honest Moderator (receipt `pb` is signed by Moderator; sender binding still holds)
 :::
 ::::
 
@@ -862,9 +937,9 @@ example :
         (Fin 4) (Fin 2) (Fin 2) (Fin 2) :=
       sharedKeyAttacker xorCommit F id 0 0 1
     Pr[bindingExp (soundRp .unbound) soundConn
-        (resignAttacker 0 0 false)] = 1 ∧
+        (resignAttacker 0 0 false (soundPb false))] = 1 ∧
     Pr[bindingExp (soundRp .commit) soundConn
-        (resignAttacker 0 0 false)] = 0 ∧
+        (resignAttacker 0 0 false (soundPb false))] = 0 ∧
     sharedKeyHidingAdv xorCommit (tableMac (Fin 4))
         Prod.mk F id A = 1 ∧
     senderHidingAdv xorCommit (tableMac (Fin 4)) Prod.mk
@@ -1058,8 +1133,14 @@ Each negative result should be cited for exactly what it proves, and no more:
     does not stop first-use interception. {name RequestBinding.Sender.Witness.echoSig}`echoSig` is
     an inhabitation witness only (not EUF-CMA-secure), and
     {name RequestBinding.Sender.Witness.tableMac}`tableMac` is a 1-bit tag used solely in hiding
-    witnesses where the Moderator holds `k`. Dropping `rp.msch` unforgeability, `enc` injectivity,
-    `SaltSource.const`, or the `used` replay check is not separately modeled in `Sender.Necessity`.
+    witnesses where the Moderator holds `k`. Dropping `rp.msch` unforgeability (for a malicious
+    Moderator holding `k`) is modeled in {module}`MoleSpec.RequestBinding.Sender.Moderator`
+    (`malMod_strip_omitUnauth`, `malMod_malleable_commit_breaks_binding`,
+    `malMod_shared_key_breaks_binding`, and `malMod_forges_presBind`); note
+    {name RequestBinding.Sender.Witness.optAddCommit}`optAddCommit` is simultaneously perfectly
+    hiding (`Adv = 0`), perfectly same-salt binding (`Pr = 0`), and broken with `Pr = 1` by a
+    malicious Moderator via `c ↦ c + 1` in `Fin 3`. Dropping `enc` injectivity, `SaltSource.const`,
+    or the `used` replay check is not separately modeled in `Sender.Necessity`.
 13. *Scope of Mode 1 `MoleOnly` counterexamples and witnesses.*
     {name MoleOnly.chalFree_spend_transplant_eq_one}`chalFree_spend_transplant_eq_one` proves
     `actBindAdv = 1` assuming `B.spendDigest` separates the two pairs (`hsep`), whereas
