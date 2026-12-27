@@ -627,7 +627,8 @@ encodings].
     {name RequestBinding.Sender.malMod_shared_key_breaks_binding}`malMod_shared_key_…`,
     {name RequestBinding.Sender.malMod_malleable_commit_breaks_binding}`malMod_malleable_…` (`≤ 4` q)
   * Indep. `k_rp` + salt-keyed MAC →
-    {name RequestBinding.Sender.malMod_binding_commit_draft32}`malMod_…_draft32`
+    {name RequestBinding.Sender.malMod_binding_commit_draft32}`malMod_…_draft32`,
+    {name RequestBinding.Sender.malMod_binding_commit_hmac32}`malMod_…_hmac32`
 *
   * Unchecked / unauth `pb` or omitted `Signature-Agent`
   * `PresBound` / `PresProjBound`

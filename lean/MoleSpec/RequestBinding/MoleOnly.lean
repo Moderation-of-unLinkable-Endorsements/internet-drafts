@@ -20,7 +20,9 @@ signature base, with no separate sender-authentication proof to tie to it.
   `R_inner` / `R_wire` separation, `canWrapByCarrier` / `wrapByCarrier`, full header/body
   `labelBijectionOk`, zero-circularity, downgrade/dual-carrier/non-canonical/oversized/
   digest-mismatch rejection (`maxBodyBytes` enforced on both carriers in `extractSigned` and
-  `extractAny`), and `HashCR` / `digestCollAdv` bridged to `Cslib.Crypto.collisionExperiment`,
+  `extractAny`), `SignatureBase.ValidRfc9421` and `SignatureBase.formatRfc9421_inj_on_valid` (with
+  UTF-8/bit-string injectivity, `sigBase_validRfc9421`, and necessity counterexamples), and
+  `HashCR` / `digestCollAdv` bridged to `Cslib.Crypto.collisionExperiment`,
   `collisionGameFor`, and `collisionGame`.
 * `MoleSpec.RequestBinding.MoleOnly.EndorsementBind`: MOLE-only Endorsement request signing layered
   on `MoleSpec.Endorsement` (`challenge_digest = challengeDigest (sigBase req)`,
@@ -44,7 +46,8 @@ signature base, with no separate sender-authentication proof to tie to it.
   generalization layered over `CredentialSpendBind` and `MoleSpec.Endorsement`
   (`SpendPresBinding`, `IhatPresBinding`, `DerivePresentationDigest` and
   `"MOLE-Endorsement-Presentation-v1"` instantiations, two-stage and tight `1×` shared-hash
-  `AppProfile` / `rfc9421Profile` bounds, VOLE-ACT and IHAT discharges, cross-purpose separation
+  `AppProfile` / `rfc9421Profile` / `rfc9421TextProfile` bounds, VOLE-ACT and IHAT discharges,
+  cross-purpose separation
   from `"MOLE-Redemption-Issuance-v1"`, and `redemption_context` non-contamination plus
   limit-bypass necessity).
 * `MoleSpec.RequestBinding.MoleOnly.Necessity`: probability-`1` counterexamples for the core ablated
@@ -68,10 +71,13 @@ signature base, with no separate sender-authentication proof to tie to it.
   `application/http-signed-body+cbor` is a candidate/prototype framing, not yet standardized, and
   `DeterministicEnvelopeCodec` abstracts canonical RFC 8949 CBOR without `< 2^64` length bounds or
   a byte-level CBOR parser. `SignatureParams.serialize` escapes `\` and `"` in a fixed parameter
-  order with mandatory fields; `formatRfc9421` is not globally injective on `SignatureBase`.
-  `HashCR` bridges are concrete non-oracle `ProbComp` equalities requiring globally injective
-  `encode` (so `formatRfc9421` cannot be wrapped directly; see
-  `digestCollAdv_le_collisionExperiment_on`), fixing `valid = true` and non-dependent `Digest`
+  order with mandatory fields; `formatRfc9421` is not globally injective on `SignatureBase`, but is
+  injective on the decidable `SignatureBase.ValidRfc9421` subset
+  (`SignatureBase.formatRfc9421_inj_on_valid`; `VerifyPolicy.checkReq` alone does not enforce
+  LF-freeness). `HashCR` bridges are concrete non-oracle `ProbComp` equalities requiring globally
+  injective `encode` (so `formatRfc9421` cannot be wrapped directly on all of
+  `SignatureBase String String`; see `digestCollAdv_formatRfc9421_le_collisionExperiment_on` and
+  `Presentation.rfc9421TextProfile`), fixing `valid = true` and non-dependent `Digest`
   (concrete single-`n` only for fixed finite `Digest`), and fixing a shared `d : Param` in
   end-to-end discharges; `moleOnly_{ihat,act}_reqBind_keyed` are `sigBase`-only with unkeyed
   `bodyHash` and target `collisionGameFor` only. In `EndorsementBind` and `CredentialSpendBind`, no
@@ -140,6 +146,24 @@ only.
 `MoleSpec.RequestBinding.MoleOnly.extractBody_rejects_wire_digest_mismatch,
 `MoleSpec.RequestBinding.MoleOnly.extractBody_rejects_oversized,
 `MoleSpec.RequestBinding.MoleOnly.SignatureParams.serialize_carrier_ne,
+`MoleSpec.RequestBinding.MoleOnly.utf8Octets_injective,
+`MoleSpec.RequestBinding.MoleOnly.PrintableAscii.not_mem_lf,
+`MoleSpec.RequestBinding.MoleOnly.PrintableAscii.not_mem_cr,
+`MoleSpec.RequestBinding.MoleOnly.ComponentValue.renderText_inj_of_matchesId,
+`MoleSpec.RequestBinding.MoleOnly.SignatureParams.PrintableAsciiStrings.lfFreeStrings,
+`MoleSpec.RequestBinding.MoleOnly.HttpRequest.PrintableAsciiValues.lfFreeValues,
+`MoleSpec.RequestBinding.MoleOnly.sigBase_validRfc9421,
+`MoleSpec.RequestBinding.MoleOnly.sigBase_validRfc9421_of_printableAscii,
+`MoleSpec.RequestBinding.MoleOnly.escapeSfString_append_quote_inj,
+`MoleSpec.RequestBinding.MoleOnly.ComponentId.serialize_inj_on_valid,
+`MoleSpec.RequestBinding.MoleOnly.SignatureParams.serialize_inj_on_valid,
+`MoleSpec.RequestBinding.MoleOnly.SignatureBase.formatRfc9421_inj_on_valid,
+`MoleSpec.RequestBinding.MoleOnly.utf8Octets_formatRfc9421_inj_on_valid,
+`MoleSpec.RequestBinding.MoleOnly.bytesToBitsBE_utf8Octets_formatRfc9421_inj_on_valid,
+`MoleSpec.RequestBinding.MoleOnly.formatRfc9421_collision_lf,
+`MoleSpec.RequestBinding.MoleOnly.formatRfc9421_collision_lf_sigBase,
+`MoleSpec.RequestBinding.MoleOnly.formatRfc9421_collision_tag_erasure,
+`MoleSpec.RequestBinding.MoleOnly.formatRfc9421_collision_reserved_header,
 `MoleSpec.RequestBinding.MoleOnly.SignatureBase.encodeBits_injective,
 `MoleSpec.RequestBinding.MoleOnly.digestCollAdv_eq_zero_of_injective,
 `MoleSpec.RequestBinding.MoleOnly.HashCR.eval_collExperiment_eq,
@@ -148,6 +172,7 @@ only.
 `MoleSpec.RequestBinding.MoleOnly.HashCR.keyedCollAdv_eq_collisionGame,
 `MoleSpec.RequestBinding.MoleOnly.HashCR.digestCollAdv_toFixedBytes_eq,
 `MoleSpec.RequestBinding.MoleOnly.digestCollAdv_le_collisionExperiment_on,
+`MoleSpec.RequestBinding.MoleOnly.digestCollAdv_formatRfc9421_le_collisionExperiment_on,
 -- MoleSpec.RequestBinding.MoleOnly.EndorsementBind
 `MoleSpec.RequestBinding.MoleOnly.verifyRedeem_eq_some_nf,
 `MoleSpec.RequestBinding.MoleOnly.fastPath_replay_skips_verify,
@@ -286,6 +311,7 @@ only.
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_profile_bind,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_profile_bind_draft_sameHash,
 `MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_rfc9421_bind,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_rfc9421Text_bind,
 `MoleSpec.RequestBinding.MoleOnly.ihat_rfc9421_req_eq_or_body_coll,
 `MoleSpec.RequestBinding.MoleOnly.endorsePres_ne_issuance_or_coll,
 `MoleSpec.RequestBinding.MoleOnly.endorsePurposeInput_ne_of_isLeft_ne,

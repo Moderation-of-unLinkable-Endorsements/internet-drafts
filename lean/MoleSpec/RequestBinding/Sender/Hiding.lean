@@ -60,8 +60,18 @@ This module defines the multi-challenge adaptive Moderator indistinguishability 
   `hiding_commit_computeCom_prf_draft` prove the same directly for `senderHidingComputeComGame` in
   `Mode.commit` (wired through `computeCom` over `Option (Principal J E)`). For the ablated
   `Mode.commitOmitUnauth`, `omission_leaks_computeCom` in `Moderator.lean` shows advantage `1`.
+* **Standard-model PRF hiding for HMAC-based commitments:** `hmacCommitPrfDist`,
+  `isQueryBounded_hmacCommitPrfDist` (1 query), and `hmacCommitment_hiding_le_prf` reduce
+  single-commitment `Commitment.Scheme.hidingExperiment` of any PRF-based commitment
+  `com () m r = F r (enc m)` with uniform `r` to two 1-query `PRF.prfAdvantage` terms of `F`, with
+  no random-oracle assumption. `hiding_opt_prf_hmac32` (32-octet `SenderNonce` and
+  `senderSaltInput32`) and `hiding_commit_computeCom_prf_hmac32` (wired through `computeCom` in
+  `Mode.commit`) reduce full multi-challenge adaptive hiding of the HMAC-SHA-256 commitment variant
+  (`salt = saltHmac k_rp ...`, `commitment = commitHmac salt (senderHmacCommitInput ...)`) entirely
+  to standard-model `PRF.prfAdvantage` for `k_rp` and `salt`.
 * `isQueryBounded_hideAdvRed`, `isQueryBounded_prfDist`, `isQueryBounded_comapHideAdv`,
-  `isQueryBounded_computeComToHideAdv`: explicit `q`-query bounds on all oracle reductions.
+  `isQueryBounded_computeComToHideAdv`, `isQueryBounded_hmacCommitPrfDist`: explicit query bounds on
+  all oracle reductions.
 * `sharedKeyHidingGame`, `sharedKeyHidingAdv`: the broken variant reusing `k_rp = k`, shown in
   `Necessity.lean` to have advantage `1 - sameSaltBindAdv` for any `id₀ ≠ id₁`
   (`shared_key_breaks_hiding_eq`, `shared_key_breaks_hiding_ge`), and advantage `1` under a
@@ -87,18 +97,25 @@ This module defines the multi-challenge adaptive Moderator indistinguishability 
   malicious RP can reveal `sender_id` (or authentication status) to the Moderator without the
   Client detecting it.
 * **No `post` (redemption) oracle, sender collusion, or side channels:** `senderHidingGame` gives
-  the Moderator no `response_url` oracle. A malicious Moderator holding `k` that also controls or
-  colludes with a candidate sender `id₀` can issue a receipt for `(n, c, sc)` and POST it as `id₀`
-  to test whether `n` was challenged to `id₀` (in both `Mode.commit` and `Mode.keep`). In
-  particular, on a mixed `allowUnauth = true` endpoint, anyone can POST as `none`, so a malicious
-  Moderator holding `k` can actively test whether `(n, c, sc)` was unauthenticated by minting a
-  receipt and POSTing it without authentication (a special case of colluding with the candidate
-  sender `none`, consuming the nonce if accepted). Ambient credentials or signatures sent to the
-  Moderator (sidecar isolation) and network/timing metadata are likewise outside the game.
-* **No random-oracle-model hiding proof for SHA-256:** this module assumes
-  `Commitment.Scheme.hidingExperiment` directly. Hiding of `draftHashCommitment` instantiated with
-  SHA-256 in the random-oracle model is not mechanized here (only its binding reduction to
-  `hashCollExp` is proved, in `Instances.lean`).
+  the Moderator no `response_url` oracle. *Any* malicious Moderator (whether in a shared-key MAC
+  deployment holding `k` or in an asymmetric-signature deployment holding its own receipt-signing
+  key) that also controls or colludes with a candidate sender `id₀` can issue a receipt for a seen
+  spend context `(n, c, sc)` and POST it as `id₀` to test whether `n` was challenged to `id₀` (in
+  both `Mode.commit` and `Mode.keep`). In particular, on a mixed `allowUnauth = true` endpoint,
+  anyone can POST as `none`, so any Moderator can actively probe whether a seen spend context was
+  for an unauthenticated request by issuing a receipt for it and delivering it unauthenticated (a
+  special case of colluding with the candidate sender `none`; if accepted, this consumes the nonce
+  so the honest Client's own delivery then fails, whereas an endpoint with `allowUnauth = false`
+  leaves nothing to probe as `none`). Ambient credentials or signatures sent to the Moderator
+  (sidecar isolation) and network/timing metadata are likewise outside the game.
+* **Plain SHA-256 vs. HMAC-SHA-256 commitment hiding:** for the plain-hash `draftHashCommitment`
+  instantiated with SHA-256, `hiding_prf*` assumes `Commitment.Scheme.hidingExperiment` directly
+  (no random-oracle-model hiding proof is mechanized here; only its binding reduction to
+  `hashCollExp` is proved, in `Instances.lean`). For the additive HMAC-SHA-256 commitment variant
+  (`HMAC-SHA-256(salt, "MOLE-Sender-Commitment-v1" || 0x00 || sender_id)`),
+  `hmacCommitment_hiding_le_prf`, `hiding_opt_prf_hmac32`, and
+  `hiding_commit_computeCom_prf_hmac32` discharge `hidingExperiment` directly in the standard model
+  to 1-query `PRF.prfAdvantage` under a uniform 32-octet `salt`, with no random-oracle assumption.
 -/
 
 @[expose] public section
@@ -1210,5 +1227,161 @@ theorem hiding_commit_computeCom_prf_draft [DecidableEq R.Com] [Nonempty R.Sende
     (senderSaltInput_injective.comp henc) hsalts A hA
 
 end ComputeComHiding
+
+/-! ### Standard-model PRF hiding for HMAC-based commitments -/
+
+section HmacHiding
+
+/-- One-query PRF distinguisher reducing single-commitment `Commitment.Scheme.hidingExperiment` (in
+world `b`) of a PRF-based commitment `com () m r = F r (enc m)` to `PRF.prfAdvantage` of `F` keyed
+by the uniform opening `r`. -/
+def hmacCommitPrfDist {M In C σ : Type} (enc : M → In)
+    (A : TwoStage Unit (MessagePair M) C Bool σ) (b : Bool) : PRF.Adversary In C :=
+  show ProbOracleComp (fun _ : In => C) Bool from do
+    let p ← ProbOracleComp.sample (A.choose ())
+    let c ← ProbOracleComp.query (spec := fun _ : In => C) (enc (p.1.select b))
+    ProbOracleComp.sample (A.guess p.2 c)
+
+/-- `hmacCommitPrfDist` makes at most `1` PRF oracle query. -/
+theorem isQueryBounded_hmacCommitPrfDist {M In C σ : Type} (enc : M → In)
+    (A : TwoStage Unit (MessagePair M) C Bool σ) (b : Bool) :
+    (hmacCommitPrfDist enc A b).IsQueryBounded 1 :=
+  ProbOracleComp.isCostBounded_sample_bind fun _ =>
+    (ProbOracleComp.IsQueryBounded.query _).bind (m := 0) fun _ =>
+      ProbOracleComp.IsQueryBounded.sample _
+
+/-- **Standard-model hiding of a PRF-based commitment (no random oracle).** For any unkeyed
+(`CK = Unit`) commitment `H` with `H.com () m r = F r (enc m)` and uniform opening `H.openGen`,
+single-commitment `Commitment.Scheme.hidingExperiment` advantage is at most the sum of two 1-query
+`PRF.prfAdvantage` terms of `F` (worlds `false` and `true`) under a uniform key `r : Salt`. -/
+theorem hmacCommitment_hiding_le_prf {M In C Salt σ : Type}
+    [DecidableEq In] [DecidableEq C] [Fintype C] [Nonempty C] [Fintype Salt] [Nonempty Salt]
+    (H : Credential.HashCommitment Unit M C Salt) (hM : ∃ x₀ x₁ : M, x₀ ≠ x₁)
+    (F : Salt → In → C) (enc : M → In)
+    (hcom : ∀ m r, H.com () m r = F r (enc m))
+    (hunif : ProbComp.eval H.openGen = PMF.uniformOfFintype Salt)
+    (A : TwoStage Unit (MessagePair M) C Bool σ) :
+    Adv[(H.toScheme hM).hidingExperiment A false,
+        (H.toScheme hM).hidingExperiment A true] ≤
+      PRF.prfAdvantage (ProbComp.uniform Salt) F (hmacCommitPrfDist enc A false) +
+        PRF.prfAdvantage (ProbComp.uniform Salt) F (hmacCommitPrfDist enc A true) := by
+  let gMid : Experiment := do
+    let p ← A.choose ()
+    let c ← ProbComp.uniform C
+    A.guess p.2 c
+  have hreal : ∀ b : Bool,
+      ProbComp.eval ((H.toScheme hM).hidingExperiment A b) =
+        ProbComp.eval (PRF.prfExperiment (ProbComp.uniform Salt) F
+          (hmacCommitPrfDist enc A b) false) := by
+    intro b
+    have hunit : ∀ (p : PMF Unit) (f : Unit → PMF Bool), p.bind f = f () := fun p f => by
+      rw [show f = fun _ => f () from funext fun ⟨⟩ => rfl, PMF.bind_const]
+    simp only [Commitment.Scheme.hidingExperiment, Credential.HashCommitment.toScheme,
+      Commitment.Scheme.commitment, eval_lrExperiment, ↓reduceIte, ProbComp.eval_bind,
+      ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map, PMF.bind_bind, PMF.pure_bind,
+      Function.comp_def, hunif, hcom, PRF.prfExperiment, Bool.false_eq_true, hmacCommitPrfDist,
+      ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbOracleComp.run_query,
+      ProbComp.eval_uniform]
+    rw [hunit]
+    exact PMF.bind_comm _ _ _
+  have hideal : ∀ b : Bool,
+      ProbComp.eval (PRF.prfExperiment (ProbComp.uniform Salt) F
+        (hmacCommitPrfDist enc A b) true) = ProbComp.eval gMid := by
+    intro b
+    simp only [PRF.prfExperiment, ↓reduceIte, hmacCommitPrfDist, gMid,
+      runState_sample_bind_eq, runState_query_bind_eq, ProbOracleComp.runState_sample,
+      StateT.run_lift, memoize, List.lookup_nil, bind_assoc, pure_bind, map_bind, map_pure,
+      bind_pure]
+  have h0 : Adv[(H.toScheme hM).hidingExperiment A false, gMid] =
+      PRF.prfAdvantage (ProbComp.uniform Salt) F (hmacCommitPrfDist enc A false) := by
+    rw [hreal false, ← hideal false]
+  have h1 : Adv[gMid, (H.toScheme hM).hidingExperiment A true] =
+      PRF.prfAdvantage (ProbComp.uniform Salt) F (hmacCommitPrfDist enc A true) := by
+    rw [Game.advantage_comm, hreal true, ← hideal true]
+  calc Adv[(H.toScheme hM).hidingExperiment A false, (H.toScheme hM).hidingExperiment A true]
+      ≤ Adv[(H.toScheme hM).hidingExperiment A false, gMid] +
+          Adv[gMid, (H.toScheme hM).hidingExperiment A true] := advantage_triangle _ _ _
+    _ = _ := by rw [h0, h1]
+
+/-- **Full standard-model multi-challenge hiding for the 32-octet HMAC-SHA-256 sender commitment.**
+With `salt = saltHmac k_rp (senderSaltInput32 nonce).toList` (`k_rp` sampled independently of `k`)
+and `H.com () w r = commitHmac r (senderHmacCommitInput (encId w))` (for example
+`draftOptHmacCommitment32` with `encId := fun w => (encodeOptSenderId w).val`, or unbounded
+`draftOptMethodHmacCommitment32` with `encId := encodeOptMethodId`), a `q`-query Moderator's
+advantage over `Option SenderId` (including `some id` vs. `none`) reduces entirely to two
+`q`-query `PRF.prfAdvantage` terms for `saltHmac` (under `k_rp`) plus `q` times two 1-query
+`PRF.prfAdvantage` terms for `commitHmac` (under a uniform 32-octet `SenderSalt`), with no
+random-oracle assumption. When `Krp = Octets 32`, both `saltHmac` and `commitHmac` may be the same
+`HMAC-SHA-256` function (such as `rfc2104Hmac32 sha256`). -/
+theorem hiding_opt_prf_hmac32 {SenderId K Krp PA V T : Type} [Nonempty SenderId]
+    (H : Credential.HashCommitment Unit (Option SenderId) SenderCommitment SenderSalt)
+    (encId : Option SenderId → OctetString)
+    (commitHmac : SenderSalt → OctetString → SenderCommitment)
+    (hcom : ∀ w r, H.com () w r = commitHmac r (senderHmacCommitInput (encId w)))
+    (hunif : ProbComp.eval H.openGen = PMF.uniformOfFintype SenderSalt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : SenderNonce → SenderCommitment → V)
+    (keyGenRp : ProbComp Krp) (saltHmac : Krp → OctetString → SenderSalt) {q : ℕ}
+    (A : OptHideAdversary Unit PA K SenderNonce SenderId SenderCommitment T)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let encSalt : SenderNonce → OctetString := fun n => (senderSaltInput32 n).toList
+    let encCom : Option SenderId → OctetString := fun w => senderHmacCommitInput (encId w)
+    let R := senderHideOneRed H option_nontrivial none msch mkSpend q A
+    senderHidingAdv H msch mkSpend (SaltSource.prf keyGenRp saltHmac encSalt) A ≤
+      PRF.prfAdvantage keyGenRp saltHmac (prfDist H msch mkSpend encSalt false A) +
+        (q : ℝ≥0) *
+          (PRF.prfAdvantage (ProbComp.uniform SenderSalt) commitHmac
+              (hmacCommitPrfDist encCom R false) +
+            PRF.prfAdvantage (ProbComp.uniform SenderSalt) commitHmac
+              (hmacCommitPrfDist encCom R true)) +
+        PRF.prfAdvantage keyGenRp saltHmac (prfDist H msch mkSpend encSalt true A) := by
+  intro encSalt encCom R
+  have hencSalt : Function.Injective encSalt := fun _ _ h =>
+    senderSaltInput32_injective (List.ofFn_injective h)
+  have hbase := hiding_opt_prf H hunif msch mkSpend keyGenRp saltHmac hencSalt A hA
+  have hhide := hmacCommitment_hiding_le_prf H option_nontrivial commitHmac encCom hcom hunif R
+  exact hbase.trans (add_le_add (add_le_add le_rfl (mul_le_mul_of_nonneg_left hhide zero_le))
+    le_rfl)
+
+/-- **Full standard-model hiding in `Mode.commit` wired directly through `computeCom` for the
+HMAC-SHA-256 sender commitment.** Specializes `hiding_commit_computeCom_prf_draft` with
+`hmacCommitment_hiding_le_prf` (using `senderSaltInput ∘ encNonce` for `ℕ` counter nonces). -/
+theorem hiding_commit_computeCom_prf_hmac32
+    {SenderId Hdr Krp AuthKey AuthPub Tag J E : Type} [Nonempty SenderId]
+    (rp : RpConfig ⟨SenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment, AuthKey, AuthPub, Tag⟩)
+    (ident : Principal J E → SenderId) (encId : Option SenderId → OctetString)
+    (commitHmac : SenderSalt → OctetString → SenderCommitment)
+    (hmode : rp.mode = .commit)
+    (hcom : ∀ w r, rp.commit.com () w r = commitHmac r (senderHmacCommitInput (encId w)))
+    (hunif : ProbComp.eval rp.commit.openGen = PMF.uniformOfFintype SenderSalt)
+    (keyGenRp : ProbComp Krp) (saltHmac : Krp → OctetString → SenderSalt)
+    {encNonce : ℕ → OctetString} (henc : Function.Injective encNonce)
+    (hsalts : rp.salts = SaltSource.prf keyGenRp saltHmac (senderSaltInput ∘ encNonce)) {q : ℕ}
+    (A : HidePub Unit AuthPub AuthKey →
+      ProbOracleComp (fun _ : HideQuery ℕ (Option (Principal J E)) =>
+        Option (Option SenderCommitment × Tag)) Bool)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let mkS : ℕ → SenderCommitment → Msg SenderCommitment Tag := fun n c => Msg.spend n (some c)
+    let encSalt := senderSaltInput ∘ encNonce
+    let encCom : Option SenderId → OctetString := fun w => senderHmacCommitInput (encId w)
+    let A' := computeComToHideAdv ident A
+    let R := senderHideOneRed rp.commit option_nontrivial none rp.msch mkS q A'
+    Adv[(senderHidingComputeComGame rp ident false).run A,
+      (senderHidingComputeComGame rp ident true).run A] ≤
+      PRF.prfAdvantage keyGenRp saltHmac (prfDist rp.commit rp.msch mkS encSalt false A') +
+        (q : ℝ≥0) *
+          (PRF.prfAdvantage (ProbComp.uniform SenderSalt) commitHmac
+              (hmacCommitPrfDist encCom R false) +
+            PRF.prfAdvantage (ProbComp.uniform SenderSalt) commitHmac
+              (hmacCommitPrfDist encCom R true)) +
+        PRF.prfAdvantage keyGenRp saltHmac (prfDist rp.commit rp.msch mkS encSalt true A') := by
+  intro mkS encSalt encCom A' R
+  have hbase := hiding_commit_computeCom_prf_draft rp ident hmode hunif keyGenRp saltHmac henc
+    hsalts A hA
+  have hhide := hmacCommitment_hiding_le_prf rp.commit option_nontrivial commitHmac encCom hcom
+    hunif R
+  exact hbase.trans (add_le_add (add_le_add le_rfl (mul_le_mul_of_nonneg_left hhide zero_le))
+    le_rfl)
+
+end HmacHiding
 
 end MoleSpec.RequestBinding.Sender

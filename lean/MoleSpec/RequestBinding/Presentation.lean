@@ -43,14 +43,18 @@ presentation_binding = hash(label || 0x00 || blind || encodeInput(x))
     `platformInput_unprefixed_collision`, `platformSigProfile` (covering a platform's
     `Signature-Agent` alongside the non-receipt request parts, for Mode 2).
   * `bitsToOctets`, `encodeSignatureBaseOctets`, `encodeSignatureBaseOctets_injective`,
-    `rfc9421Profile` (wrapping `MoleOnly.SignatureBase.encodeBits` for Mode 1), and
-    `rfc9421Profile_ne_platformSigProfile`.
+    `rfc9421Profile` (wrapping `MoleOnly.SignatureBase.encodeBits` for Mode 1),
+    `ValidRfc9421Base`, `encodeValidRfc9421Base_injective`, `rfc9421TextProfile` (hashing raw RFC
+    9421 Section 2.5 UTF-8 text `utf8Octets ∘ SignatureBase.formatRfc9421 ∘ Subtype.val` on
+    `SignatureBase.ValidRfc9421`), `rfc9421Profile_ne_platformSigProfile`, and
+    `rfc9421TextProfile_ne_platformSigProfile`.
 * **Moderator privacy:**
   * Standard-model multi-challenge hiding (`presBindHidingGame`, `presBindHidingAdv`,
     `presBind_hiding_eq`, `presBind_hiding`, `AppProfile.hiding_le`) reducing to `q` times
     `Commitment.Scheme.hidingExperiment` via `Credential.hideAdv_eq_mul_hidingExperiment`.
   * Random-oracle-model single-challenge hiding (`presBindRomGame`, `presBindRomAdv`,
-    `presBind_rom_hiding_le`, `presBind_rom_hiding_le_128`, `rfc9421Profile_rom_hiding_le_128`):
+    `presBind_rom_hiding_le`, `presBind_rom_hiding_le_128`, `rfc9421Profile_rom_hiding_le_128`,
+    `rfc9421TextProfile_rom_hiding_le_128`):
     against a Moderator making at most `qH` adaptive post-challenge random-oracle queries,
     `Adv ≤ 2 * qH / 256 ^ P.blindLen ≤ 2 * qH / 2 ^ 128`.
 * **Necessity of fresh, secret blinding (with explicit `IsQueryBounded` proofs):**
@@ -68,10 +72,13 @@ presentation_binding = hash(label || 0x00 || blind || encodeInput(x))
 
 * **Illustrative labels and canonical `SignatureBase` encoding:** `rfc9421ProfileLabel` and
   `platformSigProfileLabel` are non-normative examples; the proposed `presentation-binding` text
-  leaves concrete labels to each application profile. `encodeSignatureBaseOctets` uses the
-  globally injective `SignatureBase.encodeBits` rather than raw RFC 9421 Section 2.5 ASCII text
-  (`SignatureBase.formatRfc9421`, which is not globally injective; see
-  `MoleOnly.digestCollAdv_le_collisionExperiment_on` for domain-restricted encodings).
+  leaves concrete labels to each application profile. `rfc9421Profile` (kept for backward
+  compatibility) uses the globally injective `SignatureBase.encodeBits`, while `rfc9421TextProfile`
+  hashes raw RFC 9421 Section 2.5 UTF-8 text (`utf8Octets ∘ SignatureBase.formatRfc9421`) restricted
+  to `ValidRfc9421Base` (`SignatureBase.ValidRfc9421`, using
+  `MoleOnly.utf8Octets_formatRfc9421_inj_on_valid`). Both share the illustrative
+  `rfc9421ProfileLabel`; a deployment should select one encoding per label (not mix both under the
+  same label).
 * **NUL-delimited label and fixed `blindLen`:** `AppProfile` enforces a NUL-free `label` followed
   by `0x00` and a fixed-length `blind : Octets P.blindLen` so that `encode` is unconditionally
   injective and disjoint across distinct labels; the draft allows any other injective encoding
@@ -428,9 +435,9 @@ theorem bitsToOctets_injective : Function.Injective bitsToOctets := by
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
 
 /-- Globally injective canonical octet-string encoding of `MoleOnly.SignatureBase Origin D` via
-`SignatureBase.encodeBits`. (Deployments hashing raw RFC 9421 Section 2.5 ASCII text
-`SignatureBase.formatRfc9421` must instead restrict to the valid injective subset and apply
-`MoleOnly.digestCollAdv_le_collisionExperiment_on`.) -/
+`SignatureBase.encodeBits`. For deployments hashing raw RFC 9421 Section 2.5 UTF-8 text
+`SignatureBase.formatRfc9421` on valid signature bases, see `ValidRfc9421Base` and
+`rfc9421TextProfile` (and `MoleOnly.digestCollAdv_formatRfc9421_le_collisionExperiment_on`). -/
 def encodeSignatureBaseOctets {Origin D : Type} (encO : Origin → List Bool)
     (encD : D → List Bool) (sb : SignatureBase Origin D) : OctetString :=
   bitsToOctets (SignatureBase.encodeBits encO encD sb)
@@ -470,6 +477,53 @@ theorem rfc9421Profile_ne_platformSigProfile {Origin D Agent ReqParts : Type}
     (rfc9421Profile b₁ hb₁ encO hO encD hD).encode r₁ sb ≠
       (platformSigProfile b₂ hb₂ encA hA encR hR).encode r₂ px :=
   AppProfile.encode_ne_of_label_ne (rfc9421Profile b₁ hb₁ encO hO encD hD)
+    (platformSigProfile b₂ hb₂ encA hA encR hR)
+    rfc9421ProfileLabel_ne_platformSigProfileLabel r₁ sb r₂ px
+
+/-- A `SignatureBase String String` satisfying `SignatureBase.ValidRfc9421`, the domain on which
+RFC 9421 Section 2.5 text formatting (`SignatureBase.formatRfc9421`) is injective. -/
+abbrev ValidRfc9421Base : Type := { sb : SignatureBase String String // sb.ValidRfc9421 }
+
+/-- Default empty valid RFC 9421 signature base (for use as a fallback in reductions). -/
+instance instInhabitedValidRfc9421Base : Inhabited ValidRfc9421Base :=
+  ⟨⟨default, by decide⟩⟩
+
+/-- `ValidRfc9421Base` contains at least two distinct elements (e.g. `GET` vs. `POST`). -/
+theorem validRfc9421Base_nontrivial : ∃ x₀ x₁ : ValidRfc9421Base, x₀ ≠ x₁ :=
+  ⟨⟨⟨[(.method, .text "GET")], default⟩, by decide⟩,
+    ⟨⟨[(.method, .text "POST")], default⟩, by decide⟩, by decide⟩
+
+/-- Encoding a `ValidRfc9421Base` as the UTF-8 octets of `SignatureBase.formatRfc9421` is
+injective. -/
+theorem encodeValidRfc9421Base_injective :
+    Function.Injective
+      (utf8Octets ∘ SignatureBase.formatRfc9421 ∘ (Subtype.val : ValidRfc9421Base → _)) :=
+  fun sb₀ sb₁ h => Subtype.ext (utf8Octets_formatRfc9421_inj_on_valid sb₀.property sb₁.property h)
+
+/-- Illustrative text-form `AppProfile` hashing the raw RFC 9421 Section 2.5 UTF-8 signature base
+(`utf8Octets ∘ SignatureBase.formatRfc9421 ∘ Subtype.val`) over `ValidRfc9421Base` with a
+`blindLen ≥ 16`-octet blinding value. Kept alongside `rfc9421Profile` (which encodes via
+`SignatureBase.encodeBits`); both use the illustrative `rfc9421ProfileLabel`, so a deployment
+running both simultaneously must assign them distinct labels. -/
+def rfc9421TextProfile (blindLen : ℕ) (hblind : 16 ≤ blindLen) :
+    AppProfile ValidRfc9421Base where
+  label := rfc9421ProfileLabel
+  label_no_nul := zero_not_mem_rfc9421ProfileLabel
+  blindLen := blindLen
+  blindLen_ge := hblind
+  encodeInput := utf8Octets ∘ SignatureBase.formatRfc9421 ∘ Subtype.val
+  encodeInput_injective := encodeValidRfc9421Base_injective
+
+/-- Encoded inputs of `rfc9421TextProfile` and `platformSigProfile` never collide. -/
+theorem rfc9421TextProfile_ne_platformSigProfile {Agent ReqParts : Type}
+    (b₁ b₂ : ℕ) (hb₁ : 16 ≤ b₁) (hb₂ : 16 ≤ b₂)
+    (encA : Agent → Field) (hA : Function.Injective encA)
+    (encR : ReqParts → OctetString) (hR : Function.Injective encR)
+    (r₁ : Octets b₁) (sb : ValidRfc9421Base)
+    (r₂ : Octets b₂) (px : PlatformBindingInput Agent ReqParts) :
+    (rfc9421TextProfile b₁ hb₁).encode r₁ sb ≠
+      (platformSigProfile b₂ hb₂ encA hA encR hR).encode r₂ px :=
+  AppProfile.encode_ne_of_label_ne (rfc9421TextProfile b₁ hb₁)
     (platformSigProfile b₂ hb₂ encA hA encR hR)
     rfc9421ProfileLabel_ne_platformSigProfileLabel r₁ sb r₂ px
 
@@ -951,6 +1005,15 @@ theorem rfc9421Profile_rom_hiding_le_128 {Origin D : Type}
     {A : PresentationBinding → ProbOracleComp RomSpec Bool} {qH : ℕ}
     (hA : ∀ pb, (A pb).IsQueryBounded qH) :
     (presBindRomAdv (rfc9421Profile 16 le_rfl encO hO encD hD) sb₀ sb₁ A : ℝ) ≤
+      2 * (qH : ℝ) / (2 : ℝ) ^ 128 :=
+  presBind_rom_hiding_le_128 _ sb₀ sb₁ hA
+
+/-- Concrete instantiation of `presBind_rom_hiding_le_128` for the text-form `rfc9421TextProfile`
+with a 16-octet (128-bit) blinding value. -/
+theorem rfc9421TextProfile_rom_hiding_le_128 (sb₀ sb₁ : ValidRfc9421Base)
+    {A : PresentationBinding → ProbOracleComp RomSpec Bool} {qH : ℕ}
+    (hA : ∀ pb, (A pb).IsQueryBounded qH) :
+    (presBindRomAdv (rfc9421TextProfile 16 le_rfl) sb₀ sb₁ A : ℝ) ≤
       2 * (qH : ℝ) / (2 : ℝ) ^ 128 :=
   presBind_rom_hiding_le_128 _ sb₀ sb₁ hA
 

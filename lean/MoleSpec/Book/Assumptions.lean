@@ -681,8 +681,11 @@ security parameter in `*_keyed` and `HashCR` bridges).
     {name MoleOnly.wrapBody_zero_circularity}`wrapBody_zero_circ…`,
     {name MoleOnly.extractAny_wrapHeader}`extractAny_wrapHeader`,
     {name MoleOnly.extractAny_wrapBody}`extractAny_wrapBody`,
-    {name MoleOnly.SignatureBase.encodeBits_injective}`encodeBits_injective`
-  * `FullyCovered` / `BodyWellFormed` / `hcap` (`maxBodyBytes = none` for `wrapBody_zero_…`)
+    {name MoleOnly.SignatureBase.encodeBits_injective}`encodeBits_injective`,
+    {name MoleOnly.SignatureBase.formatRfc9421_inj_on_valid}`formatRfc9421_inj_on_valid`,
+    {name MoleOnly.sigBase_validRfc9421}`sigBase_validRfc9421`
+  * `FullyCovered` / `BodyWellFormed` / `hcap` (`maxBodyBytes = none` for `wrapBody_zero_…`);
+    `ValidRfc9421` for `formatRfc9421` (LF-free values/params, `ComponentId.Valid`, `MatchesId`)
   * {badge "proved"}[exact / inj]
   * Deterministic
 *
@@ -813,7 +816,8 @@ security parameter in `*_keyed` and `HashCR` bridges).
     {name Presentation.digestCollAdv_twoStage_sameHash_le}`…_twoStage_sameHash_le`,
     {name Presentation.presBind_hiding}`presBind_hiding`,
     {name Presentation.presBind_rom_hiding_le_128}`presBind_rom_hiding_le_128`,
-    {name Presentation.rfc9421Profile_rom_hiding_le_128}`rfc9421Profile_…_128`
+    {name Presentation.rfc9421Profile_rom_hiding_le_128}`rfc9421Profile_…_128`,
+    {name Presentation.rfc9421TextProfile_rom_hiding_le_128}`rfc9421TextProfile_…_128`
   * NUL-free label, `blindLen ≥ 16`, inj. `encodeInput`; single fixed `(x₀, x₁)` and `qH`
     post-challenge RO queries (ROM); honest Client & non-colluding RP
   * {badge "proved"}[≤ q·hide / 2qH/2¹²⁸]
@@ -825,6 +829,7 @@ security parameter in `*_keyed` and `HashCR` bridges).
     {name MoleOnly.moleOnly_act_reqBind_rfc9421_draft}`…_act_reqBind_rfc9421_draft`,
     {name MoleOnly.moleOnly_ihat_presBind_draft16}`…_ihat_presBind_draft16`,
     {name MoleOnly.moleOnly_ihat_rfc9421_bind}`…_ihat_rfc9421_bind`,
+    {name MoleOnly.moleOnly_ihat_rfc9421Text_bind}`…_ihat_rfc9421Text_bind`,
     {name MoleOnly.moleOnly_ihat_cross_purpose_bind}`…_cross_purpose_bind`,
     {name MoleOnly.ihatPres_nullifier_indep_pb}`ihatPres_nullifier_indep_pb`
   * `DerivePresentationDigest` / `"MOLE-Endorsement-Presentation-v1"`; tight `1×` `digestCollAdv`
@@ -891,7 +896,9 @@ number of honest signers in `signatureAuth`.
     {name RequestBinding.Sender.malMod_binding_commit}`malMod_binding_commit`,
     {name RequestBinding.Sender.malMod_auth_mismatch_commit}`…_auth_mismatch_commit`,
     {name RequestBinding.Sender.malMod_binding_commit_prf_vqForge}`…_prf_vqForge`,
-    {name RequestBinding.Sender.malMod_binding_commit_draft32}`…_draft32`
+    {name RequestBinding.Sender.malMod_binding_commit_draft32}`…_draft32`,
+    {name RequestBinding.Sender.malMod_binding_commit_hmac32}`…_hmac32`,
+    {name RequestBinding.Sender.malMod_binding_commit_hmac32_raw}`…_hmac32_raw`
   * Adversary holds `k` + `forge`; `k_rp` indep. of `k`; `DistinctIds` (except `_id`,
     `_auth_mismatch`); inj. `enc`; `CK = Unit` (`_prf_vqForge`, `_draft32`); `≤ 1` `issue`/nonce
   * {badge "zero"}[0] / {badge "proved"}[≤ PRF + q·vq]
@@ -948,7 +955,10 @@ number of honest signers in `signatureAuth`.
     {name RequestBinding.Sender.hiding_prf_draft_fixed}`…_draft_fixed`,
     {name RequestBinding.Sender.hiding_opt_fresh}`hiding_opt_fresh`,
     {name RequestBinding.Sender.hiding_opt_prf_draft_32}`…_opt_prf_draft_32`,
-    {name RequestBinding.Sender.hiding_commit_computeCom_prf_draft}`…_computeCom_prf_draft`
+    {name RequestBinding.Sender.hiding_commit_computeCom_prf_draft}`…_computeCom_prf_draft`,
+    {name RequestBinding.Sender.hmacCommitment_hiding_le_prf}`hmacCommitment_hiding_le_prf`,
+    {name RequestBinding.Sender.hiding_opt_prf_hmac32}`…_opt_prf_hmac32`,
+    {name RequestBinding.Sender.hiding_commit_computeCom_prf_hmac32}`…_computeCom_prf_hmac32`
   * Distinct nonces; `q`-bounded `A`; `hId`, `defaultId` (or `Option SenderId` for `_opt_*` /
     `_computeCom_*`, covering `some id` vs. `none`); `k_rp` indep. of `k`, inj. `enc`, uniform
     `openGen` (`prf*`); uniform finite `Krp` (`_finite`, `_draft_fixed`, `_draft_32`)
@@ -1383,7 +1393,9 @@ The `Used by` column lists base-layer and request-binding goals; the composed `e
   * {badge "assumed"}[Assumed]
 *
   * Sender commitment (hiding)
-  * Single-message `Commitment.Scheme.hidingExperiment` (no SHA-256 ROM proof)
+  * Single-message `Commitment.Scheme.hidingExperiment` (no SHA-256 ROM proof; discharged to
+    `2 ×` 1-query `PRF.prfAdvantage` in the standard model for the additive HMAC-SHA-256 variant via
+    {name RequestBinding.Sender.hmacCommitment_hiding_le_prf}`hmacCommitment_hiding_le_prf`)
   * `Sender` Prop. 3 (`Mode.commit`, incl. `Option SenderId`)
   * {badge "assumed"}[Assumed]
 *
@@ -1396,8 +1408,10 @@ The `Used by` column lists base-layer and request-binding goals; the composed `e
   * Sender commitment (secret-salt MAC)
   * `vqForgeExperiment` on {name RequestBinding.Sender.commitMacAt}`commitMacAt` /
     {name RequestBinding.Sender.commitMac}`commitMac.eufAdv` (explicit secret-prefix MAC
-    assumption for SHA-256; not discharged in ROM or from CR; `senderCommitInput32_not_prefix`
-    blocks only naive suffix extension)
+    assumption for plain SHA-256, not discharged in ROM or from CR; for the additive HMAC-SHA-256
+    variant {name RequestBinding.Sender.draftOptHmacCommitment32}`draftOptHmacCommitment32`,
+    standard HMAC-SHA-256 `vqForgeExperiment` on `Deploy.Mac.ofDet commitHmac` under uniform
+    32-octet `salt`)
   * `Sender.Moderator` (`Mode.commit`, malicious Moderator)
   * {badge "assumed"}[Assumed]
 *
@@ -1531,10 +1545,13 @@ tag := "modeling-boundaries"
   `requireMethod`/`requireTargetUri`/`maxValidity`/`nonce` checks, and `created ≤ expires` when
   `now = none` (with static `pol.now`, and `withOrigin` overwriting `expectedOrigin`).
   `SignatureParams.serialize` is fixed-order with mandatory fields and unbounded `ℕ` timestamps;
-  `escapeSfString` does not reject non-printable ASCII; `formatRfc9421` does not reject CR/LF,
-  erases `ComponentValue` tags, and has no mechanized injectivity proof (so `HashCR`, which requires
-  global `encode_injective`, cannot wrap it directly; use fixed-parameter
-  `digestCollAdv_le_collisionExperiment_on`). `HashCR` fixes `valid = true` (no `< 2 ^ 64`-bit
+  `escapeSfString` does not reject non-printable ASCII; `formatRfc9421` does not itself reject
+  CR/LF and erases `ComponentValue` tags, so it is not globally injective on
+  `SignatureBase String String`, though `SignatureBase.formatRfc9421_inj_on_valid` proves it
+  injective on the decidable `SignatureBase.ValidRfc9421` subset (`VerifyPolicy.checkReq` alone does
+  not enforce LF-freeness; use fixed-parameter
+  `digestCollAdv_formatRfc9421_le_collisionExperiment_on` or `Presentation.rfc9421TextProfile` over
+  `ValidRfc9421Base`). `HashCR` fixes `valid = true` (no `< 2 ^ 64`-bit
   limit) and non-dependent `Digest` (concrete single-`n` only for fixed finite `Digest` such as
   `Octets 32`), with a fixed shared `d` in end-to-end discharges; `EndorsementBind` and
   `CredentialSpendBind` fix no concrete domain-separation tag or length-prefixed framing, whereas
@@ -1584,8 +1601,10 @@ tag := "modeling-boundaries"
   `rp.msch`) in `Mode.commit` and for `PresBound`. `Sender.Moderator` (`malModGame`) lifts the
   honest-Moderator assumption for sender binding by handing `k` and `MalModQuery.forge` to the
   adversary, reducing mandatory-commitment `Mode.commit` to an explicit secret-salt MAC assumption
-  (`commitMac.eufAdv` or `PRF.prfAdvantage + q * vqForgeExperiment`, not discharged from SHA-256 in
-  the ROM; `malMod_forges_presBind` shows receipt-level `PresBound` still requires an honest
+  (`commitMac.eufAdv` or `PRF.prfAdvantage + q * vqForgeExperiment`: an explicit secret-prefix MAC
+  assumption for plain SHA-256, or standard HMAC-SHA-256 `vqForgeExperiment` for the additive
+  `draftOptHmacCommitment32` variant via `malMod_binding_commit_hmac32` / `_raw`;
+  `malMod_forges_presBind` shows receipt-level `PresBound` still requires an honest
   Moderator). `Sender.game` returns `Ev` directly from `Query.authn`, permits whole-POST
   forwarding, checks `Vouched`/`VouchedBody` on final `s.sent`, and uses unbounded `ℕ` counter
   nonces (no session continuation or TLS internals). `senderHidingGame` enforces distinct nonces
@@ -1593,8 +1612,11 @@ tag := "modeling-boundaries"
   to `malMod_binding_commit_draft32`), covers `some id` vs. `none` in `Mode.commit` via
   `hiding_opt_*` and `hiding_commit_computeCom_*` (while ablated `Mode.commitOmitUnauth` retains
   the 1-bit omission leak and stripping attack), assumes an honest RP, gives no `post` oracle or
-  sender collusion (so active `none` probing on `allowUnauth = true` endpoints is outside the
-  hiding game), and proves no ROM hiding for SHA-256 (`CK = Unit` carries the unkeyed-hash caveat).
+  sender collusion (so active `none` probing on `allowUnauth = true` endpoints by *any* Moderator,
+  whether shared-key MAC or asymmetric-signature, is outside the hiding game), and proves no ROM
+  hiding for plain SHA-256 (whereas `hiding_opt_prf_hmac32` reduces the additive HMAC-SHA-256
+  variant to standard-model `PRF.prfAdvantage`; `CK = Unit` carries the unkeyed-hash caveat for
+  binding).
   `signatureCover` assumes the RP verifies `Content-Digest`, injective signature-base
   serialization, and covered-only `Hdr`; `AuthMethod`, `rfc9421ProfileLabel`, and
   `platformSigProfileLabel` are illustrative and non-standardized; `Moderation.PresentationBinding`
@@ -2110,12 +2132,18 @@ below indexes the main theorems:
   * `q`
   * `senderHidingGame` (`Option SenderId`)
 *
+  * {name RequestBinding.Sender.isQueryBounded_hmacCommitPrfDist}`Sender.…_hmacCommitPrfDist`
+  * `TwoStage`
+  * `1`
+  * `PRF` (`salt`-keyed, `2 ×` terms)
+*
   * {name RequestBinding.Sender.isQueryBounded_malModMacAdv}`Sender.…_malModMacAdv`,
     {name RequestBinding.Sender.isQueryBounded_saltMacToAuth}`…_saltMacToAuth`,
     {name RequestBinding.Sender.isQueryBounded_malModCommitAdv}`…_malModCommitAdv`,
     {name RequestBinding.Sender.isQueryBounded_saltMacPrfDist}`…_saltMacPrfDist`,
     {name RequestBinding.Sender.isQueryBounded_slotMacAdv}`…_slotMacAdv`,
-    {name RequestBinding.Sender.isQueryBounded_malModVqForger}`…_malModVqForger`
+    {name RequestBinding.Sender.isQueryBounded_malModVqForger}`…_malModVqForger`,
+    {name RequestBinding.Sender.isQueryBounded_vqForgerComap}`…_vqForgerComap`
   * `q`
   * `q`
   * `saltMacGame` / `commitMac` / `PRF` / `Fin q` MAC / `vqForge`
@@ -2203,7 +2231,7 @@ A separate lightweight workflow (`.github/workflows/lean-refs.yml`) runs
 edits are checked without rebuilding Lean.
 
 The axiom audit inspects *every* declaration stored in every compiled `MoleSpec.*` module—currently
-16,889 declarations across 92 modules (92 on disk), including instances, generated declarations,
+17,154 declarations across 92 modules (92 on disk), including instances, generated declarations,
 and private helper lemmas—excluding only the prose and examples under `MoleSpec.Book.*` (which
 render to 14 HTML pages in `_site`). All protocol layers, their three-layer composition, and both
 Mode 1 and Mode 2 request binding are included; no placeholder modules remain. It enforces four
@@ -2222,13 +2250,13 @@ invariants:
    `MoleSpec/` excluding `MoleSpec/Book/`) must be imported by {module}`MoleSpec` (92 loaded, 92 on
    disk), so an unimported file cannot bypass the audit.
 4. *Duplicate-free headline registry:* across the scaffold (11), the five base-layer barrel modules
-   (666), the composition suite (193), the shared presentation-binding module (35), the Mode 2
-   sender-binding suite (339), and the Mode 1 MOLE-only request-binding suite (236), 1,480 unique
+   (666), the composition suite (193), the shared presentation-binding module (38), the Mode 2
+   sender-binding suite (366), and the Mode 1 MOLE-only request-binding suite (256), 1,530 unique
    headline theorems are registered in `scripts/CheckAxioms.lean` and checked to be distinct,
    present, and theorems in the compiled environment (`Architecture`: 5, `Games`: 6,
    `Endorsement`: 98, `Credential`: 156, `Auth`: 23, `Deploy`: 152, `Moderation`: 237,
-   `Composed`: 193, `RequestBinding.Presentation`: 35, `RequestBinding.Sender`: 339,
-   `RequestBinding.MoleOnly`: 236; the `Credential` group includes
+   `Composed`: 193, `RequestBinding.Presentation`: 38, `RequestBinding.Sender`: 366,
+   `RequestBinding.MoleOnly`: 256; the `Credential` group includes
    {name OracleGame.run_of_readOnly}`OracleGame.run_of_readOnly`,
    {name OracleGame.toOuterMeasure_bad_eq_of_identicalUntilBad}`…_identicalUntilBad`, and
    {name OracleGame.eval_run_eq_of_kernel}`OracleGame.eval_run_eq_of_kernel`, and the `Deploy`

@@ -13,7 +13,8 @@ so a receipt or presentation cannot be substituted onto a different request or s
 * `MoleSpec.RequestBinding.Presentation`: shared opaque 32-octet `presentation_binding` application
   profiles (`AppProfile`, NUL-delimited label, `≥ 16`-octet / `≥ 128`-bit fresh blinding value,
   injective input encoding), collision-resistance composition (including tight `1×` shared-hash
-  `digestCollAdv_twoStage_sameHash_le`), illustrative `rfc9421Profile` and `platformSigProfile`
+  `digestCollAdv_twoStage_sameHash_le`), illustrative `rfc9421Profile`, text-form
+  `rfc9421TextProfile` (over `ValidRfc9421Base`), and `platformSigProfile`
   (covering `Signature-Agent`), standard-model multi-challenge and random-oracle-model
   single-challenge Moderator hiding, and necessity counterexamples for omitted, reused, or
   RP-leaked blinding values.
@@ -61,12 +62,15 @@ so a receipt or presentation cannot be substituted onto a different request or s
 `MoleSpec.RequestBinding.Presentation.encodeSignatureBaseOctets_injective,
 `MoleSpec.RequestBinding.Presentation.rfc9421ProfileLabel_ne_platformSigProfileLabel,
 `MoleSpec.RequestBinding.Presentation.rfc9421Profile_ne_platformSigProfile,
+`MoleSpec.RequestBinding.Presentation.encodeValidRfc9421Base_injective,
+`MoleSpec.RequestBinding.Presentation.rfc9421TextProfile_ne_platformSigProfile,
 `MoleSpec.RequestBinding.Presentation.presBind_hiding_eq,
 `MoleSpec.RequestBinding.Presentation.presBind_hiding,
 `MoleSpec.RequestBinding.Presentation.AppProfile.hiding_le,
 `MoleSpec.RequestBinding.Presentation.presBind_rom_hiding_le,
 `MoleSpec.RequestBinding.Presentation.presBind_rom_hiding_le_128,
 `MoleSpec.RequestBinding.Presentation.rfc9421Profile_rom_hiding_le_128,
+`MoleSpec.RequestBinding.Presentation.rfc9421TextProfile_rom_hiding_le_128,
 `MoleSpec.RequestBinding.Presentation.isQueryBounded_unblindedGuessAttacker,
 `MoleSpec.RequestBinding.Presentation.unblinded_presBind_guess_eq,
 `MoleSpec.RequestBinding.Presentation.unblinded_presBind_guess_eq_one,

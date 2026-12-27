@@ -35,7 +35,15 @@ It also provides:
 * `draftHashCommitment` and `draftHashCommitment_binding_le_hashColl`: instantiating
   `Credential.HashCommitment` with `senderCommitInput` over fixed-length salts and `Deploy.Field`
   sender identifiers, reducing `Commitment.Scheme.bindingExperiment` to collision resistance of
-  the underlying hash function.
+  the underlying hash function (plus 32-octet `draftHashCommitment32`, `draftOptHashCommitment32`,
+  and `draftOptHashCommitment32_binding_le_hashColl`).
+* `draftHmacCommitment32`, `draftOptHmacCommitment32`, and `draftOptMethodHmacCommitment32`
+  (additive HMAC-SHA-256 commitment variant over `senderHmacCommitInput`, with no `I2OSP(len, 2)`
+  or `< 65536` cap on `draftHmacCommitment32` and `draftOptMethodHmacCommitment32`), reducing both
+  same-salt and cross-salt `Commitment.Scheme.bindingExperiment` of `rfc2104Hmac32 sha256` directly
+  to `hashCollExp` of `sha256` (`draftHmacCommitment32_binding_le_hashColl`,
+  `draftOptHmacCommitment32_binding_le_hashColl`,
+  `draftOptMethodHmacCommitment32_binding_le_hashColl`).
 * `toEufForger`, `isQueryBounded_toEufForger`, `sig_eufAdv_le_eufCma`,
   `ofScheme_eufAdv_le_eufCma`: the `Fin N` i.i.d. existential-unforgeability counterpart of
   `Deploy.Sig.sufAdv_le_sufCma`, discharging `N`-key `Deploy.Sig.eufAdv` (even with adaptive
@@ -288,6 +296,131 @@ theorem draftOptHashCommitment32_binding_le_hashColl {CK : Type}
       have h' := h.symm
       simp only [Bool.and_eq_true] at h'
       exact hwin ⟨of_decide_eq_true h'.1.1, of_decide_eq_true h'.1.2, of_decide_eq_true h'.2⟩
+
+/-! ### Additive HMAC-SHA-256 commitment using `senderHmacCommitInput` -/
+
+/-- `OctetString` is non-trivial (it contains `[]` and `[0]`). -/
+theorem octetString_nontrivial : ∃ x₀ x₁ : OctetString, x₀ ≠ x₁ :=
+  ⟨[], [0], by decide⟩
+
+/-- `TaggedId AuthMethod OctetString` is nonempty (witnessed by `httpMsgSig` and `[]`). -/
+instance instNonemptyTaggedAuthMethodOctets : Nonempty (TaggedId AuthMethod OctetString) :=
+  ⟨⟨.httpMsgSig, []⟩⟩
+
+/-- Additive 32-octet HMAC-based `HashCommitment` over **arbitrary-length** `OctetString` sender
+identifiers (no `I2OSP(len, 2)` prefix or `< 65536` bound):
+`com () senderId salt = hmac salt ("MOLE-Sender-Commitment-v1" || 0x00 || senderId)`.
+With `hmac = rfc2104Hmac32 sha256`, binding reduces to `hashCollExp` of `sha256`
+(`draftHmacCommitment32_binding_le_hashColl`); with `openGen = ProbComp.uniform SenderSalt`, hiding
+reduces in the standard model to 1-query `PRF.prfAdvantage` of `hmac` (see
+`hmacCommitment_hiding_le_prf` and `hiding_opt_prf_hmac32` in `Hiding.lean`). -/
+def draftHmacCommitment32 (hmac : SenderSalt → OctetString → SenderCommitment)
+    (openGen : ProbComp SenderSalt) :
+    Credential.HashCommitment Unit OctetString SenderCommitment SenderSalt where
+  keyGen := pure ()
+  com _ id r := deriveSenderHmacCommitment32 hmac r id
+  openGen := openGen
+
+/-- Additive 32-octet HMAC-based `HashCommitment` over `Option AuthSenderId`, encoding `none` to
+`unauthSenderId` (`"none" || 0x00`) and `some s` to `s.toField.val` (`method || 0x00 || value`) via
+`encodeOptSenderId`. Mirrors `draftOptHashCommitment32` for drop-in switching. -/
+def draftOptHmacCommitment32 (hmac : SenderSalt → OctetString → SenderCommitment)
+    (openGen : ProbComp SenderSalt) :
+    Credential.HashCommitment Unit (Option AuthSenderId) SenderCommitment SenderSalt :=
+  commitComap (draftHmacCommitment32 hmac openGen) fun w => (encodeOptSenderId w).val
+
+/-- Additive 32-octet HMAC-based `HashCommitment` over arbitrary-length
+`Option (TaggedId AuthMethod OctetString)` (no `< 65536` bound), encoding `none` to
+`unauthSenderId` (`"none" || 0x00`) and `some t` to `encodeMethodId t` via `encodeOptMethodId`. -/
+def draftOptMethodHmacCommitment32 (hmac : SenderSalt → OctetString → SenderCommitment)
+    (openGen : ProbComp SenderSalt) :
+    Credential.HashCommitment Unit (Option (TaggedId AuthMethod OctetString)) SenderCommitment
+      SenderSalt :=
+  commitComap (draftHmacCommitment32 hmac openGen) encodeOptMethodId
+
+/-- **Binding of `commitComap (draftHmacCommitment32 (rfc2104Hmac32 sha256) openGen) enc` reduces
+to `hashCollExp` of `sha256`** for any injective `enc : M → OctetString`, covering both same-salt
+(`opening₀ = opening₁`) and cross-salt (`opening₀ ≠ opening₁`) collisions via
+`rfc2104Hmac32CollPair` (with no factor-of-2 loss). -/
+theorem draftHmacCommitment32_comap_binding_le_hashColl {M : Type} [DecidableEq M]
+    (hM : ∃ x₀ x₁ : M, x₀ ≠ x₁) {enc : M → OctetString} (henc : Function.Injective enc)
+    (sha256 : OctetString → SenderCommitment) (openGen : ProbComp SenderSalt)
+    (B : Unit → ProbComp (Commitment.BindingCollision M SenderCommitment SenderSalt)) :
+    Pr[((commitComap (draftHmacCommitment32 (rfc2104Hmac32 sha256) openGen) enc).toScheme
+        hM).bindingExperiment B] ≤
+      Pr[hashCollExp (pure ()) (fun _ => sha256) fun ck =>
+        (fun w => rfc2104Hmac32CollPair sha256
+          w.opening₀ (senderHmacCommitInput (enc w.msg₀))
+          w.opening₁ (senderHmacCommitInput (enc w.msg₁))) <$> B ck] := by
+  refine pr_le_of_eval_le ?_
+  simp only [Commitment.Scheme.bindingExperiment, hashCollExp, commitComap, draftHmacCommitment32,
+    deriveSenderHmacCommitment32, Credential.HashCommitment.toScheme, ProbComp.eval_bind,
+    ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+  refine PMF.bind_apply_mono_on_support _ true fun ck _ =>
+    PMF.bind_apply_mono_on_support _ true fun w _ => ?_
+  simp only [Commitment.Scheme.isBindingCollision, ProbComp.eval_pure]
+  by_cases hwin : w.msg₀ ≠ w.msg₁ ∧
+      rfc2104Hmac32 sha256 w.opening₀ (senderHmacCommitInput (enc w.msg₀)) = w.commitment ∧
+      rfc2104Hmac32 sha256 w.opening₁ (senderHmacCommitInput (enc w.msg₁)) = w.commitment
+  · obtain ⟨hne, h₀, h₁⟩ := hwin
+    have hpne : (w.opening₀, senderHmacCommitInput (enc w.msg₀)) ≠
+        (w.opening₁, senderHmacCommitInput (enc w.msg₁)) := fun hp =>
+      hne (henc (senderHmacCommitInput_injective (Prod.mk.inj hp).2))
+    obtain ⟨hxne, hxeq⟩ := rfc2104Hmac32_collision_extract sha256 hpne (h₀.trans h₁.symm)
+    simp [hne, h₀, h₁, hxne, hxeq]
+  · rw [PMF.pure_apply, ite_eq_right]
+    · exact zero_le
+    · intro h
+      have h' := h.symm
+      simp only [Bool.and_eq_true] at h'
+      exact hwin ⟨of_decide_eq_true h'.1.1, of_decide_eq_true h'.1.2, of_decide_eq_true h'.2⟩
+
+/-- **Binding of `draftHmacCommitment32` (with `rfc2104Hmac32 sha256`) reduces to `hashCollExp` of
+`sha256`** on arbitrary-length `OctetString` sender identifiers, covering both same-salt and
+cross-salt collisions. -/
+theorem draftHmacCommitment32_binding_le_hashColl
+    (sha256 : OctetString → SenderCommitment) (openGen : ProbComp SenderSalt)
+    (B : Unit → ProbComp (Commitment.BindingCollision OctetString SenderCommitment SenderSalt)) :
+    Pr[((draftHmacCommitment32 (rfc2104Hmac32 sha256) openGen).toScheme
+        octetString_nontrivial).bindingExperiment B] ≤
+      Pr[hashCollExp (pure ()) (fun _ => sha256) fun ck =>
+        (fun w => rfc2104Hmac32CollPair sha256
+          w.opening₀ (senderHmacCommitInput w.msg₀)
+          w.opening₁ (senderHmacCommitInput w.msg₁)) <$> B ck] :=
+  draftHmacCommitment32_comap_binding_le_hashColl octetString_nontrivial Function.injective_id
+    sha256 openGen B
+
+/-- **Binding of `draftOptHmacCommitment32` (with `rfc2104Hmac32 sha256`) reduces to `hashCollExp`
+of `sha256`** over `Option AuthSenderId` (including `some s` vs. `none`), covering both same-salt
+and cross-salt collisions. -/
+theorem draftOptHmacCommitment32_binding_le_hashColl
+    (sha256 : OctetString → SenderCommitment) (openGen : ProbComp SenderSalt)
+    (B : Unit → ProbComp (Commitment.BindingCollision (Option AuthSenderId) SenderCommitment
+      SenderSalt)) :
+    Pr[((draftOptHmacCommitment32 (rfc2104Hmac32 sha256) openGen).toScheme
+        option_nontrivial).bindingExperiment B] ≤
+      Pr[hashCollExp (pure ()) (fun _ => sha256) fun ck =>
+        (fun w => rfc2104Hmac32CollPair sha256
+          w.opening₀ (senderHmacCommitInput (encodeOptSenderId w.msg₀).val)
+          w.opening₁ (senderHmacCommitInput (encodeOptSenderId w.msg₁).val)) <$> B ck] :=
+  draftHmacCommitment32_comap_binding_le_hashColl option_nontrivial
+    (Subtype.val_injective.comp encodeOptSenderId_injective) sha256 openGen B
+
+/-- **Binding of `draftOptMethodHmacCommitment32` (with `rfc2104Hmac32 sha256`) reduces to
+`hashCollExp` of `sha256`** over arbitrary-length `Option (TaggedId AuthMethod OctetString)` (no
+`< 65536` bound), covering both same-salt and cross-salt collisions. -/
+theorem draftOptMethodHmacCommitment32_binding_le_hashColl
+    (sha256 : OctetString → SenderCommitment) (openGen : ProbComp SenderSalt)
+    (B : Unit → ProbComp (Commitment.BindingCollision (Option (TaggedId AuthMethod OctetString))
+      SenderCommitment SenderSalt)) :
+    Pr[((draftOptMethodHmacCommitment32 (rfc2104Hmac32 sha256) openGen).toScheme
+        option_nontrivial).bindingExperiment B] ≤
+      Pr[hashCollExp (pure ()) (fun _ => sha256) fun ck =>
+        (fun w => rfc2104Hmac32CollPair sha256
+          w.opening₀ (senderHmacCommitInput (encodeOptMethodId w.msg₀))
+          w.opening₁ (senderHmacCommitInput (encodeOptMethodId w.msg₁))) <$> B ck] :=
+  draftHmacCommitment32_comap_binding_le_hashColl option_nontrivial
+    encodeOptMethodId_injective sha256 openGen B
 
 /-! ### Multi-key `Sig.eufAdv` to single-key `Signature.Scheme.eufCmaExperiment` -/
 

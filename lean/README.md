@@ -11,13 +11,13 @@ layers), the composed three-layer protocol, and both request-binding modes in
 `MoleSpec/RequestBinding/` (shared opaque 32-octet `presentation_binding` application profiles in
 `Presentation.lean`, Mode 1 MOLE-only HTTP request signing and presentation binding in `MoleOnly/`,
 and Mode 2 sender binding, malicious-Moderator binding, and receipt-carried `presentation_binding`
-in `Sender/`): 92 non-book modules, 16,889 audited declarations, 2,109 public theorems, and
-1,480 unique registered headline theorems. The interactive Verso book renders 14 HTML pages with
-2,352 unique docstring embeds and 6 script-free figures, covering the shared chapters, the three
+in `Sender/`): 92 non-book modules, 17,154 audited declarations, 2,165 public theorems, and
+1,530 unique registered headline theorems. The interactive Verso book renders 14 HTML pages with
+2,428 unique docstring embeds and 6 script-free figures, covering the shared chapters, the three
 individual layers (including their additive extensions), the three-layer composition chapter, the
 request-binding chapter (shared `presentation_binding` profiles, Mode 1 MOLE-only, and Mode 2 with
 external sender authentication and malicious-Moderator binding), the assumption and axiom ledger,
-and the counterexample catalog (plus landing, summary, find, and search pages; 1,480 of 1,480
+and the counterexample catalog (plus landing, summary, find, and search pages; 1,530 of 1,530
 headline theorems embedded). Each of the five core MOLE drafts in the
 parent directory (`draft-jms-mole-architecture.md`,
 `draft-authors-mole-anchor-protocol.md`, `draft-authors-mole-moderator-protocol.md`,
@@ -34,7 +34,8 @@ proof-free variant of VOLE-ACT (signing `(com, salt, is_init, ctx_cred, amount)`
 `draft-authors-mole-vole-act.md` still describes unsalted, proof-bearing issuance and an unsalted
 two-argument `Tag()`. The proposed `sender-binding` update (fixed 32-octet `nonce`/`salt`/
 `commitment`, reserved `"none" || 0x00` unauthenticated sender identifier, mandatory commitment in
-`Mode.commit`, and malicious-Moderator binding) and the proposed `presentation-binding` /
+`Mode.commit`, the additive `HMAC-SHA-256` sender-commitment variant alongside plain `SHA-256`,
+and malicious-Moderator binding) and the proposed `presentation-binding` /
 `endorsement-binding` update (opaque 32-octet `presentation_binding` in `Deploy.PresWireMsg`,
 `Moderation.PresentationBinding`, `RequestBinding.Presentation`, `MoleOnly.PresentationBind`, and
 `RequestBinding.Sender`) are likewise ahead of the parent directory's draft files; `Deploy.WireMsg`,

@@ -26,7 +26,10 @@ both to come from the same party.
   unauthenticated identifier `unauthSenderId` (`"none" || 0x00`) with `AuthSenderId` and
   `encodeOptSenderId`, 9-label `MoleDomainLabel` domain separation (including `Deploy.taggedEnc`,
   `asciiTaggedEnc`, `presAsciiTaggedEnc`, `DeriveRedemptionContext`, `redemptionIssuanceInput`,
-  `credPresentationInput`, and `endorsePresentationInput`), and ablations for omitting
+  `credPresentationInput`, and `endorsePresentationInput`), the additive HMAC-SHA-256 commitment
+  input (`senderHmacCommitInput`, `deriveSenderHmacCommitment32`, `encodeOptRawSenderId`) and RFC
+  2104 fixed-32-octet-key helper (`padKey64`, `xorPad`, `rfc2104Hmac32`,
+  `rfc2104Hmac32_collision_extract`, `rfc2104_varKey_zeroPad_collision`), and ablations for omitting
   `I2OSP(len(sender_id), 2)`, variable-length salts, length overflow, and variable-length nonces.
 * `MoleSpec.RequestBinding.Sender.Defs`: `Principal`, `TaggedId`, `MethodSeparated`, `Mode`
   (`keep`, mandatory-commitment `commit` over `Option SenderId`, ablated `commitOmitUnauth`, and
@@ -58,9 +61,14 @@ both to come from the same party.
   `PRF.prfAdvantage` terms plus `q` × hiding), `hiding_prf_finite` / `hiding_opt_prf_finite`,
   `hiding_prf_draft` / `hiding_opt_prf_draft` / `hiding_opt_prf_draft_32`,
   `hiding_commit_computeCom_*` (wired directly through `computeCom` in `Mode.commit`),
-  `hiding_auth_of_opt`, and `sharedKeyHidingGame`.
+  `hiding_auth_of_opt`, standard-model PRF hiding for the additive HMAC-SHA-256 commitment variant
+  (`hmacCommitment_hiding_le_prf`, `hiding_opt_prf_hmac32`, `hiding_commit_computeCom_prf_hmac32`),
+  and `sharedKeyHidingGame`.
 * `MoleSpec.RequestBinding.Sender.Instances`: `AuthMethod` labels (disjoint from `"none"`),
-  `draftHashCommitment` and 32-octet `draftOptHashCommitment32` binding reductions, `Fin N` i.i.d.
+  `draftHashCommitment` and 32-octet `draftOptHashCommitment32` binding reductions, additive
+  HMAC-SHA-256 commitments (`draftHmacCommitment32`, `draftOptHmacCommitment32`,
+  `draftOptMethodHmacCommitment32`) and their `rfc2104Hmac32` binding reductions to `hashCollExp`,
+  `Fin N` i.i.d.
   `sig_eufAdv_le_eufCma` / `ofScheme_eufAdv_le_eufCma`, concrete instantiations `signatureAuth`
   (RFC 9421 + RFC 9530), `connectionAuth`, `headersOnlyAuth`, and `bearerAuth`, and platform-signed
   `Signature-Agent` composition (`PlatformHdr`, `platform_sigAgent_bound_le`,
@@ -69,8 +77,10 @@ both to come from the same party.
   giving the adversary `k` and `MalModQuery.forge` while keeping `rp.salts` / `k_rp` secret),
   proving `Pr = 0` in `Mode.keep`, `malMod_commit_rejects_missing_com`, `Mode.commit` reductions to
   `saltMacGame` (at most one `issue` per nonce), `commitMac.eufAdv` / `ufAdv`, `PRF.prfAdvantage`,
-  and single-key `q * vqForgeExperiment` (including `malMod_binding_commit_draft32` and
-  `isQueryBounded_malModVqForger`), plus necessity/scope-boundary attacks for
+  and single-key `q * vqForgeExperiment` (including `malMod_binding_commit_draft32`,
+  `malMod_binding_commit_hmac32`, `malMod_binding_commit_hmac32_raw`,
+  `isQueryBounded_malModVqForger`, and `isQueryBounded_vqForgerComap`), plus
+  necessity/scope-boundary attacks for
   `Mode.commitOmitUnauth` (stripping and 1-bit omission leak), `k_rp = k`, malleable commitments,
   and Moderator-forged `presentation_binding`.
 * `MoleSpec.RequestBinding.Sender.Necessity`: probability-`1` / advantage-`1` sharpness
@@ -161,6 +171,21 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.RequestBinding.Sender.senderCommitInput_ne_endorsePresentationInput,
 `MoleSpec.RequestBinding.Sender.senderSaltInput_ne_redemptionIssuanceInput,
 `MoleSpec.RequestBinding.Sender.senderCommitInput_ne_redemptionIssuanceInput,
+`MoleSpec.RequestBinding.Sender.senderHmacCommitInput_injective,
+`MoleSpec.RequestBinding.Sender.senderHmacCommitInput_opt_injective,
+`MoleSpec.RequestBinding.Sender.encodeOptRawSenderId_injective,
+`MoleSpec.RequestBinding.Sender.senderHmacCommitInput_optRaw_injective,
+`MoleSpec.RequestBinding.Sender.senderHmacCommitInput_ne_senderSaltInput,
+`MoleSpec.RequestBinding.Sender.senderHmacCommitInput_ne_taggedEnc,
+`MoleSpec.RequestBinding.Sender.senderHmacCommitInput_ne_asciiRole,
+`MoleSpec.RequestBinding.Sender.senderHmacCommitInput_ne_asciiTaggedEnc,
+`MoleSpec.RequestBinding.Sender.senderHmacCommitInput_ne_presAsciiTaggedEnc,
+`MoleSpec.RequestBinding.Sender.padKey64_injective,
+`MoleSpec.RequestBinding.Sender.xorPad_involutive,
+`MoleSpec.RequestBinding.Sender.xorPad_injective,
+`MoleSpec.RequestBinding.Sender.rfc2104Hmac32_collision_extract,
+`MoleSpec.RequestBinding.Sender.padVarKey64_eq_padKey64,
+`MoleSpec.RequestBinding.Sender.rfc2104_varKey_zeroPad_collision,
 -- MoleSpec.RequestBinding.Sender: definitions, salt consistency, and statelessness
 `MoleSpec.RequestBinding.Sender.MethodSeparated.injective_taggedId,
 `MoleSpec.RequestBinding.Sender.SaltSource.consistent_ofFn,
@@ -262,6 +287,10 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.RequestBinding.Sender.hiding_commit_computeCom_fresh,
 `MoleSpec.RequestBinding.Sender.hiding_commit_computeCom_prf,
 `MoleSpec.RequestBinding.Sender.hiding_commit_computeCom_prf_draft,
+`MoleSpec.RequestBinding.Sender.isQueryBounded_hmacCommitPrfDist,
+`MoleSpec.RequestBinding.Sender.hmacCommitment_hiding_le_prf,
+`MoleSpec.RequestBinding.Sender.hiding_opt_prf_hmac32,
+`MoleSpec.RequestBinding.Sender.hiding_commit_computeCom_prf_hmac32,
 -- MoleSpec.RequestBinding.Sender: concrete sender-authenticator instances
 `MoleSpec.RequestBinding.Sender.AuthMethod.zero_not_mem_label,
 `MoleSpec.RequestBinding.Sender.AuthMethod.label_injective,
@@ -299,6 +328,10 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.RequestBinding.Sender.encodeOptMethodId_injective,
 `MoleSpec.RequestBinding.Sender.MethodSeparated.injective_encodeOptMethodId,
 `MoleSpec.RequestBinding.Sender.draftOptHashCommitment32_binding_le_hashColl,
+`MoleSpec.RequestBinding.Sender.draftHmacCommitment32_comap_binding_le_hashColl,
+`MoleSpec.RequestBinding.Sender.draftHmacCommitment32_binding_le_hashColl,
+`MoleSpec.RequestBinding.Sender.draftOptHmacCommitment32_binding_le_hashColl,
+`MoleSpec.RequestBinding.Sender.draftOptMethodHmacCommitment32_binding_le_hashColl,
 `MoleSpec.RequestBinding.Sender.pr_collExp_platformComputePresBind_le,
 `MoleSpec.RequestBinding.Sender.platform_sigAgent_bound_le,
 `MoleSpec.RequestBinding.Sender.platform_bound_and_presBound_keep,
@@ -328,6 +361,10 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.RequestBinding.Sender.malMod_binding_commit_fresh_vqForge,
 `MoleSpec.RequestBinding.Sender.malMod_binding_commit_prf_vqForge,
 `MoleSpec.RequestBinding.Sender.malMod_binding_commit_draft32,
+`MoleSpec.RequestBinding.Sender.malMod_binding_commit_hmac32,
+`MoleSpec.RequestBinding.Sender.isQueryBounded_vqForgerComap,
+`MoleSpec.RequestBinding.Sender.pr_vqForge_ofDet_comap_eq,
+`MoleSpec.RequestBinding.Sender.malMod_binding_commit_hmac32_raw,
 `MoleSpec.RequestBinding.Sender.isQueryBounded_malModStripAttacker,
 `MoleSpec.RequestBinding.Sender.isQueryBounded_malModStripMacAttacker,
 `MoleSpec.RequestBinding.Sender.isQueryBounded_omissionAttacker,

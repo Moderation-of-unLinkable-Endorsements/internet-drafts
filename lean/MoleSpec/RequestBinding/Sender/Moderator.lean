@@ -39,10 +39,14 @@ The Relying Party's salt source `rp.salts` (e.g. `k_rp`) remains secret and inde
     `SaltSource.fresh (ProbComp.uniform R.Salt)` at the cost of one `q`-query `PRF.prfAdvantage`.
   * `slotMacAdv`, `isQueryBounded_slotMacAdv`, `malModVqForger`, `isQueryBounded_malModVqForger`,
     `malMod_binding_commit_fresh_vqForge`, `malMod_binding_commit_prf_vqForge`,
-    `malMod_binding_commit_draft32`: for `q`-query adversaries (at a fixed `ck`, or `R.CK = Unit`
-    such as SHA-256), allocates at most `q` i.i.d. salt slots in `Fin q` and discharges via
-    `Deploy.Mac.sufAdv_le_vqForge` to `q * Pr[vqForgeExperiment ...]` (plus one `PRF.prfAdvantage`
-    term for PRF-derived salts).
+    `malMod_binding_commit_draft32`, `malMod_binding_commit_hmac32`: for `q`-query adversaries (at
+    a fixed `ck`, or `R.CK = Unit` such as SHA-256 or HMAC-SHA-256), allocates at most `q` i.i.d.
+    salt slots in `Fin q` and discharges via `Deploy.Mac.sufAdv_le_vqForge` to
+    `q * Pr[vqForgeExperiment ...]` (plus one `PRF.prfAdvantage` term for PRF-derived salts).
+    `malMod_binding_commit_hmac32` specializes to `draftOptHmacCommitment32` (and
+    `malMod_binding_commit_hmac32_raw` pushes the encoded message through
+    `senderHmacCommitInput_opt_injective` via `vqForgerComap` directly to raw
+    `Deploy.Mac.ofDet commitHmac` over `OctetString`).
 * **Necessity and scope-boundary attacks (all with `IsQueryBounded`):**
   * `malMod_strip_omitUnauth` (and `_binding`, 4 queries via `forge`) and
     `malMod_strip_omitUnauth_mac` (2 queries, computing MAC tags directly from leaked `k`): in the
@@ -64,21 +68,30 @@ The Relying Party's salt source `rp.salts` (e.g. `k_rp`) remains secret and inde
 
 * **Secret-salt MAC assumption (not merely hiding + binding):** `Mode.commit` security against a
   malicious Moderator treats `r ↦ (id ↦ H.com ck id r)` as a MAC keyed by the secret salt `r`
-  (with at most one tag query per salt, plus verification queries from `post`). For the canonical
+  (with at most one tag query per salt, plus verification queries from `post`). For the plain-hash
   construction `SHA-256("MOLE-Sender-Commitment-v1" || 0x00 || salt || I2OSP(len(sender_id), 2) ||
-  sender_id)`, `senderCommitInput32_not_prefix` rules out naive Merkle–Damgård suffix extension for
+  sender_id)`, `senderCommitInput32_not_prefix` rules out naive Merkle-Damgard suffix extension for
   `len(sender_id) < 65536`, but full secret-prefix MAC unforgeability of SHA-256 is an **explicit
   assumption** (`vqForgeExperiment` / `commitMac.eufAdv`), not discharged in the random-oracle
-  model or from collision resistance here.
+  model or from collision resistance here. For the additive HMAC-SHA-256 variant
+  `HMAC-SHA-256(salt, "MOLE-Sender-Commitment-v1" || 0x00 || sender_id)`
+  (`draftOptHmacCommitment32`), `malMod_binding_commit_hmac32` and
+  `malMod_binding_commit_hmac32_raw` replace that secret-prefix hash assumption with standard
+  HMAC-SHA-256 unforgeability with verification queries (`vqForgeExperiment`) under a uniform
+  32-octet `salt`.
 * **Independent `k_rp` and distinct nonces:** `k_rp` must be sampled independently of `k` (see
   `malMod_shared_key_breaks_binding`). Because `malModGame` inherits unbounded counter nonces `ℕ`
-  from `Sender.Defs`, `malMod_binding_commit_prf` and `malMod_binding_commit_draft32` take an
+  from `Sender.Defs`, `malMod_binding_commit_prf`, `malMod_binding_commit_draft32`, and
+  `malMod_binding_commit_hmac32` take an
   injective `enc : ℕ → In` (e.g. `senderSaltInput ∘ encNonce`); a stateless RP drawing random
   32-octet nonces incurs an additional unmechanized birthday-collision term `≤ q (q - 1) / 2 ^ 257`.
 * **Receipt-level `presentation_binding` and active hiding probes:** A malicious Moderator holding
-  `k` can still forge `pb` in receipts (`malMod_forges_presBind`) and, on a mixed
-  `allowUnauth = true` endpoint, can actively test whether a challenge was unauthenticated by
-  POSTing a forged receipt as `none` (see `Hiding.lean`).
+  `k` (or, in an asymmetric-signature deployment, its own receipt-signing key) can still forge `pb`
+  in receipts (`malMod_forges_presBind`). Likewise, on a mixed `allowUnauth = true` endpoint, *any*
+  Moderator (whether shared-key MAC or asymmetric-signature, not only one holding `k`) can actively
+  probe whether a seen spend context was unauthenticated by issuing a receipt for it and delivering
+  it unauthenticated as `none`, consuming the nonce if accepted so the honest Client's delivery
+  fails (in both `Mode.commit` and `Mode.keep`; see `Hiding.lean`).
 * **Static `sa.ident` and single RP:** Inherited from `Sender.Defs`.
 -/
 
@@ -2165,6 +2178,224 @@ theorem malMod_binding_commit_draft32 {Hdr Krp AuthKey AuthPub Tag J E SK PS Cov
     (R := ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment, AuthKey, AuthPub, Tag⟩)
     rp sa keyGenRp hmacSha256 (senderSaltInput_injective.comp henc) hmode hsalts hid A hA
   simpa only [hcom] using h
+
+/-- **Malicious-Moderator binding for the additive 32-octet HMAC-SHA-256 commitment
+`draftOptHmacCommitment32` and `senderSaltInput`.** Specializes `malMod_binding_commit_prf_vqForge`
+to `SenderId = AuthSenderId` (with `none` encoded as `"none" || 0x00`), 32-octet `SenderSalt`,
+32-octet `SenderCommitment`, `salt = saltHmac k_rp ("MOLE-Sender-Salt-v1" || 0x00 || encNonce n)`,
+and `commitment = commitHmac salt ("MOLE-Sender-Commitment-v1" || 0x00 || sender_id)`. Replaces the
+secret-prefix SHA-256 MAC assumption of `malMod_binding_commit_draft32` with `vqForgeExperiment` of
+`commitMacAt H ()` (HMAC-SHA-256 under a uniform 32-octet `salt`, at most `q` total `forgeVqSpec`
+queries via `isQueryBounded_malModVqForger`, and at most one `issue` query per nonce in
+`malModMacAdv` via `malModMacAdv_one_issue_per_nonce`). When `Krp = Octets 32`, `saltHmac` and
+`commitHmac` may be the same `HMAC-SHA-256` function. -/
+theorem malMod_binding_commit_hmac32 {Hdr Krp AuthKey AuthPub Tag J E SK PS Covered Ev β : Type}
+    [DecidableEq Tag] [DecidableEq J] [DecidableEq E] [DecidableEq Covered] [DecidableEq Ev]
+    (keyGenRp : ProbComp Krp) (saltHmac : Krp → OctetString → SenderSalt)
+    (commitHmac : SenderSalt → OctetString → SenderCommitment)
+    {encNonce : ℕ → OctetString} (henc : Function.Injective encNonce)
+    (rp : RpConfig ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩)
+    (sa : (⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ : RpTypes).SenderAuth J E SK PS Covered Ev)
+    (hmode : rp.mode = .commit)
+    (hcom : rp.commit = draftOptHmacCommitment32 commitHmac (ProbComp.uniform SenderSalt))
+    (hsalts : rp.salts = SaltSource.prf keyGenRp saltHmac (senderSaltInput ∘ encNonce))
+    (hid : sa.DistinctIds) {q : ℕ}
+    (A : MalModAdversary ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ J E PS Ev β)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let H := draftOptHmacCommitment32 commitHmac (ProbComp.uniform SenderSalt)
+    Pr[malModBindingExp rp sa A] ≤
+      (PRF.prfAdvantage keyGenRp saltHmac
+        (saltMacPrfDist H.com H.keyGen (senderSaltInput ∘ encNonce)
+          (malModMacAdv rp sa A)) : ℝ) +
+      (q : ℝ) * Pr[vqForgeExperiment (((), ·) <$> ProbComp.uniform SenderSalt)
+        (Signer.ofSign (commitMacAt H ()).tag)
+        (fun () => (commitMacAt H ()).verify)
+        (malModVqForger rp sa () (ProbComp.uniform SenderSalt) q A)] := by
+  dsimp only
+  have h := malMod_binding_commit_prf_vqForge
+    (R := ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment, AuthKey, AuthPub, Tag⟩)
+    rp sa keyGenRp saltHmac (senderSaltInput_injective.comp henc) hmode hsalts hid A hA
+  simpa only [hcom] using h
+
+/-- Push a `forgeVqSpec M Sig` adversary forward along a message encoding `enc : M → W`. -/
+def vqForgerComap {PK M W Sig : Type} (enc : M → W)
+    (B : PK → ProbOracleComp (forgeVqSpec M Sig) Unit) :
+    PK → ProbOracleComp (forgeVqSpec W Sig) Unit := fun pk =>
+  ProbOracleComp.simulate
+    (fun q => match q with
+      | .inl m => ProbOracleComp.query (spec := forgeVqSpec W Sig) (.inl (enc m))
+      | .inr (m, σ) => ProbOracleComp.query (spec := forgeVqSpec W Sig) (.inr (enc m, σ)))
+    (B pk)
+
+/-- `vqForgerComap` preserves any query bound `q`. -/
+theorem isQueryBounded_vqForgerComap {PK M W Sig : Type} (enc : M → W)
+    {B : PK → ProbOracleComp (forgeVqSpec M Sig) Unit} {q : ℕ}
+    (hB : ∀ pk, (B pk).IsQueryBounded q) (pk : PK) :
+    (vqForgerComap enc B pk).IsQueryBounded q :=
+  ProbOracleComp.IsQueryBounded.simulate
+    (fun q => by
+      cases q with
+      | inl _ => exact ProbOracleComp.IsQueryBounded.query _
+      | inr p => cases p; exact ProbOracleComp.IsQueryBounded.query _)
+    (hB pk)
+
+private theorem runState_vqForgerComap {M W Sig σ α : Type} (enc : M → W)
+    (O : (q : W ⊕ (W × Sig)) → StateT σ ProbComp (forgeVqSpec W Sig q))
+    (p : ProbOracleComp (forgeVqSpec M Sig) α) (s : σ) :
+    ((ProbOracleComp.simulate
+      (fun q => match q with
+        | .inl m => ProbOracleComp.query (spec := forgeVqSpec W Sig) (.inl (enc m))
+        | .inr (m, t) => ProbOracleComp.query (spec := forgeVqSpec W Sig) (.inr (enc m, t)))
+      p).runState O).run s =
+      (p.runState (fun q => match q with
+        | .inl m => O (.inl (enc m))
+        | .inr (m, t) => O (.inr (enc m, t)))).run s := by
+  induction p using ProbOracleComp.induction generalizing s with
+  | pure _ => rfl
+  | sample_bind _ _ ih =>
+    simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_sample,
+      runState_sample_bind_eq, ih]
+  | query_bind q _ ih =>
+    cases q with
+    | inl m =>
+      simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
+        runState_query_bind_eq, ih]
+    | inr mt =>
+      rcases mt with ⟨m, t⟩
+      simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
+        runState_query_bind_eq, ih]
+
+/-- For a deterministic MAC `Deploy.Mac.ofDet f` and an injective encoding `enc : M → W`,
+`vqForgeExperiment` on `fun k m => f k (enc m)` has the exact same success probability as
+`vqForgeExperiment` on the raw `Deploy.Mac.ofDet f` against `vqForgerComap enc B`. -/
+theorem pr_vqForge_ofDet_comap_eq {K M W T : Type}
+    [DecidableEq M] [DecidableEq W] [DecidableEq T] [Inhabited T]
+    (keyGen : ProbComp K) (f : K → W → T) {enc : M → W} (henc : Function.Injective enc)
+    (B : Unit → ProbOracleComp (forgeVqSpec M T) Unit) :
+    Pr[vqForgeExperiment (((), ·) <$> keyGen)
+        (Signer.ofSign (Deploy.Mac.ofDet fun k m => f k (enc m)).tag)
+        (fun () => (Deploy.Mac.ofDet fun k m => f k (enc m)).verify) B] =
+      Pr[vqForgeExperiment (((), ·) <$> keyGen)
+        (Signer.ofSign (Deploy.Mac.ofDet f).tag)
+        (fun () => (Deploy.Mac.ofDet f).verify) (vqForgerComap enc B)] := by
+  suffices hev :
+      ProbComp.eval (vqForgeExperiment (((), ·) <$> keyGen)
+        (Signer.ofSign (Deploy.Mac.ofDet fun k m => f k (enc m)).tag)
+        (fun () => (Deploy.Mac.ofDet fun k m => f k (enc m)).verify) B) =
+      ProbComp.eval (vqForgeExperiment (((), ·) <$> keyGen)
+        (Signer.ofSign (Deploy.Mac.ofDet f).tag)
+        (fun () => (Deploy.Mac.ofDet f).verify) (vqForgerComap enc B)) by
+    rw [hev]
+  simp only [vqForgeExperiment, vqForgeExperimentWithFreshness, vqForgerComap,
+    runState_vqForgerComap, ProbComp.eval_bind, ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+  refine congrArg _ (funext fun k => ?_)
+  let m₀ := Deploy.Mac.ofDet fun k m => f k (enc m)
+  let m₁ := Deploy.Mac.ofDet f
+  let G₀ : OracleGame (forgeVqSpec M T) (VqOracleState M T) Unit Unit :=
+    { init := pure ((), ⟨[], false⟩)
+      oracle := vqOracleWithFreshness (Signer.ofSign m₀.tag) (fun () => m₀.verify) freshPair () k
+      finish := fun _ st => st.won }
+  let G₁ : OracleGame (forgeVqSpec M T) (VqOracleState W T) Unit Unit :=
+    { init := pure ((), ⟨[], false⟩)
+      oracle := fun q => match q with
+        | .inl m => vqOracleWithFreshness (Signer.ofSign m₁.tag) (fun () => m₁.verify)
+            freshPair () k (.inl (enc m))
+        | .inr (m, t) => vqOracleWithFreshness (Signer.ofSign m₁.tag) (fun () => m₁.verify)
+            freshPair () k (.inr (enc m, t))
+      finish := fun _ st => st.won }
+  let rep : VqOracleState M T → VqOracleState W T :=
+    fun st => ⟨st.log.map fun p => (enc p.1, p.2), st.won⟩
+  have hrep := OracleGame.eval_run_eq_of_represent G₀ G₁ rep
+    (by simp [G₀, G₁, rep, PMF.pure_map])
+    (fun q st => by
+      cases q with
+      | inl m =>
+        simp only [OracleGame.oracleLaw, G₀, G₁, vqOracleWithFreshness, ProbOracleComp.logOracle,
+          Signer.ofSign_apply, m₀, m₁, Deploy.Mac.ofDet, StateT.run, map_pure, ProbComp.eval_pure,
+          PMF.pure_map, Prod.map_apply, id_eq, rep, List.map_append, List.map_singleton]
+      | inr mt =>
+        rcases mt with ⟨m, t⟩
+        have hfr : freshPair m t st.log =
+            freshPair (enc m) t (st.log.map fun p => (enc p.1, p.2)) := by
+            simp only [freshPair, decide_eq_decide, not_iff_not, List.mem_map, Prod.exists,
+              Prod.mk.injEq]
+            constructor
+            · intro hm
+              exact ⟨m, t, hm, rfl, rfl⟩
+            · rintro ⟨m', t', hm, hme, rfl⟩
+              exact henc hme ▸ hm
+        simp only [OracleGame.oracleLaw, G₀, G₁, vqOracleWithFreshness, m₀, m₁, Deploy.Mac.ofDet,
+          ProbComp.eval_pure, PMF.pure_map, Prod.map_apply, id_eq, rep, hfr])
+    (fun _ _ => rfl) B
+  simpa only [OracleGame.run, G₀, G₁, pure_bind, ProbComp.eval_bind] using hrep
+
+/-- **Malicious-Moderator binding for `draftOptHmacCommitment32`, reduced directly to raw
+`OctetString` HMAC-SHA-256 `vqForgeExperiment`.** Combines `malMod_binding_commit_hmac32` with
+`pr_vqForge_ofDet_comap_eq` and `senderHmacCommitInput_opt_injective`. -/
+theorem malMod_binding_commit_hmac32_raw
+    {Hdr Krp AuthKey AuthPub Tag J E SK PS Covered Ev β : Type}
+    [DecidableEq Tag] [DecidableEq J] [DecidableEq E] [DecidableEq Covered] [DecidableEq Ev]
+    (keyGenRp : ProbComp Krp) (saltHmac : Krp → OctetString → SenderSalt)
+    (commitHmac : SenderSalt → OctetString → SenderCommitment)
+    {encNonce : ℕ → OctetString} (henc : Function.Injective encNonce)
+    (rp : RpConfig ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩)
+    (sa : (⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ : RpTypes).SenderAuth J E SK PS Covered Ev)
+    (hmode : rp.mode = .commit)
+    (hcom : rp.commit = draftOptHmacCommitment32 commitHmac (ProbComp.uniform SenderSalt))
+    (hsalts : rp.salts = SaltSource.prf keyGenRp saltHmac (senderSaltInput ∘ encNonce))
+    (hid : sa.DistinctIds) {q : ℕ}
+    (A : MalModAdversary ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ J E PS Ev β)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let H := draftOptHmacCommitment32 commitHmac (ProbComp.uniform SenderSalt)
+    let encCom : Option AuthSenderId → OctetString :=
+      fun w => senderHmacCommitInput (encodeOptSenderId w).val
+    Pr[malModBindingExp rp sa A] ≤
+      (PRF.prfAdvantage keyGenRp saltHmac
+        (saltMacPrfDist H.com H.keyGen (senderSaltInput ∘ encNonce)
+          (malModMacAdv rp sa A)) : ℝ) +
+      (q : ℝ) * Pr[vqForgeExperiment (((), ·) <$> ProbComp.uniform SenderSalt)
+        (Signer.ofSign (Deploy.Mac.ofDet commitHmac).tag)
+        (fun () => (Deploy.Mac.ofDet commitHmac).verify)
+        (vqForgerComap encCom (malModVqForger rp sa () (ProbComp.uniform SenderSalt) q A))] := by
+  dsimp only
+  have h := malMod_binding_commit_hmac32 keyGenRp saltHmac commitHmac henc rp sa hmode hcom
+    hsalts hid A hA
+  dsimp only at h
+  have hraw := pr_vqForge_ofDet_comap_eq (ProbComp.uniform SenderSalt) commitHmac
+    senderHmacCommitInput_opt_injective
+    (malModVqForger rp sa () (ProbComp.uniform SenderSalt) q A)
+  exact h.trans_eq (by rw [← hraw]; rfl)
+
+/-- Sanity check: `hiding_opt_prf_hmac32` instantiates directly on `draftOptHmacCommitment32` with
+a single `rfc2104Hmac32 sha256` serving as both `saltHmac` and `commitHmac`. -/
+private example {K PA V T : Type} (sha256 : OctetString → Octets 32)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : SenderNonce → SenderCommitment → V) {q : ℕ}
+    (A : OptHideAdversary Unit PA K SenderNonce AuthSenderId SenderCommitment T)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let hmac := rfc2104Hmac32 sha256
+    let H := draftOptHmacCommitment32 hmac (ProbComp.uniform SenderSalt)
+    let encSalt : SenderNonce → OctetString := fun n => (senderSaltInput32 n).toList
+    let encCom : Option AuthSenderId → OctetString :=
+      fun w => senderHmacCommitInput (encodeOptSenderId w).val
+    let R := senderHideOneRed H option_nontrivial none msch mkSpend q A
+    senderHidingAdv H msch mkSpend
+        (SaltSource.prf (ProbComp.uniform (Octets 32)) hmac encSalt) A ≤
+      PRF.prfAdvantage (ProbComp.uniform (Octets 32)) hmac
+          (prfDist H msch mkSpend encSalt false A) +
+        (q : ℝ≥0) *
+          (PRF.prfAdvantage (ProbComp.uniform SenderSalt) hmac (hmacCommitPrfDist encCom R false) +
+            PRF.prfAdvantage (ProbComp.uniform SenderSalt) hmac (hmacCommitPrfDist encCom R true)) +
+        PRF.prfAdvantage (ProbComp.uniform (Octets 32)) hmac
+          (prfDist H msch mkSpend encSalt true A) :=
+  hiding_opt_prf_hmac32 _ (fun w => (encodeOptSenderId w).val) (rfc2104Hmac32 sha256)
+    (fun _ _ => rfl) (ProbComp.eval_uniform _) msch mkSpend
+    (ProbComp.uniform (Octets 32)) (rfc2104Hmac32 sha256) A hA
 
 /-! ### Necessity and scope-boundary attacks -/
 

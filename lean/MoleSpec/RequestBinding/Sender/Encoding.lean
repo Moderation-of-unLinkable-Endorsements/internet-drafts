@@ -86,6 +86,20 @@ the reserved identifier `"none" || 0x00` (`method = "none"`, empty `value`), `se
   `boundSpendContextInput_taggedEnc_lp_append_inj` cover the length-prefixed rule for
   variable-length constructions. `MoleDomainLabel` proves pairwise domain separation across all
   nine `MOLE-*-v1` labels.
+* **Additive HMAC-SHA-256 commitment variant and RFC 2104 helper.** Placing the fixed 32-octet
+  `salt` in the HMAC key slot gives
+  `HMAC-SHA-256(salt, "MOLE-Sender-Commitment-v1" || 0x00 || sender_id)` (`senderHmacCommitInput`,
+  `deriveSenderHmacCommitment32`). Because nothing follows `sender_id`,
+  `senderHmacCommitInput_injective` holds on arbitrary-length `OctetString`s with no
+  `I2OSP(len, 2)` or `< 65536` bound (plus `senderHmacCommitInput_opt_injective` on
+  `Option AuthSenderId` and `senderHmacCommitInput_optRaw_injective` on unbounded
+  `Option { s : OctetString // s ≠ unauthSenderId }`), and `senderHmacCommitInput` is disjoint from
+  `senderSaltInput`, `Deploy.taggedEnc`, `Deploy.asciiTaggedEnc`, and `Deploy.presAsciiTaggedEnc`.
+  `rfc2104Hmac32` models RFC 2104 Section 2 with a 64-octet block size and a fixed 32-octet key
+  (`padKey64_injective`, `xorPad_injective`, `padVarKey64_eq_padKey64`), extracting an explicit
+  collision of the underlying `hash` from any same-salt or cross-salt HMAC collision
+  (`rfc2104Hmac32CollPair`, `rfc2104Hmac32_collision_extract`), while
+  `rfc2104_varKey_zeroPad_collision` shows why variable-length keys collide under zero-padding.
 -/
 
 @[expose] public section
@@ -742,7 +756,7 @@ abbrev SenderNonce : Type := Octets 32
 /-- Canonical 32-octet sender-binding salt (HMAC-SHA-256 output). -/
 abbrev SenderSalt : Type := Octets 32
 
-/-- Canonical 32-octet sender commitment (SHA-256 output). -/
+/-- Canonical 32-octet sender commitment (SHA-256 or HMAC-SHA-256 output). -/
 abbrev SenderCommitment : Type := Octets 32
 
 /-- Minimum-length predicate for the Relying Party's secret salt key `k_rp` (at least 32 octets;
@@ -1153,5 +1167,226 @@ theorem senderCommitInput_ne_redemptionIssuanceInput (salt senderId rc req : Oct
     senderCommitInput salt senderId ≠ redemptionIssuanceInput rc req :=
   MoleDomainLabel.encode_ne_of_ne (l₁ := .senderCommitment) (l₂ := .redemptionIssuance)
     (by decide) _ _
+
+/-! ### Additive HMAC-SHA-256 sender-commitment input and RFC 2104 (fixed 32-octet key) -/
+
+/-- The HMAC message input for the additive HMAC-SHA-256 sender-commitment variant:
+`"MOLE-Sender-Commitment-v1" || 0x00 || sender_id`. Because the 32-octet `salt` sits in the HMAC
+key slot and nothing trails `sender_id`, no `I2OSP(len(sender_id), 2)` prefix or `< 65536` length
+bound is needed. -/
+def senderHmacCommitInput (senderId : OctetString) : OctetString :=
+  senderCommitLabel ++ [0] ++ senderId
+
+/-- Reassociate `senderHmacCommitInput` into the `label ++ (0 :: payload)` form used by
+`MoleDomainLabel`. -/
+theorem senderHmacCommitInput_eq_cons (senderId : OctetString) :
+    senderHmacCommitInput senderId = senderCommitLabel ++ (0 :: senderId) := by
+  simp [senderHmacCommitInput]
+
+/-- The length of `senderHmacCommitInput senderId` is `26 + senderId.length`. -/
+@[simp] theorem length_senderHmacCommitInput (senderId : OctetString) :
+    (senderHmacCommitInput senderId).length = 26 + senderId.length := by
+  simp only [senderHmacCommitInput, List.length_append, length_senderCommitLabel,
+    List.length_singleton]
+
+/-- Compute the 32-octet HMAC-SHA-256 sender commitment:
+`HMAC-SHA-256(salt, "MOLE-Sender-Commitment-v1" || 0x00 || sender_id)`. -/
+def deriveSenderHmacCommitment32 (hmacSha256 : SenderSalt → OctetString → SenderCommitment)
+    (salt : SenderSalt) (senderId : OctetString) : SenderCommitment :=
+  hmacSha256 salt (senderHmacCommitInput senderId)
+
+/-- **`senderHmacCommitInput` is unconditionally injective on arbitrary-length `OctetString`s** (no
+`I2OSP(len, 2)` prefix or `< 65536` bound required). -/
+theorem senderHmacCommitInput_injective : Function.Injective senderHmacCommitInput := by
+  intro id₁ id₂ h
+  simpa only [senderHmacCommitInput, List.append_cancel_left_eq] using h
+
+/-- **`senderHmacCommitInput` composed with `encodeOptSenderId` is injective** on
+`Option AuthSenderId`, separating every authenticated sender from the reserved unauthenticated
+sentinel `"none" || 0x00`. -/
+theorem senderHmacCommitInput_opt_injective :
+    Function.Injective fun w : Option AuthSenderId =>
+      senderHmacCommitInput (encodeOptSenderId w).val := by
+  intro w₁ w₂ h
+  exact encodeOptSenderId_injective (Subtype.ext (senderHmacCommitInput_injective h))
+
+/-- Map an optional arbitrary-length authenticated `sender_id` (any `OctetString` distinct from the
+reserved `unauthSenderId`, with no `< 65536` cap) to its wire encoding, sending `none` to
+`unauthSenderId` (`"none" || 0x00`). -/
+def encodeOptRawSenderId : Option { s : OctetString // s ≠ unauthSenderId } → OctetString
+  | none => unauthSenderId
+  | some s => s.val
+
+/-- `encodeOptRawSenderId` is injective on arbitrary-length `sender_id`s distinct from
+`unauthSenderId`. -/
+theorem encodeOptRawSenderId_injective : Function.Injective encodeOptRawSenderId := by
+  intro a b h
+  cases a with
+  | none =>
+    cases b with
+    | none => rfl
+    | some s => exact absurd h.symm s.property
+  | some s₁ =>
+    cases b with
+    | none => exact absurd h s₁.property
+    | some s₂ => exact congrArg some (Subtype.ext h)
+
+/-- **`senderHmacCommitInput` composed with `encodeOptRawSenderId` is injective** on unbounded
+optional `sender_id`s (no `< 65536` bound). -/
+theorem senderHmacCommitInput_optRaw_injective :
+    Function.Injective fun w : Option { s : OctetString // s ≠ unauthSenderId } =>
+      senderHmacCommitInput (encodeOptRawSenderId w) :=
+  senderHmacCommitInput_injective.comp encodeOptRawSenderId_injective
+
+/-- `senderHmacCommitInput` never collides with `senderSaltInput`. -/
+theorem senderHmacCommitInput_ne_senderSaltInput (senderId nonce : OctetString) :
+    senderHmacCommitInput senderId ≠ senderSaltInput nonce := by
+  rw [senderHmacCommitInput_eq_cons]
+  exact MoleDomainLabel.encode_ne_of_ne (l₁ := .senderCommitment) (l₂ := .senderSalt)
+    (by decide) _ _
+
+/-- `senderHmacCommitInput` never collides with `Deploy.taggedEnc` in any role (octet 0 is
+`'M' = 77`, whereas `roleOctet` is in `{1, 2, 3}`). -/
+theorem senderHmacCommitInput_ne_taggedEnc (senderId : OctetString) (x : WireMsg) :
+    senderHmacCommitInput senderId ≠ taggedEnc x := by
+  intro h
+  have h0 := congrArg (fun l : OctetString => l[0]?) h
+  have hl : (senderHmacCommitInput senderId)[0]? = senderCommitLabel[0]? := by
+    rw [senderHmacCommitInput_eq_cons]
+    exact List.getElem?_append_left (by simp)
+  rw [hl] at h0
+  simp only [taggedEnc, List.getElem?_cons_zero] at h0
+  cases hr : x.role <;> rw [hr] at h0 <;> exact absurd h0 (by decide)
+
+/-- `senderHmacCommitInput` never collides with any `Deploy.asciiRoleLabel`-prefixed input. -/
+theorem senderHmacCommitInput_ne_asciiRole (senderId : OctetString) (r : AuthRole)
+    (rest : OctetString) :
+    senderHmacCommitInput senderId ≠ asciiRoleLabel r ++ (0 :: rest) := by
+  rw [senderHmacCommitInput_eq_cons]
+  exact labeled_ne_of_label_ne _ _ zero_not_mem_senderCommitLabel
+    (zero_not_mem_asciiRoleLabel r) (by cases r <;> decide)
+
+/-- `senderHmacCommitInput` never collides with `Deploy.asciiTaggedEnc` in any role. -/
+theorem senderHmacCommitInput_ne_asciiTaggedEnc (senderId : OctetString) (x : WireMsg) :
+    senderHmacCommitInput senderId ≠ asciiTaggedEnc x :=
+  senderHmacCommitInput_ne_asciiRole senderId x.role (draftEnc x)
+
+/-- `senderHmacCommitInput` never collides with `Deploy.presAsciiTaggedEnc` in any role (including
+receipts carrying a 32-octet `presentation_binding`). -/
+theorem senderHmacCommitInput_ne_presAsciiTaggedEnc (senderId : OctetString) (x : PresWireMsg) :
+    senderHmacCommitInput senderId ≠ presAsciiTaggedEnc x :=
+  senderHmacCommitInput_ne_asciiRole senderId x.role (presDraftEnc x)
+
+/-- RFC 2104 Section 2 inner-pad byte `ipad = 0x36`. -/
+def hmacIpad : Octet := 0x36
+
+/-- RFC 2104 Section 2 outer-pad byte `opad = 0x5c`. -/
+def hmacOpad : Octet := 0x5c
+
+/-- Zero-pad a fixed 32-octet key on the right to SHA-256's 64-octet block size (RFC 2104 Section
+2, `32 ≤ 64`, so no long-key hashing occurs). -/
+def padKey64 (key : Octets 32) : OctetString :=
+  key.toList ++ List.replicate 32 0
+
+/-- `padKey64` always produces a 64-octet block. -/
+@[simp] theorem length_padKey64 (key : Octets 32) : (padKey64 key).length = 64 := by
+  simp [padKey64]
+
+/-- **`padKey64` is injective on fixed 32-octet keys.** Fixing the key length at 32 octets (`≤ 64`)
+avoids both RFC 2104 long-key hashing and trailing-zero key-padding collisions. -/
+theorem padKey64_injective : Function.Injective padKey64 := by
+  intro k₀ k₁ h
+  simp only [padKey64, List.append_cancel_right_eq] at h
+  exact List.ofFn_injective h
+
+/-- XOR every octet of `bs` with a constant pad byte `pad`. -/
+def xorPad (pad : Octet) (bs : OctetString) : OctetString :=
+  bs.map fun b => ⟨b.val ^^^ pad.val, Nat.xor_lt_two_pow b.isLt pad.isLt⟩
+
+/-- `xorPad` preserves octet-string length. -/
+@[simp] theorem length_xorPad (pad : Octet) (bs : OctetString) :
+    (xorPad pad bs).length = bs.length :=
+  List.length_map _
+
+/-- `xorPad pad` is an involution. -/
+theorem xorPad_involutive (pad : Octet) (bs : OctetString) :
+    xorPad pad (xorPad pad bs) = bs := by
+  simp only [xorPad, List.map_map, Function.comp_def]
+  conv_rhs => rw [← List.map_id bs]
+  refine List.map_congr_left fun b _ => Fin.ext ?_
+  simp [Nat.xor_assoc, Nat.xor_self]
+
+/-- **`xorPad pad` is injective** for every pad octet `pad`. -/
+theorem xorPad_injective (pad : Octet) : Function.Injective (xorPad pad) := fun a b h => by
+  rw [← xorPad_involutive pad a, ← xorPad_involutive pad b, h]
+
+/-- RFC 2104 Section 2 HMAC specialized to a 64-octet-block, 32-octet-output hash function (such as
+SHA-256) and a fixed 32-octet key:
+`hash ((key' ⊕ opad) || hash ((key' ⊕ ipad) || msg))` where `key' = padKey64 key`. (Does not model
+FIPS 180-4's `< 2^64`-bit input-length limit.) -/
+def rfc2104Hmac32 (hash : OctetString → Octets 32) (key : Octets 32) (msg : OctetString) :
+    Octets 32 :=
+  let key' := padKey64 key
+  hash (xorPad hmacOpad key' ++ (hash (xorPad hmacIpad key' ++ msg)).toList)
+
+/-- Explicit, computable collision extractor for `rfc2104Hmac32`: given `(k₀, m₀)` and `(k₁, m₁)`,
+returns the inner hash-input pair when `k₀ = k₁` and the inner digests agree, and the outer
+hash-input pair otherwise. -/
+def rfc2104Hmac32CollPair (hash : OctetString → Octets 32) (k₀ : Octets 32) (m₀ : OctetString)
+    (k₁ : Octets 32) (m₁ : OctetString) : OctetString × OctetString :=
+  let in₀ := xorPad hmacIpad (padKey64 k₀) ++ m₀
+  let in₁ := xorPad hmacIpad (padKey64 k₁) ++ m₁
+  let h₀ := hash in₀
+  let h₁ := hash in₁
+  if k₀ = k₁ ∧ h₀ = h₁ then (in₀, in₁)
+  else (xorPad hmacOpad (padKey64 k₀) ++ h₀.toList, xorPad hmacOpad (padKey64 k₁) ++ h₁.toList)
+
+/-- **Collision extraction for `rfc2104Hmac32` (same-salt and cross-salt).** Whenever
+`rfc2104Hmac32 hash k₀ m₀ = rfc2104Hmac32 hash k₁ m₁` with `(k₀, m₀) ≠ (k₁, m₁)`,
+`rfc2104Hmac32CollPair` returns a distinct pair `(x, y)` colliding under `hash` (covering both
+`k₀ = k₁` and `k₀ ≠ k₁`, with no factor-of-2 loss). -/
+theorem rfc2104Hmac32_collision_extract (hash : OctetString → Octets 32)
+    {k₀ k₁ : Octets 32} {m₀ m₁ : OctetString}
+    (hne : (k₀, m₀) ≠ (k₁, m₁))
+    (heq : rfc2104Hmac32 hash k₀ m₀ = rfc2104Hmac32 hash k₁ m₁) :
+    let p := rfc2104Hmac32CollPair hash k₀ m₀ k₁ m₁
+    p.1 ≠ p.2 ∧ hash p.1 = hash p.2 := by
+  dsimp only [rfc2104Hmac32CollPair]
+  split_ifs with hin
+  · obtain ⟨hk, hh⟩ := hin
+    refine ⟨fun h => ?_, hh⟩
+    subst hk
+    simp only [List.append_cancel_left_eq] at h
+    exact hne (Prod.ext rfl h)
+  · refine ⟨fun h => ?_, heq⟩
+    obtain ⟨hkx, hhl⟩ := List.append_inj h (by simp)
+    have hk : k₀ = k₁ := padKey64_injective (xorPad_injective hmacOpad hkx)
+    have hh : hash (xorPad hmacIpad (padKey64 k₀) ++ m₀) =
+        hash (xorPad hmacIpad (padKey64 k₁) ++ m₁) := List.ofFn_injective hhl
+    exact hin ⟨hk, hh⟩
+
+/-- RFC 2104 Section 2 key normalization for a variable-length key and a 64-octet block size: keys
+longer than 64 octets are hashed to 32 octets, and the result is zero-padded on the right to 64
+octets. -/
+def padVarKey64 (hash : OctetString → Octets 32) (key : OctetString) : OctetString :=
+  let k := if 64 < key.length then (hash key).toList else key
+  k ++ List.replicate (64 - k.length) 0
+
+/-- On fixed 32-octet keys, RFC 2104 variable-length key normalization reduces to `padKey64` (no
+hashing of the key). -/
+@[simp] theorem padVarKey64_eq_padKey64 (hash : OctetString → Octets 32) (key : Octets 32) :
+    padVarKey64 hash key.toList = padKey64 key := by
+  simp [padVarKey64, padKey64]
+
+/-- **Necessity of fixing the HMAC key length for cross-salt binding.** Under RFC 2104
+variable-length key normalization, `k = [1]` and `k ++ [0] = [1, 0]` are distinct keys of length
+`≤ 64` that zero-pad to the exact same 64-octet block (for every `hash`). -/
+theorem rfc2104_varKey_zeroPad_collision (hash : OctetString → Octets 32) :
+    let k : OctetString := [1]
+    k ≠ k ++ [0] ∧ padVarKey64 hash k = padVarKey64 hash (k ++ [0]) := by
+  refine ⟨by decide, ?_⟩
+  simp only [padVarKey64, List.cons_append, List.nil_append, List.length_cons, List.length_nil,
+    show ¬ (64 < 1) by decide, show ¬ (64 < 2) by decide, ↓reduceIte]
+  decide
 
 end MoleSpec.RequestBinding.Sender

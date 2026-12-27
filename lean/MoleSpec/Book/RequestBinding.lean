@@ -32,20 +32,23 @@ together, anyone who obtains a Receipt can deliver it to `response_url` under th
 credentials.
 
 The opening section covers the shared {module}`MoleSpec.RequestBinding.Presentation` module
-(35 registered headline theorems), formalizing the proposed 32-octet opaque `presentation_binding`
+(38 registered headline theorems), formalizing the proposed 32-octet opaque `presentation_binding`
 application-profile contract (`AppProfile`, `≥ 128`-bit blinding, collision composition,
-illustrative RFC 9421 and platform-signed `Signature-Agent` profiles, standard-model and
+illustrative RFC 9421 bit-encoded and text-form profiles and the platform-signed `Signature-Agent`
+profile, standard-model and
 random-oracle-model Moderator hiding, and guessing/linking attacks). The next six sections cover
 {module}`MoleSpec.RequestBinding.MoleOnly` (Mode 1: eight submodules plus the
-`RequestBinding.MoleOnly` barrel, 236 registered headline theorems), layering RFC 9421 Section 2.5
-signature bases, candidate `;body` framing, `HashCR` collision-resistance bridges, and the opaque
+`RequestBinding.MoleOnly` barrel, 256 registered headline theorems), layering RFC 9421 Section 2.5
+signature bases (including text-form `formatRfc9421` injectivity on `ValidRfc9421`), candidate
+`;body` framing, `HashCR` collision-resistance bridges, and the opaque
 `presentation_binding` generalization (`MoleOnly.PresentationBind`) on top of
 {module}`MoleSpec.Endorsement` and {module}`MoleSpec.Credential`. The remaining nine sections cover
 {module}`MoleSpec.RequestBinding.Sender` (Mode 2: nine submodules plus the `RequestBinding.Sender`
-barrel, 339 registered headline theorems), transcribing the updated proposed `sender-binding`
+barrel, 366 registered headline theorems), transcribing the updated proposed `sender-binding`
 section ("Binding a Spend to the Sender of a Request") extending `{#spend-context}` of
 `draft-authors-mole-moderator-protocol` (fixed 32-octet lengths, reserved `"none" || 0x00`
-unauthenticated sentinel, mandatory commitment in `Mode.commit`, two-way authentication-status
+unauthenticated sentinel, mandatory commitment in `Mode.commit`, both the plain SHA-256 and
+additive HMAC-SHA-256 commitment variants, two-way authentication-status
 rejection, authenticated-or-not hiding, and malicious-Moderator binding in `Sender.Moderator`)
 together with receipt-carried `presentation_binding` and platform-signed `Signature-Agent`
 composition, alongside four concrete sender-authenticator families, necessity counterexamples, and
@@ -74,6 +77,7 @@ consistency witnesses.
   * {name eq_or_body_coll_of_sigBase_eq}`eq_or_body_coll_…`,
     {name wrapBody_zero_circularity}`wrapBody_zero_circ…`,
     {name SignatureBase.encodeBits_injective}`encodeBits_injective`,
+    {name SignatureBase.formatRfc9421_inj_on_valid}`formatRfc9421_inj_on_valid`,
     {name HashCR.digestCollAdv_eq_collisionExperiment}`…_eq_collisionExperiment`
   * {badge "proved"}[exact / inj]
 *
@@ -156,7 +160,8 @@ consistency witnesses.
   * `Sender.Hiding`
   * Property 3: hiding from Moderator (holds `k`)
   * {name}`hiding_keep`, {name}`hiding_keep_computeCom`, {name}`hiding_fresh_eq`,
-    {name}`hiding_prf`, {name}`hiding_prf_draft_fixed`
+    {name}`hiding_prf`, {name}`hiding_prf_draft_fixed`,
+    {name}`hiding_opt_prf_hmac32`
   * {badge "zero"}[0] / {badge "proved"}[≤ 2 PRF + q·hide]
 *
   * `Sender.Instances`
@@ -169,6 +174,7 @@ consistency witnesses.
   * Malicious-Moderator binding (`k` leaked) & ablations
   * {name}`malMod_binding_keep`, {name}`malMod_binding_commit`,
     {name malMod_binding_commit_draft32}`malMod_…_draft32`,
+    {name malMod_binding_commit_hmac32}`malMod_…_hmac32`,
     {name}`malMod_strip_omitUnauth`, {name}`omission_leaks_computeCom`
   * {badge "proved"}[PRF + q·vq] / {badge "attack"}[1]
 *
@@ -212,9 +218,12 @@ When `DerivePresentationDigest` (or the Endorsement presentation digest) and the
 `AppProfile` share the same `hash` (such as SHA-256),
 {name}`digestCollAdv_twoStage_sameHash_le` avoids a factor-2 union bound and gives a tight `1×`
 {name}`digestCollAdv` term via {name}`twoStageCollFinder` (while {name}`digestCollAdv_comp_le`
-handles distinct outer and inner hashes). Two illustrative, non-normative profiles are provided:
+handles distinct outer and inner hashes). Three illustrative, non-normative profiles are provided:
 {name}`rfc9421Profile` (wrapping {name}`SignatureBase.encodeBits` via
-{name}`encodeSignatureBaseOctets` for Mode 1) and {name}`platformSigProfile` (covering a
+{name}`encodeSignatureBaseOctets` for Mode 1), {name}`rfc9421TextProfile` (hashing raw RFC 9421
+Section 2.5 UTF-8 text `utf8Octets ∘ SignatureBase.formatRfc9421 ∘ Subtype.val` over
+{name}`ValidRfc9421Base`, using {name}`utf8Octets_formatRfc9421_inj_on_valid`), and
+{name}`platformSigProfile` (covering a
 platform's `Signature-Agent` alongside the non-receipt request parts for Mode 2, with
 {name}`platformInput_unprefixed_collision` showing why `Signature-Agent` must be length-prefixed).
 
@@ -278,6 +287,16 @@ platform's `Signature-Agent` alongside the non-receipt request parts for Mode 2,
 
 {docstring MoleSpec.RequestBinding.Presentation.rfc9421Profile_ne_platformSigProfile}
 
+{docstring MoleSpec.RequestBinding.Presentation.ValidRfc9421Base}
+
+{docstring MoleSpec.RequestBinding.Presentation.validRfc9421Base_nontrivial}
+
+{docstring MoleSpec.RequestBinding.Presentation.encodeValidRfc9421Base_injective}
+
+{docstring MoleSpec.RequestBinding.Presentation.rfc9421TextProfile}
+
+{docstring MoleSpec.RequestBinding.Presentation.rfc9421TextProfile_ne_platformSigProfile}
+
 ## Moderator privacy and necessity of fresh, secret blinding
 %%%
 tag := "reqbind-presentation-privacy"
@@ -297,8 +316,11 @@ guessing.
 
 :::callout (kind := "scope") (title := "Scope of application profiles and ROM hiding")
 * *Illustrative labels and canonical `SignatureBase` encoding:* `rfc9421ProfileLabel` and
-  `platformSigProfileLabel` are non-normative examples. {name}`encodeSignatureBaseOctets` wraps
-  globally injective {name}`SignatureBase.encodeBits`, not raw `SignatureBase.formatRfc9421`.
+  `platformSigProfileLabel` are non-normative examples. {name}`rfc9421Profile` (kept for backward
+  compatibility) wraps globally injective {name}`SignatureBase.encodeBits`, while
+  {name}`rfc9421TextProfile` hashes raw UTF-8 {name}`SignatureBase.formatRfc9421` restricted to
+  {name}`ValidRfc9421Base`. Both use `rfc9421ProfileLabel`, so a deployment should pick one
+  encoding per label rather than running both under the same label.
 * *Single-challenge ROM game:* {name}`presBindRomGame` fixes one challenge pair `(x₀, x₁)` before
   sampling a uniform `blind`, followed by `qH` adaptive post-challenge random-oracle queries (no
   pre-challenge RO phase and no multi-challenge ROM hybrid). It requires an honest Client and a
@@ -329,6 +351,8 @@ guessing.
 
 {docstring MoleSpec.RequestBinding.Presentation.rfc9421Profile_rom_hiding_le_128}
 
+{docstring MoleSpec.RequestBinding.Presentation.rfc9421TextProfile_rom_hiding_le_128}
+
 {docstring MoleSpec.RequestBinding.Presentation.isQueryBounded_unblindedGuessAttacker}
 
 {docstring MoleSpec.RequestBinding.Presentation.unblinded_presBind_guess_eq}
@@ -355,14 +379,14 @@ tag := "reqbind-m1-rfc9421"
 %%%
 
 {module}`MoleSpec.RequestBinding.MoleOnly.Rfc9421` models the shared HTTP message layer for Mode 1
-(33 headline theorems). A Client computes a canonical RFC 9421 Section 2.5 {name}`SignatureBase`
+(52 headline theorems). A Client computes a canonical RFC 9421 Section 2.5 {name}`SignatureBase`
 from its inner HTTP request and feeds a digest of that base (paired with `spend_context` for
 Credential spends) into the MOLE proof's `challenge_digest`. No concrete domain-separation tag or
 length-prefixed framing is fixed in the abstract `IhatReqBinding` / `SpendReqBinding` structures;
 the proposed domain-separated `"MOLE-Credential-Presentation-v1"` and
 `"MOLE-Endorsement-Presentation-v1"` framings (with an inner {name}`AppProfile` such as
-{name}`rfc9421Profile`) are instantiated in {ref "reqbind-m1-presbind"}[Mode 1 presentation
-binding].
+{name}`rfc9421Profile` or text-form {name}`rfc9421TextProfile`) are instantiated in
+{ref "reqbind-m1-presbind"}[Mode 1 presentation binding].
 
 ## Requests, signature bases, and verifier policy
 %%%
@@ -527,15 +551,31 @@ order (`;tag` before `;nonce`, trailing `;body` for `.body`) with unbounded `ℕ
 separating carriers ({name}`SignatureParams.serialize_carrier_ne`).
 {name}`SignatureBase.formatRfc9421` renders the RFC 9421 Section 2.5 line-based text without a
 trailing newline, while {name}`SignatureBase.encodeBits` gives a computable, globally injective
-bit-string encoding ({name}`SignatureBase.encodeBits_injective`).
+bit-string encoding ({name}`SignatureBase.encodeBits_injective`). On the explicit, decidable
+predicate {name}`SignatureBase.ValidRfc9421` (valid non-reserved lowercase `tchar+` header names in
+`lines` and `params.components`, `sigBase`-consistent {name}`ComponentValue.MatchesId` tags, and
+LF-free rendered values and string-valued parameters, implied by RFC 8941 / RFC 9110
+{name}`PrintableAscii` `0x20..0x7E`), {name}`SignatureBase.formatRfc9421_inj_on_valid` proves the
+text form injective, built from global prefix-freeness of quoted `sf-string`s
+({name}`escapeSfString_append_quote_inj`), {name}`ComponentId.serialize_inj_on_valid`, and
+{name}`SignatureParams.serialize_inj_on_valid`. Composing with {name}`utf8Octets_injective` and
+`bytesToBitsBE_injective` yields {name}`utf8Octets_formatRfc9421_inj_on_valid` and
+{name}`bytesToBitsBE_utf8Octets_formatRfc9421_inj_on_valid`. {name}`sigBase_validRfc9421` (and
+{name}`sigBase_validRfc9421_of_printableAscii`) shows every `sigBase` output on LF-free inputs is
+valid, while four concrete counterexamples ({name}`formatRfc9421_collision_lf`,
+{name}`formatRfc9421_collision_lf_sigBase`, {name}`formatRfc9421_collision_tag_erasure`, and
+{name}`formatRfc9421_collision_reserved_header`) show each restriction is necessary.
 
 {name}`HashCR` bridges concrete {name}`digestCollAdv` to `cslib-frontier`'s `collisionExperiment`,
 `collisionGameFor`, and `collisionGame` (the games underlying `CollisionResistantFor` and
 `CollisionResistant`), plus fixed-width output conversion
 ({name}`HashCR.digestCollAdv_toFixedBytes_eq`, assuming `∀ x, (H.eval d x).length = 8 * m`).
-Because `HashCR.encode_injective` is *global*, it cannot directly wrap `formatRfc9421`;
-{name}`digestCollAdv_le_collisionExperiment_on` bridges domain-restricted encodings and custom
-`valid` predicates at a fixed parameter `d` (with no keyed `collisionGameFor` counterpart).
+Because `HashCR.encode_injective` is *global*, it cannot directly wrap `formatRfc9421` on all of
+`SignatureBase String String`; {name}`digestCollAdv_le_collisionExperiment_on` (instantiated for
+`bytesToBitsBE ∘ utf8Octets ∘ SignatureBase.formatRfc9421` on `ValidRfc9421` by
+{name}`digestCollAdv_formatRfc9421_le_collisionExperiment_on`) bridges domain-restricted encodings
+and custom `valid` predicates at a fixed parameter `d` (with no keyed `collisionGameFor`
+counterpart).
 
 :::callout (kind := "caution") (title := "RFC 9421, ;body, and HashCR scope")
 * *Pre-normalization and omitted HTTP details:* `@scheme` is omitted (`http://` vs. `https://` and
@@ -560,8 +600,11 @@ Because `HashCR.encode_injective` is *global*, it cannot directly wrap `formatRf
   `extractBody` permits an absent wire `Content-Digest`.
 * *`formatRfc9421` and `HashCR`:* `SignatureParams.serialize` omits optional parameters, preserved
   incoming order, `body=?0`, non-boolean `body=`, and RFC 8941's 15-digit signed `sf-integer` cap.
-  `formatRfc9421` does not reject CR/LF, erases `ComponentValue` tags, and has _no_ mechanized
-  injectivity theorem (`checkReq` alone does not imply `hinj`). `HashCR` hardcodes `valid = true`
+  `formatRfc9421` does not itself reject CR/LF and erases `ComponentValue` tags, so it is injective
+  only on {name}`SignatureBase.ValidRfc9421` (not globally; `VerifyPolicy.checkReq` alone does not
+  enforce LF-freeness, and real RFC 9421 profiles also forbid CR and non-printable ASCII, enforce
+  duplicate-free canonical component identifiers/parameters, and canonicalize upstream requests).
+  `HashCR` hardcodes `valid = true`
   (no FIPS 180-4 `< 2 ^ 64`-bit limit) and non-dependent `Digest`: for fixed finite `Digest` (such
   as `Octets 32`), asymptotic `CollisionResistantFor` is false, so
   {name}`HashCR.keyedCollAdv_eq_collisionGameFor` is meaningful only as a concrete single-`n` bound
@@ -576,6 +619,62 @@ Because `HashCR.encode_injective` is *global*, it cannot directly wrap `formatRf
 {docstring MoleSpec.RequestBinding.MoleOnly.SignatureParams.serialize_carrier_ne}
 
 {docstring MoleSpec.RequestBinding.MoleOnly.SignatureBase.formatRfc9421}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.utf8Octets_injective}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.PrintableAscii}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.PrintableAscii.not_mem_lf}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.PrintableAscii.not_mem_cr}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.ComponentId.Valid}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.ComponentValue.renderText}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.ComponentValue.MatchesId}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.ComponentValue.renderText_inj_of_matchesId}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SignatureParams.LfFreeStrings}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SignatureParams.PrintableAsciiStrings}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SignatureParams.PrintableAsciiStrings.lfFreeStrings}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SignatureParams.ValidRfc9421}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.HttpRequest.LfFreeValues}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.HttpRequest.PrintableAsciiValues}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.HttpRequest.PrintableAsciiValues.lfFreeValues}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SignatureBase.ValidRfc9421}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.sigBase_validRfc9421}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.sigBase_validRfc9421_of_printableAscii}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.escapeSfString_append_quote_inj}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.ComponentId.serialize_inj_on_valid}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SignatureParams.serialize_inj_on_valid}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SignatureBase.formatRfc9421_inj_on_valid}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.utf8Octets_formatRfc9421_inj_on_valid}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.bytesToBitsBE_utf8Octets_formatRfc9421_inj_on_valid}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.formatRfc9421_collision_lf}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.formatRfc9421_collision_lf_sigBase}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.formatRfc9421_collision_tag_erasure}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.formatRfc9421_collision_reserved_header}
 
 {docstring MoleSpec.RequestBinding.MoleOnly.SignatureBase.encodeBits}
 
@@ -598,6 +697,8 @@ Because `HashCR.encode_injective` is *global*, it cannot directly wrap `formatRf
 {docstring MoleSpec.RequestBinding.MoleOnly.HashCR.digestCollAdv_toFixedBytes_eq}
 
 {docstring MoleSpec.RequestBinding.MoleOnly.digestCollAdv_le_collisionExperiment_on}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.digestCollAdv_formatRfc9421_le_collisionExperiment_on}
 
 # Mode 1a: Endorsement request signing
 %%%
@@ -1334,7 +1435,10 @@ without changing their proofs.
   {name}`IhatPresBinding.draft` and {name}`IhatPresBinding.draft16` calling
   {name}`Deploy.deriveEndorsementPresentationDigest` (`"MOLE-Endorsement-Presentation-v1"`), and
   {name}`IhatPresBinding.toReqBindingAt` reusing single-origin `EndorsementBind` theorems
-  (`fastPath_equiv`, `S1`, `S2`). {name}`moleOnly_ihat_cross_purpose_bind` separates non-issuance
+  (`fastPath_equiv`, `S1`, `S2`). {name}`moleOnly_ihat_rfc9421_bind` and
+  {name}`moleOnly_ihat_rfc9421Text_bind` instantiate the tight `1×` shared-hash bound for
+  {name}`rfc9421Profile` and text-form {name}`rfc9421TextProfile` (over {name}`ValidRfc9421Base`),
+  respectively. {name}`moleOnly_ihat_cross_purpose_bind` separates non-issuance
   presentations from `"MOLE-Redemption-Issuance-v1"` Credential issuance with *no*
   `digestCollAdv red` term, because the two labels differ for all `redemption_context` values.
 * *Keeping `presentation_binding` out of `redemption_context`:*
@@ -1405,6 +1509,8 @@ without changing their proofs.
 {docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_profile_bind_draft_sameHash}
 
 {docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_rfc9421_bind}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_ihat_rfc9421Text_bind}
 
 {docstring MoleSpec.RequestBinding.MoleOnly.ihat_rfc9421_req_eq_or_body_coll}
 
@@ -2096,6 +2202,79 @@ give injectivity and separation from both `asciiTaggedEnc` and `presAsciiTaggedE
 
 {docstring MoleSpec.RequestBinding.Sender.senderCommitInput_ne_redemptionIssuanceInput}
 
+## Additive HMAC-SHA-256 commitment input and RFC 2104 key padding
+%%%
+tag := "reqbind-encoding-hmac"
+%%%
+
+Alongside the plain SHA-256 commitment input above (kept intact for backward compatibility),
+{name}`senderHmacCommitInput` and {name}`deriveSenderHmacCommitment32` formalize the additive
+HMAC-SHA-256 commitment variant:
+
+```
+commitment = HMAC-SHA-256(salt, "MOLE-Sender-Commitment-v1" || 0x00 || sender_id)
+```
+
+Because the fixed 32-octet `salt` sits in the HMAC key slot and nothing follows `sender_id`,
+{name}`senderHmacCommitInput_injective` holds on arbitrary-length `OctetString`s without
+`I2OSP(len(sender_id), 2)` or a `< 65536` bound, alongside
+{name}`senderHmacCommitInput_opt_injective` (on `Option AuthSenderId`) and
+{name}`senderHmacCommitInput_optRaw_injective` (on unbounded `OctetString`s distinct from
+{name}`unauthSenderId`). It is domain-separated from {name}`senderSaltInput`, `Deploy.taggedEnc`,
+`Deploy.asciiTaggedEnc`, and `Deploy.presAsciiTaggedEnc`. {name}`rfc2104Hmac32` models RFC 2104
+Section 2 for a 64-octet-block, 32-octet-output hash and a fixed 32-octet key (`ipad = 0x36`,
+`opad = 0x5c`): because `32 ≤ 64` is fixed, {name}`padVarKey64_eq_padKey64` avoids long-key hashing
+and {name}`padKey64_injective` avoids trailing-zero ambiguity, so
+{name}`rfc2104Hmac32_collision_extract` computably extracts a collision of `hash` from any
+same-salt or cross-salt HMAC collision. {name}`rfc2104_varKey_zeroPad_collision` confirms that
+variable-length keys (`[1]` vs. `[1, 0]`) collide on zero-padding.
+
+{docstring MoleSpec.RequestBinding.Sender.senderHmacCommitInput}
+
+{docstring MoleSpec.RequestBinding.Sender.deriveSenderHmacCommitment32}
+
+{docstring MoleSpec.RequestBinding.Sender.senderHmacCommitInput_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.senderHmacCommitInput_opt_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.encodeOptRawSenderId}
+
+{docstring MoleSpec.RequestBinding.Sender.encodeOptRawSenderId_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.senderHmacCommitInput_optRaw_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.senderHmacCommitInput_ne_senderSaltInput}
+
+{docstring MoleSpec.RequestBinding.Sender.senderHmacCommitInput_ne_taggedEnc}
+
+{docstring MoleSpec.RequestBinding.Sender.senderHmacCommitInput_ne_asciiRole}
+
+{docstring MoleSpec.RequestBinding.Sender.senderHmacCommitInput_ne_asciiTaggedEnc}
+
+{docstring MoleSpec.RequestBinding.Sender.senderHmacCommitInput_ne_presAsciiTaggedEnc}
+
+{docstring MoleSpec.RequestBinding.Sender.padKey64}
+
+{docstring MoleSpec.RequestBinding.Sender.padKey64_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.xorPad}
+
+{docstring MoleSpec.RequestBinding.Sender.xorPad_involutive}
+
+{docstring MoleSpec.RequestBinding.Sender.xorPad_injective}
+
+{docstring MoleSpec.RequestBinding.Sender.rfc2104Hmac32}
+
+{docstring MoleSpec.RequestBinding.Sender.rfc2104Hmac32CollPair}
+
+{docstring MoleSpec.RequestBinding.Sender.rfc2104Hmac32_collision_extract}
+
+{docstring MoleSpec.RequestBinding.Sender.padVarKey64}
+
+{docstring MoleSpec.RequestBinding.Sender.padVarKey64_eq_padKey64}
+
+{docstring MoleSpec.RequestBinding.Sender.rfc2104_varKey_zeroPad_collision}
+
 # Mode 2: game model, modes, and salt sources
 %%%
 tag := "reqbind-defs"
@@ -2645,6 +2824,32 @@ and contrasting with {name}`omission_leaks_computeCom` (`Adv = 1`) in `Mode.comm
 
 {docstring MoleSpec.RequestBinding.Sender.hiding_commit_computeCom_prf_draft}
 
+## Standard-model PRF hiding for HMAC-based commitments
+%%%
+tag := "reqbind-hiding-hmac"
+%%%
+
+For the additive HMAC-SHA-256 commitment variant (`com () m r = F r (enc m)` with uniform `r`),
+{name}`hmacCommitment_hiding_le_prf` reduces single-commitment
+`Commitment.Scheme.hidingExperiment` directly in the standard model to two 1-query
+`PRF.prfAdvantage` terms of `F` (via {name}`hmacCommitPrfDist`, bounded by
+{name}`isQueryBounded_hmacCommitPrfDist`), with no random-oracle assumption.
+{name}`hiding_opt_prf_hmac32` (32-octet `SenderNonce` and {name}`senderSaltInput32`) and
+{name}`hiding_commit_computeCom_prf_hmac32` (wired through {name}`computeCom` in `Mode.commit`)
+combine this with {name}`hiding_opt_prf` and {name}`hiding_commit_computeCom_prf_draft`, reducing
+full multi-challenge adaptive hiding entirely to `PRF.prfAdvantage` (two `q`-query terms for
+`k_rp` plus `q` times two 1-query terms for the uniform 32-octet `salt`).
+
+{docstring MoleSpec.RequestBinding.Sender.hmacCommitPrfDist}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_hmacCommitPrfDist}
+
+{docstring MoleSpec.RequestBinding.Sender.hmacCommitment_hiding_le_prf}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_opt_prf_hmac32}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_commit_computeCom_prf_hmac32}
+
 :::callout (kind := "caution") (title := "Scope boundaries of Moderator hiding")
 1. *Nonce uniqueness (birthday term not mechanized):* {name}`senderHidingGame` returns `none` on
    repeated nonces. A stateless RP sampling uniform random 32-octet nonces incurs an additional
@@ -2656,16 +2861,20 @@ and contrasting with {name}`omission_leaks_computeCom` (`Adv = 1`) in `Mode.comm
    `Mode.commitOmitUnauth` ({name}`omission_leaks_computeCom`, `Adv = 1`).
 3. *Honest Relying Party:* the spend context is opaque to the Client, so a malicious RP can leak
    `sender_id` to the Moderator undetected.
-4. *No `post` oracle, sender collusion, or side channels:* a malicious Moderator holding `k` that
-   colludes with candidate sender `id₀` can mint a receipt for `(n, c, sc, pb)` and POST it as
-   `id₀` to test whether `n` was challenged to `id₀` (and, when `allowUnauth = true`, can actively
-   POST as `none` to test whether `n` was unauthenticated, in _both_ `Mode.keep` and
-   `Mode.commit`). Ambient credentials sent to the Moderator and network/timing metadata are
-   likewise outside the game.
-5. *No ROM hiding proof for SHA-256:* `hiding_prf*` assumes `Commitment.Scheme.hidingExperiment`
-   directly; random-oracle-model hiding for {name}`draftHashCommitment` with SHA-256 is not
-   mechanized here (only its binding reduction to {name}`hashCollExp` in
-   {ref "reqbind-instances"}[Concrete instantiations]).
+4. *No `post` oracle, sender collusion, or side channels:* *any* malicious Moderator (whether
+   shared-key MAC holding `k` or asymmetric-signature holding its own receipt-signing key) that
+   colludes with candidate sender `id₀` can issue a receipt for a seen spend context `(n, c, sc)`
+   and POST it as `id₀` to test whether `n` was challenged to `id₀` (and, when
+   `allowUnauth = true`, can actively probe whether a seen spend context was unauthenticated by
+   issuing a receipt and delivering it unauthenticated as `none`, consuming the nonce if accepted so
+   the honest Client's own delivery fails, in _both_ `Mode.keep` and `Mode.commit`). Ambient
+   credentials sent to the Moderator and network/timing metadata are likewise outside the game.
+5. *Plain SHA-256 vs. HMAC-SHA-256 commitment hiding:* for plain SHA-256
+   ({name}`draftHashCommitment`), `hiding_prf*` assumes `Commitment.Scheme.hidingExperiment`
+   directly (no random-oracle-model hiding proof is mechanized here; only its binding reduction to
+   {name}`hashCollExp` in {ref "reqbind-instances"}[Concrete instantiations]). For the additive
+   HMAC-SHA-256 variant, {name}`hmacCommitment_hiding_le_prf` and {name}`hiding_opt_prf_hmac32`
+   discharge hiding directly to standard-model `PRF.prfAdvantage` with no random-oracle assumption.
 :::
 
 # Mode 2: concrete instantiations and the `Sig.eufAdv` bridge
@@ -2720,7 +2929,12 @@ feed {name}`labeledSenderId` via {name}`encodeMethodId` and {name}`encodeMethodI
 salts and `Deploy.Field` sender IDs (choose `openGen = ProbComp.uniform (FixedBytes 32)` to pair
 with {name}`hiding_prf_draft` and {name}`hiding_prf_draft_fixed`), reducing `bindingExperiment` to
 {name}`hashCollExp` (binding only; `CK = Unit` carries the unkeyed-hash caveat, and no ROM hiding
-proof is included).
+proof is included). Alongside it, {name}`draftHmacCommitment32` (arbitrary-length `OctetString`),
+{name}`draftOptHmacCommitment32` (`Option AuthSenderId`), and
+{name}`draftOptMethodHmacCommitment32` (arbitrary-length `Option (TaggedId AuthMethod OctetString)`)
+wrap {name}`senderHmacCommitInput` and reduce both same-salt and cross-salt `bindingExperiment` of
+`rfc2104Hmac32 sha256` directly to {name}`hashCollExp` of `sha256` via
+{name}`rfc2104Hmac32CollPair`.
 
 {docstring MoleSpec.RequestBinding.Sender.AuthMethod}
 
@@ -2759,6 +2973,20 @@ proof is included).
 {docstring MoleSpec.RequestBinding.Sender.draftOptHashCommitment32}
 
 {docstring MoleSpec.RequestBinding.Sender.draftOptHashCommitment32_binding_le_hashColl}
+
+{docstring MoleSpec.RequestBinding.Sender.draftHmacCommitment32}
+
+{docstring MoleSpec.RequestBinding.Sender.draftOptHmacCommitment32}
+
+{docstring MoleSpec.RequestBinding.Sender.draftOptMethodHmacCommitment32}
+
+{docstring MoleSpec.RequestBinding.Sender.draftHmacCommitment32_comap_binding_le_hashColl}
+
+{docstring MoleSpec.RequestBinding.Sender.draftHmacCommitment32_binding_le_hashColl}
+
+{docstring MoleSpec.RequestBinding.Sender.draftOptHmacCommitment32_binding_le_hashColl}
+
+{docstring MoleSpec.RequestBinding.Sender.draftOptMethodHmacCommitment32_binding_le_hashColl}
 
 As the existential-unforgeability counterpart of {name}`Deploy.Sig.sufAdv_le_sufCma` (which
 `Deploy.MultiKey` does not itself provide), {name}`toEufForger` reduces i.i.d. `Fin N`
@@ -2900,9 +3128,11 @@ queries, and at most *one* `issue` query per nonce/salt by
    distinct nonces into `Fin q` i.i.d. salt slots (via an identical-until-bad overflow hop and
    lazy-to-eager kernel coupling), discharging via {name}`Deploy.Mac.sufAdv_le_vqForge` to
    `q * Pr[vqForgeExperiment ...]` ({name}`malMod_binding_commit_fresh_vqForge`,
-   {name}`malMod_binding_commit_prf_vqForge`, and {name}`malMod_binding_commit_draft32` for the
-   canonical 32-octet {name}`draftOptHashCommitment32` and {name}`senderSaltInput`, with
-   {name}`isQueryBounded_malModVqForger`).
+   {name}`malMod_binding_commit_prf_vqForge`, {name}`malMod_binding_commit_draft32` for the
+   plain-hash 32-octet {name}`draftOptHashCommitment32`, and {name}`malMod_binding_commit_hmac32` /
+   {name}`malMod_binding_commit_hmac32_raw` for the additive HMAC-SHA-256
+   {name}`draftOptHmacCommitment32`, with {name}`isQueryBounded_malModVqForger` and
+   {name}`isQueryBounded_vqForgerComap`).
 
 :::callout (kind := "caution") (title := "Assumptions and scope of malicious-Moderator binding")
 * *Secret-salt MAC assumption (stronger than hiding + binding):* `r ↦ (id ↦ H.com ck id r)` is
@@ -2913,14 +3143,22 @@ queries, and at most *one* `issue` query per nonce/salt by
   {name}`senderCommitInput32_not_prefix` rules out naive Merkle–Damgård suffix extension for
   `len(sender_id) < 65536`, but full secret-prefix MAC unforgeability of SHA-256 is an *explicit
   assumption* (`vqForgeExperiment` / `commitMac.eufAdv`), not proved in the ROM or from collision
-  resistance here.
+  resistance here. Switching to the additive HMAC-SHA-256 variant
+  ({name}`draftOptHmacCommitment32`, {name}`malMod_binding_commit_hmac32`,
+  {name}`malMod_binding_commit_hmac32_raw`) replaces that secret-prefix hash assumption with
+  standard HMAC-SHA-256 unforgeability with verification queries (`vqForgeExperiment` on
+  `Deploy.Mac.ofDet commitHmac`) under a uniform 32-octet `salt`.
 * *Independent `k_rp` and distinct nonces:* reusing `k_rp = k` breaks binding with `Pr = 1`
   ({name}`malMod_shared_key_breaks_binding`). Because `malModGame` uses `ℕ` counter nonces,
-  `malMod_binding_commit_draft32` takes an injective `encNonce : ℕ → OctetString`; random 32-octet
-  nonces incur an unmechanized birthday term `≤ q * (q - 1) / 2 ^ 257`.
-* *Receipt `presentation_binding` is not protected against a malicious Moderator:* holding `k`, the
-  Moderator can forge a receipt for any `pb` without calling `moderate`
-  ({name}`malMod_forges_presBind`, `Pr = 1`), even while sender binding still holds.
+  `malMod_binding_commit_draft32` and `malMod_binding_commit_hmac32` take an injective
+  `encNonce : ℕ → OctetString`; random 32-octet nonces incur an unmechanized birthday term
+  `≤ q * (q - 1) / 2 ^ 257`.
+* *Receipt `presentation_binding` and active probing:* holding `k` (or, in an asymmetric-signature
+  deployment, its own receipt-signing key), a malicious Moderator can forge a receipt for any `pb`
+  without calling `moderate` ({name}`malMod_forges_presBind`, `Pr = 1`), even while sender binding
+  still holds. Likewise, on a mixed `allowUnauth = true` endpoint, *any* Moderator (not only one
+  holding `k`) can actively probe whether a seen spend context was unauthenticated by issuing a
+  receipt and delivering it as `none` (consuming the nonce if accepted).
 :::
 
 {docstring MoleSpec.RequestBinding.Sender.MalModPub}
@@ -2994,6 +3232,16 @@ queries, and at most *one* `issue` query per nonce/salt by
 {docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_prf_vqForge}
 
 {docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_draft32}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_hmac32}
+
+{docstring MoleSpec.RequestBinding.Sender.vqForgerComap}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_vqForgerComap}
+
+{docstring MoleSpec.RequestBinding.Sender.pr_vqForge_ofDet_comap_eq}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_hmac32_raw}
 
 {docstring MoleSpec.RequestBinding.Sender.malModSharedKeyGame}
 

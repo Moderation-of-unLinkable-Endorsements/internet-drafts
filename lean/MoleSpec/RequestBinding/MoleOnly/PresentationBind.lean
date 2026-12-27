@@ -11,7 +11,8 @@ This module generalizes Mode 1 (`MoleSpec.RequestBinding.MoleOnly`) to the propo
 `presentation-binding` and `endorsement-binding` interface, where both Credential spends and
 non-issuance Endorsement presentations hash an opaque 32-octet `PresentationBinding` instead of an
 RFC 9421 `SignatureBase` directly, and a blinded RFC 9421 `SignatureBase` hash
-(`Presentation.rfc9421Profile`) is one `Presentation.AppProfile` instantiating it. It layers
+(`Presentation.rfc9421Profile` or text-form `Presentation.rfc9421TextProfile`) is one
+`Presentation.AppProfile` instantiating it. It layers
 directly over `CredentialSpendBind` and `MoleSpec.Endorsement` without modifying or duplicating
 their proofs.
 
@@ -46,7 +47,8 @@ their proofs.
   * `moleOnly_ihat_presBind`, `moleOnly_ihat_presBind_draft`, `moleOnly_ihat_presBind_draft16`,
     `moleOnly_ihat_presBind_discharge` (via `Endorsement.malleability_discharge`),
     `moleOnly_ihat_profile_bind`, `moleOnly_ihat_profile_bind_draft_sameHash` (tight `1×`
-    `digestCollAdv hash`), `moleOnly_ihat_rfc9421_bind`, and `ihat_rfc9421_req_eq_or_body_coll`.
+    `digestCollAdv hash`), `moleOnly_ihat_rfc9421_bind`, `moleOnly_ihat_rfc9421Text_bind` (using raw
+    RFC 9421 Section 2.5 UTF-8 text on `ValidRfc9421Base`), and `ihat_rfc9421_req_eq_or_body_coll`.
   * **Cross-purpose separation:** `endorsePres_ne_issuance_or_coll`, `endorsePurposeBinding`, and
     `moleOnly_ihat_cross_purpose_bind` (a non-issuance Endorsement presentation Token cannot be
     accepted as a Credential-issuance Token or vice versa, with **no** `digestCollAdv red` term
@@ -78,7 +80,13 @@ their proofs.
   (`length < 65536`); raw wire rejection of `length > 65535` and missing/wrong-length
   `presentation_binding` is `Deploy.credPresentationInput?` and `Deploy.parsePresentationBinding`.
   `rfc9421Profile` uses the illustrative label `"MOLE-HTTP-RFC9421-v1"` and globally injective
-  `encodeSignatureBaseOctets`, not raw `SignatureBase.formatRfc9421`.
+  `encodeSignatureBaseOctets`; `rfc9421TextProfile` uses raw UTF-8 `SignatureBase.formatRfc9421` on
+  `ValidRfc9421Base` and directly instantiates `IhatPresBinding.withProfile`
+  (`moleOnly_ihat_rfc9421Text_bind`). Because `SpendPresBinding.toBlindedReqBinding` wraps
+  `spendSignGame` over unrestricted `SignatureBase Origin D` (and `VerifyPolicy.checkReq` does not
+  check LF-freeness), text-form Credential spends compose `moleOnly_act_presBind_draft` with
+  `rfc9421TextProfile` on `ValidRfc9421Base` (via `digestCollAdv_appProfile_eq` or
+  `digestCollAdv_twoStage_sameHash_le`).
 -/
 
 @[expose] public section
@@ -821,6 +829,33 @@ theorem moleOnly_ihat_rfc9421_bind {D X : Type} [DecidableEq D] [DecidableEq X]
             (fun p : Octets P.blindLen × SignatureBase Origin D => P.encode p.1 p.2) G)) :=
   moleOnly_ihat_profile_bind_draft_sameHash S red henc hash
     (rfc9421Profile blindLen hblind encO hO encD hD) T A field
+
+/-- **Text-form RFC 9421 application-profile instantiation** of
+`moleOnly_ihat_profile_bind_draft_sameHash` using `rfc9421TextProfile` (hashing raw UTF-8
+`SignatureBase.formatRfc9421` over `ValidRfc9421Base` with a `blindLen ≥ 16`-octet blinding
+value). -/
+theorem moleOnly_ihat_rfc9421Text_bind {X : Type} [DecidableEq X]
+    (S : Endorsement.IhatScheme { C with Challenge := ChallengeDigest })
+    (red : Origin → C.Context) {encCtx : C.Context → OctetString}
+    (henc : Function.Injective encCtx) (hash : OctetString → ChallengeDigest)
+    (blindLen : ℕ) (hblind : 16 ≤ blindLen)
+    (T : Endorsement.Target S Origin (Octets blindLen × ValidRfc9421Base))
+    (A : Endorsement.Binder S T σ)
+    (field : Origin × (Octets blindLen × ValidRfc9421Base) → X) :
+    let P := rfc9421TextProfile blindLen hblind
+    let H := (IhatPresBinding.draft (C := C) red encCtx hash).withProfile P hash
+    let F := Endorsement.collisionFinder S H T A
+    let G := Prod.map
+      (fun x : Origin × (Octets P.blindLen × ValidRfc9421Base) => (red x.1, x.2))
+      (fun x => (red x.1, x.2)) <$> F
+    Experiment.succProbability (Endorsement.bindingGame S H T A field) ≤
+      Endorsement.ihatMalleateAdv S H T A +
+        (digestCollAdv red (Prod.map Prod.fst Prod.fst <$> F) +
+          digestCollAdv hash (twoStageCollFinder hash
+            (fun p : C.Context × PresentationBinding => endorsePresentationInput (encCtx p.1) p.2)
+            (fun p : Octets P.blindLen × ValidRfc9421Base => P.encode p.1 p.2) G)) :=
+  moleOnly_ihat_profile_bind_draft_sameHash S red henc hash
+    (rfc9421TextProfile blindLen hblind) T A field
 
 end IhatPresBounds
 
