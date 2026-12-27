@@ -91,28 +91,6 @@ normative:
       -
         ins: P. Scholl
         name: Peter Scholl
-  MAYO:
-    title: "MAYO: Practical Post-Quantum Signatures from Oil-and-Vinegar Maps"
-    target: https://csrc.nist.gov/csrc/media/Projects/pqc-dig-sig/documents/mayo_specification.pdf
-    date: 2026-08-31
-    seriesinfo:
-      "NIST PQC Additional Digital Signatures": "Round 3 Submission"
-    author:
-      -
-        ins: W. Beullens
-        name: Ward Beullens
-      -
-        ins: F. Campos
-        name: Fabio Campos
-      -
-        ins: S. Celi
-        name: Sofía Celi
-      -
-        ins: B. Hess
-        name: Basil Hess
-      -
-        ins: M. J. Kannwischer
-        name: Matthias J. Kannwischer
   UOV:
     title: "UOV: Unbalanced Oil and Vinegar"
     target: https://csrc.nist.gov/csrc/media/Projects/pqc-dig-sig/documents/UOV_Specification_R3.pdf
@@ -156,6 +134,7 @@ normative:
         name: Bo-Yin Yang
 
 informative:
+  PROTOCOLS: I-D.draft-jms-mole-protocols
   EC-ACT:
     title: "EC-ACT: Anonymous Credit Tokens"
     target: https://moderation-of-unlinkable-endorsements.github.io/internet-drafts/draft-schlesinger-mole-ec-act.html
@@ -232,8 +211,8 @@ public key in the Anchor Set.
 
 VOLE-IHAT has significantly higher bandwidth cost compared to EC-IHAT:
 
-1. each Anchor public key is 45.5KB (this corresponds to the uov-Ip parameter
-   set {{UOV}});
+1. each Anchor public key is 45.5 KiB (46,591 bytes), corresponding to the
+   uov-Ip parameter set {{UOV}};
 
 1. the Client uploads 7.1KB during issuance; and
 
@@ -376,7 +355,7 @@ Each Anchor generates its public and secret key pair using the procedure below.
 ~~~~pseudocode
 KeyGen():
   Output:
-    - P: a public UOV map from F_q^n to F_q^m
+    - P: a public UOV map from F_q^n to F_q^m (retaining cpk for PKDigest(P))
     - td: a secret UOV trapdoor for P
 
   Steps:
@@ -501,7 +480,8 @@ IssueResponse(td, request, ctx_iss):
        )
     3. if v = 0: return INVALID
     4. s := UOV.DerivePreimage(td, t)
-    5. return s
+    5. if s = INVALID: return INVALID
+    6. return s
 ~~~~
 
 ### Finalization
@@ -534,9 +514,10 @@ Before redemption, the Client and Moderator agree on an Anchor Set consisting
 of a sequence of UOV public keys `P[0], ..., P[N-1]`. The Anchor Set MUST NOT
 be empty and MUST NOT have more than `MAX_ANCHORS` elements, that is, `0 < N
 <= MAX_ANCHORS`. They also agree on `challenge_digest`, which binds the
-redemption to the challenge that triggered it. It is computed from the
-Moderator's challenge as described in {{EC-IHAT}}; this document treats
-it as an opaque byte string of length `32`.
+redemption to the challenge that triggered it. In MOLE, `challenge_digest` is
+computed as the 32-byte SHA-256 digest of the Moderator's encoded
+`RedemptionChallenge` ({{PROTOCOLS}}); this document treats it as an opaque
+byte string of length `32`.
 
 Let `i` in `[N]` be the index of the issuing Anchor. The witness for the
 redemption proof is the opening `r`, the signature `s`, and the selector vector
@@ -679,38 +660,68 @@ FinalizeRedeem(P, request, ctx_iss, ctx_red, challenge_digest):
 
 Issuer-hiding and post-issuance unlinkability of VOLE-IHAT reduce to the
 zero-knowledge property of the VOLEitH proof system and the hiding property of
-our commitment. One-more-unforgeability reduces to witness-extractability of
-VOLEitH, binding of the commitment, and the one-more-UOV assumption
-({{PoMFRIT}}, Definition 8). The one-more-UOV assumption is a stronger
-assumption than standard UOV ({{UOV}}, Definition 2) that requires some
-scrutiny before we rely on it too heavily.
+our commitment. Both privacy properties hold even against malicious Moderators
+and malicious or colluding Anchors (within the anonymity set formed by the
+remaining honest Anchors in `P`).
+
+By contrast, one-more-unforgeability requires every public key in the
+Moderator's Anchor Set `P[0..N-1]` to be honestly generated and uncompromised:
+because `RedeemRelation` hides which Anchor certified a redeemed token, a
+single rogue or compromised key in `P` allows its holder to mint arbitrarily
+many valid tokens without attribution. When all `N` Anchors in `P` are honest,
+one-more-unforgeability in the random-oracle model for `Com()` reduces to
+straight-line witness-extractability of VOLEitH, collision resistance (binding)
+of `Com()`, and the random-target one-more-UOV assumption ({{PoMFRIT}},
+Definition 8), with a factor-`N` (`N <= MAX_ANCHORS = 64`, at most `6` bits)
+reduction loss on the one-more-UOV term. Isolating issuance epochs by `ctx_iss`
+likewise relies on extracting valid `IssueRelation` witnesses during issuance
+so that a Client cannot obtain a signature on a commitment formed under a
+different `ctx_iss`. The one-more-UOV assumption is a stronger assumption than
+standard UOV ({{UOV}}, Definition 2) that requires some scrutiny before we rely
+on it too heavily.
 
 > NOTE Here's a sketch of the reduction to one-more-UOV. The same idea seems to
 > apply to {{VOLE-ACT}} as well.
 >
-> We consider a simplified version of the protocol, basically a blind signature
-> built in the same framework. During redemption, the Client proves knowledge of
-> `s, r` for which `P(s) = c` and `c = Com(nf, r)`.
+> We first consider the single-Anchor case (`N = 1`), basically a blind
+> signature built in the same framework. During redemption, the Client proves
+> knowledge of `s, r` for which `P(s) = c` and `c = Com(nf, r)`.
 >
-> Our goal is to transform a one-more-redemption forger `B` into a one-more-UOV
-> forger `A`. We simulate `B`'s RO queries using the random targets we got as
-> input to our one-more-UOV instance; when `B` requests issuance, we forward
-> the target to our own `DerivePreimage` oracle.
+> Our goal is to transform a one-more-redemption forger `B` making at most
+> `Q_ro` random-oracle queries and `K` issuance queries into either a collision
+> finder for `Com()` or a one-more-UOV forger `A` on `Q >= Q_ro + K + 1`
+> random challenge targets. On input `P, t[0], ..., t[Q-1]` and with oracle
+> `DerivePreimage`, run `B` with `P` as the Anchor public key and respond to
+> its queries as follows:
 >
-> On input `P, t[0], ..., t[Q-1]` and with oracle `DerivePreimage`: Run `B` with
-> `P` as the issuer public key and respond to its queries as follows:
->
-> * When `B` asks `Com(nf, r)`: for the `i`-th such query, counting from zero,
->   respond with `c = t[i]`.
+> * When `B` asks `Com(nf, r)` on a fresh input `(nf, r)`: for the `i`-th
+>   distinct query, counting from zero, record and return `c = t[i]`.
 >
 > * When `B` requests issuance for `c`: respond with `s = DerivePreimage(c)`.
 >
-> * When `B` requests redemption for `nf, pf`: extract the witness `s, r` for
->   `pf` and let `c = Com(nf, r)`. (If this fails, then witness extractability
->   of VOLEitH implies the Moderator will reject.) If we didn't issue `s` for
->   `c`, then `B` has successfully one-more-forged. Furthermore, `c = t[i]` for
->   some `i` in `[Q]`, hence `s` is a solution to our one-more-UOV
->   instance.
+> * When `B` redeems `K + 1` distinct nullifiers `(nf_j, pf_j)`: extract each
+>   witness `(s_j, r_j)` (if extraction fails on an accepted proof, VOLEitH
+>   soundness is broken) and evaluate `c_j = Com(nf_j, r_j)` via the same lazy
+>   table, assigning fresh slots `t[i]` to any `(nf_j, r_j)` not previously
+>   queried. Because the `K + 1` nullifiers `nf_j` are distinct, either two
+>   pairs `(nf_j, r_j) != (nf_k, r_k)` collide to the same `c_j = c_k`
+>   (breaking `Com()` binding), or the `K + 1` commitments `c_j` occupy `K + 1`
+>   distinct challenge slots `t[i_j]`, yielding `K + 1` valid UOV preimages
+>   after at most `K` calls to `DerivePreimage`. (Because `P` is homogeneous
+>   quadratic, `P(0) = 0` holds trivially; the reduction requires every
+>   challenge target `t[i] != 0`, which holds except with probability at most
+>   `Q * 2^(-8*m)` for uniform targets in `F_q^m`.)
+>
+> For an Anchor Set of `N <= 64` honest Anchors, the reduction plants its
+> challenge public key `P` at a uniformly chosen index `u* <- [N]` and samples
+> `(P[u], td[u]) <- KeyGen()` for `u != u*` to answer their issuance queries
+> directly. Because `RedeemRelation`'s parity constraints force each extracted
+> selector `b` to pick a unique index `u in [N]`, any run with no `Com()`
+> collision in which total redemptions exceed total issuances across all `N`
+> Anchors must overload at least one Anchor `u`, which equals `u*` with
+> probability at least `1/N`. This factor-`N` loss applies only to the
+> one-more-unforgeability reduction; it does not reduce the hardness of
+> recovering any individual Anchor's UOV secret key.
 
 > NOTE We previously looked at an alternative to the outer commitment in which
 > `c` was "tagged" with issuance context `x` via either `c || x` or `c XOR x`. A
@@ -722,9 +733,11 @@ scrutiny before we rely on it too heavily.
 > image.
 
 > NOTE Both VOLE-IHAT and VOLE-ACT can avoid the stronger one-more-UOV
-> assumption by having the Anchor (resp. Issuer) produce a proper UOV signature
-> by sampling a signing salt and using `Keccak-p[800,12]` to hash the input and
-> the salt.
+> assumption by having the Anchor (resp. Issuer) produce a `salt-UOV` signature
+> ({{UOV}}, Appendix A): sampling a fresh random vinegar vector per issuance,
+> hashing the commitment together with a random signing salt via
+> `Keccak-p[800,12]`, and resampling the salt if the linear system is singular
+> (rather than retrying a deterministic counter on a fixed target).
 >
 > For VOLE-IHAT, the cost of this would be an additional hash evaluation in the
 > circuit. For VOLE-ACT, we would just need to add a salt to `Tag()`, which
@@ -734,13 +747,25 @@ scrutiny before we rely on it too heavily.
 > adding the Anchor public key to the encoding of the instance, like we do for
 > the redemption proof. (Likewise for VOLE-ACT.)
 
-## Choice of `Keccak-p[800,12]`
+## Choice of `Keccak-p[800,12]` {#kp800-choice}
 
 The commitment `Com()` uses `Keccak-p[800,12]` for the same reasons as the
-commitment of VOLE-ACT, namely to reduce the size of the VOLEitH
-proofs. See {{VOLE-ACT}} for discussion. Likewise, `Com()` reserves at least
-`128` bits of the initial state as constants in order to prevent the inversion
-attack described in {{VOLE-ACT}}.
+commitment of VOLE-ACT, namely to reduce the size of the VOLEitH proofs; see
+{{VOLE-ACT}} for discussion. In VOLE-IHAT, `Com()` fixes `28` bytes (`224`
+bits) of its 100-byte initial state as constants (the 7-byte domain separation
+tag and `21` bytes of zero padding), so finding a second opening of a given
+commitment by inverting `Keccak-p[800,12]` requires roughly `2^224` classical
+or `2^112` quantum (Grover) evaluations of `KP800^{-1}` (and `20` bytes = `160`
+bits, i.e., `~2^80` quantum evaluations per forged single-use token, if
+`nf_len` were increased to `32` bytes per {{commitment}}), without exposing any
+Anchor secret key.
+
+As in {{VOLE-ACT}}, the tighter bottleneck on privacy is the opening length
+`r_len = 16` bytes (`128` bits): testing whether an issuance commitment matches
+a redeemed `(nf, ctx_iss, ctx_red)` by searching over `r` takes `2^128`
+classical or `2^64` quantum (Grover) evaluations of `Com()`. Because each
+honest token embeds a fresh uniform nullifier `nf`, every commitment is
+uniquely salted, preventing cross-token multi-target speedup across `K` tokens.
 
 # IANA Considerations
 
