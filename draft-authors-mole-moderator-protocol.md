@@ -388,10 +388,9 @@ represented in a `Mole-Spend-Challenge` header, which is a structured field
   same origin as the Relying Party that issued the spend challenge.
 - `spend`: The spend amount, an integer.
 - `max_top_up`: The max_top_up amount, an integer.
-- `default_refund`: The refund the Moderator gives for this spend if the
-  Relying Party does not send an update, an integer no greater than
-  `max_top_up`. This member is optional; if it is absent, the default refund
-  is 0. See {{default-refund}}.
+- `default_refund`: The refund amount to use in the absence of a refund
+  decision from the Relying Party. It MUST be an integer between 0 and
+  `max_top_up`, inclusive. If omitted, it defaults to 0. See {{default-refund}}.
 - `spend_context`: The context used to authenticate the spend challenge
   information, a byte string.
 
