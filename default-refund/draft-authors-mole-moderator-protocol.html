@@ -2377,8 +2377,10 @@ same receipt, or choose the larger of two refund contexts.<a href="#section-8.3-
         <h3 id="name-default-refund">
 <a href="#section-8.4" class="section-number selfRef">8.4. </a><a href="#name-default-refund" class="section-name selfRef">Default Refund</a>
         </h3>
-<p id="section-8.4-1">The Moderator <span class="bcp14">MAY</span> withhold an Update to invalidate a Credential.
-Issuing an Update with a refund of 0 preserves the remaining balance.<a href="#section-8.4-1" class="pilcrow">¶</a></p>
+<p id="section-8.4-1">The Moderator <span class="bcp14">MAY</span> withhold an Update to invalidate a Credential, for example
+when the Relying Party asks it to. The presented Credential is then void, and the
+Client loses its remaining balance. Issuing an Update with a refund of 0 preserves
+the remaining balance.<a href="#section-8.4-1" class="pilcrow">¶</a></p>
 <p id="section-8.4-2">The Moderator <span class="bcp14">MUST</span> verify that the spend context authenticates the
 <code>default_refund</code> and store the verified value with the Receipt. When
 issuing an Update without a refund decision from the Relying Party,
