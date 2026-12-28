@@ -997,19 +997,17 @@ same receipt, or choose the larger of two refund contexts.
 
 ## Default Refund {#default-refund}
 
-When the Relying Party does not send an update for a receipt, because the Client
-finalized first or the Moderator returned an immediate update, the Moderator
-uses the `default_refund` from the spend challenge. The Moderator takes this
-value from the presentation request and MUST check that the spend context covers
-it, as for the other spend parameters. It MUST then store that checked value
-with the receipt it issues, and use the stored value for any later update of
-that receipt. A finalize request carries only the receipt, so the Moderator MUST
-NOT take a default refund from it or from anything else the Client sends after
-the presentation. Otherwise a Client could present with the Relying Party's
-default and then ask for a larger one at finalize. A Client can always get the
-default refund by finalizing early, so the Relying Party SHOULD set it to the
-least it is willing to refund for this spend, which is 0 if it may want to
-refund nothing.
+The Moderator MAY withhold an Update to invalidate a Credential.
+Issuing an Update with a refund of 0 preserves the remaining balance.
+
+The Moderator MUST verify that the spend context authenticates the
+`default_refund` and store the verified value with the Receipt. When
+issuing an Update without a refund decision from the Relying Party,
+the Moderator MUST use this stored value.
+
+Since the Client can request an Update before the Relying Party decides,
+the Relying Party SHOULD set `default_refund` to the least it is willing
+to refund.
 
 ## Refund Context {#refund-context}
 
