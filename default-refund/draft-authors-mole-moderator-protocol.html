@@ -2337,13 +2337,12 @@ Content-Type: application/mole-finalize+json
 </pre><a href="#section-8.2-3" class="pilcrow">¶</a>
 </div>
 <p id="section-8.2-4">The moderator will know if the Credential has been updated with a determined
-refund. If the Credential update is still outstanding, the moderator replies
-with an update that carries the <code>default_refund</code> it stored for this receipt when
-it checked the presentation, unless it learns the Relying Party's refund
-decision for this receipt by coordinating with the origin. Otherwise a Client
-could finalize before the Relying Party decides and get a refund that the
-Relying Party never granted. See <a href="#default-refund" class="auto internal xref">Section 8.4</a> and <a href="#receipts" class="auto internal xref">Section 7.1</a> for more
-details.<a href="#section-8.2-4" class="pilcrow">¶</a></p>
+refund. If the Credential update is still outstanding and the moderator issues
+an update, the update carries the <code>default_refund</code> it stored for this receipt when it
+checked the presentation, unless it learns the Relying Party's refund decision for this
+receipt by out-of-band coordination. Otherwise a Client could finalize before the
+Relying Party decides and get a refund that the Relying Party never granted.
+See <a href="#default-refund" class="auto internal xref">Section 8.4</a> and <a href="#receipts" class="auto internal xref">Section 7.1</a> for more details.<a href="#section-8.2-4" class="pilcrow">¶</a></p>
 <p id="section-8.2-5">Once the refund amount is known, and if the <code>receipt</code> is valid, the moderator
 responds with an update:<a href="#section-8.2-5" class="pilcrow">¶</a></p>
 <div class="alignLeft art-text artwork" id="section-8.2-6">
