@@ -964,13 +964,12 @@ Content-Type: application/mole-finalize+json
 ~~~
 
 The moderator will know if the Credential has been updated with a determined
-refund. If the Credential update is still outstanding, the moderator replies
-with an update that carries the `default_refund` it stored for this receipt when
-it checked the presentation, unless it learns the Relying Party's refund
-decision for this receipt by coordinating with the origin. Otherwise a Client
-could finalize before the Relying Party decides and get a refund that the
-Relying Party never granted. See {{default-refund}} and {{receipts}} for more
-details.
+refund. If the Credential update is still outstanding and the moderator issues
+an update, the update carries the `default_refund` it stored for this receipt when it
+checked the presentation, unless it learns the Relying Party's refund decision for this
+receipt by out-of-band coordination. Otherwise a Client could finalize before the
+Relying Party decides and get a refund that the Relying Party never granted.
+See {{default-refund}} and {{receipts}} for more details.
 
 Once the refund amount is known, and if the `receipt` is valid, the moderator
 responds with an update:
