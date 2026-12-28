@@ -986,13 +986,16 @@ The Client processes the update just as it does in {{rp-initiated-update}}.
 
 ## One Update per Receipt {#one-update}
 
-The Moderator MUST issue at most one update for each receipt, whichever flow
-requests it, and MUST reject a later finalize request for a receipt that
-already has an update with a 400-series status code. An immediate update in
-the presentation response counts as that receipt's update. The Relying Party
-MUST issue at most one refund context for each receipt. Without these rules,
-a Client can collect a default-refund update and then a refund update for the
-same receipt, or choose the larger of two refund contexts.
+The Moderator MUST NOT issue two different updates for the same receipt,
+whichever flow requests them. An immediate update in the presentation response
+counts as that receipt's update. The Moderator MUST store the update it issues
+and respond to any later valid finalize request for that receipt with the same
+update, even if the request carries a refund context that the first one did not.
+This lets a Client that did not receive a response send the request again
+without losing its Credential. The Relying Party MUST issue at most one refund
+context for each receipt. Without these rules, a Client can collect a
+default-refund update and then a refund update for the same receipt, or choose
+the larger of two refund contexts.
 
 ## Default Refund {#default-refund}
 
