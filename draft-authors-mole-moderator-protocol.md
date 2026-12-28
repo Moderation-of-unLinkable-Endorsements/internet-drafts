@@ -997,8 +997,10 @@ same receipt, or choose the larger of two refund contexts.
 
 ## Default Refund {#default-refund}
 
-The Moderator MAY withhold an Update to invalidate a Credential.
-Issuing an Update with a refund of 0 preserves the remaining balance.
+The Moderator MAY withhold an Update to invalidate a Credential, for example
+when the Relying Party asks it to. The presented Credential is then void, and the
+Client loses its remaining balance. Issuing an Update with a refund of 0 preserves
+the remaining balance.
 
 The Moderator MUST verify that the spend context authenticates the
 `default_refund` and store the verified value with the Receipt. When
