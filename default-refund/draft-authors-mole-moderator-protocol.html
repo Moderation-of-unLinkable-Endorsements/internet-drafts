@@ -2377,18 +2377,15 @@ same receipt, or choose the larger of two refund contexts.<a href="#section-8.3-
         <h3 id="name-default-refund">
 <a href="#section-8.4" class="section-number selfRef">8.4. </a><a href="#name-default-refund" class="section-name selfRef">Default Refund</a>
         </h3>
-<p id="section-8.4-1">When the Relying Party does not send an update for a receipt, because the Client
-finalized first or the Moderator returned an immediate update, the Moderator
-uses the <code>default_refund</code> from the spend challenge. The Moderator takes this
-value from the presentation request and <span class="bcp14">MUST</span> check that the spend context covers
-it, as for the other spend parameters. It <span class="bcp14">MUST</span> then store that checked value
-with the receipt it issues, and use the stored value for any later update of
-that receipt. A finalize request carries only the receipt, so the Moderator <span class="bcp14">MUST NOT</span> take a default refund from it or from anything else the Client sends after
-the presentation. Otherwise a Client could present with the Relying Party's
-default and then ask for a larger one at finalize. A Client can always get the
-default refund by finalizing early, so the Relying Party <span class="bcp14">SHOULD</span> set it to the
-least it is willing to refund for this spend, which is 0 if it may want to
-refund nothing.<a href="#section-8.4-1" class="pilcrow">¶</a></p>
+<p id="section-8.4-1">The Moderator <span class="bcp14">MAY</span> withhold an Update to invalidate a Credential.
+Issuing an Update with a refund of 0 preserves the remaining balance.<a href="#section-8.4-1" class="pilcrow">¶</a></p>
+<p id="section-8.4-2">The Moderator <span class="bcp14">MUST</span> verify that the spend context authenticates the
+<code>default_refund</code> and store the verified value with the Receipt. When
+issuing an Update without a refund decision from the Relying Party,
+the Moderator <span class="bcp14">MUST</span> use this stored value.<a href="#section-8.4-2" class="pilcrow">¶</a></p>
+<p id="section-8.4-3">Since the Client can request an Update before the Relying Party decides,
+the Relying Party <span class="bcp14">SHOULD</span> set <code>default_refund</code> to the least it is willing
+to refund.<a href="#section-8.4-3" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="refund-context">
