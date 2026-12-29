@@ -971,8 +971,9 @@ receipt by out-of-band coordination. Otherwise a Client could finalize before th
 Relying Party decides and get a refund that the Relying Party never granted.
 See {{default-refund}} and {{receipts}} for more details.
 
-Once the refund amount is known, and if the `receipt` is valid, the moderator
-responds with an update:
+If the `receipt` is not valid, or if the moderator withholds the update, the
+moderator MUST respond with a 400-series status code. Otherwise, once the refund
+amount is known, the moderator responds with an update:
 
 ~~~
 HTTP/1.1 200 OK
