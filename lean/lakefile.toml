@@ -1,0 +1,71 @@
+name = "mole-spec"
+version = "0.1.0"
+description = "Literate Lean 4 specification and game-based security proofs for MOLE"
+defaultTargets = ["MoleSpec", "MoleSpecBook", "mole-spec-book"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+# The style linters of Mathlib and cslib, as `cslib-frontier` configures them. The header
+# linter is off because the files here carry no per-file copyright header.
+weak.linter.mathlibStandardSet = true
+weak.linter.flexible = true
+weak.linter.style.header = false
+weak.linter.pythonStyle = false
+weak.linter.checkInitImports = false
+weak.linter.allScriptsDocumented = false
+weak.linter.unicodeLinter = false
+
+# `cslib-frontier` brings cslib and, through it, Mathlib. Its revision is the last one on Lean
+# 4.37.0. Mathlib and Verso both depend on `plausible` and `Cli`; at the revisions pinned here they
+# agree on which to use, which the downloaded Mathlib build cache relies on. After changing either
+# pin, check that `lake-manifest.json` still gives the revisions Mathlib's own manifest names.
+[[require]]
+name = "cslib-frontier"
+git = "https://github.com/cslib-community/cslib-frontier"
+rev = "061333a4d0af8cc65a1521ac3e6fb79d9cd52e3b"
+
+[[require]]
+name = "verso"
+git = "https://github.com/leanprover/verso"
+rev = "v4.37.0"
+
+# Prebuilt `cslib-frontier` outputs, published by that project's CI for every commit on its main
+# branch (see `scripts/cache/README.md` there). Optional: without it Lake compiles what it needs.
+#
+#   lake cache get --service=cslib-frontier --package=cslib-frontier \
+#     --repo=cslib-community/complexitylib --mappings-only
+[[cache_service]]
+name = "cslib-frontier"
+kind = "s3"
+artifactEndpoint = "https://storage.googleapis.com/complexitylib-lake-cache/a0"
+revisionEndpoint = "https://storage.googleapis.com/complexitylib-lake-cache/r0"
+
+# Mirror of the same cache, for when the first origin is unavailable.
+[[cache_service]]
+name = "cslib-frontier-mirror"
+kind = "s3"
+artifactEndpoint = "https://complexitycache.csail.mit.edu/a0"
+revisionEndpoint = "https://complexitycache.csail.mit.edu/r0"
+
+# The specification and proofs. `lake build MoleSpec` builds `MoleSpec.lean` and everything it
+# imports; it does not build the book, so it does not need Verso.
+[[lean_lib]]
+name = "MoleSpec"
+
+# The book: every module under `MoleSpec.Book`. Building it typechecks each Lean snippet in the
+# prose. It is declared after `MoleSpec` because Lake assigns a module to the last library that
+# can build it. The style linters do not apply to prose.
+[[lean_lib]]
+name = "MoleSpecBook"
+roots = []
+globs = ["MoleSpec.Book.+"]
+leanOptions = {weak.linter.mathlibStandardSet = false, weak.linter.flexible = false}
+
+# `lake exe mole-spec-book` renders the book as static HTML in `_site/`. The executable is a
+# small launcher: it has Lake run `MoleSpec/Book/Render.lean` in Lean's interpreter, so that the
+# libraries the book describes are never compiled to native code.
+[[lean_exe]]
+name = "mole-spec-book"
+root = "MoleSpec.Book.Main"
+leanOptions = {weak.linter.mathlibStandardSet = false, weak.linter.flexible = false}
