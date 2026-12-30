@@ -63,7 +63,9 @@ both to come from the same party.
   `hiding_commit_computeCom_*` (wired directly through `computeCom` in `Mode.commit`),
   `hiding_auth_of_opt`, standard-model PRF hiding for the additive HMAC-SHA-256 commitment variant
   (`hmacCommitment_hiding_le_prf`, `hiding_opt_prf_hmac32`, `hiding_commit_computeCom_prf_hmac32`),
-  and `sharedKeyHidingGame`.
+  additive uniform 32-octet random-nonce hiding variants paying `q * (q - 1) / 2 ^ 257`
+  (`randNonceHidingAdv_le_senderHidingAdv_add_birthday_32`, `hiding_opt_prf_draft_rand32`,
+  `hiding_opt_prf_hmac32_rand32`), and `sharedKeyHidingGame`.
 * `MoleSpec.RequestBinding.Sender.Instances`: `AuthMethod` labels (disjoint from `"none"`),
   `draftHashCommitment` and 32-octet `draftOptHashCommitment32` binding reductions, additive
   HMAC-SHA-256 commitments (`draftHmacCommitment32`, `draftOptHmacCommitment32`,
@@ -78,7 +80,8 @@ both to come from the same party.
   proving `Pr = 0` in `Mode.keep`, `malMod_commit_rejects_missing_com`, `Mode.commit` reductions to
   `saltMacGame` (at most one `issue` per nonce), `commitMac.eufAdv` / `ufAdv`, `PRF.prfAdvantage`,
   and single-key `q * vqForgeExperiment` (including `malMod_binding_commit_draft32`,
-  `malMod_binding_commit_hmac32`, `malMod_binding_commit_hmac32_raw`,
+  `malMod_binding_commit_hmac32`, `malMod_binding_commit_hmac32_raw`, additive random 32-octet nonce
+  variants `malMod_binding_commit_*_randNonce` adding the `q * (q - 1) / 2 ^ 257` birthday term,
   `isQueryBounded_malModVqForger`, and `isQueryBounded_vqForgerComap`), plus
   necessity/scope-boundary attacks for
   `Mode.commitOmitUnauth` (stripping and 1-bit omission leak), `k_rp = k`, malleable commitments,
@@ -475,6 +478,21 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.RequestBinding.Sender.Witness.unchecked_presBind_transplant_eq_one,
 `MoleSpec.RequestBinding.Sender.Witness.unauth_presBind_transplant_eq_one,
 `MoleSpec.RequestBinding.Sender.Witness.omitted_sigAgent_transplant_eq_one,
-`MoleSpec.RequestBinding.Sender.Witness.platform_sigAgent_bound_witness_le
+`MoleSpec.RequestBinding.Sender.Witness.platform_sigAgent_bound_witness_le,
+-- MoleSpec.RequestBinding.Sender: random 32-octet nonce birthday variants (Hiding & Moderator)
+`MoleSpec.RequestBinding.Sender.eval_bad_le_birthday,
+`MoleSpec.RequestBinding.Sender.isQueryBounded_randNonceToHideAdv,
+`MoleSpec.RequestBinding.Sender.randNonceHidingAdv_le_senderHidingAdv_add_birthday,
+`MoleSpec.RequestBinding.Sender.randNonceHidingAdv_le_senderHidingAdv_add_birthday_32,
+`MoleSpec.RequestBinding.Sender.hiding_opt_prf_draft_rand32,
+`MoleSpec.RequestBinding.Sender.hiding_opt_prf_hmac32_rand32,
+`MoleSpec.RequestBinding.Sender.isQueryBounded_randMalModMacAdv,
+`MoleSpec.RequestBinding.Sender.isQueryBounded_nonceSaltMacPrfDist,
+`MoleSpec.RequestBinding.Sender.isQueryBounded_nonceSaltMacToNatAdv,
+`MoleSpec.RequestBinding.Sender.isQueryBounded_randMalModVqForger,
+`MoleSpec.RequestBinding.Sender.malMod_binding_commit_randNonce_le,
+`MoleSpec.RequestBinding.Sender.malMod_binding_commit_draft32_randNonce,
+`MoleSpec.RequestBinding.Sender.malMod_binding_commit_hmac32_randNonce,
+`MoleSpec.RequestBinding.Sender.malMod_binding_commit_hmac32_raw_randNonce
 ```
 -/

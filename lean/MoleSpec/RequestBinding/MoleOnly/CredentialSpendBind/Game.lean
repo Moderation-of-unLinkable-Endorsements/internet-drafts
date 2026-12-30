@@ -4130,4 +4130,338 @@ theorem isQueryBounded_spendPrivDistinct_hideReduction (w : ℕ) (b : Credential
 
 end VoleActUnlink
 
+/-! ### Additive spend-binding extensions: commitment binding (`com'`) and full presentation -/
+
+section SpendBindExtensions
+
+variable {w : ℕ} {T : ActTypes} {SCtx Origin D : Type}
+  [DecidableEq T.Ctx] [DecidableEq T.Nf] [DecidableEq Origin] [DecidableEq D]
+
+/-- Extract the change commitment `com'` from a VOLE-ACT wire presentation `VPres V`. -/
+def voleActPresCom {V : VoleActTypes} (pres : VPres V) : V.Com :=
+  pres.2.2.1
+
+/-- Cost function counting only note-creating queries of `SpendSignQuery` (`.issue`, `.present`,
+and `.finalize`). In `SpendSignMode.honest`, `.finalize` is disabled so only `.issue` and
+`.present` increment `nextId`. -/
+def spendNoteCreateCost {w : ℕ} {T : ActTypes} {SCtx Origin D : Type} :
+    SpendSignQuery w T SCtx Origin D → ℕ
+  | .issue .. => 1
+  | .present .. => 1
+  | .finalize .. => 1
+  | _ => 0
+
+omit [DecidableEq T.Ctx] [DecidableEq T.Nf] [DecidableEq Origin] [DecidableEq D] in
+/-- Every query-bounded adversary with total budget `q` has note-creating query cost at most `q`. -/
+theorem isCostBounded_spendNoteCreateCost_of_queryBounded {Out : Type}
+    {p : ProbOracleComp
+      (SpendSignQuery.Reply (w := w) (T := T) (SCtx := SCtx) (Origin := Origin) (D := D)) Out}
+    {q : ℕ} (hp : p.IsQueryBounded q) :
+    OracleComp.IsCostBounded (Sum.elim (fun _ => 0) spendNoteCreateCost) p q :=
+  hp.of_le fun
+    | .inl _ => le_rfl
+    | .inr qry => by cases qry <;> simp [spendNoteCreateCost]
+
+/-- Accepted spend `a` carries an unrevealed honest `(ctx, nf)` and differs from every honest
+spend `e ∈ st.signed` under `(a.ctx, a.nf)` in `challenge_digest`, spend amount `s`, or the
+projected commitment `presCom pres` (for VOLE-ACT, the change commitment `com'`). -/
+def SpendChangedComAt {Com : Type} (presCom : T.Pres → Com)
+    (B : SpendReqBinding SCtx Origin D T.Chal)
+    (st : SpendSignState T SCtx Origin D) (a : AcceptedSpend T SCtx Origin D) : Prop :=
+  UnrevealedHonestNf st a.ctx a.nf ∧
+    ∀ e ∈ st.signed, e.ctx = a.ctx → e.nf = a.nf →
+      B.spendDigest e.sctx e.sb ≠ B.spendDigest a.sctx a.sb ∨
+        e.s ≠ a.s ∨ presCom e.pres ≠ presCom a.pres
+
+/-- Decidability of `SpendChangedComAt`. -/
+instance instDecidableSpendChangedComAt {Com : Type} [DecidableEq Com] [DecidableEq T.Chal]
+    (presCom : T.Pres → Com) (B : SpendReqBinding SCtx Origin D T.Chal)
+    (st : SpendSignState T SCtx Origin D) (a : AcceptedSpend T SCtx Origin D) :
+    Decidable (SpendChangedComAt presCom B st a) :=
+  inferInstanceAs (Decidable (_ ∧ ∀ e ∈ st.signed, _))
+
+/-- Some accepted spend in `st.accepted` satisfies `SpendChangedComAt`. -/
+def SpendChangedCom {Com : Type} (presCom : T.Pres → Com)
+    (B : SpendReqBinding SCtx Origin D T.Chal)
+    (st : SpendSignState T SCtx Origin D) : Prop :=
+  ∃ a ∈ st.accepted, SpendChangedComAt presCom B st a
+
+/-- Decidability of `SpendChangedCom`. -/
+instance instDecidableSpendChangedCom {Com : Type} [DecidableEq Com] [DecidableEq T.Chal]
+    (presCom : T.Pres → Com) (B : SpendReqBinding SCtx Origin D T.Chal)
+    (st : SpendSignState T SCtx Origin D) : Decidable (SpendChangedCom presCom B st) :=
+  inferInstanceAs (Decidable (∃ a ∈ st.accepted, _))
+
+/-- **Commitment-aware spend-binding advantage** in `spendSignGame`: winning requires an accepted
+spend carrying an unrevealed honest `(ctx, nf)` that changes `(chal, s)` or the projected
+commitment `presCom pres` (for VOLE-ACT, `com'`, protecting Client change and refunds). Discharged
+for VOLE-ACT under fresh-statement (weak) `crsSimExtractAdv` in `CredentialSpendBind.Discharge`. -/
+noncomputable def actBindComAdv {Com : Type} [DecidableEq Com] [DecidableEq T.Chal] {Out : Type}
+    (S : ActScheme w T) (presCom : T.Pres → Com) (B : SpendReqBinding SCtx Origin D T.Chal)
+    (pol : VerifyPolicy Origin) (mode : SpendSignMode)
+    (A : SpendSignAdversary w T SCtx Origin D Out) : ℝ :=
+  Pr[spendSignExperiment S B pol mode (fun _ st => decide (SpendChangedCom presCom B st)) A]
+
+/-- `actBindComAdv` dominates `actBindAdv`: every `(chal, s)` change is also a `(chal, s, com')`
+change. -/
+theorem actBindAdv_le_actBindComAdv {Com : Type} [DecidableEq Com] [DecidableEq T.Chal] {Out : Type}
+    (S : ActScheme w T) (presCom : T.Pres → Com) (B : SpendReqBinding SCtx Origin D T.Chal)
+    (pol : VerifyPolicy Origin) (mode : SpendSignMode)
+    (A : SpendSignAdversary w T SCtx Origin D Out) :
+    actBindAdv S B pol mode A ≤ actBindComAdv S presCom B pol mode A := by
+  have hsum := eval_bind_true_le_sum (Finset.univ : Finset Unit) S.setup
+    (X := fun pp => (spendSignGame S B pol mode pp fun _ st =>
+      decide (SpendChanged B st)).run (A pp))
+    (Y := fun _ pp => (spendSignGame S B pol mode pp fun _ st =>
+      decide (SpendChangedCom presCom B st)).run (A pp))
+    fun pp _ => by
+      simp only [Finset.univ_unique, Finset.sum_singleton]
+      exact OracleGame.eval_run_true_le_of_imp
+        (spendSignGame S B pol mode pp fun _ _ => false) _ _ (A pp) fun z _ hw => by
+          obtain ⟨a, ha, hu, hall⟩ := of_decide_eq_true hw
+          refine decide_eq_true ⟨a, ha, hu, fun e he hc hn => ?_⟩
+          rcases hall e he hc hn with h1 | h2
+          · exact .inl h1
+          · exact .inr (.inl h2)
+  exact pr_le_of_eval_le (by simpa [spendSignExperiment, actBindAdv, actBindComAdv] using hsum)
+
+/-- **Change-commitment binding (no hash-collision term).** Altering `presCom pres` (for VOLE-ACT,
+`com'`) on an unrevealed honest nullifier is bounded directly by `actBindComAdv`. -/
+theorem moleOnly_act_reqBind_comOnly {Com : Type} [DecidableEq Com] [DecidableEq T.Chal]
+    {Out : Type} (S : ActScheme w T) (presCom : T.Pres → Com)
+    (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin) (mode : SpendSignMode)
+    (A : SpendSignAdversary w T SCtx Origin D Out) :
+    Pr[spendSignExperiment S B pol mode (fun _ st =>
+        decide (FieldTransplanted st fun e a => decide (presCom e.pres ≠ presCom a.pres))) A] ≤
+      actBindComAdv S presCom B pol mode A := by
+  have hsum := eval_bind_true_le_sum (Finset.univ : Finset Unit) S.setup
+    (X := fun pp => (spendSignGame S B pol mode pp fun _ st =>
+      decide (FieldTransplanted st fun e a => decide (presCom e.pres ≠ presCom a.pres))).run
+        (A pp))
+    (Y := fun _ pp => (spendSignGame S B pol mode pp fun _ st =>
+      decide (SpendChangedCom presCom B st)).run (A pp))
+    fun pp _ => by
+      simp only [Finset.univ_unique, Finset.sum_singleton]
+      exact OracleGame.eval_run_true_le_of_imp
+        (spendSignGame S B pol mode pp fun _ _ => false) _ _ (A pp) fun z _ hw => by
+          obtain ⟨a, ha, hu, hall⟩ := of_decide_eq_true hw
+          exact decide_eq_true ⟨a, ha, hu, fun e he hc hn =>
+            .inr (.inr (of_decide_eq_true (hall e he hc hn)))⟩
+  exact pr_le_of_eval_le (by simpa [spendSignExperiment, actBindComAdv] using hsum)
+
+/-- **Full request + `sctx` + `sb` + `s` + `presCom` binding.** Under `pol.requireFullCoverage`,
+swapping any of `req`, `sctx`, `sb`, `s`, or `presCom pres` under an unrevealed honest `(ctx, nf)`
+is bounded by `actBindComAdv + digestCollAdv B.pairDigest + digestCollAdv B.bodyHash`. -/
+theorem moleOnly_act_reqBind_com {Com : Type} [DecidableEq Com] [DecidableEq SCtx]
+    [DecidableEq T.Chal] [Inhabited SCtx] {Out : Type} (S : ActScheme w T)
+    (presCom : T.Pres → Com) (B : SpendReqBinding SCtx Origin D T.Chal)
+    (pol : VerifyPolicy Origin) (hfc : pol.requireFullCoverage = true) (mode : SpendSignMode)
+    (A : SpendSignAdversary w T SCtx Origin D Out) :
+    Pr[spendSignExperiment S B pol mode (fun _ st =>
+        decide (FieldTransplanted st fun e a =>
+          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s ∨
+            presCom e.pres ≠ presCom a.pres))) A] ≤
+      actBindComAdv S presCom B pol mode A +
+        (digestCollAdv B.pairDigest (spendDigestCollFinder S B pol mode A) : ℝ) +
+        (digestCollAdv B.bodyHash (spendBodyCollFinder S B pol mode A) : ℝ) := by
+  let G (pp : T.PP) := spendSignGame S B pol mode pp (fun (_ : Out) _ => false)
+  let g₀ : Out → SpendSignState T SCtx Origin D → Bool := fun _ st =>
+    decide (SpendChangedCom presCom B st)
+  let g₁ : Out → SpendSignState T SCtx Origin D → Bool := fun _ st =>
+    let p := findSpendDigestColl B st
+    decide (p.1 ≠ p.2 ∧ B.pairDigest p.1 = B.pairDigest p.2)
+  let g₂ : Out → SpendSignState T SCtx Origin D → Bool := fun _ st =>
+    let p := findSpendBodyColl B st
+    decide (p.1 ≠ p.2 ∧ B.bodyHash p.1 = B.bodyHash p.2)
+  have hthree := pr_bind_le_three S.setup
+    (X := fun pp => ((G pp).withFinish fun _ st =>
+      decide (FieldTransplanted st fun e a =>
+        decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s ∨
+          presCom e.pres ≠ presCom a.pres))).run (A pp))
+    (Y₀ := fun pp => ((G pp).withFinish g₀).run (A pp))
+    (Y₁ := fun pp => ((G pp).withFinish g₁).run (A pp))
+    (Y₂ := fun pp => ((G pp).withFinish g₂).run (A pp))
+    fun pp => eval_run_true_le_three (G pp) _ g₀ g₁ g₂ (A pp) fun z hz hw => by
+      have hinv := spendSignGame_inv S B pol mode pp _ (A pp) z hz
+      obtain ⟨a, ha, hu, hall⟩ := of_decide_eq_true hw
+      by_cases hch : SpendChangedComAt presCom B z.2 a
+      · exact .inl (decide_eq_true ⟨a, ha, hch⟩)
+      · simp only [SpendChangedComAt, hu, true_and, not_forall, not_or, not_not] at hch
+        obtain ⟨e, he, hctx, hnf, hdeq, hseq, hceq⟩ := hch
+        by_cases hp : (e.sctx, e.sb) = (a.sctx, a.sb)
+        · obtain ⟨hsc, hsb⟩ := Prod.mk.inj hp
+          rcases eq_or_body_coll_of_sigBase_eq
+              (VerifyPolicy.checkReq_eq_some_iff.mp (hinv.signed_ok e he)).2
+              (hsb ▸ (VerifyPolicy.checkReq_eq_some_iff.mp (hinv.accepted_ok a ha).1).2)
+              (VerifyPolicy.fullyCovered_of_checkReq hfc (hinv.signed_ok e he))
+              (VerifyPolicy.fullyCovered_of_checkReq hfc (hinv.accepted_ok a ha).1) with
+              hreq | hcol
+          · rcases of_decide_eq_true (hall e he hctx hnf) with h | h | h | h | h
+            · exact absurd hreq h
+            · exact absurd hsc h
+            · exact absurd hsb h
+            · exact absurd hseq h
+            · exact absurd hceq h
+          · exact .inr (.inr (decide_eq_true (findSpendBodyColl_wins B he ha hcol.1 hcol.2)))
+        · exact .inr (.inl (decide_eq_true (findSpendDigestColl_wins B he ha hp hdeq)))
+  have hc₁ : (S.setup >>= fun pp => ((G pp).withFinish g₁).run (A pp)) =
+      collExperiment B.pairDigest (spendDigestCollFinder S B pol mode A) := by
+    simp only [collExperiment, spendDigestCollFinder, ← bind_pure_comp, bind_assoc, pure_bind]
+    exact bind_congr fun _ => OracleGame.run_eq_exec _ _
+  have hc₂ : (S.setup >>= fun pp => ((G pp).withFinish g₂).run (A pp)) =
+      collExperiment B.bodyHash (spendBodyCollFinder S B pol mode A) := by
+    simp only [collExperiment, spendBodyCollFinder, ← bind_pure_comp, bind_assoc, pure_bind]
+    exact bind_congr fun _ => OracleGame.run_eq_exec _ _
+  rw [hc₁, hc₂] at hthree
+  exact hthree
+
+/-- Full-presentation change: accepted spend `a` carries an unrevealed honest `(ctx, nf)` and
+differs from every honest spend `e ∈ st.signed` under `(a.ctx, a.nf)` in `challenge_digest`, spend
+amount `s`, or any part of the wire presentation `pres` (including `com'` and the proof `π`). -/
+def SpendChangedPresAt (B : SpendReqBinding SCtx Origin D T.Chal)
+    (st : SpendSignState T SCtx Origin D) (a : AcceptedSpend T SCtx Origin D) : Prop :=
+  UnrevealedHonestNf st a.ctx a.nf ∧
+    ∀ e ∈ st.signed, e.ctx = a.ctx → e.nf = a.nf →
+      B.spendDigest e.sctx e.sb ≠ B.spendDigest a.sctx a.sb ∨ e.s ≠ a.s ∨ e.pres ≠ a.pres
+
+/-- Decidability of `SpendChangedPresAt`. -/
+instance instDecidableSpendChangedPresAt [DecidableEq T.Chal] [DecidableEq T.Pres]
+    (B : SpendReqBinding SCtx Origin D T.Chal) (st : SpendSignState T SCtx Origin D)
+    (a : AcceptedSpend T SCtx Origin D) : Decidable (SpendChangedPresAt B st a) :=
+  inferInstanceAs (Decidable (_ ∧ ∀ e ∈ st.signed, _))
+
+/-- Some accepted spend in `st.accepted` satisfies `SpendChangedPresAt`. -/
+def SpendChangedPres (B : SpendReqBinding SCtx Origin D T.Chal)
+    (st : SpendSignState T SCtx Origin D) : Prop :=
+  ∃ a ∈ st.accepted, SpendChangedPresAt B st a
+
+/-- Decidability of `SpendChangedPres`. -/
+instance instDecidableSpendChangedPres [DecidableEq T.Chal] [DecidableEq T.Pres]
+    (B : SpendReqBinding SCtx Origin D T.Chal) (st : SpendSignState T SCtx Origin D) :
+    Decidable (SpendChangedPres B st) :=
+  inferInstanceAs (Decidable (∃ a ∈ st.accepted, _))
+
+/-- **Full-presentation spend-binding advantage** in `spendSignGame`: changing any part of the
+accepted presentation (`e.pres ≠ a.pres`, including `com'` and proof `π`), `challenge_digest`, or
+`s` counts as a win. Discharged for VOLE-ACT in `CredentialSpendBind.Discharge` under explicit
+strong simulation-extractability (`strongCrsSimExtractAdv`). -/
+noncomputable def actBindPresAdv [DecidableEq T.Chal] [DecidableEq T.Pres] {Out : Type}
+    (S : ActScheme w T) (B : SpendReqBinding SCtx Origin D T.Chal)
+    (pol : VerifyPolicy Origin) (mode : SpendSignMode)
+    (A : SpendSignAdversary w T SCtx Origin D Out) : ℝ :=
+  Pr[spendSignExperiment S B pol mode (fun _ st => decide (SpendChangedPres B st)) A]
+
+/-- `actBindPresAdv` dominates `actBindComAdv` for every commitment projection `presCom`. -/
+theorem actBindComAdv_le_actBindPresAdv {Com : Type} [DecidableEq Com] [DecidableEq T.Chal]
+    [DecidableEq T.Pres] {Out : Type} (S : ActScheme w T) (presCom : T.Pres → Com)
+    (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin) (mode : SpendSignMode)
+    (A : SpendSignAdversary w T SCtx Origin D Out) :
+    actBindComAdv S presCom B pol mode A ≤ actBindPresAdv S B pol mode A := by
+  have hsum := eval_bind_true_le_sum (Finset.univ : Finset Unit) S.setup
+    (X := fun pp => (spendSignGame S B pol mode pp fun _ st =>
+      decide (SpendChangedCom presCom B st)).run (A pp))
+    (Y := fun _ pp => (spendSignGame S B pol mode pp fun _ st =>
+      decide (SpendChangedPres B st)).run (A pp))
+    fun pp _ => by
+      simp only [Finset.univ_unique, Finset.sum_singleton]
+      exact OracleGame.eval_run_true_le_of_imp
+        (spendSignGame S B pol mode pp fun _ _ => false) _ _ (A pp) fun z _ hw => by
+          obtain ⟨a, ha, hu, hall⟩ := of_decide_eq_true hw
+          refine decide_eq_true ⟨a, ha, hu, fun e he hc hn => ?_⟩
+          rcases hall e he hc hn with h1 | h2 | h3
+          · exact .inl h1
+          · exact .inr (.inl h2)
+          · exact .inr (.inr fun hpeq => h3 (congrArg presCom hpeq))
+  exact pr_le_of_eval_le (by simpa [spendSignExperiment, actBindComAdv, actBindPresAdv] using hsum)
+
+/-- **Full-presentation non-malleability (no hash-collision term).** Altering any part of `pres`
+(including `com'` or proof `π`) on an unrevealed honest nullifier is bounded directly by
+`actBindPresAdv`. -/
+theorem moleOnly_act_reqBind_presOnly [DecidableEq T.Chal] [DecidableEq T.Pres] {Out : Type}
+    (S : ActScheme w T) (B : SpendReqBinding SCtx Origin D T.Chal) (pol : VerifyPolicy Origin)
+    (mode : SpendSignMode) (A : SpendSignAdversary w T SCtx Origin D Out) :
+    Pr[spendSignExperiment S B pol mode (fun _ st =>
+        decide (FieldTransplanted st fun e a => decide (e.pres ≠ a.pres))) A] ≤
+      actBindPresAdv S B pol mode A := by
+  have hsum := eval_bind_true_le_sum (Finset.univ : Finset Unit) S.setup
+    (X := fun pp => (spendSignGame S B pol mode pp fun _ st =>
+      decide (FieldTransplanted st fun e a => decide (e.pres ≠ a.pres))).run (A pp))
+    (Y := fun _ pp => (spendSignGame S B pol mode pp fun _ st =>
+      decide (SpendChangedPres B st)).run (A pp))
+    fun pp _ => by
+      simp only [Finset.univ_unique, Finset.sum_singleton]
+      exact OracleGame.eval_run_true_le_of_imp
+        (spendSignGame S B pol mode pp fun _ _ => false) _ _ (A pp) fun z _ hw => by
+          obtain ⟨a, ha, hu, hall⟩ := of_decide_eq_true hw
+          exact decide_eq_true ⟨a, ha, hu, fun e he hc hn =>
+            .inr (.inr (of_decide_eq_true (hall e he hc hn)))⟩
+  exact pr_le_of_eval_le (by simpa [spendSignExperiment, actBindPresAdv] using hsum)
+
+/-- **Full request + `sctx` + `sb` + `s` + full `pres` binding.** Under `pol.requireFullCoverage`,
+swapping any of `req`, `sctx`, `sb`, `s`, or any part of `pres` (including `com'` and proof `π`) is
+bounded by `actBindPresAdv + digestCollAdv B.pairDigest + digestCollAdv B.bodyHash`. -/
+theorem moleOnly_act_reqBind_pres [DecidableEq SCtx] [DecidableEq T.Chal] [DecidableEq T.Pres]
+    [Inhabited SCtx] {Out : Type} (S : ActScheme w T) (B : SpendReqBinding SCtx Origin D T.Chal)
+    (pol : VerifyPolicy Origin) (hfc : pol.requireFullCoverage = true) (mode : SpendSignMode)
+    (A : SpendSignAdversary w T SCtx Origin D Out) :
+    Pr[spendSignExperiment S B pol mode (fun _ st =>
+        decide (FieldTransplanted st fun e a =>
+          decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s ∨
+            e.pres ≠ a.pres))) A] ≤
+      actBindPresAdv S B pol mode A +
+        (digestCollAdv B.pairDigest (spendDigestCollFinder S B pol mode A) : ℝ) +
+        (digestCollAdv B.bodyHash (spendBodyCollFinder S B pol mode A) : ℝ) := by
+  let G (pp : T.PP) := spendSignGame S B pol mode pp (fun (_ : Out) _ => false)
+  let g₀ : Out → SpendSignState T SCtx Origin D → Bool := fun _ st =>
+    decide (SpendChangedPres B st)
+  let g₁ : Out → SpendSignState T SCtx Origin D → Bool := fun _ st =>
+    let p := findSpendDigestColl B st
+    decide (p.1 ≠ p.2 ∧ B.pairDigest p.1 = B.pairDigest p.2)
+  let g₂ : Out → SpendSignState T SCtx Origin D → Bool := fun _ st =>
+    let p := findSpendBodyColl B st
+    decide (p.1 ≠ p.2 ∧ B.bodyHash p.1 = B.bodyHash p.2)
+  have hthree := pr_bind_le_three S.setup
+    (X := fun pp => ((G pp).withFinish fun _ st =>
+      decide (FieldTransplanted st fun e a =>
+        decide (e.req ≠ a.req ∨ e.sctx ≠ a.sctx ∨ e.sb ≠ a.sb ∨ e.s ≠ a.s ∨
+          e.pres ≠ a.pres))).run (A pp))
+    (Y₀ := fun pp => ((G pp).withFinish g₀).run (A pp))
+    (Y₁ := fun pp => ((G pp).withFinish g₁).run (A pp))
+    (Y₂ := fun pp => ((G pp).withFinish g₂).run (A pp))
+    fun pp => eval_run_true_le_three (G pp) _ g₀ g₁ g₂ (A pp) fun z hz hw => by
+      have hinv := spendSignGame_inv S B pol mode pp _ (A pp) z hz
+      obtain ⟨a, ha, hu, hall⟩ := of_decide_eq_true hw
+      by_cases hch : SpendChangedPresAt B z.2 a
+      · exact .inl (decide_eq_true ⟨a, ha, hch⟩)
+      · simp only [SpendChangedPresAt, hu, true_and, not_forall, not_or, not_not] at hch
+        obtain ⟨e, he, hctx, hnf, hdeq, hseq, hpeq⟩ := hch
+        by_cases hp : (e.sctx, e.sb) = (a.sctx, a.sb)
+        · obtain ⟨hsc, hsb⟩ := Prod.mk.inj hp
+          rcases eq_or_body_coll_of_sigBase_eq
+              (VerifyPolicy.checkReq_eq_some_iff.mp (hinv.signed_ok e he)).2
+              (hsb ▸ (VerifyPolicy.checkReq_eq_some_iff.mp (hinv.accepted_ok a ha).1).2)
+              (VerifyPolicy.fullyCovered_of_checkReq hfc (hinv.signed_ok e he))
+              (VerifyPolicy.fullyCovered_of_checkReq hfc (hinv.accepted_ok a ha).1) with
+              hreq | hcol
+          · rcases of_decide_eq_true (hall e he hctx hnf) with h | h | h | h | h
+            · exact absurd hreq h
+            · exact absurd hsc h
+            · exact absurd hsb h
+            · exact absurd hseq h
+            · exact absurd hpeq h
+          · exact .inr (.inr (decide_eq_true (findSpendBodyColl_wins B he ha hcol.1 hcol.2)))
+        · exact .inr (.inl (decide_eq_true (findSpendDigestColl_wins B he ha hp hdeq)))
+  have hc₁ : (S.setup >>= fun pp => ((G pp).withFinish g₁).run (A pp)) =
+      collExperiment B.pairDigest (spendDigestCollFinder S B pol mode A) := by
+    simp only [collExperiment, spendDigestCollFinder, ← bind_pure_comp, bind_assoc, pure_bind]
+    exact bind_congr fun _ => OracleGame.run_eq_exec _ _
+  have hc₂ : (S.setup >>= fun pp => ((G pp).withFinish g₂).run (A pp)) =
+      collExperiment B.bodyHash (spendBodyCollFinder S B pol mode A) := by
+    simp only [collExperiment, spendBodyCollFinder, ← bind_pure_comp, bind_assoc, pure_bind]
+    exact bind_congr fun _ => OracleGame.run_eq_exec _ _
+  rw [hc₁, hc₂] at hthree
+  exact hthree
+
+end SpendBindExtensions
+
 end MoleSpec.RequestBinding.MoleOnly

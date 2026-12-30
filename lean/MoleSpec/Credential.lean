@@ -1,6 +1,8 @@
 module
 
+public import MoleSpec.Credential.AdaptivePrivacy
 public import MoleSpec.Credential.Attacks
+public import MoleSpec.Credential.ChallengeBind
 public import MoleSpec.Credential.Defs
 public import MoleSpec.Credential.Discharge
 public import MoleSpec.Credential.Invariant
@@ -67,6 +69,14 @@ The layer is in three parts.
   (`actSimAdv`, `actConservationAdv`, `actForgeAdv`, and `actHonestForgeAdv` /
   `actHonestZeroForgeAdv`), bounded for VOLE-ACT by the advantages of explicit reductions against
   the primitives, with query and proof-count bounds and single-challenge/single-proof corollaries.
+* `MoleSpec.Credential.ChallengeBind`: S3-style challenge-binding / non-malleability for VOLE-ACT
+  (`chalBindAdv_voleAct_le`, `_le_hiding`, `_u16_le`) under fresh-statement (weak)
+  simulation-extractability (`weakSimExtractAdv`) while keeping `spendRel` faithful to the VOLE-ACT
+  circuit (`spendRel_indep_chal`).
+* `MoleSpec.Credential.AdaptivePrivacy`: additive adaptive unlinkability over continuing Credential
+  chains (`pCredAdaptiveAdv_le`, `actAdaptiveSimAdv_voleAct_le`, `pCredAdaptiveAdv_voleAct_le`,
+  `_le_hiding`, `_u16_le`), where the adversary adaptively chooses spend/refund/continue queries
+  across continuing chains under `PairRule.joint` or `PairRule.retire`.
 
 **Why each binding is there.**
 
@@ -247,6 +257,29 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Credential.Witness.twoKey_sig_correct,
 `MoleSpec.Credential.Witness.twoKey_nizk_complete,
 `MoleSpec.Credential.Witness.twoKey_pCredAdv_eq_zero,
-`MoleSpec.Credential.Witness.twoKey_noKeyCheck_pCredAdv_eq_one
+`MoleSpec.Credential.Witness.twoKey_noKeyCheck_pCredAdv_eq_one,
+-- MoleSpec.Credential: challenge binding and adaptive continuing-chain unlinkability
+`MoleSpec.Credential.spendRel_indep_chal,
+`MoleSpec.Credential.eval_weakSimExtractExperiment_eq_simExtractFail,
+`MoleSpec.Credential.weakSimExtractAdv_eq_zero_of_sound,
+`MoleSpec.Credential.isQueryBounded_chalBindZkReduction,
+`MoleSpec.Credential.isQueryBounded_chalBindSeReduction,
+`MoleSpec.Credential.isQueryBounded_chalBindSigReduction,
+`MoleSpec.Credential.isQueryBounded_chalBindHideReduction,
+`MoleSpec.Credential.chalBindAdv_voleAct_le,
+`MoleSpec.Credential.chalBindAdv_voleAct_le_hiding,
+`MoleSpec.Credential.chalBindAdv_voleAct_u16_le,
+`MoleSpec.Credential.isQueryBounded_adaptiveLrAdv,
+`MoleSpec.Credential.eval_adaptivePrivIdealExperiment_lrAdv,
+`MoleSpec.Credential.pCredAdaptiveAdv_le,
+`MoleSpec.Credential.pCredAdaptiveAdv_le_two_mul_of_class,
+`MoleSpec.Credential.pCredAdaptiveAdv_le_two_mul,
+`MoleSpec.Credential.isQueryBounded_adaptiveToPrivAdv,
+`MoleSpec.Credential.actAdaptiveSimAdv_voleAct_eq,
+`MoleSpec.Credential.actAdaptiveSimAdv_voleAct_le,
+`MoleSpec.Credential.actAdaptiveSimAdv_voleAct_le_hiding,
+`MoleSpec.Credential.pCredAdaptiveAdv_voleAct_le,
+`MoleSpec.Credential.pCredAdaptiveAdv_voleAct_le_hiding,
+`MoleSpec.Credential.pCredAdaptiveAdv_voleAct_u16_le
 ```
 -/

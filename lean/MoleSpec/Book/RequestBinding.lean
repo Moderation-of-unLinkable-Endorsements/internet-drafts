@@ -943,9 +943,11 @@ tag := "reqbind-m1-act"
 %%%
 
 {module}`MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind` (re-exporting
-{module}`MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind.Game` and
-{module}`MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind.Discharge`, 74 headline theorems
-total: 61 in `Game`, 9 in `Discharge`, and 4 in `CredentialSpendBind`) models a *single* VOLE-ACT
+{module}`MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind.Game`,
+{module}`MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind.Discharge`, and
+{module}`MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind.Interleaved`, 132 registered headline
+theorems total: 68 in `Game`, 26 in `Discharge`, 28 in `Interleaved`, and 10 in
+`CredentialSpendBind`) models a *single* VOLE-ACT
 Credential spend proof (`{#spending}`) with `challenge_digest = spendDigest sctx sb` that both
 signs an HTTP request and proves 16-bit or binary quota. Note that `Game` holds the VOLE-ACT
 primitive discharges for `S4`, `H2`, `S6`, and unlinkability as well as the abstract reductions.
@@ -1345,6 +1347,194 @@ example {SPK SSK Sg Out : Type} [DecidableEq SPK]
 {docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_body_voleAct}
 
 {docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_amount_voleAct}
+
+## Weak-SE `com'` binding, strong-SE full-presentation binding, and interleaved `.honest`
+%%%
+tag := "reqbind-m1-act-split-interleaved"
+%%%
+
+Preserving {name}`SpendChangedAt` and all original `moleOnly_act_reqBind*` theorems intact, two
+separate additive spend-binding theorems split change-commitment protection from full
+presentation non-malleability:
+
+1. *Weak-SE change-commitment (`com'`) binding:* parameterized by any commitment projection
+   `presCom : T.Pres → Com` (instantiated concretely for VOLE-ACT by {name}`voleActPresCom`,
+   extracting `com'`), {name}`SpendChangedComAt` and {name}`actBindComAdv` flag any accepted spend
+   that alters `(chal, s)` or `presCom pres`. Because `com'` is part of the NIZK public statement
+   `SpendStmt`, {name}`actBindComAdv_voleAct_le`, {name}`actBindComAdv_voleAct_le_hiding`, and
+   {name}`moleOnly_act_reqBind_com_voleAct` (plus `_u16` and `_comOnly_voleAct`) discharge this
+   strictly under the *existing fresh-statement (weak)* {name}`crsSimExtractAdv` assumption.
+   Protecting Client change and refund therefore does not require strong
+   simulation-extractability. In addition, {name}`actBindComAdv_voleAct_le_noteQueries` and
+   {name}`actBindComAdv_voleAct_le_hiding_noteQueries` tighten the guessing factor from total
+   queries `q` to note-creating queries `qNote` (via {name}`spendNoteCreateCost` and
+   {name}`isCostBounded_spendNoteCreateCost_of_queryBounded`).
+2. *Strong-SE full-presentation binding:* {name}`SpendChangedPresAt` and {name}`actBindPresAdv`
+   flag any accepted spend that alters *any* part of the presentation, including the proof field
+   `π` (`e.pres ≠ a.pres`). {name}`actBindPresAdv_voleAct_le`,
+   {name}`actBindPresAdv_voleAct_le_hiding`, and {name}`moleOnly_act_reqBind_pres_voleAct` (plus
+   `_u16`, `_presOnly_voleAct`, and `_noteQueries`) reduce this to an explicit strong
+   simulation-extractability assumption {name}`strongCrsSimExtractAdv`, where a forged proof is
+   any accepted `(stmt, pi)` pair not present in the simulation log (strictly stronger than weak
+   SE: {name}`crsSimExtractAdv_le_strongCrsSimExtractAdv`).
+
+:::callout (kind := "caution") (title := "Primitive-bridge obligation for strong simulation-extractability")
+Weak fresh-statement simulation-extractability ({name}`crsSimExtractAdv`) suffices to bind
+`req`, `sctx`, `sb`, `s`, and `com'` (protecting Client change and refund). Full-presentation
+non-malleability (`e.pres ≠ a.pres`, covering proof malleability) requires the strictly stronger
+{name}`strongCrsSimExtractAdv` assumption. Showing strong simulation-extractability for
+Fiat-Shamir VOLEitH remains an open primitive-bridge obligation (tracking item 5).
+:::
+
+Separately, {module}`MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind.Interleaved` lifts the
+terminal-per-slot modeling restriction of `SpendSignMode.honest` while keeping the original
+`SpendSignMode` and all `.honest` theorems intact. Its additive game
+{name}`interleavedSpendSignGame` allows arbitrary interleaving of `spendSign`, `submit`,
+honest-output `refund`, and `finalize` across continuing Client slots. It proves single-use
+({name}`moleOnly_act_interleaved_S5`), conservation and unforgeability
+({name}`moleOnly_act_interleaved_S4`, {name}`moleOnly_act_interleaved_H2`), abstract request
+binding ({name}`moleOnly_act_interleaved_reqBind`, `_com`, `_pres`), and full VOLE-ACT discharges
+for both weak-SE `com'` binding ({name}`actBindComInterleavedAdv_voleAct_le`,
+{name}`actBindComInterleavedAdv_voleAct_le_hiding`,
+{name}`moleOnly_act_interleaved_reqBind_com_voleAct`) and strong-SE full-presentation binding
+({name}`actBindPresInterleavedAdv_voleAct_le`,
+{name}`actBindPresInterleavedAdv_voleAct_le_hiding`,
+{name}`moleOnly_act_interleaved_reqBind_pres_voleAct`), with explicit `IsQueryBounded` proofs for
+every reduction.
+
+{docstring MoleSpec.RequestBinding.MoleOnly.voleActPresCom}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.spendNoteCreateCost}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isCostBounded_spendNoteCreateCost_of_queryBounded}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SpendChangedComAt}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindComAdv}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindAdv_le_actBindComAdv}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_comOnly}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_com}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.SpendChangedPresAt}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindPresAdv}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindComAdv_le_actBindPresAdv}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_presOnly}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_pres}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.strongCrsSimExtractGame}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.strongCrsSimExtractAdv}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.crsSimExtractAdv_le_strongCrsSimExtractAdv}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.strongCrsSimExtractAdv_eq_zero_of_sound}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindComZkReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindPresZkReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindComSeReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindPresStrongSeReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindComSigReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindPresSigReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindComHideReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindPresHideReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindComAdv_voleAct_le_noteQueries}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindComAdv_voleAct_le}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindComAdv_voleAct_le_hiding_noteQueries}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindComAdv_voleAct_le_hiding}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindPresAdv_voleAct_le_noteQueries}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindPresAdv_voleAct_le}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindPresAdv_voleAct_le_hiding}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_com_voleAct}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_com_voleAct_u16}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_comOnly_voleAct}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_pres_voleAct}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_pres_voleAct_u16}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_presOnly_voleAct}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.interleavedSpendSignGame}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.interleavedSpendSignGame_inv}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_S5}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_interleavedConsAdv}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_S4}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_H2}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_reqBind}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_reqBind_com}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_reqBind_pres}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_interleavedBindZkReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_interleavedBindComZkReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_interleavedBindPresZkReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindSeReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindComSeReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindPresStrongSeReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindSigReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindComSigReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindPresSigReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindHideReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindComHideReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindPresHideReduction}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindInterleavedAdv_voleAct_le}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindInterleavedAdv_voleAct_le_hiding}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindComInterleavedAdv_voleAct_le}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindComInterleavedAdv_voleAct_le_hiding}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindPresInterleavedAdv_voleAct_le}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.actBindPresInterleavedAdv_voleAct_le_hiding}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_reqBind_com_voleAct}
+
+{docstring MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_reqBind_pres_voleAct}
 
 ## Unlinkability of spend-signed requests
 %%%
@@ -2850,11 +3040,44 @@ full multi-challenge adaptive hiding entirely to `PRF.prfAdvantage` (two `q`-que
 
 {docstring MoleSpec.RequestBinding.Sender.hiding_commit_computeCom_prf_hmac32}
 
+## Random 32-octet nonces and the birthday collision term
+%%%
+tag := "reqbind-hiding-rand32"
+%%%
+
+Preserving all counter-nonce / distinct-nonce theorems above intact, {name}`randNonceHidingGame`
+and {name}`randNonceHidingAdv` model a stateless Relying Party that samples a fresh uniform
+32-octet nonce (`SenderNonce`) on every challenge query instead of enforcing counter uniqueness.
+{name}`eval_bad_le_birthday` and {name}`randNonceHidingAdv_le_senderHidingAdv_add_birthday`
+reduce the random-nonce hiding game to {name}`senderHidingAdv` (via {name}`randNonceToHideAdv`,
+bounded by {name}`isQueryBounded_randNonceToHideAdv`) plus the standard birthday-collision term
+`q * (q - 1) / (2 * Fintype.card Nonce)`. Specializing to 32-octet nonces (`2 ^ 256`) gives
+{name}`randNonceHidingAdv_le_senderHidingAdv_add_birthday_32` (`+ q * (q - 1) / 2 ^ 257`),
+yielding the concrete SHA-256 and HMAC-SHA-256 hiding corollaries
+{name}`hiding_opt_prf_draft_rand32` and {name}`hiding_opt_prf_hmac32_rand32`.
+
+{docstring MoleSpec.RequestBinding.Sender.randNonceHidingGame}
+
+{docstring MoleSpec.RequestBinding.Sender.randNonceHidingAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.eval_bad_le_birthday}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_randNonceToHideAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.randNonceHidingAdv_le_senderHidingAdv_add_birthday}
+
+{docstring MoleSpec.RequestBinding.Sender.randNonceHidingAdv_le_senderHidingAdv_add_birthday_32}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_opt_prf_draft_rand32}
+
+{docstring MoleSpec.RequestBinding.Sender.hiding_opt_prf_hmac32_rand32}
+
 :::callout (kind := "caution") (title := "Scope boundaries of Moderator hiding")
-1. *Nonce uniqueness (birthday term not mechanized):* {name}`senderHidingGame` returns `none` on
-   repeated nonces. A stateless RP sampling uniform random 32-octet nonces incurs an additional
-   birthday-collision term of at most `q * (q - 1) / 2 ^ 257` (not mechanized here), because a
-   repeated nonce repeats the PRF-derived salt.
+1. *Nonce uniqueness and random 32-octet birthday term:* {name}`senderHidingGame` returns `none`
+   on repeated nonces, while the additive random-nonce game {name}`randNonceHidingGame`
+   explicitly samples uniform 32-octet nonces and proves the birthday-collision term
+   `q * (q - 1) / 2 ^ 257` on top of the distinct-nonce reduction
+   ({name}`hiding_opt_prf_draft_rand32`, {name}`hiding_opt_prf_hmac32_rand32`).
 2. *Mandatory commitment eliminates the passive 1-bit omission leak:* in `Mode.commit`,
    `hiding_opt_*` and `hiding_commit_computeCom_*` cover `some id` versus `none` as well as two
    authenticated senders. The 1-bit presence leak remains only in the ablated
@@ -3148,11 +3371,14 @@ queries, and at most *one* `issue` query per nonce/salt by
   {name}`malMod_binding_commit_hmac32_raw`) replaces that secret-prefix hash assumption with
   standard HMAC-SHA-256 unforgeability with verification queries (`vqForgeExperiment` on
   `Deploy.Mac.ofDet commitHmac`) under a uniform 32-octet `salt`.
-* *Independent `k_rp` and distinct nonces:* reusing `k_rp = k` breaks binding with `Pr = 1`
-  ({name}`malMod_shared_key_breaks_binding`). Because `malModGame` uses `ℕ` counter nonces,
+* *Independent `k_rp` and distinct vs. random 32-octet nonces:* reusing `k_rp = k` breaks binding
+  with `Pr = 1` ({name}`malMod_shared_key_breaks_binding`). The counter-nonce theorems
   `malMod_binding_commit_draft32` and `malMod_binding_commit_hmac32` take an injective
-  `encNonce : ℕ → OctetString`; random 32-octet nonces incur an unmechanized birthday term
-  `≤ q * (q - 1) / 2 ^ 257`.
+  `encNonce : ℕ → OctetString`; the additive random 32-octet nonce theorems
+  ({name}`malMod_binding_commit_randNonce_le`, {name}`malMod_binding_commit_draft32_randNonce`,
+  {name}`malMod_binding_commit_hmac32_randNonce`, and
+  {name}`malMod_binding_commit_hmac32_raw_randNonce`) sample uniform 32-octet nonces and add the
+  explicit birthday term `q * (q - 1) / 2 ^ 257`.
 * *Receipt `presentation_binding` and active probing:* holding `k` (or, in an asymmetric-signature
   deployment, its own receipt-signing key), a malicious Moderator can forge a receipt for any `pb`
   without calling `moderate` ({name}`malMod_forges_presBind`, `Pr = 1`), even while sender binding
@@ -3242,6 +3468,42 @@ queries, and at most *one* `issue` query per nonce/salt by
 {docstring MoleSpec.RequestBinding.Sender.pr_vqForge_ofDet_comap_eq}
 
 {docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_hmac32_raw}
+
+## Random 32-octet nonces in malicious-Moderator binding
+%%%
+tag := "reqbind-moderator-rand32"
+%%%
+
+Preserving all counter-nonce malicious-Moderator theorems above intact, {name}`randMalModGame`
+and {name}`randMalModBindingExp` sample a uniform 32-octet `SenderNonce` per challenge query.
+{name}`malMod_binding_commit_randNonce_le` reduces `randMalModBindingExp` to the PRF advantage,
+single-key `q * vqForgeExperiment`, and the explicit birthday collision term
+`q * (q - 1) / (2 * Fintype.card Nonce)`, instantiated at 32-octet nonces (`q * (q - 1) / 2 ^ 257`)
+for plain SHA-256 ({name}`malMod_binding_commit_draft32_randNonce`) and for HMAC-SHA-256
+({name}`malMod_binding_commit_hmac32_randNonce`, {name}`malMod_binding_commit_hmac32_raw_randNonce`),
+with explicit query bounds ({name}`isQueryBounded_randMalModMacAdv`,
+{name}`isQueryBounded_nonceSaltMacPrfDist`, {name}`isQueryBounded_nonceSaltMacToNatAdv`,
+{name}`isQueryBounded_randMalModVqForger`).
+
+{docstring MoleSpec.RequestBinding.Sender.randMalModGame}
+
+{docstring MoleSpec.RequestBinding.Sender.randMalModBindingExp}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_randMalModMacAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_nonceSaltMacPrfDist}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_nonceSaltMacToNatAdv}
+
+{docstring MoleSpec.RequestBinding.Sender.isQueryBounded_randMalModVqForger}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_randNonce_le}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_draft32_randNonce}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_hmac32_randNonce}
+
+{docstring MoleSpec.RequestBinding.Sender.malMod_binding_commit_hmac32_raw_randNonce}
 
 {docstring MoleSpec.RequestBinding.Sender.malModSharedKeyGame}
 

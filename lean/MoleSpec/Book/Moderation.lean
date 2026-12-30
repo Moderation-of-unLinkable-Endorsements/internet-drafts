@@ -1646,3 +1646,98 @@ probability-`1` transplant attacks when `checkPb = false` or when the receipt au
 {docstring MoleSpec.Moderation.dropPresMsgPb}
 
 {docstring MoleSpec.Moderation.pres_unauth_pb_transplant_eq_one}
+
+# Parameterized balance width (1 to 64 bits) and U32 wire amounts
+%%%
+tag := "moderation-wide-balance"
+%%%
+
+{module}`MoleSpec.Moderation.WideBalance` is an additive balance-width extension leaving
+{name}`Msg`, {name}`Deploy.WireMsg`, and all existing 16-bit Moderation interfaces and theorems
+untouched. It parameterizes Credential balances by any valid bit width `w` satisfying
+{name}`ValidBalanceWidth` (`1 ≤ w ∧ w ≤ 64`) while encoding wire spend and refund amounts as
+4-octet `Deploy.U32` values (`MsgW`, `SpendParamsW`, `ReceiptW`).
+
+Refund finalization is modeled explicitly by {name}`finalizeBalanceW`, which requires both
+sufficient balance (`s ≤ bal`) and the non-overflow condition `t' + r < 2 ^ w`
+({name}`UpdateOverflowOk`, characterized by {name}`finalizeBalanceW_eq_some_iff`,
+{name}`finalizeBalanceW_eq_none_of_overflow`, and
+{name}`finalizeBalanceW_eq_none_of_insufficient`). Under `CapOkW`,
+{name}`Deployment.CapOkW.exists_finalizeBalanceW_of_overflowOk`,
+{name}`Deployment.CapOkW.exists_finalizeBalanceW_of_headroom`, and
+{name}`Deployment.CapOkW.exists_finalizeBalanceW_of_noTopUp` establish when refunds finalize cleanly.
+The wide invariant {name}`invW_of_mem_support` and `2 * n`-query reduction
+{name}`Deployment.isQueryBounded_reductionW` yield wide `S5`, spend-context authenticity, `S7`,
+`S7_payload`, `S8`, `S9`, `S10`, `S10b`, and refund cap and conservation bounds, together with an
+injective 4-octet wire codec ({name}`WireCodec.toWireW`,
+{name}`WireCodec.taggedEnc_comp_toWireW_injective`) and exact specialization to the existing
+16-bit model at `w = 16` ({name}`CapOk_iff_CapOkW_16`,
+{name}`WireCodec.toWireW_toWide_eq_toWire`).
+
+{docstring MoleSpec.Moderation.ValidBalanceWidth}
+
+{docstring MoleSpec.Moderation.UpdateOverflowOk}
+
+{docstring MoleSpec.Moderation.finalizeBalanceW}
+
+{docstring MoleSpec.Moderation.finalizeBalanceW_eq_some_iff}
+
+{docstring MoleSpec.Moderation.finalizeBalanceW_eq_none_of_overflow}
+
+{docstring MoleSpec.Moderation.finalizeBalanceW_eq_none_of_insufficient}
+
+{docstring MoleSpec.Moderation.MsgW}
+
+{docstring MoleSpec.Moderation.Deployment.CapOkW}
+
+{docstring MoleSpec.Moderation.Deployment.capOkW_defaultRefundW}
+
+{docstring MoleSpec.Moderation.Deployment.CapOkW.exists_finalizeBalanceW_of_overflowOk}
+
+{docstring MoleSpec.Moderation.Deployment.CapOkW.exists_finalizeBalanceW_of_headroom}
+
+{docstring MoleSpec.Moderation.Deployment.CapOkW.exists_finalizeBalanceW_of_noTopUp}
+
+{docstring MoleSpec.Moderation.Deployment.isQueryBounded_reductionW}
+
+{docstring MoleSpec.Moderation.invW_of_mem_support}
+
+{docstring MoleSpec.Moderation.S5_wide_eq_zero}
+
+{docstring MoleSpec.Moderation.spend_context_wide_le}
+
+{docstring MoleSpec.Moderation.S7_wide_le}
+
+{docstring MoleSpec.Moderation.S7_payload_wide_le}
+
+{docstring MoleSpec.Moderation.S8_wide_eq_zero}
+
+{docstring MoleSpec.Moderation.S9_wide_eq_zero}
+
+{docstring MoleSpec.Moderation.S9_wide_le}
+
+{docstring MoleSpec.Moderation.S10_wide_le}
+
+{docstring MoleSpec.Moderation.S10b_wide_le}
+
+{docstring MoleSpec.Moderation.refund_cap_wide_eq_zero}
+
+{docstring MoleSpec.Moderation.refund_conservation_wide_eq_zero}
+
+{docstring MoleSpec.Moderation.refund_conservation_noTopUp_wide_eq_zero}
+
+{docstring MoleSpec.Moderation.WireCodec.toWireW}
+
+{docstring MoleSpec.Moderation.WireCodec.encSpendCtxW_inj}
+
+{docstring MoleSpec.Moderation.WireCodec.encReceiptW_injective}
+
+{docstring MoleSpec.Moderation.WireCodec.toWireW_injective}
+
+{docstring MoleSpec.Moderation.WireCodec.taggedEnc_comp_toWireW_injective}
+
+{docstring MoleSpec.Moderation.Msg.toWide_injective}
+
+{docstring MoleSpec.Moderation.CapOk_iff_CapOkW_16}
+
+{docstring MoleSpec.Moderation.WireCodec.toWireW_toWide_eq_toWire}

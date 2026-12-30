@@ -1384,4 +1384,658 @@ theorem hiding_commit_computeCom_prf_hmac32
 
 end HmacHiding
 
+/-! ### Random 32-octet nonce birthday bound (`q * (q - 1) / 2 ^ 257`) -/
+
+section RandomNonceHiding
+
+/-- Exact cardinality of 32-octet `SenderNonce`: `2 ^ 256`. -/
+theorem card_senderNonce : Fintype.card SenderNonce = 2 ^ 256 := by
+  simp [SenderNonce, Octets, FixedBytes, Byte]
+
+/-- `2 * Fintype.card SenderNonce = 2 ^ 257`. -/
+theorem two_mul_card_senderNonce : 2 * Fintype.card SenderNonce = 2 ^ 257 := by
+  rw [card_senderNonce, ← pow_succ']
+
+/-- Exact integer numerator for `m` remaining uniform draws starting from `c` previously seen
+values: `m * c + m * (m - 1) / 2`. -/
+private def birthdayNum (c m : ℕ) : ℕ := m * c + m * (m - 1) / 2
+
+private theorem birthdayNum_succ (c n : ℕ) :
+    birthdayNum c (n + 1) = c + birthdayNum (c + 1) n := by
+  unfold birthdayNum
+  simp only [Nat.add_sub_cancel]
+  have h1 : (n + 1) * n = 2 * n + n * (n - 1) := by
+    cases n with
+    | zero => rfl
+    | succ k => simp only [Nat.add_sub_cancel]; ring
+  have h2 : (n + 1) * n / 2 = n + n * (n - 1) / 2 := by
+    rw [h1, Nat.add_div_of_dvd_right ⟨n, rfl⟩, Nat.mul_div_right _ (by decide)]
+  rw [h2]; ring
+
+private theorem birthdayNum_mono {c₁ c₂ m₁ m₂ : ℕ} (hc : c₁ ≤ c₂) (hm : m₁ ≤ m₂) :
+    birthdayNum c₁ m₁ ≤ birthdayNum c₂ m₂ := by
+  unfold birthdayNum
+  have h1 : m₁ * c₁ ≤ m₂ * c₂ := Nat.mul_le_mul hm hc
+  have h2 : m₁ * (m₁ - 1) ≤ m₂ * (m₂ - 1) := Nat.mul_le_mul hm (Nat.sub_le_sub_right hm 1)
+  exact Nat.add_le_add h1 (Nat.div_le_div_right h2)
+
+/-- A uniform draw from a finite nonempty type `Nonce` hits a list `l` with probability at most
+`l.length / Fintype.card Nonce`. -/
+theorem eval_uniform_mem_le {Nonce : Type} [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    (l : List Nonce) :
+    ((ProbComp.eval (ProbComp.uniform Nonce)).map (fun n => decide (n ∈ l))) true ≤
+      (l.length : ENNReal) / (Fintype.card Nonce : ENNReal) := by
+  rw [ProbComp.eval_uniform, PMF.map_apply, tsum_fintype]
+  calc _ = ∑ a : Nonce, if a ∈ l.toFinset then (Fintype.card Nonce : ENNReal)⁻¹ else 0 :=
+        Finset.sum_congr rfl fun a _ => by simp [PMF.uniformOfFintype_apply]
+    _ = (l.toFinset.card : ENNReal) / (Fintype.card Nonce : ENNReal) := by
+        rw [← Finset.sum_filter, Finset.filter_mem_eq_inter, Finset.univ_inter,
+          Finset.sum_const, nsmul_eq_mul, div_eq_mul_inv]
+    _ ≤ (l.length : ENNReal) / (Fintype.card Nonce : ENNReal) :=
+        ENNReal.div_le_div_right (Nat.cast_le.mpr (List.toFinset_card_le l)) _
+
+/-- Generic birthday-collision probability bound for any `q`-query stateful oracle whose step
+increases `count` by at most `1` and sets `bad` (from `false`) with probability at most
+`count st / N`. -/
+private theorem eval_bad_le_birthday_aux {Q σ α : Type} {spec : Q → Type} (N : ℕ)
+    (O : (q : Q) → StateT σ ProbComp (spec q)) (bad : σ → Bool) (count : σ → ℕ)
+    (hstep : ∀ q st,
+      (∀ z ∈ (ProbComp.eval ((O q).run st)).support, count z.2 ≤ count st + 1) ∧
+      (bad st = false →
+        ((ProbComp.eval ((O q).run st)).map (fun z => bad z.2)) true ≤
+          (count st : ENNReal) / (N : ENNReal))) :
+    ∀ {m : ℕ} {p : ProbOracleComp spec α}, p.IsQueryBounded m →
+      ∀ st, bad st = false →
+        ((ProbComp.eval ((p.runState O).run st)).map (fun z => bad z.2)) true ≤
+          (birthdayNum (count st) m : ENNReal) / (N : ENNReal) := by
+  intro m p hp
+  induction hp with
+  | pure a m =>
+    intro st hbad
+    simp [ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure, PMF.pure_map, hbad]
+  | liftBind q cont k _ ih =>
+    intro st hbad
+    rcases q with k' | qry
+    · simp only [Sum.elim_inl]
+      change ((ProbComp.eval (((ProbOracleComp.sample (ProbComp.unifFin k') >>= cont).runState
+        O).run st)).map fun z => bad z.2) true ≤ _
+      simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, StateT.run_bind,
+        StateT.run_lift, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.bind_bind,
+        PMF.pure_bind, PMF.bind_apply]
+      calc _ ≤ ∑' x, (ProbComp.eval (ProbComp.unifFin k')) x *
+              ((birthdayNum (count st) k : ENNReal) / (N : ENNReal)) :=
+            tsum_le_tsum fun x => mul_le_mul_of_nonneg_left (ih x st hbad) zero_le
+        _ = (∑' x, (ProbComp.eval (ProbComp.unifFin k')) x) *
+              ((birthdayNum (count st) k : ENNReal) / (N : ENNReal)) :=
+            ENNReal.tsum_mul_right
+        _ = (birthdayNum (count st) k : ENNReal) / (N : ENNReal) := by
+            rw [PMF.tsum_coe, one_mul]
+    · simp only [Sum.elim_inr]
+      obtain ⟨hcnt, hbadStep⟩ := hstep qry st
+      have hbadQ := hbadStep hbad
+      change ((ProbComp.eval (((ProbOracleComp.query qry >>= cont).runState O).run st)).map
+        fun z => bad z.2) true ≤ _
+      simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_query, StateT.run_bind,
+        ProbComp.eval_bind, PMF.map_bind, PMF.bind_apply]
+      have hpt : ∀ z, (ProbComp.eval ((O qry).run st)) z *
+            ((ProbComp.eval ((ProbOracleComp.runState (cont z.1) O).run z.2)).map
+              fun z' => bad z'.2) true ≤
+          (if true = bad z.2 then (ProbComp.eval ((O qry).run st)) z else 0) +
+            (ProbComp.eval ((O qry).run st)) z *
+              ((birthdayNum (count st + 1) k : ENNReal) / (N : ENNReal)) := by
+        intro z
+        by_cases hz : z ∈ (ProbComp.eval ((O qry).run st)).support
+        · cases hb : bad z.2 with
+          | true =>
+            simp only [↓reduceIte]
+            exact le_trans (mul_le_of_le_one_right zero_le (PMF.coe_le_one _ _)) le_self_add
+          | false =>
+            simp only [Bool.true_eq_false, ↓reduceIte, zero_add]
+            refine mul_le_mul_of_nonneg_left ?_ zero_le
+            exact (ih z.1 z.2 hb).trans
+              (ENNReal.div_le_div_right (Nat.cast_le.mpr (birthdayNum_mono (hcnt z hz) le_rfl)) _)
+        · rw [(PMF.apply_eq_zero_iff _ z).mpr hz]
+          simp
+      have hsum : (∑' z, (ProbComp.eval ((O qry).run st)) z *
+              ((ProbComp.eval ((ProbOracleComp.runState (cont z.1) O).run z.2)).map
+                fun z' => bad z'.2) true) ≤
+            ((ProbComp.eval ((O qry).run st)).map fun z => bad z.2) true +
+              (birthdayNum (count st + 1) k : ENNReal) / (N : ENNReal) := by
+        calc _ ≤ ∑' z, ((if true = bad z.2 then (ProbComp.eval ((O qry).run st)) z else 0) +
+                  (ProbComp.eval ((O qry).run st)) z *
+                    ((birthdayNum (count st + 1) k : ENNReal) / (N : ENNReal))) :=
+              tsum_le_tsum hpt
+          _ = (∑' z, if true = bad z.2 then (ProbComp.eval ((O qry).run st)) z else 0) +
+                (∑' z, (ProbComp.eval ((O qry).run st)) z *
+                  ((birthdayNum (count st + 1) k : ENNReal) / (N : ENNReal))) :=
+              Summable.tsum_add CompleteLattice.summable CompleteLattice.summable
+          _ = ((ProbComp.eval ((O qry).run st)).map fun z => bad z.2) true +
+                (birthdayNum (count st + 1) k : ENNReal) / (N : ENNReal) := by
+              rw [PMF.map_apply, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
+              congr 1
+              exact tsum_congr fun z => by split_ifs <;> rfl
+      calc _ ≤ (count st : ENNReal) / (N : ENNReal) +
+              (birthdayNum (count st + 1) k : ENNReal) / (N : ENNReal) :=
+            hsum.trans (add_le_add hbadQ le_rfl)
+        _ = (birthdayNum (count st) (k + 1) : ENNReal) / (N : ENNReal) := by
+            rw [← ENNReal.add_div, birthdayNum_succ, Nat.cast_add]
+
+/-- Birthday collision bound starting from `count st = 0`, expressed with exact denominator `2 * N`:
+`Pr[bad = true] ≤ q * (q - 1) / (2 * N)`. -/
+theorem eval_bad_le_birthday {Q σ α : Type} {spec : Q → Type} (N : ℕ)
+    (O : (q : Q) → StateT σ ProbComp (spec q)) (bad : σ → Bool) (count : σ → ℕ)
+    (hstep : ∀ q st,
+      (∀ z ∈ (ProbComp.eval ((O q).run st)).support, count z.2 ≤ count st + 1) ∧
+      (bad st = false →
+        ((ProbComp.eval ((O q).run st)).map (fun z => bad z.2)) true ≤
+          (count st : ENNReal) / (N : ENNReal)))
+    {q : ℕ} {p : ProbOracleComp spec α} (hp : p.IsQueryBounded q)
+    {st : σ} (hbad : bad st = false) (hcnt : count st = 0) :
+    ((ProbComp.eval ((p.runState O).run st)).map (fun z => bad z.2)) true ≤
+      ((q * (q - 1) : ℕ) : ENNReal) / ((2 * N : ℕ) : ENNReal) := by
+  have haux := eval_bad_le_birthday_aux N O bad count hstep hp st hbad
+  rw [hcnt] at haux
+  have heven : 2 ∣ q * (q - 1) := by
+    cases q with
+    | zero => exact ⟨0, rfl⟩
+    | succ k =>
+      rcases Nat.even_or_odd k with ⟨m, rfl⟩ | ⟨m, rfl⟩
+      · exact ⟨(m + m + 1) * m, by simp only [Nat.add_sub_cancel]; ring⟩
+      · exact ⟨(m + 1) * (2 * m + 1), by simp only [Nat.add_sub_cancel]; ring⟩
+  have hdiv : ((birthdayNum 0 q : ℕ) : ENNReal) / (N : ENNReal) =
+      ((q * (q - 1) : ℕ) : ENNReal) / ((2 * N : ℕ) : ENNReal) := by
+    obtain ⟨t, ht⟩ := heven
+    have hbn : birthdayNum 0 q = t := by
+      simp [birthdayNum, ht, Nat.mul_div_right _ (by decide : 0 < 2)]
+    rw [hbn, ht, Nat.cast_mul, Nat.cast_mul, Nat.cast_ofNat]
+    exact (ENNReal.mul_div_mul_left (t : ENNReal) (N : ENNReal) (by simp) (by simp)).symm
+  rwa [hdiv] at haux
+
+/-- A hiding challenge query in the random-nonce model: the Moderator chooses the pair
+`(left, right)` and the RP samples `nonce ← ProbComp.uniform Nonce`. -/
+structure RandHideQuery (SenderId : Type) where
+  /-- Candidate sender identifier when `b = false`. -/
+  left : SenderId
+  /-- Candidate sender identifier when `b = true`. -/
+  right : SenderId
+
+/-- Select candidate `left` (`b = false`) or `right` (`b = true`). -/
+def RandHideQuery.select {SenderId : Type} (q : RandHideQuery SenderId) (b : Bool) : SenderId :=
+  if b then q.right else q.left
+
+/-- Oracle reply specification for `randNonceHidingGame`. -/
+abbrev RandHideSpec (SenderId Nonce C T : Type) : RandHideQuery SenderId → Type :=
+  fun _ => Nonce × C × T
+
+/-- Challenger state of `randNonceHidingGame`, tracking sampled nonces and whether any nonce
+repeated (`coll`). -/
+structure RandHideState (CK K Nonce SaltSt V T : Type) where
+  /-- Commitment public key. -/
+  ck : CK
+  /-- Shared RP-Moderator key `k` (also handed to the adversary). -/
+  authKey : K
+  /-- Private salt-source state (kept secret from the adversary). -/
+  saltSt : SaltSt
+  /-- Nonces sampled by the RP so far. -/
+  seen : List Nonce := []
+  /-- Whether the RP ever sampled a repeated nonce. -/
+  coll : Bool := false
+  /-- Spend-context authenticator issuance log. -/
+  authLog : List (Issued Unit V T) := []
+
+/-- An adversary against `randNonceHidingGame`: receives `(ck, authPub, k)` and adaptively submits
+pairs `(left, right)`, receiving `(nonce, c, sc)` with RP-sampled uniform random nonces. -/
+abbrev RandHideAdversary (CK PA K SenderId Nonce C T : Type) : Type :=
+  HidePub CK PA K → ProbOracleComp (RandHideSpec SenderId Nonce C T) Bool
+
+/-- Random-nonce hiding oracle: samples `nonce ← ProbComp.uniform Nonce`, derives the salt for
+`nonce`, commits to `q.select b`, authenticates `mkSpend nonce c`, and records any nonce repeat in
+`st.coll` (without aborting, matching a stateless RP). -/
+noncomputable def randNonceHidingOracle {CK SenderId C Salt SaltSt K PA V T Nonce : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK SenderId C Salt) (msch : AuthScheme Unit K PA V T)
+    (mkSpend : Nonce → C → V) (getSalt : Nonce → SaltSt → ProbComp (Salt × SaltSt)) (b : Bool) :
+    (q : RandHideQuery SenderId) → StateT (RandHideState CK K Nonce SaltSt V T) ProbComp
+      (Nonce × C × T) :=
+  fun q st => do
+    let nonce ← ProbComp.uniform Nonce
+    let (r, ss') ← getSalt nonce st.saltSt
+    let c := H.com st.ck (q.select b) r
+    let v := mkSpend nonce c
+    let sc ← msch.issue st.authKey st.authLog () v
+    pure ((nonce, c, sc), { st with
+      saltSt := ss'
+      seen := nonce :: st.seen
+      coll := st.coll || decide (nonce ∈ st.seen)
+      authLog := st.authLog ++ [⟨(), v, sc⟩] })
+
+/-- Random-nonce Moderator hiding game (bit `b`). -/
+noncomputable def randNonceHidingGame {CK SenderId C Salt SaltSt K PA V T Nonce : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK SenderId C Salt) (msch : AuthScheme Unit K PA V T)
+    (mkSpend : Nonce → C → V) (salts : SaltSource Nonce SaltSt Salt) (b : Bool) :
+    OracleGame (RandHideSpec SenderId Nonce C T) (RandHideState CK K Nonce SaltSt V T)
+      (HidePub CK PA K) Bool where
+  init := do
+    let ck ← H.keyGen
+    let ak ← msch.keyGen
+    let ss ← salts.init
+    pure ((ck, ak.1, ak.2 ()), ⟨ck, ak.2 (), ss, [], false, []⟩)
+  oracle := randNonceHidingOracle H msch mkSpend salts.get b
+  finish b' _ := b'
+
+/-- Moderator's distinguishing advantage in `randNonceHidingGame`. -/
+noncomputable def randNonceHidingAdv {CK SenderId C Salt SaltSt K PA V T Nonce : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK SenderId C Salt) (msch : AuthScheme Unit K PA V T)
+    (mkSpend : Nonce → C → V) (salts : SaltSource Nonce SaltSt Salt)
+    (A : RandHideAdversary CK PA K SenderId Nonce C T) : ℝ≥0 :=
+  Adv[(randNonceHidingGame H msch mkSpend salts false).run A,
+    (randNonceHidingGame H msch mkSpend salts true).run A]
+
+/-- Translate a `RandHideSpec` program into a `HideSpec` program by sampling uniform random nonces
+locally and aborting with `false` if the distinct-nonce `senderHidingGame` oracle returns `none`
+on a repeated nonce. -/
+noncomputable def randNonceToHideComp {SenderId Nonce C T : Type} [Fintype Nonce] [Nonempty Nonce] :
+    ProbOracleComp (RandHideSpec SenderId Nonce C T) Bool →
+      ProbOracleComp (HideSpec Nonce SenderId C T) Bool
+  | .pure b => .pure b
+  | .liftBind (.inl d) cont =>
+    .liftBind (.inl d) fun x => randNonceToHideComp (cont x)
+  | .liftBind (.inr q) cont =>
+    ProbOracleComp.sample (ProbComp.uniform Nonce) >>= fun nonce =>
+      ProbOracleComp.query (spec := HideSpec Nonce SenderId C T) ⟨nonce, q.left, q.right⟩ >>=
+        fun resp =>
+          match resp with
+          | some (c, sc) => randNonceToHideComp (cont (nonce, c, sc))
+          | none => pure false
+
+/-- Reduction wrapping a `RandHideAdversary` into a distinct-nonce `HideAdversary`. -/
+noncomputable def randNonceToHideAdv {CK PA K SenderId Nonce C T : Type}
+    [Fintype Nonce] [Nonempty Nonce]
+    (A : RandHideAdversary CK PA K SenderId Nonce C T) :
+    HideAdversary CK PA K Nonce SenderId C T :=
+  fun pub => randNonceToHideComp (A pub)
+
+private theorem randNonceToHideComp_pure {SenderId Nonce C T : Type}
+    [Fintype Nonce] [Nonempty Nonce] (r : Bool) :
+    randNonceToHideComp (SenderId := SenderId) (Nonce := Nonce) (C := C) (T := T) (pure r) =
+      pure r := rfl
+
+private theorem randNonceToHideComp_sample_bind {SenderId Nonce C T : Type}
+    [Fintype Nonce] [Nonempty Nonce] (d : ℕ)
+    (cont : Fin (d + 1) → ProbOracleComp (RandHideSpec SenderId Nonce C T) Bool) :
+    randNonceToHideComp (ProbOracleComp.sample (ProbComp.unifFin d) >>= cont) =
+      ProbOracleComp.sample (ProbComp.unifFin d) >>= fun x => randNonceToHideComp (cont x) := rfl
+
+private theorem randNonceToHideComp_query_bind {SenderId Nonce C T : Type}
+    [Fintype Nonce] [Nonempty Nonce] (q : RandHideQuery SenderId)
+    (cont : Nonce × C × T → ProbOracleComp (RandHideSpec SenderId Nonce C T) Bool) :
+    randNonceToHideComp (ProbOracleComp.query q >>= cont) =
+      ProbOracleComp.sample (ProbComp.uniform Nonce) >>= fun nonce =>
+        ProbOracleComp.query (spec := HideSpec Nonce SenderId C T) ⟨nonce, q.left, q.right⟩ >>=
+          fun resp =>
+            match resp with
+            | some (c, sc) => randNonceToHideComp (cont (nonce, c, sc))
+            | none => pure false := by
+  change randNonceToHideComp (.liftBind (.inr q) cont) = _
+  rw [randNonceToHideComp]
+
+private theorem randNonceHidingOracle_run {CK SenderId C Salt SaltSt K PA V T Nonce : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK SenderId C Salt) (msch : AuthScheme Unit K PA V T)
+    (mkSpend : Nonce → C → V) (getSalt : Nonce → SaltSt → ProbComp (Salt × SaltSt)) (b : Bool)
+    (q : RandHideQuery SenderId) (st : RandHideState CK K Nonce SaltSt V T) :
+    (randNonceHidingOracle H msch mkSpend getSalt b q).run st =
+      randNonceHidingOracle H msch mkSpend getSalt b q st := rfl
+
+private theorem senderHidingOracle_run {CK SenderId C Salt SaltSt K PA V T Nonce : Type}
+    [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK SenderId C Salt) (msch : AuthScheme Unit K PA V T)
+    (mkSpend : Nonce → C → V) (getSalt : Nonce → SaltSt → ProbComp (Salt × SaltSt)) (b : Bool)
+    (q : HideQuery Nonce SenderId) (st : HideState CK K Nonce SaltSt V T) :
+    (senderHidingOracle H msch mkSpend getSalt b q).run st =
+      senderHidingOracle H msch mkSpend getSalt b q st := rfl
+
+/-- `randNonceToHideAdv` preserves any query bound `q`. -/
+theorem isQueryBounded_randNonceToHideAdv {CK PA K SenderId Nonce C T : Type}
+    [Fintype Nonce] [Nonempty Nonce] {A : RandHideAdversary CK PA K SenderId Nonce C T} {q : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded q) (pub : HidePub CK PA K) :
+    (randNonceToHideAdv A pub).IsQueryBounded q := by
+  suffices ∀ {m} (p : ProbOracleComp (RandHideSpec SenderId Nonce C T) Bool),
+      p.IsQueryBounded m → (randNonceToHideComp p).IsQueryBounded m from this (A pub) (hA pub)
+  intro m p hp
+  induction hp with
+  | pure b m => exact .pure b m
+  | liftBind qry cont k _ ih =>
+    rcases qry with k' | q
+    · simp only [Sum.elim_inl, Nat.add_zero]
+      change (randNonceToHideComp
+        (ProbOracleComp.sample (ProbComp.unifFin k') >>= cont)).IsQueryBounded k
+      rw [randNonceToHideComp_sample_bind]
+      exact ProbOracleComp.isCostBounded_sample_bind fun x => ih x
+    · simp only [Sum.elim_inr]
+      change (randNonceToHideComp (ProbOracleComp.query q >>= cont)).IsQueryBounded (k + 1)
+      rw [randNonceToHideComp_query_bind]
+      exact (ProbOracleComp.isCostBounded_sample_bind fun nonce =>
+        (ProbOracleComp.IsQueryBounded.query (spec := HideSpec Nonce SenderId C T)
+          ⟨nonce, q.left, q.right⟩).bind (m := k) fun resp => by
+            cases resp with
+            | none => exact .pure false k
+            | some cs => exact ih (nonce, cs.1, cs.2)).mono (by omega)
+
+private theorem randNonceHiding_coll_monotone {CK SenderId C Salt SaltSt K PA V T Nonce : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK SenderId C Salt) (msch : AuthScheme Unit K PA V T)
+    (mkSpend : Nonce → C → V) (getSalt : Nonce → SaltSt → ProbComp (Salt × SaltSt)) (b : Bool)
+    (p : ProbOracleComp (RandHideSpec SenderId Nonce C T) Bool)
+    (st : RandHideState CK K Nonce SaltSt V T) (hcoll : st.coll = true) :
+    ((ProbComp.eval ((p.runState (randNonceHidingOracle H msch mkSpend getSalt b)).run st)).map
+      fun z => z.1 && !z.2.coll) = PMF.pure false := by
+  induction p using ProbOracleComp.induction generalizing st with
+  | pure r =>
+    simp [ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure, PMF.pure_map, hcoll]
+  | sample_bind d cont ih =>
+    simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, StateT.run_bind,
+      StateT.run_lift, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.bind_bind,
+      PMF.pure_bind]
+    have hfun : (fun x => (ProbComp.eval (((cont x).runState
+          (randNonceHidingOracle H msch mkSpend getSalt b)).run st)).map
+          fun z => z.1 && !z.2.coll) = fun _ => PMF.pure false :=
+      funext fun x => ih x st hcoll
+    rw [hfun, PMF.bind_const]
+  | query_bind q cont ih =>
+    simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_query, StateT.run_bind,
+      randNonceHidingOracle_run, randNonceHidingOracle, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.map_bind, PMF.bind_bind, PMF.pure_bind]
+    have h3 : ∀ (nonce : Nonce) (rs : Salt × SaltSt),
+        (fun sc => (ProbComp.eval (((cont (nonce, H.com st.ck (q.select b) rs.1, sc)).runState
+            (randNonceHidingOracle H msch mkSpend getSalt b)).run
+            ⟨st.ck, st.authKey, rs.2, nonce :: st.seen, st.coll || decide (nonce ∈ st.seen),
+              st.authLog ++ [⟨(), mkSpend nonce (H.com st.ck (q.select b) rs.1), sc⟩]⟩)).map
+            fun z => z.1 && !z.2.coll) = fun _ => PMF.pure false :=
+      fun nonce rs => funext fun sc => ih _ _ (by simp [hcoll])
+    simp only [h3, PMF.bind_const]
+
+private theorem eval_randNonceHiding_and_not_coll
+    {CK SenderId C Salt SaltSt K PA V T Nonce : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK SenderId C Salt) (msch : AuthScheme Unit K PA V T)
+    (mkSpend : Nonce → C → V) (getSalt : Nonce → SaltSt → ProbComp (Salt × SaltSt)) (b : Bool)
+    (p : ProbOracleComp (RandHideSpec SenderId Nonce C T) Bool)
+    (st : HideState CK K Nonce SaltSt V T) :
+    ((ProbComp.eval ((p.runState (randNonceHidingOracle H msch mkSpend getSalt b)).run
+        ⟨st.ck, st.authKey, st.saltSt, st.seen, false, st.authLog⟩)).map
+      fun z => z.1 && !z.2.coll) =
+    ((ProbComp.eval (((randNonceToHideComp p).runState
+        (senderHidingOracle H msch mkSpend getSalt b)).run st)).map Prod.fst) := by
+  induction p using ProbOracleComp.induction generalizing st with
+  | pure r =>
+    simp [randNonceToHideComp_pure, ProbOracleComp.runState_pure, StateT.run_pure,
+      ProbComp.eval_pure, PMF.pure_map]
+  | sample_bind d cont ih =>
+    simp only [randNonceToHideComp_sample_bind, ProbOracleComp.runState_bind,
+      ProbOracleComp.runState_sample, StateT.run_bind, StateT.run_lift, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.map_bind, PMF.bind_bind, PMF.pure_bind]
+    exact congrArg _ (funext fun x => ih x st)
+  | query_bind q cont ih =>
+    simp only [randNonceToHideComp_query_bind, ProbOracleComp.runState_bind,
+      ProbOracleComp.runState_sample, ProbOracleComp.runState_query, StateT.run_bind,
+      StateT.run_lift, randNonceHidingOracle_run, senderHidingOracle_run, randNonceHidingOracle,
+      senderHidingOracle, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.bind_bind,
+      PMF.pure_bind]
+    refine congrArg _ (funext fun nonce => ?_)
+    by_cases hseen : nonce ∈ st.seen
+    · simp only [hseen, decide_true, Bool.false_or, ↓reduceIte, ProbOracleComp.runState_pure,
+        StateT.run_pure, ProbComp.eval_pure, PMF.pure_bind, PMF.pure_map]
+      have hconst : (fun rs : Salt × SaltSt => (ProbComp.eval (msch.issue st.authKey st.authLog ()
+            (mkSpend nonce (H.com st.ck (q.select b) rs.1)))).bind fun sc =>
+          (ProbComp.eval (((cont (nonce, H.com st.ck (q.select b) rs.1, sc)).runState
+            (randNonceHidingOracle H msch mkSpend getSalt b)).run
+            ⟨st.ck, st.authKey, rs.2, nonce :: st.seen, true,
+              st.authLog ++ [⟨(), mkSpend nonce (H.com st.ck (q.select b) rs.1), sc⟩]⟩)).map
+            fun z => z.1 && !z.2.coll) = fun _ => PMF.pure false := by
+        funext rs
+        have hinner : (fun sc => (ProbComp.eval (((cont (nonce, H.com st.ck (q.select b) rs.1,
+            sc)).runState (randNonceHidingOracle H msch mkSpend getSalt b)).run
+            ⟨st.ck, st.authKey, rs.2, nonce :: st.seen, true,
+              st.authLog ++ [⟨(), mkSpend nonce (H.com st.ck (q.select b) rs.1), sc⟩]⟩)).map
+            fun z => z.1 && !z.2.coll) = fun _ => PMF.pure false :=
+          funext fun sc => randNonceHiding_coll_monotone H msch mkSpend getSalt b _ _ rfl
+        rw [hinner, PMF.bind_const]
+      rw [hconst, PMF.bind_const]
+    · simp only [hseen, decide_false, Bool.or_false, ↓reduceIte, ProbComp.eval_bind,
+        ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+      refine congrArg _ (funext fun rs => congrArg _ (funext fun sc => ?_))
+      have hsel : HideQuery.select ⟨nonce, q.left, q.right⟩ b = q.select b := rfl
+      simpa only [hsel] using ih (nonce, H.com st.ck (q.select b) rs.1, sc)
+        ⟨st.ck, st.authKey, rs.2, nonce :: st.seen,
+          st.authLog ++ [⟨(), mkSpend nonce (H.com st.ck (q.select b) rs.1), sc⟩]⟩
+
+/-- **Random-nonce to distinct-nonce hiding reduction (factor-1 birthday bound).** For any finite
+nonempty nonce space `Nonce` and any `q`-query adversary `A` against `randNonceHidingGame`, the
+distinguishing advantage is at most the distinct-nonce `senderHidingAdv` of `randNonceToHideAdv A`
+plus `q * (q - 1) / (2 * Fintype.card Nonce)`. -/
+theorem randNonceHidingAdv_le_senderHidingAdv_add_birthday
+    {CK SenderId C Salt SaltSt K PA V T Nonce : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    (H : Credential.HashCommitment CK SenderId C Salt) (msch : AuthScheme Unit K PA V T)
+    (mkSpend : Nonce → C → V) (salts : SaltSource Nonce SaltSt Salt) {q : ℕ}
+    (A : RandHideAdversary CK PA K SenderId Nonce C T) (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    randNonceHidingAdv H msch mkSpend salts A ≤
+      senderHidingAdv H msch mkSpend salts (randNonceToHideAdv A) +
+        ((q * (q - 1) : ℕ) : ℝ≥0) / ((2 * Fintype.card Nonce : ℕ) : ℝ≥0) := by
+  let εE : ENNReal := ((q * (q - 1) : ℕ) : ENNReal) / ((2 * Fintype.card Nonce : ℕ) : ENNReal)
+  have hε_ne : εE ≠ ⊤ := by
+    have hpos : (2 * Fintype.card Nonce : ℕ) ≠ 0 := by
+      have := Fintype.card_pos (α := Nonce); omega
+    exact ENNReal.div_ne_top (ENNReal.natCast_ne_top _) (Nat.cast_ne_zero.mpr hpos)
+  have hbranch : ∀ b : Bool,
+      ProbComp.eval ((senderHidingGame H msch mkSpend salts b).run (randNonceToHideAdv A)) true ≤
+        ProbComp.eval ((randNonceHidingGame H msch mkSpend salts b).run A) true ∧
+      ProbComp.eval ((randNonceHidingGame H msch mkSpend salts b).run A) true ≤
+        ProbComp.eval ((senderHidingGame H msch mkSpend salts b).run (randNonceToHideAdv A)) true +
+          εE := by
+    intro b
+    have hstep : ∀ (qry : RandHideQuery SenderId) (st : RandHideState CK K Nonce SaltSt V T),
+        (∀ z ∈ (ProbComp.eval ((randNonceHidingOracle H msch mkSpend salts.get b qry).run
+            st)).support,
+          z.2.seen.length ≤ st.seen.length + 1) ∧
+        (st.coll = false →
+          ((ProbComp.eval ((randNonceHidingOracle H msch mkSpend salts.get b qry).run st)).map
+            fun z => z.2.coll) true ≤
+            (st.seen.length : ENNReal) / (Fintype.card Nonce : ENNReal)) := by
+      intro qry st
+      refine ⟨fun z hz => ?_, fun hcf => ?_⟩
+      · simp only [StateT.run, randNonceHidingOracle, ProbComp.eval_bind, ProbComp.eval_pure,
+          PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hz
+        obtain ⟨_, -, _, -, _, -, rfl⟩ := hz
+        simp
+      · simp only [StateT.run, randNonceHidingOracle, hcf, Bool.false_or, ProbComp.eval_bind,
+          ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, PMF.bind_const]
+        exact eval_uniform_mem_le st.seen
+    have hle_init : ∀ (ck : CK) (ak : PA × (Unit → K)) (ss : SaltSt),
+        let p := (ProbComp.eval (((A (ck, ak.1, ak.2 ())).runState
+          (randNonceHidingOracle H msch mkSpend salts.get b)).run
+          ⟨ck, ak.2 (), ss, [], false, []⟩))
+        (p.map fun z => z.1 && !z.2.coll) true ≤ (p.map Prod.fst) true ∧
+        (p.map Prod.fst) true ≤ (p.map fun z => z.1 && !z.2.coll) true + εE := by
+      intro ck ak ss
+      let p := ProbComp.eval (((A (ck, ak.1, ak.2 ())).runState
+        (randNonceHidingOracle H msch mkSpend salts.get b)).run
+        ⟨ck, ak.2 (), ss, [], false, []⟩)
+      have h1 : (p.map fun z => z.1 && !z.2.coll) true ≤ (p.map Prod.fst) true := by
+        simp only [PMF.map_apply]
+        refine tsum_le_tsum fun z => ?_
+        cases z.1 <;> cases z.2.coll <;> simp
+      have h2 : (p.map Prod.fst) true ≤
+          (p.map fun z => z.1 && !z.2.coll) true + (p.map fun z => z.2.coll) true := by
+        simp only [PMF.map_apply,
+          ← Summable.tsum_add CompleteLattice.summable CompleteLattice.summable]
+        refine tsum_le_tsum fun z => ?_
+        cases z.1 <;> cases z.2.coll <;> simp
+      have hcoll : (p.map fun z => z.2.coll) true ≤ εE :=
+        eval_bad_le_birthday (Fintype.card Nonce) (randNonceHidingOracle H msch mkSpend salts.get b)
+          RandHideState.coll (fun st => st.seen.length) hstep (hA (ck, ak.1, ak.2 ())) rfl rfl
+      exact ⟨h1, h2.trans (add_le_add le_rfl hcoll)⟩
+    have heq_sub : ProbComp.eval ((senderHidingGame H msch mkSpend salts b).run
+          (randNonceToHideAdv A)) =
+        (ProbComp.eval H.keyGen).bind fun ck => (ProbComp.eval msch.keyGen).bind fun ak =>
+          (ProbComp.eval salts.init).bind fun ss =>
+            (ProbComp.eval (((A (ck, ak.1, ak.2 ())).runState
+              (randNonceHidingOracle H msch mkSpend salts.get b)).run
+              ⟨ck, ak.2 (), ss, [], false, []⟩)).map fun z => z.1 && !z.2.coll := by
+      simp only [OracleGame.run, senderHidingGame, randNonceToHideAdv, bind_assoc, pure_bind,
+        ProbComp.eval_bind, ProbComp.eval_pure]
+      refine congrArg _ (funext fun ck => congrArg _ (funext fun ak =>
+        congrArg _ (funext fun ss => ?_)))
+      exact (eval_randNonceHiding_and_not_coll H msch mkSpend salts.get b (A (ck, ak.1, ak.2 ()))
+        ⟨ck, ak.2 (), ss, [], []⟩).symm
+    have heq_rand : ProbComp.eval ((randNonceHidingGame H msch mkSpend salts b).run A) =
+        (ProbComp.eval H.keyGen).bind fun ck => (ProbComp.eval msch.keyGen).bind fun ak =>
+          (ProbComp.eval salts.init).bind fun ss =>
+            (ProbComp.eval (((A (ck, ak.1, ak.2 ())).runState
+              (randNonceHidingOracle H msch mkSpend salts.get b)).run
+              ⟨ck, ak.2 (), ss, [], false, []⟩)).map Prod.fst := by
+      simp only [OracleGame.run, randNonceHidingGame, bind_assoc, pure_bind, ProbComp.eval_bind,
+        ProbComp.eval_pure]
+      rfl
+    rw [heq_sub, heq_rand]
+    simp only [PMF.bind_apply]
+    refine ⟨tsum_le_tsum fun ck => mul_le_mul_of_nonneg_left
+        (tsum_le_tsum fun ak => mul_le_mul_of_nonneg_left
+          (tsum_le_tsum fun ss => mul_le_mul_of_nonneg_left (hle_init ck ak ss).1 zero_le)
+          zero_le) zero_le, ?_⟩
+    calc _ ≤ ∑' ck, (ProbComp.eval H.keyGen) ck *
+            (∑' ak, (ProbComp.eval msch.keyGen) ak *
+              (∑' ss, (ProbComp.eval salts.init) ss *
+                (((ProbComp.eval (((A (ck, ak.1, ak.2 ())).runState
+                  (randNonceHidingOracle H msch mkSpend salts.get b)).run
+                  ⟨ck, ak.2 (), ss, [], false, []⟩)).map fun z => z.1 && !z.2.coll) true + εE))) :=
+          tsum_le_tsum fun ck => mul_le_mul_of_nonneg_left
+            (tsum_le_tsum fun ak => mul_le_mul_of_nonneg_left
+              (tsum_le_tsum fun ss => mul_le_mul_of_nonneg_left (hle_init ck ak ss).2 zero_le)
+              zero_le) zero_le
+      _ = _ + εE := by
+          simp only [mul_add, Summable.tsum_add CompleteLattice.summable CompleteLattice.summable,
+            ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
+  obtain ⟨h0l, h0u⟩ := hbranch false
+  obtain ⟨h1l, h1u⟩ := hbranch true
+  have htoNN : ∀ (a b c : ENNReal), a ≠ ⊤ → b ≠ ⊤ → c ≠ ⊤ → a ≤ b + c →
+      a.toNNReal ≤ b.toNNReal + c.toNNReal := fun a b c ha hb hc h => by
+    have := ENNReal.toNNReal_mono (ENNReal.add_ne_top.mpr ⟨hb, hc⟩) h
+    rwa [ENNReal.toNNReal_add hb hc] at this
+  have hne : ∀ e : Experiment, ProbComp.eval e true ≠ ⊤ := fun e =>
+    ne_of_lt (lt_of_le_of_lt (PMF.coe_le_one _ _) ENNReal.one_lt_top)
+  have hx0l : (ProbComp.eval ((senderHidingGame H msch mkSpend salts false).run
+      (randNonceToHideAdv A)) true).toNNReal ≤
+      (ProbComp.eval ((randNonceHidingGame H msch mkSpend salts false).run A) true).toNNReal :=
+    ENNReal.toNNReal_mono (hne _) h0l
+  have hx0u := htoNN _ _ _ (hne _) (hne _) hε_ne h0u
+  have hx1l : (ProbComp.eval ((senderHidingGame H msch mkSpend salts true).run
+      (randNonceToHideAdv A)) true).toNNReal ≤
+      (ProbComp.eval ((randNonceHidingGame H msch mkSpend salts true).run A) true).toNNReal :=
+    ENNReal.toNNReal_mono (hne _) h1l
+  have hx1u := htoNN _ _ _ (hne _) (hne _) hε_ne h1u
+  have hε_nn : εE.toNNReal = ((q * (q - 1) : ℕ) : ℝ≥0) / ((2 * Fintype.card Nonce : ℕ) : ℝ≥0) := by
+    simp only [εE, ENNReal.toNNReal_div, ENNReal.toNNReal_natCast]
+  rw [← NNReal.coe_le_coe, NNReal.coe_add, ← hε_nn]
+  simp only [randNonceHidingAdv, senderHidingAdv, coe_advantage]
+  have h0lR : Pr[(senderHidingGame H msch mkSpend salts false).run (randNonceToHideAdv A)] ≤
+      Pr[(randNonceHidingGame H msch mkSpend salts false).run A] :=
+    NNReal.coe_le_coe.mpr hx0l
+  have h0uR : Pr[(randNonceHidingGame H msch mkSpend salts false).run A] ≤
+      Pr[(senderHidingGame H msch mkSpend salts false).run (randNonceToHideAdv A)] +
+        (εE.toNNReal : ℝ) := by exact_mod_cast hx0u
+  have h1lR : Pr[(senderHidingGame H msch mkSpend salts true).run (randNonceToHideAdv A)] ≤
+      Pr[(randNonceHidingGame H msch mkSpend salts true).run A] :=
+    NNReal.coe_le_coe.mpr hx1l
+  have h1uR : Pr[(randNonceHidingGame H msch mkSpend salts true).run A] ≤
+      Pr[(senderHidingGame H msch mkSpend salts true).run (randNonceToHideAdv A)] +
+        (εE.toNNReal : ℝ) := by exact_mod_cast hx1u
+  rw [abs_le]
+  constructor <;>
+    linarith [le_abs_self (Pr[(senderHidingGame H msch mkSpend salts false).run
+        (randNonceToHideAdv A)] -
+      Pr[(senderHidingGame H msch mkSpend salts true).run (randNonceToHideAdv A)]),
+      neg_le_abs (Pr[(senderHidingGame H msch mkSpend salts false).run
+        (randNonceToHideAdv A)] -
+      Pr[(senderHidingGame H msch mkSpend salts true).run (randNonceToHideAdv A)])]
+
+/-- **Random 32-octet nonce specialization (`+ q * (q - 1) / 2 ^ 257`).** -/
+theorem randNonceHidingAdv_le_senderHidingAdv_add_birthday_32
+    {CK SenderId C Salt SaltSt K PA V T : Type}
+    (H : Credential.HashCommitment CK SenderId C Salt) (msch : AuthScheme Unit K PA V T)
+    (mkSpend : SenderNonce → C → V) (salts : SaltSource SenderNonce SaltSt Salt) {q : ℕ}
+    (A : RandHideAdversary CK PA K SenderId SenderNonce C T)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    randNonceHidingAdv H msch mkSpend salts A ≤
+      senderHidingAdv H msch mkSpend salts (randNonceToHideAdv A) +
+        ((q * (q - 1) : ℕ) : ℝ≥0) / (2 ^ 257 : ℝ≥0) := by
+  have h := randNonceHidingAdv_le_senderHidingAdv_add_birthday H msch mkSpend salts A hA
+  rwa [two_mul_card_senderNonce, Nat.cast_pow, Nat.cast_ofNat] at h
+
+/-- **Random 32-octet nonce authenticated-or-not hiding with `senderSaltInput32` (SHA-256 or any
+hiding commitment `H`).** Pays exact `+ q * (q - 1) / 2 ^ 257` on top of `hiding_opt_prf_draft_32`.
+-/
+theorem hiding_opt_prf_draft_rand32 {CK SenderId C Salt K Krp PA V T : Type}
+    [DecidableEq C] [Nonempty SenderId] [Fintype Krp] [Nonempty Krp] [Fintype Salt] [Nonempty Salt]
+    (H : Credential.HashCommitment CK (Option SenderId) C Salt)
+    (hunif : ProbComp.eval H.openGen = PMF.uniformOfFintype Salt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : SenderNonce → C → V)
+    (F : Krp → Octets 52 → Salt) {q : ℕ}
+    (A : RandHideAdversary CK PA K (Option SenderId) SenderNonce C T)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let A' := randNonceToHideAdv A
+    randNonceHidingAdv H msch mkSpend
+        (SaltSource.prf (ProbComp.uniform Krp) F senderSaltInput32) A ≤
+      PRF.advantage F (prfDist H msch mkSpend senderSaltInput32 false A') +
+        (q : ℝ≥0) * Adv[
+          (H.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed H option_nontrivial none msch mkSpend q A') false,
+          (H.toScheme option_nontrivial).hidingExperiment
+            (senderHideOneRed H option_nontrivial none msch mkSpend q A') true] +
+        PRF.advantage F (prfDist H msch mkSpend senderSaltInput32 true A') +
+        ((q * (q - 1) : ℕ) : ℝ≥0) / (2 ^ 257 : ℝ≥0) := by
+  dsimp only
+  refine (randNonceHidingAdv_le_senderHidingAdv_add_birthday_32 H msch mkSpend _ A hA).trans ?_
+  exact add_le_add
+    (hiding_opt_prf_draft_32 H hunif msch mkSpend F (randNonceToHideAdv A)
+      (isQueryBounded_randNonceToHideAdv hA))
+    le_rfl
+
+/-- **Random 32-octet nonce standard-model hiding for the 32-octet HMAC-SHA-256 sender
+commitment.** Pays exact `+ q * (q - 1) / 2 ^ 257` on top of `hiding_opt_prf_hmac32`. -/
+theorem hiding_opt_prf_hmac32_rand32 {SenderId K Krp PA V T : Type} [Nonempty SenderId]
+    (H : Credential.HashCommitment Unit (Option SenderId) SenderCommitment SenderSalt)
+    (encId : Option SenderId → OctetString)
+    (commitHmac : SenderSalt → OctetString → SenderCommitment)
+    (hcom : ∀ w r, H.com () w r = commitHmac r (senderHmacCommitInput (encId w)))
+    (hunif : ProbComp.eval H.openGen = PMF.uniformOfFintype SenderSalt)
+    (msch : AuthScheme Unit K PA V T) (mkSpend : SenderNonce → SenderCommitment → V)
+    (keyGenRp : ProbComp Krp) (saltHmac : Krp → OctetString → SenderSalt) {q : ℕ}
+    (A : RandHideAdversary Unit PA K (Option SenderId) SenderNonce SenderCommitment T)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let encSalt : SenderNonce → OctetString := fun n => (senderSaltInput32 n).toList
+    let encCom : Option SenderId → OctetString := fun w => senderHmacCommitInput (encId w)
+    let A' := randNonceToHideAdv A
+    let R := senderHideOneRed H option_nontrivial none msch mkSpend q A'
+    randNonceHidingAdv H msch mkSpend (SaltSource.prf keyGenRp saltHmac encSalt) A ≤
+      PRF.prfAdvantage keyGenRp saltHmac (prfDist H msch mkSpend encSalt false A') +
+        (q : ℝ≥0) *
+          (PRF.prfAdvantage (ProbComp.uniform SenderSalt) commitHmac
+              (hmacCommitPrfDist encCom R false) +
+            PRF.prfAdvantage (ProbComp.uniform SenderSalt) commitHmac
+              (hmacCommitPrfDist encCom R true)) +
+        PRF.prfAdvantage keyGenRp saltHmac (prfDist H msch mkSpend encSalt true A') +
+        ((q * (q - 1) : ℕ) : ℝ≥0) / (2 ^ 257 : ℝ≥0) := by
+  dsimp only
+  refine (randNonceHidingAdv_le_senderHidingAdv_add_birthday_32 H msch mkSpend _ A hA).trans ?_
+  exact add_le_add
+    (hiding_opt_prf_hmac32 H encId commitHmac hcom hunif msch mkSpend keyGenRp saltHmac
+      (randNonceToHideAdv A) (isQueryBounded_randNonceToHideAdv hA))
+    le_rfl
+
+end RandomNonceHiding
+
 end MoleSpec.RequestBinding.Sender

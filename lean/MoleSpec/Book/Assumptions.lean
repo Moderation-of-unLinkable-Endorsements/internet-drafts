@@ -231,6 +231,25 @@ Moderator and an extraction setup `extSetup : ProbComp (V.CRS × ExtTrap)`, `pri
   * Single Mod; `Binding.full`; `finalizeIssue` only; `(com, salt, ctx, c)`
   * {badge "proved"}[Discharged] `≤ sigUfAdv`
   * `≤ q` sig
+*
+  * Challenge bind (S3-style)
+  * {name Credential.chalBindAdv_voleAct_le}`chalBindAdv_voleAct_le`,
+    {name Credential.chalBindAdv_voleAct_le_hiding}`…_le_hiding`,
+    {name Credential.chalBindAdv_voleAct_u16_le}`…_u16_le`
+  * `Binding.full`; `spendRel` leaves `chal` free ({name Credential.spendRel_indep_chal}`spendRel_indep_chal`);
+    `P.sig.Correct`; joint-CRS `hse`; fresh-statement {name Credential.weakSimExtractAdv}`weakSimExtractAdv`
+  * {badge "proved"}[Discharged] `zk + weakSE + euf + hide + 2·bind`
+  * `≤ 1` zk/se/sig/hide
+*
+  * `P_CRED` (adaptive chains)
+  * {name Credential.pCredAdaptiveAdv_le}`pCredAdaptiveAdv_le`,
+    {name Credential.pCredAdaptiveAdv_voleAct_le}`…_voleAct_le`,
+    {name Credential.pCredAdaptiveAdv_voleAct_le_hiding}`…_le_hiding`,
+    {name Credential.pCredAdaptiveAdv_voleAct_u16_le}`…_u16_le`
+  * `rule ≠ .individual` (`.joint` or `.retire`); adaptive spend/refund/continue queries across
+    continuing chains; any `Binding` (`1 < 2 ^ w` for `_le_hiding`)
+  * {badge "proved"}[Discharged] `≤ ∑ b, (zkAdv + hideAdv)`
+  * `2 ×` (`≤ 2q` ZK, `2q ×` 1-msg Com)
 :::
 ::::
 
@@ -447,6 +466,19 @@ the adversary `A`, `ufAdv`, `eufAdv`, and `collAdv` abbreviate `auth.ufAdv`, `au
     `presAsciiTaggedEnc` (`receiptMacInput`); `Complete` (honest trace)
   * {badge "zero"}[0] / {badge "proved"}[≤ euf / N·vq]
   * `≤ 2 * n` (`N ×` for `vqForge`; `≤ 3` honest)
+*
+  * Wide balance (`1..64` bits, `U32` wire)
+  * {name Moderation.finalizeBalanceW_eq_some_iff}`finalizeBalanceW_eq_some_iff`,
+    {name Moderation.S5_wide_eq_zero}`S5_wide_eq_zero`,
+    {name Moderation.S7_wide_le}`S7_wide_le`,
+    {name Moderation.S10_wide_le}`S10_wide_le`,
+    {name Moderation.refund_conservation_wide_eq_zero}`refund_conservation_wide_eq_zero`,
+    {name Moderation.WireCodec.toWireW_injective}`toWireW_injective`,
+    {name Moderation.CapOk_iff_CapOkW_16}`CapOk_iff_CapOkW_16`
+  * Additive `ValidBalanceWidth w` (`1 ≤ w ≤ 64`), `Deploy.U32` wire amounts, explicit
+    `t' + r < 2 ^ w` overflow guard; existing `Msg` / `WireMsg` untouched
+  * {badge "zero"}[0] / {badge "proved"}[≤ uf / euf]
+  * `≤ 2 * n`
 :::
 ::::
 
@@ -654,6 +686,20 @@ query budget (with `q₁`, `q₂` for `prepare` and `spend` in `e2ePrivGame`), `
     `rule ≠ .individual`
   * {badge "proved"}[Discharged] `≤ 2·ihatSimAdv + 2·actSimAdvMax` (or sum)
   * Uniform; `q` ACT
+*
+  * Wide balance (`1..64` bits, `U32` wire)
+  * {name Composed.voleAct_finalizeUpdate_matches_finalizeBalanceW}`voleAct_finalizeUpdate_matches_…`,
+    {name Composed.e2e_wide_S5}`e2e_wide_S5`,
+    {name Composed.e2e_wide_S7}`e2e_wide_S7`,
+    {name Composed.e2e_wide_S10}`e2e_wide_S10`,
+    {name Composed.e2e_wide_refund_cap}`e2e_wide_refund_cap`,
+    {name Composed.e2e_rate_limit_wide}`e2e_rate_limit_wide`,
+    {name Composed.e2e_rate_limit_wide_noTopUp}`…_noTopUp`,
+    {name Composed.e2e_rate_limit_wide_16}`…_16`
+  * Additive `ConfigW` / `jointGameW` (`ValidBalanceWidth w`, `1 ≤ w ≤ 64`, `Deploy.U32` wire
+    amounts, `t' + r < 2 ^ w` overflow guard); existing `Config` untouched
+  * {badge "proved"}[Discharged] `≤ ε₃` (wide) / {badge "zero"}[0]
+  * `q` IHAT, `2q` ACT, `R_max * q` Auth
 :::
 ::::
 
@@ -790,6 +836,40 @@ security parameter in `*_keyed` and `HashCR` bridges).
   * {badge "proved"}[Discharged] `zk + se + euf + bind₀ + q·(hide + bind₁)` (`+ 2 coll`; `0 coll`
     for `actBindAdv_…`, `_amount_voleAct`)
   * `≤ q` zk/se/sig; `≤ 1` hide
+*
+  * 1b `reqBind` (`com'`, weak SE)
+  * {name MoleOnly.moleOnly_act_reqBind_com}`…_reqBind_com`,
+    {name MoleOnly.actBindComAdv_voleAct_le_hiding_noteQueries}`actBindComAdv_…_noteQueries`,
+    {name MoleOnly.moleOnly_act_reqBind_com_voleAct}`…_reqBind_com_voleAct`,
+    {name MoleOnly.moleOnly_act_reqBind_com_voleAct_u16}`…_com_voleAct_u16`,
+    {name MoleOnly.moleOnly_act_reqBind_comOnly_voleAct}`…_comOnly_voleAct`
+  * `.honest`, `voleActPresCom` (`com'`), existing fresh-statement (weak) `crsSimExtractAdv`;
+    tightened `qNote` factor in `_noteQueries`
+  * {badge "proved"}[Discharged] `zk + weakSE + euf + bind₀ + qNote·(hide + bind₁) (+ 2 coll)`
+  * `≤ q` zk/se/sig; `≤ 1` hide
+*
+  * 1b `reqBind` (full `pres`, strong SE)
+  * {name MoleOnly.moleOnly_act_reqBind_pres}`…_reqBind_pres`,
+    {name MoleOnly.actBindPresAdv_voleAct_le_hiding}`actBindPresAdv_…_hiding`,
+    {name MoleOnly.moleOnly_act_reqBind_pres_voleAct}`…_reqBind_pres_voleAct`,
+    {name MoleOnly.moleOnly_act_reqBind_pres_voleAct_u16}`…_pres_voleAct_u16`,
+    {name MoleOnly.moleOnly_act_reqBind_presOnly_voleAct}`…_presOnly_voleAct`
+  * `.honest`, covers `e.pres ≠ a.pres` (including `π`); explicit
+    {name MoleOnly.strongCrsSimExtractAdv}`strongCrsSimExtractAdv` (Fiat-Shamir VOLEitH bridge open,
+    item 5)
+  * {badge "proved"}[Discharged] `zk + strongSE + euf + bind₀ + q·(hide + bind₁) (+ 2 coll)`
+  * `≤ q` zk/se/sig; `≤ 1` hide
+*
+  * 1b interleaved `.honest`
+  * {name MoleOnly.moleOnly_act_interleaved_S5}`…_interleaved_S5`,
+    {name MoleOnly.moleOnly_act_interleaved_S4}`…_S4`,
+    {name MoleOnly.moleOnly_act_interleaved_H2}`…_H2`,
+    {name MoleOnly.moleOnly_act_interleaved_reqBind_com_voleAct}`…_reqBind_com_voleAct`,
+    {name MoleOnly.moleOnly_act_interleaved_reqBind_pres_voleAct}`…_reqBind_pres_voleAct`
+  * Arbitrary interleaving of `spendSign`, `submit`, honest-output `refund`, and `finalize`
+    (lifts terminal-per-slot restriction); weak SE for `com'`, strong SE for full `pres`
+  * {badge "proved"}[Discharged] `S5`/`S4`/`H2` + weak-SE `com'` / strong-SE `pres`
+  * `≤ 2q` cons; `≤ q` zk/se/sig; `≤ 1` hide
 *
   * 1b unlink (ACT)
   * {name MoleOnly.moleOnly_act_unlink}`moleOnly_act_unlink`,
@@ -981,6 +1061,18 @@ number of honest signers in `signatureAuth`.
   * `Complete` (`Consistent` for `_commit` and unauth; `allowUnauth` for unauth; checks `PresBound`)
   * {badge "proved"}[Pr = 1]
   * `≤ 4` / `≤ 4` / `≤ 3`
+*
+  * Random 32-octet nonces (birthday)
+  * {name RequestBinding.Sender.randNonceHidingAdv_le_senderHidingAdv_add_birthday_32}`randNonceHidingAdv_…_32`,
+    {name RequestBinding.Sender.hiding_opt_prf_draft_rand32}`hiding_opt_prf_draft_rand32`,
+    {name RequestBinding.Sender.hiding_opt_prf_hmac32_rand32}`hiding_opt_prf_hmac32_rand32`,
+    {name RequestBinding.Sender.malMod_binding_commit_randNonce_le}`malMod_…_randNonce_le`,
+    {name RequestBinding.Sender.malMod_binding_commit_draft32_randNonce}`…_draft32_randNonce`,
+    {name RequestBinding.Sender.malMod_binding_commit_hmac32_randNonce}`…_hmac32_randNonce`,
+    {name RequestBinding.Sender.malMod_binding_commit_hmac32_raw_randNonce}`…_hmac32_raw_randNonce`
+  * Uniform 32-octet nonces (`SenderNonce`); counter-nonce theorems preserved intact
+  * {badge "proved"}[Discharged] base bound `+ q(q-1)/2^257`
+  * Same as counter-nonce + birthday
 :::
 ::::
 
@@ -1350,11 +1442,20 @@ The `Used by` column lists base-layer and request-binding goals; the composed `e
   * `P_CRED`, Mode 1b `reqBind`
   * {badge "assumed"}[Assumed]
 *
-  * Spend proof (joint-CRS sim-ext)
-  * {name MoleOnly.crsSimExtractAdv}`crsSimExtractAdv` = `simExtractFailExperiment` over `seSetup`
-    (fresh-statement/weak SE, allows false `simProve`, deterministic stateless `E`; excludes
-    dual-mode and statistically-ZK NIZKs)
-  * Mode 1b `reqBind` (`.honest`)
+  * Spend proof (joint-CRS weak sim-ext)
+  * {name MoleOnly.crsSimExtractAdv}`crsSimExtractAdv` /
+    {name Credential.weakSimExtractAdv}`weakSimExtractAdv` = `simExtractFailExperiment` over
+    `seSetup` (fresh-statement/weak SE, allows false `simProve`, deterministic stateless `E`;
+    excludes dual-mode and statistically-ZK NIZKs)
+  * Credential challenge bind, Mode 1b `reqBind` & `com'` bind (`.honest` and interleaved)
+  * {badge "assumed"}[Assumed]
+*
+  * Spend proof (joint-CRS strong sim-ext)
+  * {name MoleOnly.strongCrsSimExtractAdv}`strongCrsSimExtractAdv` (forged `(stmt, pi)` not in
+    simulation log, strictly stronger than weak SE by
+    {name MoleOnly.crsSimExtractAdv_le_strongCrsSimExtractAdv}`crsSimExtractAdv_le_strongCrsSimExtractAdv`;
+    proving strong SE for Fiat-Shamir VOLEitH remains an open primitive-bridge obligation, item 5)
+  * Mode 1b full-presentation non-malleability (`e.pres ≠ a.pres`, `.honest` and interleaved)
   * {badge "assumed"}[Assumed]
 *
   * Mode 1 request, body & origin hashes
@@ -1480,9 +1581,14 @@ tag := "modeling-boundaries"
   commitments, and `S6` discharges require `P.sig.Correct`. Multi-Moderator bounds sum `prim₃`
   (`H2`, covering `issuedCount = 0 ∧ HasAccepted` including `s = 0`) or `prim₄` (`S4`, `S6`) over
   `Fin n`, including `distAdvantage` on the shared CRS. `P_CRED` allows one pending pair at a time
-  with shared `chal` and `s`, and `PairRule.joint` is a game-level synchronization rule. `chal`
-  sits in `SpendStmt` unconstrained by `spendRel`, without a standalone `S3`-style malleability
-  theorem in `Credential`. Simultaneous `*_any` theorems quantify over `∃ m` (and `∃ ctx` given
+  with shared `chal` and `s`, and `PairRule.joint` is a game-level synchronization rule;
+  {module}`MoleSpec.Credential.AdaptivePrivacy` adds an adaptive continuing-chain unlinkability
+  game (`pCredAdaptiveAdv_voleAct_le*`) alongside `Privacy.lean`. `chal` sits in `SpendStmt`
+  unconstrained by `spendRel` (faithful to the VOLE-ACT circuit,
+  {name Credential.spendRel_indep_chal}`spendRel_indep_chal`), while
+  {module}`MoleSpec.Credential.ChallengeBind` proves standalone S3-style challenge binding
+  ({name Credential.chalBindAdv_voleAct_le}`chalBindAdv_voleAct_le`) under fresh-statement
+  {name Credential.weakSimExtractAdv}`weakSimExtractAdv`. Simultaneous `*_any` theorems quantify over `∃ m` (and `∃ ctx` given
   `[Inhabited T.Ctx]`) with the same `Fin n` sum;
   {name Credential.voleAct_stored_cred_issued}`voleAct_stored_cred_issued`
   is single-Moderator, covers `finalizeIssue` only, checks `(com, salt, ctx, c)` (not `(nf, opn)` or
@@ -1492,9 +1598,12 @@ tag := "modeling-boundaries"
   {name}`ModeratorConfig` are assumed outside the games.
 * *Moderation and deployment simplifications:* `Moderation` assumes honest Moderators, maps each
   Relying Party `r : R` to one Moderator, uses 256-bit per-RP counter nonces (`Nonce`), and
-  restricts amounts to `U16` (whereas {name}`CredentialKey.WellFormed` allows `balanceWidth` in
-  `1..64` and the draft's
-  HMAC examples use `I2OSP(·, 4)`). `CapOk` allows `amount ≤ spend + maxTopUp` (net-positive
+  restricts base `Moderation.Msg` and `Composed.Config` amounts to `U16` (whereas
+  {name}`CredentialKey.WellFormed` allows `balanceWidth` in `1..64` and the draft's HMAC examples
+  use `I2OSP(·, 4)`; the additive extensions {module}`MoleSpec.Moderation.WideBalance` and
+  {module}`MoleSpec.Composed.WideBalance` parameterize balance width `w` over `1..64` bits with
+  `Deploy.U32` wire amounts and explicit `t' + r < 2 ^ w` overflow checks while leaving existing
+  `U16` signatures untouched). `CapOk` allows `amount ≤ spend + maxTopUp` (net-positive
   top-ups up to `maxTopUp`); `State.NoTopUp` and `State.ModNoTopUp` are conjuncts of the winning
   event, not `PresentOk` gates. {name Moderation.WireCodec}`WireCodec` packs `params` with `ctx`
   inside `WireMsg.receipt.spendContext`, unlike `{#receipts}`'s `spend_context`-only input. The
@@ -1574,9 +1683,17 @@ tag := "modeling-boundaries"
   families are separate theorems (not one joint bound: `S4`/`H2`/`S6` take `extSetup`,
   `reqBind_*voleAct*` take joint-CRS `seSetup`, and `unlink*` use a separate malicious-Moderator
   game), with co-located verification and `Ledger`, unauthenticated `sctx`, no `.full`-mode
-  per-client quota-theft bound, permitted `s = 0` spends, unbound `com'` and `π`, final-state
+  per-client quota-theft bound, permitted `s = 0` spends, final-state
   predicates (no `q ^ 2 / |Nf|` birthday term), one shared `pol`, and `SpendWireQuery.inner`
-  forwarding unwrapped queries (conservative for upper bounds). In `SpendSignMode.honest`,
+  forwarding unwrapped queries (conservative for upper bounds). The original
+  `moleOnly_act_reqBind_voleAct` leaves `com'` and `π` unbound and makes `spendSign` terminal per
+  slot in `SpendSignMode.honest`; two additive spend-binding theorems split `com'` binding under
+  weak fresh-statement `crsSimExtractAdv` (`moleOnly_act_reqBind_com_voleAct`) from full
+  presentation binding including `π` under explicit `strongCrsSimExtractAdv`
+  (`moleOnly_act_reqBind_pres_voleAct`, where showing strong SE for Fiat-Shamir VOLEitH remains an
+  open primitive-bridge item), and
+  {module}`MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind.Interleaved` lifts the
+  terminal-per-slot restriction in an additive interleaved `.honest` game. In `SpendSignMode.honest`,
   `rawIssue` and `refund` return `none` while `finalize` returns `false`, making `spendSign`
   terminal per slot (trapping it in `.pending` and stranding change `bal - s`); `corruptClient` and
   `present` act only on `.live` slots (never leaking `ps`). `moleOnly_{ihat,act}_reqBind_keyed` are
@@ -1607,9 +1724,12 @@ tag := "modeling-boundaries"
   `malMod_forges_presBind` shows receipt-level `PresBound` still requires an honest
   Moderator). `Sender.game` returns `Ev` directly from `Query.authn`, permits whole-POST
   forwarding, checks `Vouched`/`VouchedBody` on final `s.sent`, and uses unbounded `ℕ` counter
-  nonces (no session continuation or TLS internals). `senderHidingGame` enforces distinct nonces
-  (omitting the `q * (q - 1) / 2 ^ 257` birthday term for random 32-octet nonces, which also applies
-  to `malMod_binding_commit_draft32`), covers `some id` vs. `none` in `Mode.commit` via
+  nonces (no session continuation or TLS internals). `senderHidingGame` and `malModGame` use
+  distinct/counter nonces, while the additive uniform 32-octet random-nonce games
+  (`randNonceHidingGame`, `randMalModGame`) explicitly pay the birthday collision term
+  `q * (q - 1) / 2 ^ 257` (`hiding_opt_prf_draft_rand32`, `hiding_opt_prf_hmac32_rand32`,
+  `malMod_binding_commit_*_randNonce`). `senderHidingGame` covers `some id` vs. `none` in
+  `Mode.commit` via
   `hiding_opt_*` and `hiding_commit_computeCom_*` (while ablated `Mode.commitOmitUnauth` retains
   the 1-bit omission leak and stripping attack), assumes an honest RP, gives no `post` oracle or
   sender collusion (so active `none` probing on `allowUnauth = true` endpoints by *any* Moderator,
@@ -1623,6 +1743,132 @@ tag := "modeling-boundaries"
   and `Deploy.PresWireMsg` are additive (leaving `MoleSpec.Composed` on `Moderation.Msg`); and
   `presBindRomGame` is single-challenge with no pre-challenge RO phase; see
   {ref "request-binding"}[Request Binding].
+
+# Extractor and simulator efficiency audit
+%%%
+tag := "extractor-efficiency-audit"
+%%%
+
+Every theorem in `MoleSpec` is proved in `ProbOracleComp`, which tracks exact probabilities and
+explicit oracle-query counts but does *not* formalize Turing-machine running time or asymptotic
+polynomial-time (PPT) complexity. In particular, whenever a reduction invokes an extractor (`ext`,
+`E`), extraction setup (`extSetup`, `seSetup`), or NIZK simulator (`simSetup`, `simProve`)
+internally, the reduction's computational efficiency depends on the efficiency of that external
+algorithm, which is currently unformalized. The table below audits every reduction family across
+all four layers honestly against the Lean definitions.
+
+::::scroll
+:::table +header (align := left)
+*
+  * Layer & theorem family
+  * Reductions
+  * Invokes extractor / simulator internally?
+  * Formal runtime status
+*
+  * Endorsement: `S1`/`S2` discharge (`ihatOneMoreAdv_le`, `adaptive_S1S2_discharge`)
+  * `ihatOmufSingleKeyForger`, `ihatOmufTagCollider`, `ihatOmufComBinder`
+  * Yes: invokes deterministic straight-line extractor `ext` on accepted redemption proofs
+  * Unformalized (query-bounded only; no formal PPT time bound; depends on `ext` runtime)
+*
+  * Endorsement: `S1`/`S2` extraction & adaptive lift
+  * `ihatOmufRedeemExtractAdv`, `adaptiveOmufRed`
+  * No: `ext` runs only in the outer `multiExtractFailExperiment`
+  * Unformalized (query-bounded / proof-list length `≤ q` only; no formal PPT time bound)
+*
+  * Endorsement: `S3a`/`S3b`/`S3_joint` discharge (`malleability_discharge`)
+  * `uniformReduction`, `targetHider`, `targetPRF`
+  * Yes: invokes `ext`, `simSetup`, and `simProve` internally
+  * Unformalized (query-bounded only; no formal PPT time bound; depends on `ext`/`sim` runtime)
+*
+  * Endorsement: `S3` ZK & sim-ext reductions
+  * `bindingZK`, `extractReduction`
+  * No: queries the ZK or sim-ext oracle directly
+  * Unformalized (query-bounded `≤ 1` only; no formal PPT time bound)
+*
+  * Endorsement: `P_*` & `H1` privacy discharge (`ihatSimAdv_le`, `H1_discharge`)
+  * `hideReduction`, `rfReduction` (vs. `privacyZK`, `H1_ideal`)
+  * `hideReduction`/`rfReduction`: yes (`simSetup`, `simProve`, no extractor); `privacyZK`: no;
+    `H1_ideal`: none
+  * `H1_ideal` is information-theoretic (`1/|Nullifier|`); others unformalized (query-bounded only;
+    no formal PPT time bound)
+*
+  * Credential: `S4`/`H2`/`S6` VOLE-ACT discharge (`actConservationAdv`, `actForgeAdv`, `actHonest*Adv`)
+  * `consSigReduction`, `forgeSigReduction`, `revSigReduction`, `consBindReduction`, `revBindReduction`
+  * Yes: invokes `extSetup` and deterministic extractor `E` internally on accepted proofs
+  * Unformalized (query-bounded only; no formal PPT time bound; depends on `extSetup`/`E` runtime)
+*
+  * Credential: `S4`/`H2`/`S6` CRS, KS, stored-cred, & `S5`
+  * `consCrsDist`, `forgeCrsDist`, `revCrsDist`, `consKsReduction`, `forgeKsReduction`,
+    `revKsReduction`, `storedCredSigReduction`, `s5_single_use*`
+  * No (`E` runs only in outer `ksAdv`/`ksOneAdv`; `s5_single_use*` is oracle-free)
+  * `S5` is information-theoretic (`Pr = 0`); others unformalized (query-bounded / proof-list length
+    `≤ q` only; no formal PPT time bound)
+*
+  * Credential: `P_CRED` & adaptive continuing-chain privacy (`pCredAdv_voleAct_le*`,
+    `pCredAdaptiveAdv_voleAct_le*`)
+  * `hideReduction` (vs. `zkReduction`, `lrAdv`, `adaptiveLrAdv`, `adaptiveToPrivAdv`)
+  * `hideReduction`: yes (`P.nizk.simSetup`, `P.nizk.simProve`, no extractor); others: no
+  * Unformalized (query-bounded only; no formal PPT time bound; `hideReduction` depends on `simProve`
+    runtime)
+*
+  * Credential: S3-style challenge binding (`chalBindAdv_voleAct_le*`)
+  * `chalBindSigReduction`, `chalBindCollReduction`, `chalBindHideReduction`,
+    `chalBindOpenCollReduction` (vs. `chalBindZkReduction`, `chalBindSeReduction`)
+  * Sig/Coll/Hide/OpenColl: yes (`seSetup`, `simProve`, `E` internally); ZK/SE: no
+  * Unformalized (query-bounded only; no formal PPT time bound; depends on `seSetup`/`simProve`/`E`
+    runtime)
+*
+  * Auth, Deploy, & Moderation (incl. `PresentationBinding` & `WideBalance`)
+  * `Deployment.reduction`, `tracedReduction`, `presToModAdv`, `Deployment.reductionW`, `comap`,
+    `Mac.sufAdv_le_vqForge`, `Sig.sufAdv_le_sufCma`, `WireCodec.*`
+  * No NIZK extractor or simulator anywhere in these layers
+  * `S5`, body `S8`, strict `S9`, refund caps/conservation are unconditional (`Pr = 0`); all
+    computational reductions are unformalized (query-bounded only; no formal PPT time bound)
+*
+  * Composed (`jointGame`, `bindingExp`, `revGame`, `e2ePrivGame`, `jointGameW`)
+  * `ihatAdv`, `actAdv`, `authAdv`, `revActAdv`, `revAuthAdv`, `ihatAdvW`, `actAdvW`, `authAdvW`,
+    `bindingRedAt`, `e2eActAdv`
+  * Single-layer composed reductions invoke no extractor/simulator themselves (`bindingRedAt` and
+    dynamic `e2ePrivGame` use non-uniform `snap` advice); VOLE discharges (`e2e_rate_limit_u16_vole`,
+    `e2e_S6_voleAct`) inherit `ext`/`extSetup`/`E` from Endorsement and Credential
+  * Unformalized (query-bounded only; no formal PPT time bound)
+*
+  * Request Binding Mode 1: `EndorsementBind` & `Presentation`
+  * `ihatReqGrantAdv`, `ihatWireToReq`, `ihatTransplantBinder`, `twoStageCollFinder`,
+    `presBind_rom_hiding_le_128`
+  * Adapters invoke no extractor/simulator; Mode 1a discharges inherit `ext`/`simSetup`/`simProve`
+    from Endorsement
+  * `fastPath_equiv` and `presBind_rom_hiding_le_128` (ROM) are information-theoretic; all
+    computational reductions are unformalized (query-bounded only; no formal PPT time bound)
+*
+  * Request Binding Mode 1: `CredentialSpendBind` (`.honest`, weak-SE `com'`, strong-SE `pres`, and
+    `Interleaved`)
+  * `bind*SigReduction`, `bind*CollReduction`, `bind*HideReduction`, `bind*OpenCollReduction`,
+    `ibind*SigReduction`, `ibind*CollReduction`, `ibind*HideReduction`, `ibind*OpenCollReduction`
+    (vs. `bind*ZkReduction`, `bind*SeReduction`, `bindPresStrongSeReduction`, `ibind*Zk/Se`,
+    `interleavedConsAdv`)
+  * Sig/Coll/Hide/OpenColl reductions: yes (`seSetup`, `simProve`, `E` internally); ZK/SE/Cons
+    reductions: no (`E` runs only in outer SE experiment)
+  * `S5` is unconditional (`Pr = 0`); all computational reductions are unformalized (query-bounded
+    only; no formal PPT time bound; Sig/Coll/Hide/OpenColl depend on `seSetup`/`simProve`/`E`
+    runtime)
+*
+  * Request Binding Mode 2: `Sender` (incl. `Moderator` & random 32-octet nonce birthday variants)
+  * `authAdv`, `senderAdv`, `hideAdvRed`, `prfDist`, `randNonceToHideAdv`, `malModMacAdv`,
+    `randMalModMacAdv`, `malModVqForger`, `randMalModVqForger`, `bindRed`, `coverRed`
+  * No NIZK extractor or simulator anywhere in `RequestBinding.Sender`
+  * `Mode.keep` properties and `eval_bad_le_birthday` (`q(q-1)/2^257`) are information-theoretic;
+    all computational reductions are unformalized (query-bounded only; no formal PPT time bound)
+:::
+::::
+
+:::callout (kind := "scope") (title := "Honest summary of runtime formalization")
+None of the computational reductions in `MoleSpec` currently carry a formal PPT time bound. Every
+reduction is an explicit Lean program in `ProbOracleComp` with explicit oracle-query counts (and
+proof-list length bounds where applicable), so reviewers can inspect its structure directly, and
+any reduction marked "Yes" above additionally assumes efficient external extraction (`ext`, `E`,
+`extSetup`, `seSetup`) or NIZK simulation (`simSetup`, `simProve`).
+:::
 
 # Concrete query-overhead index
 %%%
@@ -2230,12 +2476,12 @@ A separate lightweight workflow (`.github/workflows/lean-refs.yml`) runs
 `scripts/check_draft_refs.py` without `--site` on draft and Lean reference changes so draft-only
 edits are checked without rebuilding Lean.
 
-The axiom audit inspects *every* declaration stored in every compiled `MoleSpec.*` module—currently
-17,154 declarations across 92 modules (92 on disk), including instances, generated declarations,
-and private helper lemmas—excluding only the prose and examples under `MoleSpec.Book.*` (which
-render to 14 HTML pages in `_site`). All protocol layers, their three-layer composition, and both
-Mode 1 and Mode 2 request binding are included; no placeholder modules remain. It enforces four
-invariants:
+The axiom audit inspects *every* declaration stored in every compiled `MoleSpec.*` module:
+20,832 declarations across 97 modules (97 on disk), including instances, generated declarations,
+and private helper lemmas, excluding only the prose and examples under `MoleSpec.Book.*` (which
+render to 18 HTML pages in `_site`, including the four Reviewer Guide pages). All protocol layers,
+their three-layer composition, and both Mode 1 and Mode 2 request binding are included; no
+placeholder modules remain. It enforces four invariants:
 
 1. *Standard axioms only:* every declaration's transitive axiom set is a subset of
    {lean}`propext`, {lean}`Classical.choice`, and {lean}`Quot.sound`. Any unfinished proof
@@ -2247,16 +2493,16 @@ invariants:
    `T.ctorIdx` and `T.ctorIdx._impl` on safe inductives with `numCtors ≠ 1`, and `f._unsafe_rec`
    matching a safe, non-extern recursive definition `f` of the same type.
 3. *Complete module coverage:* every non-book `.lean` module on disk (`MoleSpec.lean` and
-   `MoleSpec/` excluding `MoleSpec/Book/`) must be imported by {module}`MoleSpec` (92 loaded, 92 on
+   `MoleSpec/` excluding `MoleSpec/Book/`) must be imported by {module}`MoleSpec` (97 loaded, 97 on
    disk), so an unimported file cannot bypass the audit.
 4. *Duplicate-free headline registry:* across the scaffold (11), the five base-layer barrel modules
-   (666), the composition suite (193), the shared presentation-binding module (38), the Mode 2
-   sender-binding suite (366), and the Mode 1 MOLE-only request-binding suite (256), 1,530 unique
+   (716), the composition suite (216), the shared presentation-binding module (38), the Mode 2
+   sender-binding suite (380), and the Mode 1 MOLE-only request-binding suite (314), 1,675 unique
    headline theorems are registered in `scripts/CheckAxioms.lean` and checked to be distinct,
    present, and theorems in the compiled environment (`Architecture`: 5, `Games`: 6,
-   `Endorsement`: 98, `Credential`: 156, `Auth`: 23, `Deploy`: 152, `Moderation`: 237,
-   `Composed`: 193, `RequestBinding.Presentation`: 38, `RequestBinding.Sender`: 366,
-   `RequestBinding.MoleOnly`: 256; the `Credential` group includes
+   `Endorsement`: 98, `Credential`: 178, `Auth`: 23, `Deploy`: 152, `Moderation`: 265,
+   `Composed`: 216, `RequestBinding.Presentation`: 38, `RequestBinding.Sender`: 380,
+   `RequestBinding.MoleOnly`: 314; the `Credential` group includes
    {name OracleGame.run_of_readOnly}`OracleGame.run_of_readOnly`,
    {name OracleGame.toOuterMeasure_bad_eq_of_identicalUntilBad}`…_identicalUntilBad`, and
    {name OracleGame.eval_run_eq_of_kernel}`OracleGame.eval_run_eq_of_kernel`, and the `Deploy`

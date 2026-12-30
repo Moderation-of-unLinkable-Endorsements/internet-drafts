@@ -1480,3 +1480,74 @@ example (c : U16) (s : ℕ) (hs : s ≤ c.val) :
      false true,
    priv_e2e_unlinkability_eq_zero _ .joint (by decide) _⟩
 ```
+
+# Parameterized balance width (1 to 64 bits) in three-layer composition
+%%%
+tag := "composed-wide-balance"
+%%%
+
+{module}`MoleSpec.Composed.WideBalance` adds a width-parameterized (`ValidBalanceWidth w`,
+`1 ≤ w ≤ 64`) three-layer composed model ({name}`ConfigW`, {name}`ConfigW.jointGameW`,
+{name}`JInvW`) with 4-octet `Deploy.U32` wire amounts, leaving all existing `MoleSpec.Composed`
+signatures and 16-bit theorems untouched. On the VOLE-ACT side,
+{name}`voleAct_finalizeUpdate_eq_some_iff`, {name}`voleAct_finalizeUpdate_eq_none_of_overflow`, and
+{name}`voleAct_finalizeUpdate_matches_finalizeBalanceW` prove that VOLE-ACT's `finalizeUpdate`
+enforces the exact same `t' + r < 2 ^ w` overflow guard as {name}`Moderation.finalizeBalanceW`.
+Explicit single-layer reductions ({name}`ConfigW.isQueryBounded_ihatAdvW`,
+{name}`ConfigW.isQueryBounded_actAdvW`, {name}`ConfigW.isQueryBounded_authAdvW`) and the joint
+invariant {name}`jinvW_of_mem_support` then establish end-to-end wide rate limiting
+({name}`e2e_rate_limit_wide`, {name}`e2e_rate_limit_wide_noTopUp`, and the `w = 16` specialization
+{name}`e2e_rate_limit_wide_16`), together with wide `S5`, `S7`, `S7_payload`, `S10`, and refund
+cap bounds.
+
+{docstring MoleSpec.Composed.voleAct_update_eq_none_of_ge_two_pow}
+
+{docstring MoleSpec.Composed.voleAct_finalizeUpdate_eq_some_iff}
+
+{docstring MoleSpec.Composed.voleAct_finalizeUpdate_eq_none_of_overflow}
+
+{docstring MoleSpec.Composed.voleAct_finalizeUpdate_balance_of_some}
+
+{docstring MoleSpec.Composed.voleAct_finalizeUpdate_matches_finalizeBalanceW}
+
+{docstring MoleSpec.Composed.ConfigW}
+
+{docstring MoleSpec.Composed.ConfigW.jointGameW}
+
+{docstring MoleSpec.Composed.JInvW}
+
+{docstring MoleSpec.Composed.jinvW_of_mem_support}
+
+{docstring MoleSpec.Composed.JInvW.corrupt_refund_le_spend_add_topUp}
+
+{docstring MoleSpec.Composed.JInvW.honest_rp_spend_le}
+
+{docstring MoleSpec.Composed.ConfigW.isQueryBounded_ihatAdvW}
+
+{docstring MoleSpec.Composed.ConfigW.pr_ihatOverflowW_le}
+
+{docstring MoleSpec.Composed.ConfigW.isQueryBounded_actAdvW}
+
+{docstring MoleSpec.Composed.ConfigW.pr_actBadW_le_consAdv}
+
+{docstring MoleSpec.Composed.ConfigW.isQueryBounded_authAdvW}
+
+{docstring MoleSpec.Composed.ConfigW.pr_authForgedW_eq_ufAdv}
+
+{docstring MoleSpec.Composed.ConfigW.pr_authEufForgedW_eq_eufAdv}
+
+{docstring MoleSpec.Composed.e2e_wide_S5}
+
+{docstring MoleSpec.Composed.e2e_wide_S7}
+
+{docstring MoleSpec.Composed.e2e_wide_S7_payload}
+
+{docstring MoleSpec.Composed.e2e_wide_S10}
+
+{docstring MoleSpec.Composed.e2e_wide_refund_cap}
+
+{docstring MoleSpec.Composed.e2e_rate_limit_wide}
+
+{docstring MoleSpec.Composed.e2e_rate_limit_wide_noTopUp}
+
+{docstring MoleSpec.Composed.e2e_rate_limit_wide_16}

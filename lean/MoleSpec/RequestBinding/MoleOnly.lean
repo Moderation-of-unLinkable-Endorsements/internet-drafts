@@ -31,15 +31,19 @@ signature base, with no separate sender-authentication proof to tie to it.
   `body_strict`, `sigBase`-only keyed, wire-level, and primitive-discharge variants), and
   `moleOnly_ihat_unlink` (including multishow, cross-origin, wire-level, and primitive-discharge
   variants).
-* `MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind` (re-exporting `CredentialSpendBind.Game`
-  and `CredentialSpendBind.Discharge`): MOLE-only Credential spend signing layered on
-  `MoleSpec.Credential` (`challenge_digest = spendDigest sctx (sigBase req)`), proving five separate
-  theorems (not one joint bound) for the same spend proof: quota conservation (`moleOnly_act_S4`,
-  `U16`, binary `Standing`, `moleOnly_act_H2`), single-use replay prevention (`moleOnly_act_S5`),
-  revocation and honest coverage (`moleOnly_act_S6`), request binding (`moleOnly_act_reqBind`
-  including spend amount `s`, `body_strict`, `sigBase`-only `_keyed`, `actBindAdv_voleAct_le`,
+* `MoleSpec.RequestBinding.MoleOnly.CredentialSpendBind` (re-exporting `CredentialSpendBind.Game`,
+  `CredentialSpendBind.Discharge`, and `CredentialSpendBind.Interleaved`): MOLE-only Credential
+  spend signing layered on `MoleSpec.Credential`
+  (`challenge_digest = spendDigest sctx (sigBase req)`), proving five separate theorems (not one
+  joint bound) for the same spend proof: quota conservation (`moleOnly_act_S4`, `U16`, binary
+  `Standing`, `moleOnly_act_H2`), single-use replay prevention (`moleOnly_act_S5`), revocation and
+  honest coverage (`moleOnly_act_S6`), request binding (`moleOnly_act_reqBind` including spend
+  amount `s`, `body_strict`, `sigBase`-only `_keyed`, `actBindAdv_voleAct_le`,
   `moleOnly_act_reqBind_voleAct`, `moleOnly_act_reqBind_voleAct_u16`,
-  `moleOnly_act_reqBind_body_voleAct`, `moleOnly_act_reqBind_amount_voleAct`), and unlinkability
+  `moleOnly_act_reqBind_body_voleAct`, `moleOnly_act_reqBind_amount_voleAct`, additive weak-SE
+  `com'` binding `moleOnly_act_reqBind_com_voleAct`, additive strong-SE full-presentation binding
+  `moleOnly_act_reqBind_pres_voleAct`, and the additive interleaved `.honest` game
+  `moleOnly_act_interleaved_*` lifting the terminal-per-slot restriction), and unlinkability
   (`moleOnly_act_unlink` for `PairRule.joint` and `PairRule.retire`, plus
   `moleOnly_act_unlink_distinct` for distinct requests under `PairRule.retire`).
 * `MoleSpec.RequestBinding.MoleOnly.PresentationBind`: opaque 32-octet `presentation_binding`
@@ -382,5 +386,64 @@ only.
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_unlink_eq_zero,
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_unlink_multishow_eq_zero,
 `MoleSpec.RequestBinding.MoleOnly.Witness.ihat_unlink_cross_eq_zero,
+-- CredentialSpendBind: weak-SE com', strong-SE full-pres, and interleaved .honest
+`MoleSpec.RequestBinding.MoleOnly.isCostBounded_spendNoteCreateCost_of_queryBounded,
+`MoleSpec.RequestBinding.MoleOnly.actBindAdv_le_actBindComAdv,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_comOnly,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_com,
+`MoleSpec.RequestBinding.MoleOnly.actBindComAdv_le_actBindPresAdv,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_presOnly,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_pres,
+`MoleSpec.RequestBinding.MoleOnly.crsSimExtractAdv_le_strongCrsSimExtractAdv,
+`MoleSpec.RequestBinding.MoleOnly.strongCrsSimExtractAdv_eq_zero_of_sound,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindComZkReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindPresZkReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindComSeReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindPresStrongSeReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindComSigReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindPresSigReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindComHideReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_bindPresHideReduction,
+`MoleSpec.RequestBinding.MoleOnly.actBindComAdv_voleAct_le_noteQueries,
+`MoleSpec.RequestBinding.MoleOnly.actBindComAdv_voleAct_le,
+`MoleSpec.RequestBinding.MoleOnly.actBindComAdv_voleAct_le_hiding_noteQueries,
+`MoleSpec.RequestBinding.MoleOnly.actBindComAdv_voleAct_le_hiding,
+`MoleSpec.RequestBinding.MoleOnly.actBindPresAdv_voleAct_le_noteQueries,
+`MoleSpec.RequestBinding.MoleOnly.actBindPresAdv_voleAct_le,
+`MoleSpec.RequestBinding.MoleOnly.actBindPresAdv_voleAct_le_hiding,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_com_voleAct,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_com_voleAct_u16,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_comOnly_voleAct,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_pres_voleAct,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_pres_voleAct_u16,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_reqBind_presOnly_voleAct,
+`MoleSpec.RequestBinding.MoleOnly.interleavedSpendSignGame_inv,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_S5,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_interleavedConsAdv,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_S4,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_H2,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_reqBind,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_reqBind_com,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_reqBind_pres,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_interleavedBindZkReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_interleavedBindComZkReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_interleavedBindPresZkReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindSeReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindComSeReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindPresStrongSeReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindSigReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindComSigReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindPresSigReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindHideReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindComHideReduction,
+`MoleSpec.RequestBinding.MoleOnly.isQueryBounded_ibindPresHideReduction,
+`MoleSpec.RequestBinding.MoleOnly.actBindInterleavedAdv_voleAct_le,
+`MoleSpec.RequestBinding.MoleOnly.actBindInterleavedAdv_voleAct_le_hiding,
+`MoleSpec.RequestBinding.MoleOnly.actBindComInterleavedAdv_voleAct_le,
+`MoleSpec.RequestBinding.MoleOnly.actBindComInterleavedAdv_voleAct_le_hiding,
+`MoleSpec.RequestBinding.MoleOnly.actBindPresInterleavedAdv_voleAct_le,
+`MoleSpec.RequestBinding.MoleOnly.actBindPresInterleavedAdv_voleAct_le_hiding,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_reqBind_com_voleAct,
+`MoleSpec.RequestBinding.MoleOnly.moleOnly_act_interleaved_reqBind_pres_voleAct
 ```
 -/

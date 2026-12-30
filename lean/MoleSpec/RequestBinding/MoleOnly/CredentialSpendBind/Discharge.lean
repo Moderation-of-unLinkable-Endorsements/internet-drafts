@@ -242,6 +242,103 @@ theorem crsSimExtractAdv_eq_zero_of_sound [DecidableEq X] (N : CRSNIZK CRS Trap 
       obtain ⟨w, hw, hrel⟩ := hsound s hs xπ.1 xπ.2 hv
       simp [hw, hrel]
 
+/-- Strong CRS simulation-extractability `OracleGame` for a fixed `(crs, td, etd)` and a
+deterministic, stateless `Extractor` `E`. Unlike `crsSimExtractGame` (fresh statement `x ∉ log`),
+the adversary wins on any fresh statement-proof pair `(x, π) ∉ log`, including a newly forged proof
+for a previously simulated statement `x`. -/
+def strongCrsSimExtractGame [DecidableEq X] [DecidableEq Pi] (N : CRSNIZK CRS Trap X W Pi)
+    (E : Extractor CRS ExtTrap X W Pi) (Rel : W → X → Prop) [∀ w x, Decidable (Rel w x)]
+    (crs : CRS) (td : Trap) (etd : ExtTrap) :
+    OracleGame (fun _ : X => Pi) (List (X × Pi)) CRS (Option (X × Pi)) where
+  init := pure (crs, [])
+  oracle x := fun log => N.simProve crs td x >>= fun π => pure (π, (x, π) :: log)
+  finish out log :=
+    match out with
+    | none => false
+    | some xπ => decide (xπ ∉ log) && Escapes N E Rel crs etd xπ.1 xπ.2
+
+/-- **Strong CRS simulation-extractability experiment** under a joint
+`seSetup : ProbComp ((CRS × Trap) × ExtTrap)` and deterministic, stateless `Extractor` `E`. The
+adversary sees `crs` (neither `td` nor `etd`), queries `N.simProve crs td` adaptively on arbitrary
+(including false) statements, and wins by returning `some (x, π)` with `(x, π)` never produced by
+`simProve` and `Escapes N E Rel crs etd x π = true`. -/
+def strongCrsSimExtractExperiment [DecidableEq X] [DecidableEq Pi] (N : CRSNIZK CRS Trap X W Pi)
+    (seSetup : ProbComp ((CRS × Trap) × ExtTrap)) (E : Extractor CRS ExtTrap X W Pi)
+    (Rel : W → X → Prop) [∀ w x, Decidable (Rel w x)]
+    (B : CRS → ProbOracleComp (fun _ : X => Pi) (Option (X × Pi))) : Experiment :=
+  seSetup >>= fun s => (strongCrsSimExtractGame N E Rel s.1.1 s.1.2 s.2).run B
+
+/-- Strong CRS simulation-extractability advantage (fresh `(x, π)` pair). -/
+noncomputable def strongCrsSimExtractAdv [DecidableEq X] [DecidableEq Pi]
+    (N : CRSNIZK CRS Trap X W Pi) (seSetup : ProbComp ((CRS × Trap) × ExtTrap))
+    (E : Extractor CRS ExtTrap X W Pi) (Rel : W → X → Prop) [∀ w x, Decidable (Rel w x)]
+    (B : CRS → ProbOracleComp (fun _ : X => Pi) (Option (X × Pi))) : ℝ :=
+  Pr[strongCrsSimExtractExperiment N seSetup E Rel B]
+
+/-- Fresh-statement (weak) SE advantage is at most strong SE advantage: any fresh statement `x`
+not in `log.map Prod.fst` yields a fresh pair `(x, π) ∉ log`. -/
+theorem crsSimExtractAdv_le_strongCrsSimExtractAdv [DecidableEq X] [DecidableEq Pi]
+    (N : CRSNIZK CRS Trap X W Pi) (seSetup : ProbComp ((CRS × Trap) × ExtTrap))
+    (E : Extractor CRS ExtTrap X W Pi) (Rel : W → X → Prop) [∀ w x, Decidable (Rel w x)]
+    (B : CRS → ProbOracleComp (fun _ : X => Pi) (Option (X × Pi))) :
+    crsSimExtractAdv N seSetup E Rel B ≤ strongCrsSimExtractAdv N seSetup E Rel B := by
+  refine pr_le_of_eval_le ?_
+  have hsum := eval_bind_true_le_sum (Finset.univ : Finset Unit) seSetup
+    (X := fun s => (crsSimExtractGame N E Rel s.1.1 s.1.2 s.2).run B)
+    (Y := fun _ s => (strongCrsSimExtractGame N E Rel s.1.1 s.1.2 s.2).run B)
+    fun s _ => by
+      simp only [Finset.univ_unique, Finset.sum_singleton]
+      let G0 : OracleGame (fun _ : X => Pi) (List (X × Pi)) CRS (Option (X × Pi)) :=
+        { init := pure (s.1.1, [])
+          oracle := fun x log => N.simProve s.1.1 s.1.2 x >>= fun π => pure (π, (x, π) :: log)
+          finish := fun out log =>
+            match out with
+            | none => false
+            | some xπ => decide (xπ.1 ∉ log.map Prod.fst) &&
+                Escapes N E Rel s.1.1 s.2 xπ.1 xπ.2 }
+      have hrep := OracleGame.eval_run_eq_of_represent G0
+        (crsSimExtractGame N E Rel s.1.1 s.1.2 s.2) (List.map Prod.fst)
+        (by simp [G0, crsSimExtractGame, PMF.pure_map])
+        (fun x log => by
+          simp only [OracleGame.oracleLaw, G0, crsSimExtractGame,
+            ProbComp.eval_bind, PMF.map_bind]
+          exact congrArg _ (funext fun _ => by simp [PMF.pure_map]))
+        (fun out log => by cases out <;> rfl) B
+      rw [← congrArg (fun p : PMF Bool => p true) hrep]
+      exact OracleGame.eval_run_true_le_of_imp G0 _ _ B fun z _ hw => by
+        rcases z with ⟨out, log⟩
+        cases out with
+        | none => exact hw
+        | some xπ =>
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hw ⊢
+          refine ⟨fun hmem => hw.1 (List.mem_map_of_mem hmem), hw.2⟩
+  simpa only [Finset.univ_unique, Finset.sum_singleton, crsSimExtractExperiment,
+    strongCrsSimExtractExperiment] using hsum
+
+/-- If `E` extracts a valid witness for every verifying `(x, π)` on every supported `(crs, etd)`,
+then `strongCrsSimExtractAdv` is `0`. -/
+theorem strongCrsSimExtractAdv_eq_zero_of_sound [DecidableEq X] [DecidableEq Pi]
+    (N : CRSNIZK CRS Trap X W Pi) (seSetup : ProbComp ((CRS × Trap) × ExtTrap))
+    (E : Extractor CRS ExtTrap X W Pi) (Rel : W → X → Prop) [∀ w x, Decidable (Rel w x)]
+    (hsound : ∀ s ∈ (ProbComp.eval seSetup).support, ∀ x π,
+      N.verify s.1.1 x π = true → ∃ w, E s.1.1 s.2 x π = some w ∧ Rel w x)
+    (B : CRS → ProbOracleComp (fun _ : X => Pi) (Option (X × Pi))) :
+    strongCrsSimExtractAdv N seSetup E Rel B = 0 := by
+  refine pr_eq_zero_of_forall_mem_support fun b hb => ?_
+  rw [strongCrsSimExtractExperiment, ProbComp.eval_bind, PMF.mem_support_bind_iff] at hb
+  obtain ⟨s, hs, hb⟩ := hb
+  rw [OracleGame.eval_run, PMF.mem_support_map_iff] at hb
+  obtain ⟨⟨out, log⟩, -, rfl⟩ := hb
+  cases out with
+  | none => rfl
+  | some xπ =>
+    simp only [strongCrsSimExtractGame, Escapes]
+    cases hv : N.verify s.1.1 xπ.1 xπ.2 with
+    | false => simp
+    | true =>
+      obtain ⟨w, hw, hrel⟩ := hsound s hs xπ.1 xπ.2 hv
+      simp [hw, hrel]
+
 end SimExtract
 
 /-! ### Commitment message flipper and single-query `simulateState` helper -/
@@ -343,6 +440,56 @@ instance instDecidableBindChangedAt {T : ActTypes} {SCtx Origin D : Type}
     (notes : List (TrackedNote T)) (revealed : Finset ℕ)
     (signed : List (SignedSpend T SCtx Origin D)) (a : AcceptedSpend T SCtx Origin D) :
     Decidable (bindChangedAt B notes revealed signed a) :=
+  inferInstanceAs (Decidable (_ ∧ ∀ e ∈ signed, _))
+
+/-- Statement of an honestly emitted VOLE-ACT spend-signed request in `signed`. -/
+def signedStmt {V : VoleActTypes} {SCtx Origin D : Type} (ck : V.CK) (pk : V.SPK)
+    (B : SpendReqBinding SCtx Origin D V.Chal)
+    (e : SignedSpend (voleActTypes V) SCtx Origin D) : SpendStmt V :=
+  ⟨ck, pk, e.ctx, B.spendDigest e.sctx e.sb, e.nf, e.s, e.pres.2.2.1⟩
+
+/-- Statement-proof log `(stmt, π)` reconstructed directly from `signed` (matches the exact
+`simProve` query-response log of `bindOracleM`, newest first). -/
+def signedProofLog {V : VoleActTypes} {SCtx Origin D : Type} (ck : V.CK) (pk : V.SPK)
+    (B : SpendReqBinding SCtx Origin D V.Chal)
+    (signed : List (SignedSpend (voleActTypes V) SCtx Origin D)) : List (SpendStmt V × V.Pi) :=
+  signed.map fun e => (signedStmt ck pk B e, e.pres.2.2.2)
+
+/-- Secret-key-free form of `SpendChangedComAt`. -/
+def bindChangedComAt {T : ActTypes} {Com SCtx Origin D : Type} (presCom : T.Pres → Com)
+    (B : SpendReqBinding SCtx Origin D T.Chal)
+    (notes : List (TrackedNote T)) (revealed : Finset ℕ)
+    (signed : List (SignedSpend T SCtx Origin D)) (a : AcceptedSpend T SCtx Origin D) : Prop :=
+  bindUnrevealed notes revealed a.ctx a.nf ∧
+    ∀ e ∈ signed, e.ctx = a.ctx → e.nf = a.nf →
+      B.spendDigest e.sctx e.sb ≠ B.spendDigest a.sctx a.sb ∨
+        e.s ≠ a.s ∨ presCom e.pres ≠ presCom a.pres
+
+/-- Decidability of `bindChangedComAt`. -/
+instance instDecidableBindChangedComAt {T : ActTypes} {Com SCtx Origin D : Type}
+    [DecidableEq Com] [DecidableEq T.Ctx] [DecidableEq T.Nf] [DecidableEq T.Chal]
+    (presCom : T.Pres → Com) (B : SpendReqBinding SCtx Origin D T.Chal)
+    (notes : List (TrackedNote T)) (revealed : Finset ℕ)
+    (signed : List (SignedSpend T SCtx Origin D)) (a : AcceptedSpend T SCtx Origin D) :
+    Decidable (bindChangedComAt presCom B notes revealed signed a) :=
+  inferInstanceAs (Decidable (_ ∧ ∀ e ∈ signed, _))
+
+/-- Secret-key-free form of `SpendChangedPresAt`. -/
+def bindChangedPresAt {T : ActTypes} {SCtx Origin D : Type}
+    (B : SpendReqBinding SCtx Origin D T.Chal)
+    (notes : List (TrackedNote T)) (revealed : Finset ℕ)
+    (signed : List (SignedSpend T SCtx Origin D)) (a : AcceptedSpend T SCtx Origin D) : Prop :=
+  bindUnrevealed notes revealed a.ctx a.nf ∧
+    ∀ e ∈ signed, e.ctx = a.ctx → e.nf = a.nf →
+      B.spendDigest e.sctx e.sb ≠ B.spendDigest a.sctx a.sb ∨ e.s ≠ a.s ∨ e.pres ≠ a.pres
+
+/-- Decidability of `bindChangedPresAt`. -/
+instance instDecidableBindChangedPresAt {T : ActTypes} {SCtx Origin D : Type}
+    [DecidableEq T.Ctx] [DecidableEq T.Nf] [DecidableEq T.Chal] [DecidableEq T.Pres]
+    (B : SpendReqBinding SCtx Origin D T.Chal)
+    (notes : List (TrackedNote T)) (revealed : Finset ℕ)
+    (signed : List (SignedSpend T SCtx Origin D)) (a : AcceptedSpend T SCtx Origin D) :
+    Decidable (bindChangedPresAt B notes revealed signed a) :=
   inferInstanceAs (Decidable (_ ∧ ∀ e ∈ signed, _))
 
 section ZkHop
@@ -447,10 +594,26 @@ noncomputable def bindZkHandler (w : ℕ) (P : VoleActPrims w V)
     ProbOracleComp.sample
       (spendSignOracle (voleAct w .full P).toActScheme B pol .honest (ck, crs) q st)
 
-/-- **Zero-knowledge reduction for `actBindAdv_voleAct_le`.** Does not invoke `E`, `td`, or `etd`;
-makes at most `q` proving queries. -/
-noncomputable def bindZkReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+/-- Boolean indicator for `SpendChanged`. -/
+def spendChangedBool (B : SpendReqBinding SCtx Origin D V.Chal)
+    (st : SpendSignState (voleActTypes V) SCtx Origin D) : Bool :=
+  decide (SpendChanged B st)
+
+/-- Boolean indicator for `SpendChangedCom voleActPresCom`. -/
+def spendChangedComBool (B : SpendReqBinding SCtx Origin D V.Chal)
+    (st : SpendSignState (voleActTypes V) SCtx Origin D) : Bool :=
+  decide (SpendChangedCom voleActPresCom B st)
+
+/-- Boolean indicator for `SpendChangedPres`. -/
+def spendChangedPresBool [DecidableEq V.Pi] (B : SpendReqBinding SCtx Origin D V.Chal)
+    (st : SpendSignState (voleActTypes V) SCtx Origin D) : Bool :=
+  decide (SpendChangedPres B st)
+
+/-- Generic zero-knowledge reduction for honest-mode `spendSignGame` parameterized by finish
+predicate `fin`. -/
+noncomputable def bindZkReductionWith {Out : Type} (w : ℕ) (P : VoleActPrims w V)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (fin : SpendSignState (voleActTypes V) SCtx Origin D → Bool)
     (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
     V.CRS → ProbOracleComp (fun _ : TrueStatement (spendRel w .full P) => V.Pi) Bool :=
   fun crs => do
@@ -458,7 +621,31 @@ noncomputable def bindZkReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
     let ks ← ProbOracleComp.sample ((voleAct w .full P).keyGen (ck, crs))
     let z ← (ProbOracleComp.simulateState (bindZkHandler w P B pol ck crs)
       (A (ck, crs) ks.1)).run (SpendSignState.empty ks.1 ks.2)
-    pure (decide (SpendChanged B z.2))
+    pure (fin z.2)
+
+/-- **Zero-knowledge reduction for `actBindAdv_voleAct_le`.** Does not invoke `E`, `td`, or `etd`;
+makes at most `q` proving queries. -/
+noncomputable def bindZkReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CRS → ProbOracleComp (fun _ : TrueStatement (spendRel w .full P) => V.Pi) Bool :=
+  bindZkReductionWith w P B pol (spendChangedBool B) A
+
+/-- **Zero-knowledge reduction for `actBindComAdv_voleAct_le`.** Does not invoke `E`, `td`, or
+`etd`; makes at most `q` proving queries. -/
+noncomputable def bindComZkReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CRS → ProbOracleComp (fun _ : TrueStatement (spendRel w .full P) => V.Pi) Bool :=
+  bindZkReductionWith w P B pol (spendChangedComBool B) A
+
+/-- **Zero-knowledge reduction for `actBindPresAdv_voleAct_le`.** Does not invoke `E`, `td`, or
+`etd`; makes at most `q` proving queries. -/
+noncomputable def bindPresZkReduction [DecidableEq V.Pi] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CRS → ProbOracleComp (fun _ : TrueStatement (spendRel w .full P) => V.Pi) Bool :=
+  bindZkReductionWith w P B pol (spendChangedPresBool B) A
 
 omit [Fintype V.Salt] [Nonempty V.Salt] [DecidableEq V.Ctx] [DecidableEq V.Nf]
     [DecidableEq V.Chal] in
@@ -472,13 +659,14 @@ private theorem isQueryBounded_zkPresent (w : ℕ) (P : VoleActPrims w V) (ck : 
         ProbOracleComp.isCostBounded_query_bind (n := 0) fun _ => .pure _ 0
   · exact .pure _ 1
 
-/-- `bindZkReduction` makes at most `q` proving queries when `A` makes at most `q` queries. -/
-theorem isQueryBounded_bindZkReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+omit [DecidableEq V.Chal] in
+private theorem isQueryBounded_bindZkReduction_with {Out : Type} (w : ℕ) (P : VoleActPrims w V)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (fin : SpendSignState (voleActTypes V) SCtx Origin D → Bool)
     {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
     (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (crs : V.CRS) :
-    (bindZkReduction w P B pol A crs).IsQueryBounded q := by
-  unfold bindZkReduction
+    (bindZkReductionWith w P B pol fin A crs).IsQueryBounded q := by
+  unfold bindZkReductionWith
   refine ProbOracleComp.isCostBounded_sample_bind fun ck =>
     ProbOracleComp.isCostBounded_sample_bind fun ks => ?_
   have hh : ∀ qry st, (bindZkHandler w P B pol ck crs qry st).IsQueryBounded 1 := by
@@ -520,8 +708,32 @@ theorem isQueryBounded_bindZkReduction {Out : Type} (w : ℕ) (P : VoleActPrims 
   have hs := ProbOracleComp.simulateState_isQueryBounded (bindZkHandler w P B pol ck crs) hh
     (hA (ck, crs) ks.1) (SpendSignState.empty ks.1 ks.2)
   rw [Nat.one_mul] at hs
-  have hb := hs.bind fun z => OracleComp.IsCostBounded.pure (decide (SpendChanged B z.2)) 0
+  have hb := hs.bind fun z => OracleComp.IsCostBounded.pure (fin z.2) 0
   rwa [Nat.add_zero] at hb
+
+/-- `bindZkReduction` makes at most `q` proving queries when `A` makes at most `q` queries. -/
+theorem isQueryBounded_bindZkReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (crs : V.CRS) :
+    (bindZkReduction w P B pol A crs).IsQueryBounded q :=
+  isQueryBounded_bindZkReduction_with w P B pol (spendChangedBool B) hA crs
+
+/-- `bindComZkReduction` makes at most `q` proving queries when `A` makes at most `q` queries. -/
+theorem isQueryBounded_bindComZkReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (crs : V.CRS) :
+    (bindComZkReduction w P B pol A crs).IsQueryBounded q :=
+  isQueryBounded_bindZkReduction_with w P B pol (spendChangedComBool B) hA crs
+
+/-- `bindPresZkReduction` makes at most `q` proving queries when `A` makes at most `q` queries. -/
+theorem isQueryBounded_bindPresZkReduction [DecidableEq V.Pi] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (crs : V.CRS) :
+    (bindPresZkReduction w P B pol A crs).IsQueryBounded q :=
+  isQueryBounded_bindZkReduction_with w P B pol (spendChangedPresBool B) hA crs
 
 private theorem run_simulateState_eq {Q Q' ρ α : Type} {spec : Q → Type} {spec' : Q' → Type}
     (h : (q : Q) → StateT ρ (ProbOracleComp spec') (spec q))
@@ -601,21 +813,23 @@ private theorem run_bindZkHandler (w : ℕ) (P : VoleActPrims w V)
   | issue | rawIssue | submit | refund | finalize | corruptClient =>
     simp only [bindZkHandler, ProbOracleComp.run_sample, spendSignOracle, h1, h2, h3, h4, h7, h8]
 
-private theorem actBindAdv_le_zk_add_sim {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+omit [DecidableEq V.Chal] in
+private theorem spendSign_le_zk_add_sim {Out : Type} (w : ℕ) (P : VoleActPrims w V)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (fin : SpendSignState (voleActTypes V) SCtx Origin D → Bool)
     (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
-    actBindAdv (voleAct w .full P).toActScheme B pol .honest A ≤
-      (zkAdv P.nizk (spendRel w .full P) (bindZkReduction w P B pol A) : ℝ) +
+    Pr[spendSignExperiment (voleAct w .full P).toActScheme B pol .honest (fun _ st => fin st) A] ≤
+      (zkAdv P.nizk (spendRel w .full P) (bindZkReductionWith w P B pol fin A) : ℝ) +
         Pr[P.com.keyGen >>= fun ck => P.nizk.simSetup >>= fun ct =>
           (spendSignGame (voleActSim w P ct.2) B pol .honest (ck, ct.1)
-            (fun _ st => decide (SpendChanged B st))).run (A (ck, ct.1))] := by
+            (fun _ st => fin st)).run (A (ck, ct.1))] := by
+  let R := bindZkReductionWith w P B pol fin A
   have hreal : ProbComp.eval (spendSignExperiment (voleAct w .full P).toActScheme B pol .honest
-        (fun _ st => decide (SpendChanged B st)) A) =
-      ProbComp.eval ((zkRealGame P.nizk (spendRel w .full P)).run
-        (bindZkReduction w P B pol A)) := by
+        (fun _ st => fin st) A) =
+      ProbComp.eval ((zkRealGame P.nizk (spendRel w .full P)).run R) := by
     rw [OracleGame.run_of_readOnly (zkRealGame P.nizk (spendRel w .full P))
       (fun crs q => P.nizk.prove crs q.val.1 q.val.2) (fun _ _ => bind_pure_comp _ _)]
-    simp only [spendSignExperiment, voleAct, zkRealGame, bindZkReduction, OracleGame.run,
+    simp only [spendSignExperiment, voleAct, zkRealGame, R, bindZkReductionWith, OracleGame.run,
       spendSignGame, bind_assoc, pure_bind, bind_pure, ProbOracleComp.run_bind,
       ProbOracleComp.run_sample, ProbOracleComp.run_pure, ProbComp.eval_bind]
     rw [PMF.bind_comm]
@@ -636,13 +850,12 @@ private theorem actBindAdv_le_zk_add_sim {Out : Type} (w : ℕ) (P : VoleActPrim
     simp only [voleAct]
   have hsim : ProbComp.eval (P.com.keyGen >>= fun ck => P.nizk.simSetup >>= fun ct =>
         (spendSignGame (voleActSim w P ct.2) B pol .honest (ck, ct.1)
-          (fun _ st => decide (SpendChanged B st))).run (A (ck, ct.1))) =
-      ProbComp.eval ((zkSimGame P.nizk (spendRel w .full P)).run
-        (bindZkReduction w P B pol A)) := by
+          (fun _ st => fin st)).run (A (ck, ct.1))) =
+      ProbComp.eval ((zkSimGame P.nizk (spendRel w .full P)).run R) := by
     rw [OracleGame.run_of_readOnly (zkSimGame P.nizk (spendRel w .full P))
       (fun ct q => P.nizk.simProve ct.1 ct.2 q.val.1) (fun _ _ => bind_pure_comp _ _)]
-    simp only [zkSimGame, bindZkReduction, OracleGame.run, spendSignGame, voleActSim, voleAct,
-      bind_assoc, pure_bind, bind_pure, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
+    simp only [zkSimGame, R, bindZkReductionWith, OracleGame.run, spendSignGame, voleActSim,
+      voleAct, bind_assoc, pure_bind, bind_pure, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
       ProbOracleComp.run_pure, ProbComp.eval_bind]
     rw [PMF.bind_comm]
     refine congrArg _ (funext fun ct => congrArg _ (funext fun ck =>
@@ -660,9 +873,23 @@ private theorem actBindAdv_le_zk_add_sim {Out : Type} (w : ℕ) (P : VoleActPrim
       (A (ck, ct.1) ks.1) (SpendSignState.empty ks.1 (ks.1, ks.2))
     rw [hr]
     simp only [voleActSim, voleAct]
-  unfold actBindAdv zkAdv
+  unfold zkAdv
+  change Pr[spendSignExperiment (voleAct w .full P).toActScheme B pol .honest
+      (fun _ st => fin st) A] ≤
+    (Adv[(zkRealGame P.nizk (spendRel w .full P)).run R,
+      (zkSimGame P.nizk (spendRel w .full P)).run R] : ℝ) + _
   rw [hreal, hsim]
   exact pr_le_adv_add _ _
+
+private theorem actBindAdv_le_zk_add_sim {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    actBindAdv (voleAct w .full P).toActScheme B pol .honest A ≤
+      (zkAdv P.nizk (spendRel w .full P) (bindZkReduction w P B pol A) : ℝ) +
+        Pr[P.com.keyGen >>= fun ck => P.nizk.simSetup >>= fun ct =>
+          (spendSignGame (voleActSim w P ct.2) B pol .honest (ck, ct.1)
+            (fun _ st => spendChangedBool B st)).run (A (ck, ct.1))] :=
+  spendSign_le_zk_add_sim w P B pol (spendChangedBool B) A
 
 end ZkHop
 
@@ -1269,28 +1496,28 @@ private theorem spendSignOracle_preserves_keys {w : ℕ} (S : ActScheme w (voleA
     simp only [spendSignOracle] at hz; supp_cases hz; exact h
 
 /-- `spendSignGame (voleActSim w P td)` equals `simBindGame` (averaged over `P.sig.keyGen`) on
-`SpendChanged`. -/
-private theorem eval_voleActSim_eq_simBindGame [DecidableEq V.Chal] {Out : Type} (w : ℕ)
+any predicate factoring through `SimView`. -/
+private theorem eval_voleActSim_eq_simBindGame_with {Out : Type} (w : ℕ)
     (P : VoleActPrims w V) (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
     (ck : V.CK) (crs : V.CRS) (td : V.Trap)
+    (finV : SimView V SCtx Origin D → Bool)
     (A : V.SPK → ProbOracleComp
       (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
         (D := D)) Out) :
     ProbComp.eval ((spendSignGame (voleActSim w P td) B pol .honest (ck, crs)
-        (fun _ st => decide (SpendChanged B st))).run A) =
+        (fun _ st => finV (simViewOfSign st))).run A) =
       ProbComp.eval (P.sig.keyGen >>= fun keys =>
         (simBindGame w P B pol ck crs td keys ⟨true, none, none⟩ false none
-          (fun _ ρ => decide (∃ a ∈ ρ.accepted,
-            bindChangedAt B ρ.notes ρ.revealed ρ.signed a))).run A) := by
+          (fun _ ρ => finV (simViewOfBind ρ))).run A) := by
   simp only [OracleGame.run, spendSignGame, simBindGame, voleActSim, voleAct, bind_assoc,
     pure_bind, ProbComp.eval_bind]
   refine congrArg _ (funext fun keys => ?_)
   let G₀ : OracleGame _ (SpendSignState (voleActTypes V) SCtx Origin D) V.SPK Out :=
     { init := pure (keys.1, SpendSignState.empty keys.1 (keys.1, keys.2))
       oracle := spendSignOracle (voleActSim w P td) B pol .honest (ck, crs)
-      finish := fun _ st => decide (SpendChanged B st) }
+      finish := fun _ st => finV (simViewOfSign st) }
   let G₁ := simBindGame (Out := Out) w P B pol ck crs td keys ⟨true, none, none⟩ false none
-    (fun _ ρ => decide (∃ a ∈ ρ.accepted, bindChangedAt B ρ.notes ρ.revealed ρ.signed a))
+    (fun _ ρ => finV (simViewOfBind ρ))
   have hl₀ := OracleGame.law_map_of_represent_of_invariant G₀
     (simViewGame w P B pol ck crs td keys) simViewOfSign
     (fun st => st.pk = keys.1 ∧ st.sk = keys)
@@ -1306,8 +1533,7 @@ private theorem eval_voleActSim_eq_simBindGame [DecidableEq V.Chal] {Out : Type}
     (fun q ρ => map_simViewOfBind_oracle w P B pol ck crs td keys.2 q ρ) A
   have hfin : (G₀.law A).map (fun z => G₀.finish z.1 z.2) =
       (G₁.law A).map (fun z => G₁.finish z.1 z.2) := by
-    let fv : Out × SimView V SCtx Origin D → Bool := fun z =>
-      decide (∃ a ∈ z.2.accepted, bindChangedAt B z.2.notes z.2.revealed z.2.signed a)
+    let fv : Out × SimView V SCtx Origin D → Bool := fun z => finV z.2
     calc (G₀.law A).map (fun z => G₀.finish z.1 z.2)
         = ((G₀.law A).map (Prod.map id simViewOfSign)).map fv := by
           rw [PMF.map_comp]; rfl
@@ -1319,6 +1545,36 @@ private theorem eval_voleActSim_eq_simBindGame [DecidableEq V.Chal] {Out : Type}
   simp only [OracleGame.run, G₀, pure_bind, ProbComp.eval_bind] at he₀
   simp only [OracleGame.run, G₁, simBindGame, pure_bind, ProbComp.eval_bind] at he₁
   exact he₀.trans (hfin.trans he₁.symm)
+
+/-- `spendSignGame (voleActSim w P td)` equals `simBindGame` (averaged over `P.sig.keyGen`) on
+`SpendChanged`. -/
+private theorem eval_voleActSim_eq_simBindGame [DecidableEq V.Chal] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (ck : V.CK) (crs : V.CRS) (td : V.Trap)
+    (A : V.SPK → ProbOracleComp
+      (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
+        (D := D)) Out) :
+    ProbComp.eval ((spendSignGame (voleActSim w P td) B pol .honest (ck, crs)
+        (fun _ st => decide (SpendChanged B st))).run A) =
+      ProbComp.eval (P.sig.keyGen >>= fun keys =>
+        (simBindGame w P B pol ck crs td keys ⟨true, none, none⟩ false none
+          (fun _ ρ => decide (∃ a ∈ ρ.accepted,
+            bindChangedAt B ρ.notes ρ.revealed ρ.signed a))).run A) := by
+  have heq : (fun (_ : Out) (st : SpendSignState (voleActTypes V) SCtx Origin D) =>
+      spendChangedBool B st) =
+    (fun (_ : Out) (st : SpendSignState (voleActTypes V) SCtx Origin D) =>
+      decide (∃ a ∈ (simViewOfSign st).accepted,
+        bindChangedAt B (simViewOfSign st).notes (simViewOfSign st).revealed
+          (simViewOfSign st).signed a)) := by
+    funext _ st
+    exact decide_eq_decide.mpr (by
+      simp only [SpendChanged, SpendChangedAt, UnrevealedHonestNf, bindChangedAt, bindUnrevealed,
+        simViewOfSign])
+  change ProbComp.eval ((spendSignGame (voleActSim w P td) B pol .honest (ck, crs)
+      (fun _ st => spendChangedBool B st)).run A) = _
+  rw [heq]
+  exact eval_voleActSim_eq_simBindGame_with w P B pol ck crs td
+    (fun v => decide (∃ a ∈ v.accepted, bindChangedAt B v.notes v.revealed v.signed a)) A
 
 /-! ### Step 3: Invariants and four-way event decomposition on `BindState` -/
 
@@ -1334,9 +1590,11 @@ private structure BindInv (w : ℕ) (P : VoleActPrims w V)
       ∃ n ∈ ρ.notes, n.id = c.id ∧ n.ctx = c.msg.2.1 ∧ n.nf = c.msg.1
   simLog_ok : ∀ x ∈ ρ.simLog,
     ∃ e ∈ ρ.signed, x.ctx = e.ctx ∧ x.nf = e.nf ∧
-      x.chal = B.spendDigest e.sctx e.sb ∧ x.s = e.s
+      x.chal = B.spendDigest e.sctx e.sb ∧ x.s = e.s ∧ x.com' = e.pres.2.2.1
   acc_ok : ∀ a ∈ ρ.accepted,
     P.nizk.verify crs (acceptedStmt ck pk B a) a.pres.2.2.2 = true
+  signed_pres_ok : ∀ e ∈ ρ.signed, e.pres.1 = e.nf ∧ e.pres.2.1 = e.s
+  acc_pres_ok : ∀ a ∈ ρ.accepted, a.pres.1 = a.nf ∧ a.pres.2.1 = a.s
 
 private theorem bindInv_step_present {w : ℕ} {P : VoleActPrims w V} (hsig : P.sig.Correct)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
@@ -1382,12 +1640,17 @@ private theorem bindInv_step_present {w : ℕ} {P : VoleActPrims w V} (hsig : P.
             ⟨id, ctx, cred.nf, s, sctx, req, params, sb, pres⟩
           have hsim' : ∀ x ∈ stmt :: ρ.simLog, ∃ e' ∈ e :: ρ.signed,
               x.ctx = e'.ctx ∧ x.nf = e'.nf ∧
-                x.chal = B.spendDigest e'.sctx e'.sb ∧ x.s = e'.s := by
+                x.chal = B.spendDigest e'.sctx e'.sb ∧ x.s = e'.s ∧ x.com' = e'.pres.2.2.1 := by
             intro x hx
             rcases List.mem_cons.mp hx with rfl | hx
-            · exact ⟨e, List.mem_cons_self, rfl, rfl, rfl, rfl⟩
+            · exact ⟨e, List.mem_cons_self, rfl, rfl, rfl, rfl, rfl⟩
             · obtain ⟨e', he', hx'⟩ := h.simLog_ok x hx
               exact ⟨e', List.mem_cons_of_mem _ he', hx'⟩
+          have hsp' : ∀ e' ∈ e :: ρ.signed, e'.pres.1 = e'.nf ∧ e'.pres.2.1 = e'.s := by
+            intro e' he'
+            rcases List.mem_cons.mp he' with rfl | he'
+            · exact ⟨rfl, rfl⟩
+            · exact h.signed_pres_ok e' he'
           split at hz
           · rename_i hv
             split at hz
@@ -1401,6 +1664,11 @@ private theorem bindInv_step_present {w : ℕ} {P : VoleActPrims w V} (hsig : P.
                   rcases List.mem_cons.mp hx with rfl | hx
                   · simpa only [acceptedStmt, a, pres, stmt, spendStmt, h.pk_eq] using hv.2
                   · exact h.acc_ok x hx
+                have hap' : ∀ x ∈ a :: ρ.accepted, x.pres.1 = x.nf ∧ x.pres.2.1 = x.s := by
+                  intro x hx
+                  rcases List.mem_cons.mp hx with rfl | hx
+                  · exact ⟨rfl, rfl⟩
+                  · exact h.acc_pres_ok x hx
                 supp_cases hz with ⟨salt, σ, hσ, hz⟩
                 obtain ⟨b', hb'⟩ := Option.isSome_iff_exists.mp hupd
                 have hlt' : cred.t + cred.x - s + r < 2 ^ w := by
@@ -1413,7 +1681,8 @@ private theorem bindInv_step_present {w : ℕ} {P : VoleActPrims w V} (hsig : P.
                   rw [h.pk_eq]; exact hsig keys hkeys _ σ hσ
                 simp only [hlt', hvsig, ↓reduceIte] at hz
                 supp_cases hz
-                refine ⟨h.pk_eq, fun id' c'' cr' hm => ?_, fun c hc => ?_, hsim', hacc'⟩
+                refine ⟨h.pk_eq, fun id' c'' cr' hm => ?_, fun c hc => ?_, hsim', hacc', hsp',
+                  hap'⟩
                 · rcases List.mem_or_eq_of_mem_set hm with hm | he
                   · exact hlive0 id' c'' cr' hm
                   · cases he
@@ -1423,13 +1692,19 @@ private theorem bindInv_step_present {w : ℕ} {P : VoleActPrims w V} (hsig : P.
                   · obtain ⟨h1, h2, n, hn, hn'⟩ := hcerts0 c hc
                     exact ⟨h1, h2, n, List.mem_cons_of_mem _ hn, hn'⟩
               · supp_cases hz
-                refine ⟨h.pk_eq, hlive0, hcerts0, hsim', fun x hx => ?_⟩
-                rcases List.mem_cons.mp hx with rfl | hx
-                · simpa only [acceptedStmt, stmt, spendStmt, h.pk_eq] using hv.2
-                · exact h.acc_ok x hx
-            · supp_cases hz; exact ⟨h.pk_eq, hlive0, hcerts0, hsim', h.acc_ok⟩
-          · supp_cases hz; exact ⟨h.pk_eq, hlive0, hcerts0, hsim', h.acc_ok⟩
-        · supp_cases hz; exact ⟨h.pk_eq, hlive0, hcerts0, h.simLog_ok, h.acc_ok⟩
+                refine ⟨h.pk_eq, hlive0, hcerts0, hsim', fun x hx => ?_, hsp', fun x hx => ?_⟩
+                · rcases List.mem_cons.mp hx with rfl | hx
+                  · simpa only [acceptedStmt, stmt, spendStmt, h.pk_eq] using hv.2
+                  · exact h.acc_ok x hx
+                · rcases List.mem_cons.mp hx with rfl | hx
+                  · exact ⟨rfl, rfl⟩
+                  · exact h.acc_pres_ok x hx
+            · supp_cases hz
+              exact ⟨h.pk_eq, hlive0, hcerts0, hsim', h.acc_ok, hsp', h.acc_pres_ok⟩
+          · supp_cases hz
+            exact ⟨h.pk_eq, hlive0, hcerts0, hsim', h.acc_ok, hsp', h.acc_pres_ok⟩
+        · supp_cases hz
+          exact ⟨h.pk_eq, hlive0, hcerts0, h.simLog_ok, h.acc_ok, h.signed_pres_ok, h.acc_pres_ok⟩
       · supp_cases hz; exact h
 
 private theorem bindInv_step {w : ℕ} {P : VoleActPrims w V} (hsig : P.sig.Correct)
@@ -1452,7 +1727,8 @@ private theorem bindInv_step {w : ℕ} {P : VoleActPrims w V} (hsig : P.sig.Corr
       rw [h.pk_eq]; exact hsig keys hkeys _ σ hσ
     simp only [hvsig, ↓reduceIte] at hz
     supp_cases hz
-    refine ⟨h.pk_eq, fun id' c' cr' hm => ?_, fun ct hct => ?_, h.simLog_ok, h.acc_ok⟩
+    refine ⟨h.pk_eq, fun id' c' cr' hm => ?_, fun ct hct => ?_, h.simLog_ok, h.acc_ok,
+      h.signed_pres_ok, h.acc_pres_ok⟩
     · rcases List.mem_append.mp hm with hm | hm
       · exact h.live_ok id' c' cr' hm
       · simp only [List.mem_singleton, Option.some.injEq, Prod.mk.injEq] at hm
@@ -1481,12 +1757,18 @@ private theorem bindInv_step {w : ℕ} {P : VoleActPrims w V} (hsig : P.sig.Corr
           · cases he
         split_ifs at hz with hs hok
         · supp_cases hz with ⟨nf', o', -, π, -, rfl⟩
-          refine ⟨h.pk_eq, hlive0, h.certs_ok, fun x hx => ?_, h.acc_ok⟩
-          rcases List.mem_cons.mp hx with rfl | hx
-          · exact ⟨_, List.mem_cons_self, rfl, rfl, rfl, rfl⟩
-          · obtain ⟨e', he', hx'⟩ := h.simLog_ok x hx
-            exact ⟨e', List.mem_cons_of_mem _ he', hx'⟩
-        · supp_cases hz; exact ⟨h.pk_eq, hlive0, h.certs_ok, h.simLog_ok, h.acc_ok⟩
+          refine ⟨h.pk_eq, hlive0, h.certs_ok, fun x hx => ?_, h.acc_ok, fun e' he' => ?_,
+            h.acc_pres_ok⟩
+          · rcases List.mem_cons.mp hx with rfl | hx
+            · exact ⟨_, List.mem_cons_self, rfl, rfl, rfl, rfl, rfl⟩
+            · obtain ⟨e', he', hx'⟩ := h.simLog_ok x hx
+              exact ⟨e', List.mem_cons_of_mem _ he', hx'⟩
+          · rcases List.mem_cons.mp he' with rfl | he'
+            · exact ⟨rfl, rfl⟩
+            · exact h.signed_pres_ok e' he'
+        · supp_cases hz
+          exact ⟨h.pk_eq, hlive0, h.certs_ok, h.simLog_ok, h.acc_ok, h.signed_pres_ok,
+            h.acc_pres_ok⟩
         · supp_cases hz; exact h
   | present i sctx req params s r =>
     exact bindInv_step_present hsig B pol ck crs td hkeys i sctx req params s r h
@@ -1499,20 +1781,80 @@ private theorem bindInv_step {w : ℕ} {P : VoleActPrims w V} (hsig : P.sig.Corr
       simp only [hchk] at hz
       split_ifs at hz with hv hc
       · supp_cases hz
-        refine ⟨h.pk_eq, h.live_ok, h.certs_ok, h.simLog_ok, fun x hx => ?_⟩
-        rcases List.mem_cons.mp hx with rfl | hx
-        · simpa only [acceptedStmt, ← hc.1, h.pk_eq] using hv.2
-        · exact h.acc_ok x hx
+        refine ⟨h.pk_eq, h.live_ok, h.certs_ok, h.simLog_ok, fun x hx => ?_, h.signed_pres_ok,
+          fun x hx => ?_⟩
+        · rcases List.mem_cons.mp hx with rfl | hx
+          · simpa only [acceptedStmt, ← hc.1, h.pk_eq] using hv.2
+          · exact h.acc_ok x hx
+        · rcases List.mem_cons.mp hx with rfl | hx
+          · exact ⟨rfl, hc.1⟩
+          · exact h.acc_pres_ok x hx
       · supp_cases hz; exact h
       · supp_cases hz; exact h
   | corruptClient i =>
     intro z hz
     simp only [bindOracleM] at hz
     split at hz <;> supp_cases hz
-    · exact ⟨h.pk_eq, h.live_ok, h.certs_ok, h.simLog_ok, h.acc_ok⟩
+    · exact ⟨h.pk_eq, h.live_ok, h.certs_ok, h.simLog_ok, h.acc_ok, h.signed_pres_ok,
+        h.acc_pres_ok⟩
     · exact h
   | rawIssue | refund | finalize =>
     intro z hz; simp only [bindOracleM] at hz; supp_cases hz; exact h
+
+private theorem bindOracle_nextId_le_cost (w : ℕ) (P : VoleActPrims w V)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (ssk : V.SSK)
+    (kn : BindKnobs) (fp : Bool) (alt : Option (ComMsg w V → ComMsg w V))
+    (q : SpendSignQuery w (voleActTypes V) SCtx Origin D) (ρ : BindState w V SCtx Origin D) :
+    ∀ z ∈ (ProbComp.eval (bindOracleM w P B pol ck crs kn
+      (simOps P ck crs td ssk kn.plantId fp alt) q ρ)).support,
+      z.2.nextId ≤ ρ.nextId + spendNoteCreateCost q := by
+  intro z hz
+  cases q with
+  | issue =>
+    simp only [bindOracleM, simOps, id_eq, spendNoteCreateCost] at hz ⊢
+    supp_cases hz with ⟨_, _, -, _, _, -, hz⟩
+    split at hz <;> supp_cases hz <;> simp [recordPlant_nextId]
+  | spendSign =>
+    simp only [bindOracleM, simOps, id_eq, spendNoteCreateCost, Nat.add_zero] at hz ⊢
+    split at hz
+    · supp_cases hz; exact le_rfl
+    · split at hz
+      · split_ifs at hz
+        · supp_cases hz with ⟨_, _, -, _, -, rfl⟩; exact le_rfl
+        · supp_cases hz; exact le_rfl
+        · supp_cases hz; exact le_rfl
+      · supp_cases hz; exact le_rfl
+  | present =>
+    simp only [bindOracleM, simOps, id_eq, spendNoteCreateCost] at hz ⊢
+    split at hz
+    · supp_cases hz; exact Nat.le_succ _
+    · split at hz
+      · split at hz
+        · split at hz
+          · supp_cases hz with ⟨_, _, -, _, -, hz⟩
+            split at hz
+            · split at hz
+              · split at hz
+                · supp_cases hz with ⟨_, _, -, hz⟩
+                  split at hz
+                  · split at hz <;> supp_cases hz <;> simp [recordPlant_nextId]
+                  · supp_cases hz; simp [recordPlant_nextId]
+                · supp_cases hz; simp [recordPlant_nextId]
+              · supp_cases hz; simp [recordPlant_nextId]
+            · supp_cases hz; simp [recordPlant_nextId]
+          · supp_cases hz; exact le_rfl
+        · supp_cases hz; exact Nat.le_succ _
+      · supp_cases hz; exact Nat.le_succ _
+  | submit =>
+    simp only [bindOracleM, spendNoteCreateCost, Nat.add_zero] at hz ⊢
+    repeat' split at hz
+    all_goals (supp_cases hz; exact le_rfl)
+  | corruptClient _ =>
+    simp only [bindOracleM, spendNoteCreateCost, Nat.add_zero] at hz ⊢
+    split at hz <;> supp_cases hz <;> exact le_rfl
+  | rawIssue | refund | finalize =>
+    simp only [bindOracleM] at hz; supp_cases hz; exact Nat.le_add_right _ _
 
 private theorem bindOracle_nextId_le (w : ℕ) (P : VoleActPrims w V)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
@@ -1573,33 +1915,132 @@ section Events
 
 variable [DecidableEq V.Chal] {ExtTrap : Type}
 
+/-- Boolean predicate for `bindChangedAt`. -/
+def bindChangedPred (B : SpendReqBinding SCtx Origin D V.Chal)
+    (notes : List (TrackedNote (voleActTypes V))) (rev : Finset ℕ)
+    (signed : List (SignedSpend (voleActTypes V) SCtx Origin D))
+    (a : AcceptedSpend (voleActTypes V) SCtx Origin D) : Bool :=
+  decide (bindChangedAt B notes rev signed a)
+
+/-- Boolean predicate for `bindChangedComAt voleActPresCom`. -/
+def bindChangedComPred (B : SpendReqBinding SCtx Origin D V.Chal)
+    (notes : List (TrackedNote (voleActTypes V))) (rev : Finset ℕ)
+    (signed : List (SignedSpend (voleActTypes V) SCtx Origin D))
+    (a : AcceptedSpend (voleActTypes V) SCtx Origin D) : Bool :=
+  decide (bindChangedComAt voleActPresCom B notes rev signed a)
+
+/-- Boolean predicate for `bindChangedPresAt`. -/
+def bindChangedPresPred [DecidableEq V.Pi] (B : SpendReqBinding SCtx Origin D V.Chal)
+    (notes : List (TrackedNote (voleActTypes V))) (rev : Finset ℕ)
+    (signed : List (SignedSpend (voleActTypes V) SCtx Origin D))
+    (a : AcceptedSpend (voleActTypes V) SCtx Origin D) : Bool :=
+  decide (bindChangedPresAt B notes rev signed a)
+
+/-- Generic first accepted spend satisfying a transcript-level predicate `pred`. -/
+def BindState.firstChangedWith {w : ℕ}
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (ρ : BindState w V SCtx Origin D) :
+    Option (AcceptedSpend (voleActTypes V) SCtx Origin D) :=
+  ρ.accepted.find? fun a => pred ρ.notes ρ.revealed ρ.signed a
+
+/-- Generic candidate `(stmt, π)` for `firstChangedWith pred`. -/
+def BindState.seCandidateWith {w : ℕ} (ck : V.CK) (B : SpendReqBinding SCtx Origin D V.Chal)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (ρ : BindState w V SCtx Origin D) : Option (SpendStmt V × V.Pi) :=
+  (ρ.firstChangedWith pred).map fun a => (acceptedStmt ck ρ.pk B a, a.pres.2.2.2)
+
+/-- Generic witness extraction for `firstChangedWith pred`. -/
+def BindState.extractFirstWith (w : ℕ) (P : VoleActPrims w V)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (ck : V.CK) (crs : V.CRS) (etd : ExtTrap) (B : SpendReqBinding SCtx Origin D V.Chal)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (ρ : BindState w V SCtx Origin D) : Option (TrueStatement (spendRel w .full P)) :=
+  (ρ.seCandidateWith ck B pred).bind fun xπ =>
+    (E crs etd xπ.1 xπ.2).bind fun wt =>
+      if h : spendRel w .full P wt xπ.1 then some ⟨(xπ.1, wt), h⟩ else none
+
+/-- Generic signature-forgery candidate for `firstChangedWith pred`. -/
+def BindState.sigCandidateWith (w : ℕ) (P : VoleActPrims w V)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (ck : V.CK) (crs : V.CRS) (etd : ExtTrap) (B : SpendReqBinding SCtx Origin D V.Chal)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (ρ : BindState w V SCtx Origin D) : Option (TagMsg w V × V.Sg) :=
+  (ρ.extractFirstWith w P E ck crs etd B pred).map fun p => (inTag P p, p.val.2.sig)
+
+/-- Generic commitment-binding collision candidate for `firstChangedWith pred`. -/
+def BindState.collCandidateWith [DecidableEq V.Salt] (w : ℕ) (P : VoleActPrims w V)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (ck : V.CK) (crs : V.CRS) (etd : ExtTrap) (B : SpendReqBinding SCtx Origin D V.Chal)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (ρ : BindState w V SCtx Origin D) :
+    Option (Commitment.BindingCollision (ComMsg w V) V.Com V.Opn) :=
+  (ρ.extractFirstWith w P E ck crs etd B pred).bind fun p =>
+    (ρ.certs.find? fun c => decide (c.tag = inTag P p)).map fun c =>
+      ⟨c.tag.1, (p.val.1.nf, p.val.1.ctx, ⟨p.val.2.t, p.property.t_lt⟩), p.val.2.opn, c.msg, c.opn⟩
+
+/-- Generic `openAtCert` event for `firstChangedWith pred`. -/
+def BindState.openAtCertWith (w : ℕ) (P : VoleActPrims w V)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (ck : V.CK) (crs : V.CRS) (etd : ExtTrap) (B : SpendReqBinding SCtx Origin D V.Chal)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (j : ℕ) (ρ : BindState w V SCtx Origin D) : Bool :=
+  decide (j ∉ ρ.revealed) &&
+    match ρ.extractFirstWith w P E ck crs etd B pred with
+    | none => false
+    | some p =>
+      ρ.certs.any fun c =>
+        decide (c.id = j ∧ P.com.com ck c.msg p.val.2.opn = c.tag.1)
+
+/-- Generic `openAtPlanted` event for `firstChangedWith pred`. -/
+def BindState.openAtPlantedWith (w : ℕ) (P : VoleActPrims w V)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (ck : V.CK) (crs : V.CRS) (etd : ExtTrap) (B : SpendReqBinding SCtx Origin D V.Chal)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (j : ℕ) (ρ : BindState w V SCtx Origin D) : Bool :=
+  decide (j ∉ ρ.revealed) &&
+    match ρ.planted, ρ.extractFirstWith w P E ck crs etd B pred with
+    | some (m, c), some p => decide (P.com.com ck m p.val.2.opn = c)
+    | _, _ => false
+
 /-- Most recently accepted spend in `ρ.accepted` (first in list order, since entries are prepended)
 satisfying `bindChangedAt`. -/
 def BindState.firstChanged {w : ℕ} (B : SpendReqBinding SCtx Origin D V.Chal)
     (ρ : BindState w V SCtx Origin D) :
     Option (AcceptedSpend (voleActTypes V) SCtx Origin D) :=
-  ρ.accepted.find? fun a => decide (bindChangedAt B ρ.notes ρ.revealed ρ.signed a)
+  ρ.firstChangedWith (bindChangedPred B)
 
 /-- Candidate `(stmt, π)` returned by `bindSeReduction` (does not use `E`, `td`, or `etd`). -/
 def BindState.seCandidate {w : ℕ} (ck : V.CK) (B : SpendReqBinding SCtx Origin D V.Chal)
     (ρ : BindState w V SCtx Origin D) : Option (SpendStmt V × V.Pi) :=
-  (ρ.firstChanged B).map fun a => (acceptedStmt ck ρ.pk B a, a.pres.2.2.2)
+  ρ.seCandidateWith ck B (bindChangedPred B)
 
 /-- Extract a verified witness for `ρ.firstChanged B`, if present and valid. -/
 def BindState.extractFirst (w : ℕ) (P : VoleActPrims w V)
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
     (ck : V.CK) (crs : V.CRS) (etd : ExtTrap) (B : SpendReqBinding SCtx Origin D V.Chal)
     (ρ : BindState w V SCtx Origin D) : Option (TrueStatement (spendRel w .full P)) :=
-  (ρ.seCandidate ck B).bind fun xπ =>
-    (E crs etd xπ.1 xπ.2).bind fun wt =>
-      if h : spendRel w .full P wt xπ.1 then some ⟨(xπ.1, wt), h⟩ else none
+  ρ.extractFirstWith w P E ck crs etd B (bindChangedPred B)
 
 /-- Candidate signature forgery extracted from `ρ.firstChanged B`. -/
 def BindState.sigCandidate (w : ℕ) (P : VoleActPrims w V)
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
     (ck : V.CK) (crs : V.CRS) (etd : ExtTrap) (B : SpendReqBinding SCtx Origin D V.Chal)
     (ρ : BindState w V SCtx Origin D) : Option (TagMsg w V × V.Sg) :=
-  (ρ.extractFirst w P E ck crs etd B).map fun p => (inTag P p, p.val.2.sig)
+  ρ.sigCandidateWith w P E ck crs etd B (bindChangedPred B)
 
 /-- Candidate commitment-binding collision against an honest certified tag in `ρ.certs`. -/
 def BindState.collCandidate [DecidableEq V.Salt] (w : ℕ) (P : VoleActPrims w V)
@@ -1607,9 +2048,7 @@ def BindState.collCandidate [DecidableEq V.Salt] (w : ℕ) (P : VoleActPrims w V
     (ck : V.CK) (crs : V.CRS) (etd : ExtTrap) (B : SpendReqBinding SCtx Origin D V.Chal)
     (ρ : BindState w V SCtx Origin D) :
     Option (Commitment.BindingCollision (ComMsg w V) V.Com V.Opn) :=
-  (ρ.extractFirst w P E ck crs etd B).bind fun p =>
-    (ρ.certs.find? fun c => decide (c.tag = inTag P p)).map fun c =>
-      ⟨c.tag.1, (p.val.1.nf, p.val.1.ctx, ⟨p.val.2.t, p.property.t_lt⟩), p.val.2.opn, c.msg, c.opn⟩
+  ρ.collCandidateWith w P E ck crs etd B (bindChangedPred B)
 
 /-- Event that `extractFirst` opens the honest certified commitment with creation index `j` to its
 own message while `j ∉ ρ.revealed`. -/
@@ -1617,12 +2056,7 @@ def BindState.openAtCert (w : ℕ) (P : VoleActPrims w V)
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
     (ck : V.CK) (crs : V.CRS) (etd : ExtTrap) (B : SpendReqBinding SCtx Origin D V.Chal)
     (j : ℕ) (ρ : BindState w V SCtx Origin D) : Bool :=
-  decide (j ∉ ρ.revealed) &&
-    match ρ.extractFirst w P E ck crs etd B with
-    | none => false
-    | some p =>
-      ρ.certs.any fun c =>
-        decide (c.id = j ∧ P.com.com ck c.msg p.val.2.opn = c.tag.1)
+  ρ.openAtCertWith w P E ck crs etd B (bindChangedPred B) j
 
 /-- Event that `extractFirst` opens `ρ.planted = some (m*, c*)` to `m*` while `j ∉ ρ.revealed`
 (independent of `clients`, `certs`, and `plantedOpn`). -/
@@ -1630,10 +2064,100 @@ def BindState.openAtPlanted (w : ℕ) (P : VoleActPrims w V)
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
     (ck : V.CK) (crs : V.CRS) (etd : ExtTrap) (B : SpendReqBinding SCtx Origin D V.Chal)
     (j : ℕ) (ρ : BindState w V SCtx Origin D) : Bool :=
-  decide (j ∉ ρ.revealed) &&
-    match ρ.planted, ρ.extractFirst w P E ck crs etd B with
-    | some (m, c), some p => decide (P.com.com ck m p.val.2.opn = c)
-    | _, _ => false
+  ρ.openAtPlantedWith w P E ck crs etd B (bindChangedPred B) j
+
+omit [Fintype V.Nf] [Fintype V.Salt] [Nonempty V.Salt] [DecidableEq V.Chal]
+    [DecidableEq Origin] [DecidableEq D] in
+/-- Generic four-way decomposition on any `BindState` satisfying `BindInv`, parameterized by the
+accepted-spend predicate `pred` and SE freshness test `isFresh`. -/
+private theorem bindInv_decompose_with [DecidableEq V.Salt]
+    [Inhabited V.Sg] {w : ℕ} {P : VoleActPrims w V} (hM : ∃ m₀ m₁ : ComMsg w V, m₀ ≠ m₁)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) {ck : V.CK} {crs : V.CRS} (etd : ExtTrap)
+    {pk : V.SPK} (salt : V.Salt)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (isFresh : BindState w V SCtx Origin D → SpendStmt V × V.Pi → Bool)
+    {ρ : BindState w V SCtx Origin D} (h : BindInv w P B ck crs pk ρ)
+    (hUnrev : ∀ a ∈ ρ.accepted, pred ρ.notes ρ.revealed ρ.signed a = true →
+      bindUnrevealed ρ.notes ρ.revealed a.ctx a.nf)
+    (hFresh : ∀ a ∈ ρ.accepted, pred ρ.notes ρ.revealed ρ.signed a = true →
+      isFresh ρ (acceptedStmt ck ρ.pk B a, a.pres.2.2.2) = true)
+    (hwin : ∃ a ∈ ρ.accepted, pred ρ.notes ρ.revealed ρ.signed a = true) :
+    (match ρ.seCandidateWith ck B pred with
+      | none => false
+      | some xπ => isFresh ρ xπ &&
+          Escapes P.nizk E (spendRel w .full P) crs etd xπ.1 xπ.2) = true ∨
+    (let fg := (ρ.sigCandidateWith w P E ck crs etd B pred).getD (dummyForgery P ck salt);
+     P.sig.verify pk fg.1 fg.2 && decide (fg.1 ∉ ρ.certs.map BindCert.tag)) = true ∨
+    (P.com.toScheme hM).isBindingCollision ck
+      ((ρ.collCandidateWith w P E ck crs etd B pred).getD (dummyCollision P ck)) = true ∨
+    decide (∃ j < ρ.nextId, ρ.openAtCertWith w P E ck crs etd B pred j = true) = true := by
+  obtain ⟨a₀, ha₀, hch₀⟩ := hwin
+  cases hfc : ρ.firstChangedWith pred with
+  | none =>
+    have := List.find?_eq_none.mp hfc a₀ ha₀
+    simp [hch₀] at this
+  | some a =>
+    have ha : a ∈ ρ.accepted := List.mem_of_find?_eq_some hfc
+    have hch : pred ρ.notes ρ.revealed ρ.signed a = true := List.find?_some hfc
+    have hse : ρ.seCandidateWith ck B pred = some (acceptedStmt ck ρ.pk B a, a.pres.2.2.2) := by
+      simp [BindState.seCandidateWith, hfc]
+    have hfr := hFresh a ha hch
+    have hunr := hUnrev a ha hch
+    have hver : P.nizk.verify crs (acceptedStmt ck ρ.pk B a) a.pres.2.2.2 = true := by
+      rw [h.pk_eq]; exact h.acc_ok a ha
+    cases hE : E crs etd (acceptedStmt ck ρ.pk B a) a.pres.2.2.2 with
+    | none =>
+      exact .inl (by simp [hse, hfr, Escapes, hver, hE])
+    | some wt =>
+      by_cases hrel : spendRel w .full P wt (acceptedStmt ck ρ.pk B a)
+      · let p : TrueStatement (spendRel w .full P) := ⟨(acceptedStmt ck ρ.pk B a, wt), hrel⟩
+        have hext : ρ.extractFirstWith w P E ck crs etd B pred = some p := by
+          simp [BindState.extractFirstWith, hse, hE, hrel, p]
+        cases hcf : ρ.certs.find? fun c => decide (c.tag = inTag P p) with
+        | none =>
+          refine .inr (.inl ?_)
+          have hnot : inTag P p ∉ ρ.certs.map BindCert.tag := by
+            intro hm
+            obtain ⟨c, hc, hct⟩ := List.mem_map.mp hm
+            have := List.find?_eq_none.mp hcf c hc
+            simp [hct] at this
+          have hvs : P.sig.verify pk (inTag P p) wt.sig = true := by
+            have hs := hrel.sig_ok
+            simpa only [acceptedStmt, h.pk_eq, comMsg_full, tagMsg_full, inTag, p] using hs
+          simp [BindState.sigCandidateWith, hext, p, hvs, hnot]
+        | some cert =>
+          have hcm : cert ∈ ρ.certs := List.mem_of_find?_eq_some hcf
+          have hct : cert.tag = inTag P p := by
+            have hf := List.find?_some hcf
+            exact of_decide_eq_true hf
+          obtain ⟨hid, hcopn, n, hn, hnid, hnctx, hnnf⟩ := h.certs_ok cert hcm
+          let mExt : ComMsg w V := (a.nf, a.ctx, ⟨wt.t, hrel.t_lt⟩)
+          have hopen : P.com.com ck mExt wt.opn = cert.tag.1 :=
+            (congrArg Prod.fst hct).symm
+          by_cases hmeq : mExt = cert.msg
+          · refine .inr (.inr (.inr (decide_eq_true ⟨cert.id, hid, ?_⟩)))
+            have hnr : cert.id ∉ ρ.revealed := by
+              rw [← hnid]
+              refine hunr.2 n hn ?_ ?_
+              · rw [hnctx, ← hmeq]
+              · rw [hnnf, ← hmeq]
+            simp only [BindState.openAtCertWith, hnr, not_false_eq_true, decide_true, Bool.true_and,
+              hext, List.any_eq_true, decide_eq_true_eq]
+            exact ⟨cert, hcm, rfl, hmeq ▸ hopen⟩
+          · refine .inr (.inr (.inl ?_))
+            have hcc : ρ.collCandidateWith w P E ck crs etd B pred =
+                some ⟨cert.tag.1, (p.val.1.nf, p.val.1.ctx, ⟨p.val.2.t, p.property.t_lt⟩),
+                  p.val.2.opn, cert.msg, cert.opn⟩ := by
+              simp [BindState.collCandidateWith, hext, hcf]
+            rw [hcc, Option.getD_some]
+            change (P.com.toScheme hM).isBindingCollision ck
+              ⟨cert.tag.1, mExt, wt.opn, cert.msg, cert.opn⟩ = true
+            simp [Commitment.Scheme.isBindingCollision, HashCommitment.toScheme,
+              hmeq, hopen, hcopn]
+      · exact .inl (by simp [hse, hfr, Escapes, hver, hE, hrel])
 
 omit [Fintype V.Nf] [Fintype V.Salt] [Nonempty V.Salt] [DecidableEq Origin] [DecidableEq D] in
 /-- Four-way decomposition of `SpendChanged` on any `BindState` satisfying `BindInv`. -/
@@ -1652,79 +2176,19 @@ private theorem bindInv_decompose [DecidableEq V.CK] [DecidableEq V.SPK] [Decida
      P.sig.verify pk fg.1 fg.2 && decide (fg.1 ∉ ρ.certs.map BindCert.tag)) = true ∨
     (P.com.toScheme hM).isBindingCollision ck
       ((ρ.collCandidate w P E ck crs etd B).getD (dummyCollision P ck)) = true ∨
-    decide (∃ j < ρ.nextId, ρ.openAtCert w P E ck crs etd B j = true) = true := by
-  obtain ⟨a₀, ha₀, hch₀⟩ := hwin
-  cases hfc : ρ.firstChanged B with
-  | none =>
-    have := List.find?_eq_none.mp hfc a₀ ha₀
-    simp [hch₀] at this
-  | some a =>
-    have ha : a ∈ ρ.accepted := List.mem_of_find?_eq_some hfc
-    have hch : bindChangedAt B ρ.notes ρ.revealed ρ.signed a := by
-      have hfc' : ρ.accepted.find?
-          (fun a => decide (bindChangedAt B ρ.notes ρ.revealed ρ.signed a)) = some a := hfc
-      have hf := List.find?_some hfc'
-      exact of_decide_eq_true hf
-    have hse : ρ.seCandidate ck B = some (acceptedStmt ck ρ.pk B a, a.pres.2.2.2) := by
-      simp [BindState.seCandidate, hfc]
-    have hfresh : acceptedStmt ck ρ.pk B a ∉ ρ.simLog := by
-      intro hmem
-      obtain ⟨e, he, hc, hn, hchal, hs⟩ := h.simLog_ok _ hmem
+    decide (∃ j < ρ.nextId, ρ.openAtCert w P E ck crs etd B j = true) = true :=
+  bindInv_decompose_with hM E B etd salt (bindChangedPred B)
+    (fun ρ xπ => decide (xπ.1 ∉ ρ.simLog)) h
+    (fun _ _ hch => by
+      simp only [bindChangedPred, decide_eq_true_eq] at hch
+      exact hch.1)
+    (fun a _ hch => decide_eq_true fun hmem => by
+      simp only [bindChangedPred, decide_eq_true_eq] at hch
+      obtain ⟨e, he, hc, hn, hchal, hs, _⟩ := h.simLog_ok _ hmem
       rcases hch.2 e he hc.symm hn.symm with hne | hne
       · exact hne hchal.symm
-      · exact hne hs.symm
-    have hver : P.nizk.verify crs (acceptedStmt ck ρ.pk B a) a.pres.2.2.2 = true := by
-      rw [h.pk_eq]; exact h.acc_ok a ha
-    cases hE : E crs etd (acceptedStmt ck ρ.pk B a) a.pres.2.2.2 with
-    | none =>
-      exact .inl (by simp [hse, hfresh, Escapes, hver, hE])
-    | some wt =>
-      by_cases hrel : spendRel w .full P wt (acceptedStmt ck ρ.pk B a)
-      · let p : TrueStatement (spendRel w .full P) := ⟨(acceptedStmt ck ρ.pk B a, wt), hrel⟩
-        have hext : ρ.extractFirst w P E ck crs etd B = some p := by
-          simp [BindState.extractFirst, hse, hE, hrel, p]
-        cases hcf : ρ.certs.find? fun c => decide (c.tag = inTag P p) with
-        | none =>
-          refine .inr (.inl ?_)
-          have hnot : inTag P p ∉ ρ.certs.map BindCert.tag := by
-            intro hm
-            obtain ⟨c, hc, hct⟩ := List.mem_map.mp hm
-            have := List.find?_eq_none.mp hcf c hc
-            simp [hct] at this
-          have hvs : P.sig.verify pk (inTag P p) wt.sig = true := by
-            have hs := hrel.sig_ok
-            simpa only [acceptedStmt, h.pk_eq, comMsg_full, tagMsg_full, inTag, p] using hs
-          simp [BindState.sigCandidate, hext, p, hvs, hnot]
-        | some cert =>
-          have hcm : cert ∈ ρ.certs := List.mem_of_find?_eq_some hcf
-          have hct : cert.tag = inTag P p := by
-            have hf := List.find?_some hcf
-            exact of_decide_eq_true hf
-          obtain ⟨hid, hcopn, n, hn, hnid, hnctx, hnnf⟩ := h.certs_ok cert hcm
-          let mExt : ComMsg w V := (a.nf, a.ctx, ⟨wt.t, hrel.t_lt⟩)
-          have hopen : P.com.com ck mExt wt.opn = cert.tag.1 :=
-            (congrArg Prod.fst hct).symm
-          by_cases hmeq : mExt = cert.msg
-          · refine .inr (.inr (.inr (decide_eq_true ⟨cert.id, hid, ?_⟩)))
-            have hnr : cert.id ∉ ρ.revealed := by
-              rw [← hnid]
-              refine hch.1.2 n hn ?_ ?_
-              · rw [hnctx, ← hmeq]
-              · rw [hnnf, ← hmeq]
-            simp only [BindState.openAtCert, hnr, not_false_eq_true, decide_true, Bool.true_and,
-              hext, List.any_eq_true, decide_eq_true_eq]
-            exact ⟨cert, hcm, rfl, hmeq ▸ hopen⟩
-          · refine .inr (.inr (.inl ?_))
-            have hcc : ρ.collCandidate w P E ck crs etd B =
-                some ⟨cert.tag.1, (p.val.1.nf, p.val.1.ctx, ⟨p.val.2.t, p.property.t_lt⟩),
-                  p.val.2.opn, cert.msg, cert.opn⟩ := by
-              simp [BindState.collCandidate, hext, hcf]
-            rw [hcc, Option.getD_some]
-            change (P.com.toScheme hM).isBindingCollision ck
-              ⟨cert.tag.1, mExt, wt.opn, cert.msg, cert.opn⟩ = true
-            simp [Commitment.Scheme.isBindingCollision, HashCommitment.toScheme,
-              hmeq, hopen, hcopn]
-      · exact .inl (by simp [hse, hfresh, Escapes, hver, hE, hrel])
+      · exact hne hs.symm)
+    (let ⟨a, ha, hc⟩ := hwin; ⟨a, ha, by simp [bindChangedPred, hc]⟩)
 
 end Events
 
@@ -1750,6 +2214,21 @@ def sigOps {w : ℕ} (P : VoleActPrims w V) (ck : V.CK) (crs : V.CRS) (td : V.Tr
   simProve stmt := ProbOracleComp.sample (P.nizk.simProve crs td stmt)
   sign := ProbOracleComp.query
 
+/-- Generic stateful reduction from `simBindGame` to `crsSimExtractGame` or
+`strongCrsSimExtractGame` (fixed `ck`, `keys`, and candidate selector `cand`). -/
+noncomputable def bindSeRedWith {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (ck : V.CK) (crs : V.CRS) (keys : V.SPK × V.SSK)
+    (cand : BindState w V SCtx Origin D → Option (SpendStmt V × V.Pi)) :
+    Reduction
+      (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
+        (D := D))
+      (fun _ : SpendStmt V => V.Pi)
+      (BindState w V SCtx Origin D) V.SPK V.CRS Out (Option (SpendStmt V × V.Pi)) where
+  init _ := pure (keys.1, BindState.empty keys.1)
+  handler := bindOracleM w P B pol ck crs ⟨true, none, none⟩ (seOps P ck keys.2)
+  out _ ρ := cand ρ
+
 /-- Stateful reduction from `simBindGame` to `crsSimExtractGame` (fixed `ck`, `keys`). -/
 noncomputable def bindSeRed {Out : Type} (w : ℕ) (P : VoleActPrims w V)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
@@ -1758,10 +2237,8 @@ noncomputable def bindSeRed {Out : Type} (w : ℕ) (P : VoleActPrims w V)
       (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
         (D := D))
       (fun _ : SpendStmt V => V.Pi)
-      (BindState w V SCtx Origin D) V.SPK V.CRS Out (Option (SpendStmt V × V.Pi)) where
-  init _ := pure (keys.1, BindState.empty keys.1)
-  handler := bindOracleM w P B pol ck crs ⟨true, none, none⟩ (seOps P ck keys.2)
-  out _ ρ := ρ.seCandidate ck B
+      (BindState w V SCtx Origin D) V.SPK V.CRS Out (Option (SpendStmt V × V.Pi)) :=
+  bindSeRedWith w P B pol ck crs keys fun ρ => ρ.seCandidate ck B
 
 /-- **Simulation-extractability reduction for `actBindAdv_voleAct_le`.** Does not invoke `E`, `td`,
 or `etd`; makes at most `q` `simProve` queries. -/
@@ -1773,14 +2250,41 @@ noncomputable def bindSeReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
     ProbOracleComp.sample (P.com.keyGen >>= fun ck => P.sig.keyGen >>= fun ks => pure (ck, ks)) >>=
       fun ckks => (bindSeRed w P B pol ckks.1 crs ckks.2).adv (A (ckks.1, crs)) crs
 
-/-- `bindSeReduction` makes at most `q` `simProve` queries when `A` makes at most `q` queries. -/
-theorem isQueryBounded_bindSeReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+/-- **Weak simulation-extractability reduction for `actBindComAdv_voleAct_le`.** Does not invoke
+`E`, `td`, or `etd`; makes at most `q` `simProve` queries. -/
+noncomputable def bindComSeReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CRS → ProbOracleComp (fun _ : SpendStmt V => V.Pi) (Option (SpendStmt V × V.Pi)) :=
+  fun crs =>
+    ProbOracleComp.sample (P.com.keyGen >>= fun ck => P.sig.keyGen >>= fun ks => pure (ck, ks)) >>=
+      fun ckks =>
+        (bindSeRedWith w P B pol ckks.1 crs ckks.2 fun ρ =>
+          ρ.seCandidateWith ckks.1 B (bindChangedComPred B)).adv (A (ckks.1, crs)) crs
+
+/-- **Strong simulation-extractability reduction for `actBindPresAdv_voleAct_le`.** Does not invoke
+`E`, `td`, or `etd`; makes at most `q` `simProve` queries. -/
+noncomputable def bindPresStrongSeReduction [DecidableEq V.Pi] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CRS → ProbOracleComp (fun _ : SpendStmt V => V.Pi) (Option (SpendStmt V × V.Pi)) :=
+  fun crs =>
+    ProbOracleComp.sample (P.com.keyGen >>= fun ck => P.sig.keyGen >>= fun ks => pure (ck, ks)) >>=
+      fun ckks =>
+        (bindSeRedWith w P B pol ckks.1 crs ckks.2 fun ρ =>
+          ρ.seCandidateWith ckks.1 B (bindChangedPresPred B)).adv (A (ckks.1, crs)) crs
+
+omit [DecidableEq V.Chal] in
+private theorem isQueryBounded_bindSeRedWith {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (cand : V.CK → BindState w V SCtx Origin D → Option (SpendStmt V × V.Pi))
     {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
     (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (crs : V.CRS) :
-    (bindSeReduction w P B pol A crs).IsQueryBounded q := by
+    (ProbOracleComp.sample (P.com.keyGen >>= fun ck => P.sig.keyGen >>= fun ks => pure (ck, ks)) >>=
+      fun ckks => (bindSeRedWith w P B pol ckks.1 crs ckks.2 (cand ckks.1)).adv
+        (A (ckks.1, crs)) crs).IsQueryBounded q := by
   refine ProbOracleComp.isCostBounded_sample_bind fun ⟨ck, ks⟩ => ?_
-  have h := (bindSeRed (Out := Out) w P B pol ck crs ks).isQueryBounded_adv (k := 1)
+  have h := (bindSeRedWith (Out := Out) w P B pol ck crs ks (cand ck)).isQueryBounded_adv (k := 1)
     (fun qry ρ => by
       cases qry with
       | issue =>
@@ -1790,7 +2294,7 @@ theorem isQueryBounded_bindSeReduction {Out : Type} (w : ℕ) (P : VoleActPrims 
               ProbOracleComp.isCostBounded_sample_bind fun _ => ?_
         dsimp only; split_ifs <;> exact .pure _ 1
       | spendSign =>
-        simp only [bindSeRed, bindOracleM, seOps]
+        simp only [bindSeRedWith, bindOracleM, seOps]
         split
         · exact .pure _ 1
         · split
@@ -1802,7 +2306,7 @@ theorem isQueryBounded_bindSeReduction {Out : Type} (w : ℕ) (P : VoleActPrims 
             · exact .pure _ 1
           · exact .pure _ 1
       | present =>
-        simp only [bindSeRed, bindOracleM, seOps]
+        simp only [bindSeRedWith, bindOracleM, seOps]
         split
         · exact .pure _ 1
         · split
@@ -1824,15 +2328,57 @@ theorem isQueryBounded_bindSeReduction {Out : Type} (w : ℕ) (P : VoleActPrims 
             · exact .pure _ 1
           · exact .pure _ 1
       | submit =>
-        simp only [bindSeRed, bindOracleM]
+        simp only [bindSeRedWith, bindOracleM]
         repeat' split
         all_goals exact .pure _ 1
       | corruptClient _ =>
-        simp only [bindSeRed, bindOracleM]
+        simp only [bindSeRedWith, bindOracleM]
         split <;> exact .pure _ 1
       | rawIssue | refund | finalize => exact .pure _ 1)
     (hA (ck, crs)) crs
   rwa [Nat.one_mul] at h
+
+/-- `bindSeReduction` makes at most `q` `simProve` queries when `A` makes at most `q` queries. -/
+theorem isQueryBounded_bindSeReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (crs : V.CRS) :
+    (bindSeReduction w P B pol A crs).IsQueryBounded q := by
+  unfold bindSeReduction bindSeRed
+  exact isQueryBounded_bindSeRedWith w P B pol (fun ck ρ => ρ.seCandidate ck B) hA crs
+
+/-- `bindComSeReduction` makes at most `q` `simProve` queries when `A` makes at most `q` queries. -/
+theorem isQueryBounded_bindComSeReduction {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (crs : V.CRS) :
+    (bindComSeReduction w P B pol A crs).IsQueryBounded q :=
+  isQueryBounded_bindSeRedWith w P B pol
+    (fun ck ρ => ρ.seCandidateWith ck B (bindChangedComPred B)) hA crs
+
+/-- `bindPresStrongSeReduction` makes at most `q` `simProve` queries when `A` makes at most `q`
+queries. -/
+theorem isQueryBounded_bindPresStrongSeReduction [DecidableEq V.Pi] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (crs : V.CRS) :
+    (bindPresStrongSeReduction w P B pol A crs).IsQueryBounded q :=
+  isQueryBounded_bindSeRedWith w P B pol
+    (fun ck ρ => ρ.seCandidateWith ck B (bindChangedPresPred B)) hA crs
+
+/-- Generic stateful reduction from `simBindGame` to `sigGame P.sig`. -/
+noncomputable def bindSigRedWith [Inhabited V.Sg] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (salt : V.Salt)
+    (cand : BindState w V SCtx Origin D → Option (TagMsg w V × V.Sg)) :
+    Reduction
+      (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
+        (D := D))
+      (fun _ : TagMsg w V => V.Sg)
+      (BindState w V SCtx Origin D) V.SPK V.SPK Out (TagMsg w V × V.Sg) where
+  init pk := pure (pk, BindState.empty pk)
+  handler := bindOracleM w P B pol ck crs ⟨true, none, none⟩ (sigOps P ck crs td)
+  out _ ρ := (cand ρ).getD (dummyForgery P ck salt)
 
 /-- Stateful reduction from `simBindGame` to `sigGame P.sig` (fixed `ck, crs, td, etd, salt`). -/
 noncomputable def bindSigRed [Inhabited V.Sg] {Out : Type} (w : ℕ)
@@ -1843,10 +2389,8 @@ noncomputable def bindSigRed [Inhabited V.Sg] {Out : Type} (w : ℕ)
       (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
         (D := D))
       (fun _ : TagMsg w V => V.Sg)
-      (BindState w V SCtx Origin D) V.SPK V.SPK Out (TagMsg w V × V.Sg) where
-  init pk := pure (pk, BindState.empty pk)
-  handler := bindOracleM w P B pol ck crs ⟨true, none, none⟩ (sigOps P ck crs td)
-  out _ ρ := (ρ.sigCandidate w P E ck crs etd B).getD (dummyForgery P ck salt)
+      (BindState w V SCtx Origin D) V.SPK V.SPK Out (TagMsg w V × V.Sg) :=
+  bindSigRedWith w P B pol ck crs td salt fun ρ => ρ.sigCandidate w P E ck crs etd B
 
 /-- Joint setup for `bindSigReduction`: `ck`, `((crs, td), etd) ← seSetup`, and a fallback salt. -/
 noncomputable def bindSeSetup {w : ℕ} (P : VoleActPrims w V)
@@ -1868,17 +2412,47 @@ noncomputable def bindSigReduction [Inhabited V.Sg] {Out : Type} (w : ℕ)
       (bindSigRed w P E B pol s.1 s.2.1.1.1 s.2.1.1.2 s.2.1.2 s.2.2).adv
         (A (s.1, s.2.1.1.1)) pk
 
-/-- `bindSigReduction` makes at most `q` signing queries when `A` makes at most `q` queries. -/
-theorem isQueryBounded_bindSigReduction [Inhabited V.Sg] {Out : Type} (w : ℕ)
+/-- **EUF-CMA signature reduction for `actBindComAdv_voleAct_le`.** Invokes `seSetup`,
+`P.nizk.simProve`, and `E` internally (no running-time bound); makes at most `q` signing queries. -/
+noncomputable def bindComSigReduction [Inhabited V.Sg] {Out : Type} (w : ℕ)
     (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    Signature.Forger V.SPK (TagMsg w V) V.Sg :=
+  fun pk =>
+    ProbOracleComp.sample (bindSeSetup P seSetup) >>= fun s =>
+      (bindSigRedWith w P B pol s.1 s.2.1.1.1 s.2.1.1.2 s.2.2 fun ρ =>
+        ρ.sigCandidateWith w P E s.1 s.2.1.1.1 s.2.1.2 B (bindChangedComPred B)).adv
+        (A (s.1, s.2.1.1.1)) pk
+
+/-- **EUF-CMA signature reduction for `actBindPresAdv_voleAct_le`.** Invokes `seSetup`,
+`P.nizk.simProve`, and `E` internally (no running-time bound); makes at most `q` signing queries. -/
+noncomputable def bindPresSigReduction [DecidableEq V.Pi] [Inhabited V.Sg] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    Signature.Forger V.SPK (TagMsg w V) V.Sg :=
+  fun pk =>
+    ProbOracleComp.sample (bindSeSetup P seSetup) >>= fun s =>
+      (bindSigRedWith w P B pol s.1 s.2.1.1.1 s.2.1.1.2 s.2.2 fun ρ =>
+        ρ.sigCandidateWith w P E s.1 s.2.1.1.1 s.2.1.2 B (bindChangedPresPred B)).adv
+        (A (s.1, s.2.1.1.1)) pk
+
+omit [DecidableEq V.Chal] in
+private theorem isQueryBounded_bindSigRedWith [Inhabited V.Sg] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (cand : V.CK → V.CRS → ExtTrap → BindState w V SCtx Origin D → Option (TagMsg w V × V.Sg))
     {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
     (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (pk : V.SPK) :
-    (bindSigReduction w P seSetup E B pol A pk).IsQueryBounded q := by
+    (ProbOracleComp.sample (bindSeSetup P seSetup) >>= fun s =>
+      (bindSigRedWith w P B pol s.1 s.2.1.1.1 s.2.1.1.2 s.2.2
+        (cand s.1 s.2.1.1.1 s.2.1.2)).adv (A (s.1, s.2.1.1.1)) pk).IsQueryBounded q := by
   refine ProbOracleComp.isCostBounded_sample_bind fun s => ?_
-  have h := (bindSigRed (Out := Out) w P E B pol s.1 s.2.1.1.1 s.2.1.1.2 s.2.1.2 s.2.2
-    ).isQueryBounded_adv (k := 1) (fun qry ρ => by
+  have h := (bindSigRedWith (Out := Out) w P B pol s.1 s.2.1.1.1 s.2.1.1.2 s.2.2
+    (cand s.1 s.2.1.1.1 s.2.1.2)).isQueryBounded_adv (k := 1) (fun qry ρ => by
       cases qry with
       | issue =>
         refine ProbOracleComp.isCostBounded_sample_bind fun _ =>
@@ -1887,7 +2461,7 @@ theorem isQueryBounded_bindSigReduction [Inhabited V.Sg] {Out : Type} (w : ℕ)
               ProbOracleComp.isCostBounded_query_bind (n := 0) fun _ => ?_
         dsimp only; split_ifs <;> exact .pure _ 0
       | spendSign =>
-        simp only [bindSigRed, bindOracleM, sigOps]
+        simp only [bindSigRedWith, bindOracleM, sigOps]
         split
         · exact .pure _ 1
         · split
@@ -1899,7 +2473,7 @@ theorem isQueryBounded_bindSigReduction [Inhabited V.Sg] {Out : Type} (w : ℕ)
             · exact .pure _ 1
           · exact .pure _ 1
       | present =>
-        simp only [bindSigRed, bindOracleM, sigOps]
+        simp only [bindSigRedWith, bindOracleM, sigOps]
         split
         · exact .pure _ 1
         · split
@@ -1921,15 +2495,49 @@ theorem isQueryBounded_bindSigReduction [Inhabited V.Sg] {Out : Type} (w : ℕ)
             · exact .pure _ 1
           · exact .pure _ 1
       | submit =>
-        simp only [bindSigRed, bindOracleM]
+        simp only [bindSigRedWith, bindOracleM]
         repeat' split
         all_goals exact .pure _ 1
       | corruptClient _ =>
-        simp only [bindSigRed, bindOracleM]
+        simp only [bindSigRedWith, bindOracleM]
         split <;> exact .pure _ 1
       | rawIssue | refund | finalize => exact .pure _ 1)
     (hA (s.1, s.2.1.1.1)) pk
   rwa [Nat.one_mul] at h
+
+/-- `bindSigReduction` makes at most `q` signing queries when `A` makes at most `q` queries. -/
+theorem isQueryBounded_bindSigReduction [Inhabited V.Sg] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (pk : V.SPK) :
+    (bindSigReduction w P seSetup E B pol A pk).IsQueryBounded q := by
+  unfold bindSigReduction bindSigRed
+  exact isQueryBounded_bindSigRedWith w P seSetup B pol
+    (fun ck crs etd ρ => ρ.sigCandidate w P E ck crs etd B) hA pk
+
+/-- `bindComSigReduction` makes at most `q` signing queries when `A` makes at most `q` queries. -/
+theorem isQueryBounded_bindComSigReduction [Inhabited V.Sg] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (pk : V.SPK) :
+    (bindComSigReduction w P seSetup E B pol A pk).IsQueryBounded q :=
+  isQueryBounded_bindSigRedWith w P seSetup B pol
+    (fun ck crs etd ρ => ρ.sigCandidateWith w P E ck crs etd B (bindChangedComPred B)) hA pk
+
+/-- `bindPresSigReduction` makes at most `q` signing queries when `A` makes at most `q` queries. -/
+theorem isQueryBounded_bindPresSigReduction [DecidableEq V.Pi] [Inhabited V.Sg] {Out : Type}
+    (w : ℕ) (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) (pk : V.SPK) :
+    (bindPresSigReduction w P seSetup E B pol A pk).IsQueryBounded q :=
+  isQueryBounded_bindSigRedWith w P seSetup B pol
+    (fun ck crs etd ρ => ρ.sigCandidateWith w P E ck crs etd B (bindChangedPresPred B)) hA pk
 
 /-- **Direct commitment-binding reduction for `actBindAdv_voleAct_le`** (extracted opening vs.
 honest certified tag opening). Invokes `seSetup`, `P.nizk.simProve`, and `E` internally. -/
@@ -1945,25 +2553,56 @@ noncomputable def bindCollReduction [DecidableEq V.Salt] {Out : Type} (w : ℕ)
         (fun _ _ => false)).exec (A (ck, s.1.1)) >>= fun z =>
         pure ((z.2.collCandidate w P E ck s.1.1 s.2 B).getD (dummyCollision P ck))
 
-private theorem eval_simBind_eq_seRed [DecidableEq V.CK] [DecidableEq V.SPK] {Out : Type} (w : ℕ)
-    (P : VoleActPrims w V) (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+/-- **Direct commitment-binding reduction for `actBindComAdv_voleAct_le`.** Invokes `seSetup`,
+`P.nizk.simProve`, and `E` internally. -/
+noncomputable def bindComCollReduction [DecidableEq V.Salt] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CK → ProbComp (Commitment.BindingCollision (ComMsg w V) V.Com V.Opn) :=
+  fun ck =>
+    seSetup >>= fun s => P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ _ => false)).exec (A (ck, s.1.1)) >>= fun z =>
+        pure ((z.2.collCandidateWith w P E ck s.1.1 s.2 B (bindChangedComPred B)).getD
+          (dummyCollision P ck))
+
+/-- **Direct commitment-binding reduction for `actBindPresAdv_voleAct_le`.** Invokes `seSetup`,
+`P.nizk.simProve`, and `E` internally. -/
+noncomputable def bindPresCollReduction [DecidableEq V.Salt] [DecidableEq V.Pi] {Out : Type}
+    (w : ℕ) (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CK → ProbComp (Commitment.BindingCollision (ComMsg w V) V.Com V.Opn) :=
+  fun ck =>
+    seSetup >>= fun s => P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ _ => false)).exec (A (ck, s.1.1)) >>= fun z =>
+        pure ((z.2.collCandidateWith w P E ck s.1.1 s.2 B (bindChangedPresPred B)).getD
+          (dummyCollision P ck))
+
+private theorem eval_simBind_eq_seRed_with [DecidableEq V.CK] [DecidableEq V.SPK] {Out : Type}
+    (w : ℕ) (P : VoleActPrims w V) (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
     (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (keys : V.SPK × V.SSK)
+    (cand : BindState w V SCtx Origin D → Option (SpendStmt V × V.Pi))
     (A : V.SPK → ProbOracleComp
       (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
         (D := D)) Out) :
     ProbComp.eval ((simBindGame w P B pol ck crs td keys ⟨true, none, none⟩ false none
-        (fun _ ρ => match ρ.seCandidate ck B with
+        (fun _ ρ => match cand ρ with
           | none => false
           | some xπ => decide (xπ.1 ∉ ρ.simLog) &&
               Escapes P.nizk E (spendRel w .full P) crs etd xπ.1 xπ.2)).run A) =
-      ProbComp.eval (((bindSeRed w P B pol ck crs keys).game
+      ProbComp.eval (((bindSeRedWith w P B pol ck crs keys cand).game
         (crsSimExtractGame P.nizk E (spendRel w .full P) crs td etd)).run A) := by
   have hred : ∀ q (st : BindState w V SCtx Origin D × List (SpendStmt V)),
-      ((bindSeRed (Out := Out) w P B pol ck crs keys).game
+      ((bindSeRedWith (Out := Out) w P B pol ck crs keys cand).game
         (crsSimExtractGame P.nizk E (spendRel w .full P) crs td etd)).oracle q st =
       (fun x => (x.1.1, x.1.2, x.2)) <$>
-        (((bindSeRed (Out := Out) w P B pol ck crs keys).handler q st.1).runState
+        (((bindSeRedWith (Out := Out) w P B pol ck crs keys cand).handler q st.1).runState
           (crsSimExtractGame P.nizk E (spendRel w .full P) crs td etd).oracle).run st.2 :=
     fun _ _ => rfl
   have hse : ∀ (x : SpendStmt V) (log : List (SpendStmt V)),
@@ -1971,21 +2610,22 @@ private theorem eval_simBind_eq_seRed [DecidableEq V.CK] [DecidableEq V.SPK] {Ou
         (P.nizk.simProve crs td x >>= fun π => pure (π, x :: log)) := fun _ _ => rfl
   refine OracleGame.eval_run_eq_of_represent _ _ (fun ρ => (ρ, ρ.simLog)) ?_ ?_
     (fun _ ρ => by
-      dsimp only [simBindGame, Reduction.game, bindSeRed, crsSimExtractGame]
-      cases ρ.seCandidate ck B <;> rfl) A
-  · simp [simBindGame, Reduction.game, bindSeRed, crsSimExtractGame, BindState.empty, PMF.pure_map]
+      dsimp only [simBindGame, Reduction.game, bindSeRedWith, crsSimExtractGame]
+      cases cand ρ <;> rfl) A
+  · simp [simBindGame, Reduction.game, bindSeRedWith, crsSimExtractGame, BindState.empty,
+      PMF.pure_map]
   · intro q ρ
     simp only [OracleGame.oracleLaw, simBindGame, hred]
     cases q with
     | issue =>
-      simp only [bindSeRed, bindOracleM, simOps, seOps, id_eq, ProbOracleComp.runState_bind,
+      simp only [bindSeRedWith, bindOracleM, simOps, seOps, id_eq, ProbOracleComp.runState_bind,
         ProbOracleComp.runState_sample, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
         map_bind, ProbComp.eval_bind, PMF.map_bind]
       refine congrArg _ (funext fun _ => congrArg _ (funext fun ⟨_, _, _⟩ =>
         congrArg _ (funext fun _ => congrArg _ (funext fun _ => ?_))))
       split_ifs <;> simp [PMF.pure_map, BindState.recordPlant]
     | spendSign i sctx req params s =>
-      simp only [bindSeRed, bindOracleM, simOps, seOps, id_eq]
+      simp only [bindSeRedWith, bindOracleM, simOps, seOps, id_eq]
       cases pol.checkReq B.bodyHash req params with
       | none => simp [PMF.pure_map]
       | some sb =>
@@ -2004,7 +2644,7 @@ private theorem eval_simBind_eq_seRed [DecidableEq V.CK] [DecidableEq V.SPK] {Ou
         · simp [PMF.pure_map]
         · simp [PMF.pure_map]
     | present i sctx req params s r =>
-      simp only [bindSeRed, bindOracleM, simOps, seOps, id_eq]
+      simp only [bindSeRedWith, bindOracleM, simOps, seOps, id_eq]
       cases pol.checkReq B.bodyHash req params with
       | none => simp [PMF.pure_map]
       | some sb =>
@@ -2034,15 +2674,137 @@ private theorem eval_simBind_eq_seRed [DecidableEq V.CK] [DecidableEq V.SPK] {Ou
           · simp [PMF.pure_map]
         · simp [PMF.pure_map]
     | submit =>
-      simp only [bindSeRed, bindOracleM]
+      simp only [bindSeRedWith, bindOracleM]
       split
       · simp [PMF.pure_map]
       · split_ifs <;> simp [PMF.pure_map]
     | corruptClient i =>
-      simp only [bindSeRed, bindOracleM]
+      simp only [bindSeRedWith, bindOracleM]
       rcases ρ.clients[i]? with _ | _ | _ <;> simp [PMF.pure_map]
     | rawIssue | refund | finalize =>
-      simp [bindSeRed, bindOracleM, PMF.pure_map]
+      simp [bindSeRedWith, bindOracleM, PMF.pure_map]
+
+private theorem eval_simBind_eq_strongSeRed_with [DecidableEq V.CK] [DecidableEq V.SPK]
+    [DecidableEq V.Pi] {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (keys : V.SPK × V.SSK)
+    (cand : BindState w V SCtx Origin D → Option (SpendStmt V × V.Pi))
+    (A : V.SPK → ProbOracleComp
+      (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
+        (D := D)) Out) :
+    ProbComp.eval ((simBindGame w P B pol ck crs td keys ⟨true, none, none⟩ false none
+        (fun _ ρ => match cand ρ with
+          | none => false
+          | some xπ => decide (xπ ∉ signedProofLog ck ρ.pk B ρ.signed) &&
+              Escapes P.nizk E (spendRel w .full P) crs etd xπ.1 xπ.2)).run A) =
+      ProbComp.eval (((bindSeRedWith w P B pol ck crs keys cand).game
+        (strongCrsSimExtractGame P.nizk E (spendRel w .full P) crs td etd)).run A) := by
+  have hred : ∀ q (st : BindState w V SCtx Origin D × List (SpendStmt V × V.Pi)),
+      ((bindSeRedWith (Out := Out) w P B pol ck crs keys cand).game
+        (strongCrsSimExtractGame P.nizk E (spendRel w .full P) crs td etd)).oracle q st =
+      (fun x => (x.1.1, x.1.2, x.2)) <$>
+        (((bindSeRedWith (Out := Out) w P B pol ck crs keys cand).handler q st.1).runState
+          (strongCrsSimExtractGame P.nizk E (spendRel w .full P) crs td etd).oracle).run st.2 :=
+    fun _ _ => rfl
+  have hse : ∀ (x : SpendStmt V) (log : List (SpendStmt V × V.Pi)),
+      ((strongCrsSimExtractGame P.nizk E (spendRel w .full P) crs td etd).oracle x).run log =
+        (P.nizk.simProve crs td x >>= fun π => pure (π, (x, π) :: log)) := fun _ _ => rfl
+  refine OracleGame.eval_run_eq_of_represent _ _
+    (fun ρ => (ρ, signedProofLog ck ρ.pk B ρ.signed)) ?_ ?_
+    (fun _ ρ => by
+      dsimp only [simBindGame, Reduction.game, bindSeRedWith, strongCrsSimExtractGame]
+      cases cand ρ <;> rfl) A
+  · simp [simBindGame, Reduction.game, bindSeRedWith, strongCrsSimExtractGame, BindState.empty,
+      signedProofLog, PMF.pure_map]
+  · intro q ρ
+    simp only [OracleGame.oracleLaw, simBindGame, hred]
+    cases q with
+    | issue =>
+      simp only [bindSeRedWith, bindOracleM, simOps, seOps, id_eq, ProbOracleComp.runState_bind,
+        ProbOracleComp.runState_sample, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
+        map_bind, ProbComp.eval_bind, PMF.map_bind]
+      refine congrArg _ (funext fun _ => congrArg _ (funext fun ⟨_, _, _⟩ =>
+        congrArg _ (funext fun _ => congrArg _ (funext fun _ => ?_))))
+      split_ifs <;> simp [PMF.pure_map, BindState.recordPlant]
+    | spendSign i sctx req params s =>
+      simp only [bindSeRedWith, bindOracleM, simOps, seOps, id_eq]
+      cases pol.checkReq B.bodyHash req params with
+      | none => simp [PMF.pure_map]
+      | some sb =>
+        dsimp only
+        rcases ρ.clients[i]? with _ | _ | _
+        · simp [PMF.pure_map]
+        · simp [PMF.pure_map]
+        dsimp only
+        split_ifs
+        · simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample,
+            ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
+            StateT.run_lift, StateT.run_pure, hse, bind_assoc, pure_bind, map_bind, map_pure,
+            ProbComp.eval_bind, PMF.map_bind]
+          refine congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+            congrArg _ (funext fun _ => by
+              simp [PMF.pure_map, signedProofLog, signedStmt, spendStmt])))
+        · simp [PMF.pure_map]
+        · simp [PMF.pure_map]
+    | present i sctx req params s r =>
+      simp only [bindSeRedWith, bindOracleM, simOps, seOps, id_eq]
+      cases pol.checkReq B.bodyHash req params with
+      | none => simp [PMF.pure_map]
+      | some sb =>
+        dsimp only
+        rcases ρ.clients[i]? with _ | _ | _
+        · simp [PMF.pure_map]
+        · simp [PMF.pure_map]
+        dsimp only
+        split
+        · split
+          · simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample,
+              ProbOracleComp.runState_query, StateT.run_bind, StateT.run_lift, hse, bind_assoc,
+              pure_bind, map_bind, ProbComp.eval_bind, PMF.map_bind]
+            refine congrArg _ (funext fun _ => congrArg _ (funext fun ⟨_, _, _⟩ =>
+              congrArg _ (funext fun _ => ?_)))
+            split
+            · split
+              · split
+                · simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample,
+                    StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind,
+                    ProbComp.eval_bind, PMF.map_bind]
+                  refine congrArg _ (funext fun _ => congrArg _ (funext fun _ => ?_))
+                  split_ifs <;>
+                    simp [PMF.pure_map, BindState.recordPlant, signedProofLog, signedStmt,
+                      spendStmt]
+                · simp [PMF.pure_map, BindState.recordPlant, signedProofLog, signedStmt, spendStmt]
+              · simp [PMF.pure_map, BindState.recordPlant, signedProofLog, signedStmt, spendStmt]
+            · simp [PMF.pure_map, BindState.recordPlant, signedProofLog, signedStmt, spendStmt]
+          · simp [PMF.pure_map]
+        · simp [PMF.pure_map]
+    | submit =>
+      simp only [bindSeRedWith, bindOracleM]
+      split
+      · simp [PMF.pure_map]
+      · split_ifs <;> simp [PMF.pure_map]
+    | corruptClient i =>
+      simp only [bindSeRedWith, bindOracleM]
+      rcases ρ.clients[i]? with _ | _ | _ <;> simp [PMF.pure_map]
+    | rawIssue | refund | finalize =>
+      simp [bindSeRedWith, bindOracleM, PMF.pure_map]
+
+private theorem eval_simBind_eq_seRed [DecidableEq V.CK] [DecidableEq V.SPK] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (keys : V.SPK × V.SSK)
+    (A : V.SPK → ProbOracleComp
+      (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
+        (D := D)) Out) :
+    ProbComp.eval ((simBindGame w P B pol ck crs td keys ⟨true, none, none⟩ false none
+        (fun _ ρ => match ρ.seCandidate ck B with
+          | none => false
+          | some xπ => decide (xπ.1 ∉ ρ.simLog) &&
+              Escapes P.nizk E (spendRel w .full P) crs etd xπ.1 xπ.2)).run A) =
+      ProbComp.eval (((bindSeRed w P B pol ck crs keys).game
+        (crsSimExtractGame P.nizk E (spendRel w .full P) crs td etd)).run A) :=
+  eval_simBind_eq_seRed_with w P E B pol ck crs td etd keys (fun ρ => ρ.seCandidate ck B) A
 
 omit [DecidableEq V.Chal] in
 private theorem map_sigRed_present [DecidableEq V.Salt] (w : ℕ) (P : VoleActPrims w V)
@@ -2092,19 +2854,22 @@ private theorem map_sigRed_present [DecidableEq V.Salt] (w : ℕ) (P : VoleActPr
       · simp [PMF.pure_map]
     · simp [PMF.pure_map]
 
-private theorem eval_simBind_eq_sigRed [DecidableEq V.Salt] [Inhabited V.Sg] {Out : Type} (w : ℕ)
-    (P : VoleActPrims w V) (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+omit [DecidableEq V.Chal] in
+private theorem eval_simBind_eq_sigRed_with [DecidableEq V.Salt] [Inhabited V.Sg] {Out : Type}
+    (w : ℕ) (P : VoleActPrims w V)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
-    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (salt : V.Salt)
+    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (salt : V.Salt)
+    (cand : BindState w V SCtx Origin D → Option (TagMsg w V × V.Sg))
     (A : V.SPK → ProbOracleComp
       (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
         (D := D)) Out) :
     ProbComp.eval (P.sig.keyGen >>= fun keys =>
         (simBindGame w P B pol ck crs td keys ⟨true, none, none⟩ false none
           (fun _ ρ =>
-            let fg := (ρ.sigCandidate w P E ck crs etd B).getD (dummyForgery P ck salt)
+            let fg := (cand ρ).getD (dummyForgery P ck salt)
             P.sig.verify keys.1 fg.1 fg.2 && decide (fg.1 ∉ ρ.certs.map BindCert.tag))).run A) =
-      ProbComp.eval (((bindSigRed w P E B pol ck crs td etd salt).game (sigGame P.sig)).run A) := by
+      ProbComp.eval
+        (((bindSigRedWith w P B pol ck crs td salt cand).game (sigGame P.sig)).run A) := by
   let G₀ : OracleGame _ ((V.SPK × V.SSK) × BindState w V SCtx Origin D) V.SPK Out :=
     { init := P.sig.keyGen >>= fun keys => pure (keys.1, (keys, BindState.empty keys.1))
       oracle := fun q st =>
@@ -2112,12 +2877,12 @@ private theorem eval_simBind_eq_sigRed [DecidableEq V.Salt] [Inhabited V.Sg] {Ou
           bindOracleM w P B pol ck crs ⟨true, none, none⟩
             (simOps P ck crs td st.1.2 none false none) q st.2
       finish := fun _ st =>
-        let fg := (st.2.sigCandidate w P E ck crs etd B).getD (dummyForgery P ck salt)
+        let fg := (cand st.2).getD (dummyForgery P ck salt)
         P.sig.verify st.1.1 fg.1 fg.2 && decide (fg.1 ∉ st.2.certs.map BindCert.tag) }
   have hlhs : ProbComp.eval (P.sig.keyGen >>= fun keys =>
         (simBindGame w P B pol ck crs td keys ⟨true, none, none⟩ false none
           (fun _ ρ =>
-            let fg := (ρ.sigCandidate w P E ck crs etd B).getD (dummyForgery P ck salt)
+            let fg := (cand ρ).getD (dummyForgery P ck salt)
             P.sig.verify keys.1 fg.1 fg.2 && decide (fg.1 ∉ ρ.certs.map BindCert.tag))).run A) =
       ProbComp.eval (G₀.run A) := by
     simp only [OracleGame.run, G₀, simBindGame, bind_assoc, pure_bind, ProbComp.eval_bind]
@@ -2136,23 +2901,24 @@ private theorem eval_simBind_eq_sigRed [DecidableEq V.Salt] [Inhabited V.Sg] {Ou
     simpa only [OracleGame.run, simBindGame, Gk, G₀, pure_bind, ProbComp.eval_bind] using hr
   rw [hlhs]
   have hred : ∀ q st,
-      ((bindSigRed (Out := Out) w P E B pol ck crs td etd salt).game (sigGame P.sig)).oracle q st =
+      ((bindSigRedWith (Out := Out) w P B pol ck crs td salt cand).game
+        (sigGame P.sig)).oracle q st =
       (fun x => (x.1.1, x.1.2, x.2)) <$>
-        (((bindSigRed (Out := Out) w P E B pol ck crs td etd salt).handler q st.1).runState
+        (((bindSigRedWith (Out := Out) w P B pol ck crs td salt cand).handler q st.1).runState
           (sigGame P.sig).oracle).run st.2 := fun _ _ => rfl
   have hsigO : ∀ m s, ((sigGame P.sig).oracle m).run s =
       (sigGame P.sig).oracle m s := fun _ _ => rfl
   refine OracleGame.eval_run_eq_of_represent G₀
-    ((bindSigRed (Out := Out) w P E B pol ck crs td etd salt).game (sigGame P.sig))
+    ((bindSigRedWith (Out := Out) w P B pol ck crs td salt cand).game (sigGame P.sig))
     (fun st => (st.2, (st.1, st.2.certs.map BindCert.tag))) ?_ ?_ (fun _ _ => rfl) A
-  · simp only [G₀, Reduction.game, bindSigRed, sigGame, bind_assoc, pure_bind, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.map_bind, PMF.pure_map]
+  · simp only [G₀, Reduction.game, bindSigRedWith, sigGame, bind_assoc, pure_bind,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.pure_map]
     rfl
   · intro q ⟨keys, ρ⟩
     simp only [OracleGame.oracleLaw, G₀, hred]
     cases q with
     | issue =>
-      simp only [bindSigRed, bindOracleM, simOps, sigOps, id_eq, BindState.recordPlant,
+      simp only [bindSigRedWith, bindOracleM, simOps, sigOps, id_eq, BindState.recordPlant,
         reduceCtorEq, ↓reduceIte, ProbOracleComp.runState_bind,
         ProbOracleComp.runState_sample, ProbOracleComp.runState_query, StateT.run_bind,
         StateT.run_lift, hsigO]
@@ -2161,7 +2927,7 @@ private theorem eval_simBind_eq_sigRed [DecidableEq V.Salt] [Inhabited V.Sg] {Ou
         congrArg _ (funext fun _ => congrArg _ (funext fun _ => ?_))))
       split_ifs <;> simp [PMF.pure_map]
     | spendSign i sctx req params s =>
-      simp only [bindSigRed, bindOracleM, simOps, sigOps, id_eq]
+      simp only [bindSigRedWith, bindOracleM, simOps, sigOps, id_eq]
       cases pol.checkReq B.bodyHash req params with
       | none => simp [PMF.pure_map]
       | some sb =>
@@ -2181,15 +2947,31 @@ private theorem eval_simBind_eq_sigRed [DecidableEq V.Salt] [Inhabited V.Sg] {Ou
     | present i sctx req params s r =>
       exact map_sigRed_present w P B pol ck crs td keys ρ i sctx req params s r
     | submit =>
-      simp only [bindSigRed, bindOracleM]
+      simp only [bindSigRedWith, bindOracleM]
       split
       · simp [PMF.pure_map]
       · split_ifs <;> simp [PMF.pure_map]
     | corruptClient i =>
-      simp only [bindSigRed, bindOracleM]
+      simp only [bindSigRedWith, bindOracleM]
       rcases ρ.clients[i]? with _ | _ | _ <;> simp [PMF.pure_map]
     | rawIssue | refund | finalize =>
-      simp [bindSigRed, bindOracleM, PMF.pure_map]
+      simp [bindSigRedWith, bindOracleM, PMF.pure_map]
+
+private theorem eval_simBind_eq_sigRed [DecidableEq V.Salt] [Inhabited V.Sg] {Out : Type} (w : ℕ)
+    (P : VoleActPrims w V) (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (salt : V.Salt)
+    (A : V.SPK → ProbOracleComp
+      (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
+        (D := D)) Out) :
+    ProbComp.eval (P.sig.keyGen >>= fun keys =>
+        (simBindGame w P B pol ck crs td keys ⟨true, none, none⟩ false none
+          (fun _ ρ =>
+            let fg := (ρ.sigCandidate w P E ck crs etd B).getD (dummyForgery P ck salt)
+            P.sig.verify keys.1 fg.1 fg.2 && decide (fg.1 ∉ ρ.certs.map BindCert.tag))).run A) =
+      ProbComp.eval (((bindSigRed w P E B pol ck crs td etd salt).game (sigGame P.sig)).run A) :=
+  eval_simBind_eq_sigRed_with w P B pol ck crs td salt
+    (fun ρ => ρ.sigCandidate w P E ck crs etd B) A
 
 end SeSigColl
 
@@ -2214,14 +2996,17 @@ def hideOps {w : ℕ} (hw : 1 < 2 ^ w) (P : VoleActPrims w V) (ck : V.CK) (crs :
   simProve stmt := ProbOracleComp.sample (P.nizk.simProve crs td stmt)
   sign τ := ProbOracleComp.sample (P.sig.sign ssk τ)
 
-/-- **Single-query commitment-hiding reduction for `actBindAdv_voleAct_le`.** Guesses `j* ∈ Fin q`
-(returning `false` when `q = 0`) and plants `(m*, flipMsg hw m*)` solely at creation index `j*`.
-Invokes `seSetup`, `P.nizk.simProve`, and `E` internally; makes **at most `1`** `hideGame` query. -/
-noncomputable def bindHideReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleActPrims w V)
-    (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+/-- Generic single-query commitment-hiding reduction parameterized by accepted-spend predicate
+`pred`. Guesses `j* ∈ Fin q` (returning `false` when `q = 0`) and plants `(m*, flipMsg hw m*)`
+solely at creation index `j*`. -/
+noncomputable def bindHideReductionWith {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
-    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (q : ℕ)
-    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (q : ℕ) (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
     V.CK → ProbOracleComp (fun _ : ComMsg w V × ComMsg w V => V.Com) Bool :=
   fun ck =>
     match q with
@@ -2234,7 +3019,60 @@ noncomputable def bindHideReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P :
         (bindOracleM w P B pol ck s.1.1 ⟨false, some j.val, some j.val⟩
           (hideOps hw P ck s.1.1 s.1.2 ks.2 j.val))
         (A (ck, s.1.1) ks.1)).run (BindState.empty ks.1)
-      pure (z.2.openAtPlanted w P E ck s.1.1 s.2 B j.val)
+      pure (z.2.openAtPlantedWith w P E ck s.1.1 s.2 B pred j.val)
+
+/-- **Single-query commitment-hiding reduction for `actBindAdv_voleAct_le`.** Guesses `j* ∈ Fin q`
+(returning `false` when `q = 0`) and plants `(m*, flipMsg hw m*)` solely at creation index `j*`.
+Invokes `seSetup`, `P.nizk.simProve`, and `E` internally; makes **at most `1`** `hideGame` query. -/
+noncomputable def bindHideReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleActPrims w V)
+    (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (q : ℕ)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CK → ProbOracleComp (fun _ : ComMsg w V × ComMsg w V => V.Com) Bool :=
+  bindHideReductionWith w hw P seSetup E B pol (bindChangedPred B) q A
+
+/-- **Single-query commitment-hiding reduction for `actBindComAdv_voleAct_le`.** Makes at most `1`
+`hideGame` query; invokes `seSetup`, `P.nizk.simProve`, and `E` internally. -/
+noncomputable def bindComHideReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (q : ℕ)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CK → ProbOracleComp (fun _ : ComMsg w V × ComMsg w V => V.Com) Bool :=
+  bindHideReductionWith w hw P seSetup E B pol (bindChangedComPred B) q A
+
+/-- **Single-query commitment-hiding reduction for `actBindPresAdv_voleAct_le`.** Makes at most `1`
+`hideGame` query; invokes `seSetup`, `P.nizk.simProve`, and `E` internally. -/
+noncomputable def bindPresHideReduction [DecidableEq V.Pi] {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (q : ℕ)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CK → ProbOracleComp (fun _ : ComMsg w V × ComMsg w V => V.Com) Bool :=
+  bindHideReductionWith w hw P seSetup E B pol (bindChangedPresPred B) q A
+
+/-- Generic planted-commitment binding reduction parameterized by accepted-spend predicate
+`pred`. -/
+noncomputable def bindOpenCollReductionWith {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (q : ℕ) (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CK → ProbComp (Commitment.BindingCollision (ComMsg w V) V.Com V.Opn) :=
+  fun ck =>
+    match q with
+    | 0 => pure (dummyCollision P ck)
+    | k + 1 =>
+      seSetup >>= fun s => P.sig.keyGen >>= fun ks => ProbComp.unifFin k >>= fun j =>
+        (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨false, some j.val, some j.val⟩ true
+          (some (flipMsg hw)) (fun _ _ => false)).exec (A (ck, s.1.1)) >>= fun z =>
+          pure <| match z.2.planted, z.2.extractFirstWith w P E ck s.1.1 s.2 B pred with
+            | some (m, c), some p => ⟨c, m, p.val.2.opn, flipMsg hw m, z.2.plantedOpn⟩
+            | _, _ => dummyCollision P ck
 
 /-- **Planted-commitment binding reduction for `actBindAdv_voleAct_le`.** Runs the flipped world
 (committing to `flipMsg hw m*` at `j*`) and pairs the extracted opening to `m*` with the planted
@@ -2245,16 +3083,27 @@ noncomputable def bindOpenCollReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (q : ℕ)
     (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
     V.CK → ProbComp (Commitment.BindingCollision (ComMsg w V) V.Com V.Opn) :=
-  fun ck =>
-    match q with
-    | 0 => pure (dummyCollision P ck)
-    | k + 1 =>
-      seSetup >>= fun s => P.sig.keyGen >>= fun ks => ProbComp.unifFin k >>= fun j =>
-        (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨false, some j.val, some j.val⟩ true
-          (some (flipMsg hw)) (fun _ _ => false)).exec (A (ck, s.1.1)) >>= fun z =>
-          pure <| match z.2.planted, z.2.extractFirst w P E ck s.1.1 s.2 B with
-            | some (m, c), some p => ⟨c, m, p.val.2.opn, flipMsg hw m, z.2.plantedOpn⟩
-            | _, _ => dummyCollision P ck
+  bindOpenCollReductionWith w hw P seSetup E B pol (bindChangedPred B) q A
+
+/-- **Planted-commitment binding reduction for `actBindComAdv_voleAct_le`.** Invokes `seSetup`,
+`P.nizk.simProve`, and `E` internally. -/
+noncomputable def bindComOpenCollReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (q : ℕ)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CK → ProbComp (Commitment.BindingCollision (ComMsg w V) V.Com V.Opn) :=
+  bindOpenCollReductionWith w hw P seSetup E B pol (bindChangedComPred B) q A
+
+/-- **Planted-commitment binding reduction for `actBindPresAdv_voleAct_le`.** Invokes `seSetup`,
+`P.nizk.simProve`, and `E` internally. -/
+noncomputable def bindPresOpenCollReduction [DecidableEq V.Pi] {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (q : ℕ)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    V.CK → ProbComp (Commitment.BindingCollision (ComMsg w V) V.Com V.Opn) :=
+  bindOpenCollReductionWith w hw P seSetup E B pol (bindChangedPresPred B) q A
 
 private def hideBudget (j n : ℕ) : ℕ := if j < n then 0 else 1
 
@@ -2262,17 +3111,20 @@ private theorem budget_mono_nextId {j n₀ n₁ : ℕ} (h : n₀ ≤ n₁) :
     hideBudget j n₁ ≤ hideBudget j n₀ := by
   unfold hideBudget; split_ifs <;> omega
 
-/-- **`bindHideReduction` makes at most `1` `hideGame` query** (regardless of `q` or `A`). -/
-theorem isQueryBounded_bindHideReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+omit [DecidableEq V.Chal] in
+private theorem isQueryBounded_bindHideReductionWith {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
     (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
-    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (q : ℕ)
-    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) (ck : V.CK) :
-    (bindHideReduction w hw P seSetup E B pol q A ck).IsQueryBounded 1 := by
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (q : ℕ) (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) (ck : V.CK) :
+    (bindHideReductionWith w hw P seSetup E B pol pred q A ck).IsQueryBounded 1 := by
   cases q with
   | zero => exact .pure false 1
   | succ k =>
-    simp only [bindHideReduction]
+    simp only [bindHideReductionWith]
     refine ProbOracleComp.isCostBounded_sample_bind fun s =>
       ProbOracleComp.isCostBounded_sample_bind fun ks =>
         ProbOracleComp.isCostBounded_sample_bind fun j => ?_
@@ -2365,8 +3217,36 @@ theorem isQueryBounded_bindHideReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
         (D := D) ks.1).nextId then 0 else 1) = 1 := by simp [BindState.empty]
     rw [h0] at hsim
     have hb := hsim.bind fun z =>
-      OracleComp.IsCostBounded.pure (z.2.openAtPlanted w P E ck s.1.1 s.2 B j.val) 0
+      OracleComp.IsCostBounded.pure (z.2.openAtPlantedWith w P E ck s.1.1 s.2 B pred j.val) 0
     exact hb.mono (le_of_eq (Nat.add_zero 1))
+
+/-- **`bindHideReduction` makes at most `1` `hideGame` query** (regardless of `q` or `A`). -/
+theorem isQueryBounded_bindHideReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (q : ℕ)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) (ck : V.CK) :
+    (bindHideReduction w hw P seSetup E B pol q A ck).IsQueryBounded 1 :=
+  isQueryBounded_bindHideReductionWith w hw P seSetup E B pol _ q A ck
+
+/-- **`bindComHideReduction` makes at most `1` `hideGame` query** (regardless of `q` or `A`). -/
+theorem isQueryBounded_bindComHideReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (q : ℕ)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) (ck : V.CK) :
+    (bindComHideReduction w hw P seSetup E B pol q A ck).IsQueryBounded 1 :=
+  isQueryBounded_bindHideReductionWith w hw P seSetup E B pol _ q A ck
+
+/-- **`bindPresHideReduction` makes at most `1` `hideGame` query** (regardless of `q` or `A`). -/
+theorem isQueryBounded_bindPresHideReduction [DecidableEq V.Pi] {Out : Type} (w : ℕ)
+    (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (q : ℕ)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) (ck : V.CK) :
+    (bindPresHideReduction w hw P seSetup E B pol q A ck).IsQueryBounded 1 :=
+  isQueryBounded_bindHideReductionWith w hw P seSetup E B pol _ q A ck
 
 /-- Erase the stored opening of `id = j` in a single client slot (`eraseOpn` applies this to
 `clients` and `eraseCertOpn` to `certs` only). -/
@@ -2406,7 +3286,8 @@ private theorem eval_drop_checkOpens {Out : Type} {w : ℕ} {P : VoleActPrims w 
     (fun ps hps => by
       simp only [simBindGame, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hps
       subst hps; exact ⟨rfl, by simp [BindState.empty], by simp [BindState.empty],
-        by simp [BindState.empty], by simp [BindState.empty]⟩)
+        by simp [BindState.empty], by simp [BindState.empty], by simp [BindState.empty],
+        by simp [BindState.empty]⟩)
     (fun q ρ hρ => ⟨?_, bindInv_step hsig B pol ck crs td hkeys q hρ⟩) A
   · rw [OracleGame.eval_run, OracleGame.eval_run, ← hlaw, PMF.map_comp]; rfl
   · simp only [Prod.map_id, PMF.map_id, id_eq, OracleGame.oracleLaw, simBindGame]
@@ -2443,16 +3324,21 @@ private theorem eval_drop_checkOpens {Out : Type} {w : ℕ} {P : VoleActPrims w 
         · rw [ite_eq_right hu, ite_eq_right hu]
     | _ => rfl
 
-/-- Hop 5b: mask `corruptClient` on `j` (exact on `openAtCert j` via `IdenticalUntilBad`). -/
-private theorem eval_mask_corrupt {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+omit [DecidableEq V.Chal] in
+/-- Hop 5b: mask `corruptClient` on `j` (exact on `openAtCertWith j` via `IdenticalUntilBad`). -/
+private theorem eval_mask_corrupt_with {Out : Type} (w : ℕ) (P : VoleActPrims w V)
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
-    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (keys : V.SPK × V.SSK) (j : ℕ)
+    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (keys : V.SPK × V.SSK)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (j : ℕ)
     (A : V.SPK → ProbOracleComp
       (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
         (D := D)) Out) :
     let fin : Out → BindState w V SCtx Origin D → Bool :=
-      fun _ ρ => ρ.openAtCert w P E ck crs etd B j
+      fun _ ρ => ρ.openAtCertWith w P E ck crs etd B pred j
     ProbComp.eval ((simBindGame w P B pol ck crs td keys ⟨false, none, none⟩ false none fin).run
         A) true =
       ProbComp.eval ((simBindGame w P B pol ck crs td keys ⟨false, some j, none⟩ false none fin).run
@@ -2460,7 +3346,7 @@ private theorem eval_mask_corrupt {Out : Type} (w : ℕ) (P : VoleActPrims w V)
   dsimp only
   let G (mid : Option ℕ) :=
     simBindGame (Out := Out) w P B pol ck crs td keys ⟨false, mid, none⟩ false none
-      (fun _ ρ => ρ.openAtCert w P E ck crs etd B j)
+      (fun _ ρ => ρ.openAtCertWith w P E ck crs etd B pred j)
   rw [OracleGame.eval_run_true, OracleGame.eval_run_true]
   refine OracleGame.toOuterMeasure_law_eq_of_identicalUntilBad (G none) (G (some j))
     (fun ρ => j ∈ ρ.revealed) rfl ?_ A _ fun z hz => ?_
@@ -2534,27 +3420,32 @@ private theorem eval_mask_corrupt {Out : Type} (w : ℕ) (P : VoleActPrims w V)
         exact (hz none).trans (hz (some j)).symm
       · simp [hid]
     | _ => rfl
-  · simp only [Set.mem_ofPred_eq, simBindGame, BindState.openAtCert, Bool.and_eq_true,
+  · simp only [Set.mem_ofPred_eq, simBindGame, BindState.openAtCertWith, Bool.and_eq_true,
       decide_eq_true_eq] at hz
     exact hz.1
 
-/-- Hop 5c (part 1): recording `planted` at `j` does not alter `openAtCert j`. -/
-private theorem eval_track_planted_eq {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+omit [DecidableEq V.Chal] in
+/-- Hop 5c (part 1): recording `planted` at `j` does not alter `openAtCertWith j`. -/
+private theorem eval_track_planted_eq_with {Out : Type} (w : ℕ) (P : VoleActPrims w V)
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
-    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (keys : V.SPK × V.SSK) (j : ℕ)
+    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (keys : V.SPK × V.SSK)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (j : ℕ)
     (A : V.SPK → ProbOracleComp
       (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
         (D := D)) Out) :
     ProbComp.eval ((simBindGame w P B pol ck crs td keys ⟨false, some j, some j⟩ false none
-        (fun _ ρ => ρ.openAtCert w P E ck crs etd B j)).run A) =
+        (fun _ ρ => ρ.openAtCertWith w P E ck crs etd B pred j)).run A) =
       ProbComp.eval ((simBindGame w P B pol ck crs td keys ⟨false, some j, none⟩ false none
-        (fun _ ρ => ρ.openAtCert w P E ck crs etd B j)).run A) := by
+        (fun _ ρ => ρ.openAtCertWith w P E ck crs etd B pred j)).run A) := by
   let dropP (ρ : BindState w V SCtx Origin D) : BindState w V SCtx Origin D :=
     { ρ with planted := none, plantedOpn := default }
   let G (pid : Option ℕ) :=
     simBindGame (Out := Out) w P B pol ck crs td keys ⟨false, some j, pid⟩ false none
-      (fun _ ρ => ρ.openAtCert w P E ck crs etd B j)
+      (fun _ ρ => ρ.openAtCertWith w P E ck crs etd B pred j)
   refine OracleGame.eval_run_eq_of_represent (G (some j)) (G none) dropP ?_ ?_ (fun _ _ => rfl) A
   · simp [G, simBindGame, BindState.empty, dropP, PMF.pure_map]
   · intro q ρ
@@ -2627,19 +3518,24 @@ private theorem eval_track_planted_eq {Out : Type} (w : ℕ) (P : VoleActPrims w
     | rawIssue | refund | finalize =>
       simp [G, OracleGame.oracleLaw, simBindGame, bindOracleM, dropP, PMF.pure_map]
 
-/-- Hop 5c: track `planted` at `j`, and weaken `openAtCert j` to `openAtPlanted j`. -/
-private theorem eval_track_planted_le {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+omit [DecidableEq V.Chal] in
+/-- Hop 5c: track `planted` at `j`, and weaken `openAtCertWith j` to `openAtPlantedWith j`. -/
+private theorem eval_track_planted_le_with {Out : Type} (w : ℕ) (P : VoleActPrims w V)
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
-    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (keys : V.SPK × V.SSK) (j : ℕ)
+    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (keys : V.SPK × V.SSK)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (j : ℕ)
     (A : V.SPK → ProbOracleComp
       (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
         (D := D)) Out) :
     ProbComp.eval ((simBindGame w P B pol ck crs td keys ⟨false, some j, none⟩ false none
-        (fun _ ρ => ρ.openAtCert w P E ck crs etd B j)).run A) true ≤
+        (fun _ ρ => ρ.openAtCertWith w P E ck crs etd B pred j)).run A) true ≤
       ProbComp.eval ((simBindGame w P B pol ck crs td keys ⟨false, some j, some j⟩ false none
-        (fun _ ρ => ρ.openAtPlanted w P E ck crs etd B j)).run A) true := by
-  rw [← eval_track_planted_eq w P E B pol ck crs td etd keys j A]
+        (fun _ ρ => ρ.openAtPlantedWith w P E ck crs etd B pred j)).run A) true := by
+  rw [← eval_track_planted_eq_with w P E B pol ck crs td etd keys pred j A]
   let PInv (ρ : BindState w V SCtx Origin D) : Prop :=
     ∀ c ∈ ρ.certs, c.id < ρ.nextId ∧ (c.id = j → ρ.planted = some (c.msg, c.tag.1))
   have hkeep : ∀ {ρ ρ₁ : BindState w V SCtx Origin D}, PInv ρ →
@@ -2736,26 +3632,31 @@ private theorem eval_track_planted_le {Out : Type} (w : ℕ) (P : VoleActPrims w
   exact OracleGame.eval_run_true_le_of_imp
     (simBindGame w P B pol ck crs td keys ⟨false, some j, some j⟩ false none (fun _ _ => false))
     _ _ A fun z hz hw => by
-      simp only [BindState.openAtCert, Bool.and_eq_true, decide_eq_true_eq] at hw
+      simp only [BindState.openAtCertWith, Bool.and_eq_true, decide_eq_true_eq] at hw
       obtain ⟨hnr, hrest⟩ := hw
-      cases hext : z.2.extractFirst w P E ck crs etd B with
+      cases hext : z.2.extractFirstWith w P E ck crs etd B pred with
       | none => simp [hext] at hrest
       | some p =>
         simp only [hext, List.any_eq_true, decide_eq_true_eq] at hrest
         obtain ⟨c, hc, hcid, hcop⟩ := hrest
         have hpl := (hinv z hz c hc).2 hcid
-        simp [BindState.openAtPlanted, hnr, hpl, hext, hcop]
+        simp [BindState.openAtPlantedWith, hnr, hpl, hext, hcop]
 
+omit [DecidableEq V.Chal] in
 /-- Hop 5d: erase the opening stored at `id = j` (`forgetPlant : false → true`). -/
-private theorem eval_erase_planted_opn {Out : Type} (w : ℕ) (P : VoleActPrims w V)
+private theorem eval_erase_planted_opn_with {Out : Type} (w : ℕ) (P : VoleActPrims w V)
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
-    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (keys : V.SPK × V.SSK) (j : ℕ)
+    (ck : V.CK) (crs : V.CRS) (td : V.Trap) (etd : ExtTrap) (keys : V.SPK × V.SSK)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (j : ℕ)
     (A : V.SPK → ProbOracleComp
       (SpendSignQuery.Reply (w := w) (T := voleActTypes V) (SCtx := SCtx) (Origin := Origin)
         (D := D)) Out) :
     let fin : Out → BindState w V SCtx Origin D → Bool :=
-      fun _ ρ => ρ.openAtPlanted w P E ck crs etd B j
+      fun _ ρ => ρ.openAtPlantedWith w P E ck crs etd B pred j
     ProbComp.eval ((simBindGame w P B pol ck crs td keys ⟨false, some j, some j⟩ false none fin).run
         A) =
       ProbComp.eval ((simBindGame w P B pol ck crs td keys ⟨false, some j, some j⟩ true none
@@ -2763,7 +3664,7 @@ private theorem eval_erase_planted_opn {Out : Type} (w : ℕ) (P : VoleActPrims 
   dsimp only
   let G (fp : Bool) :=
     simBindGame (Out := Out) w P B pol ck crs td keys ⟨false, some j, some j⟩ fp none
-      (fun _ ρ => ρ.openAtPlanted w P E ck crs etd B j)
+      (fun _ ρ => ρ.openAtPlantedWith w P E ck crs etd B pred j)
   refine OracleGame.eval_run_eq_of_represent (G false) (G true) (eraseOpn j) ?_ ?_
     (fun _ _ => rfl) A
   · simp [G, simBindGame, BindState.empty, eraseOpn, PMF.pure_map]
@@ -2962,23 +3863,29 @@ private theorem map_hideOps_present (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleActPrims
       · rw [dite_eq_right hok, dite_eq_right hok]; simp [PMF.pure_map]
     · rw [ite_eq_right hupd, ite_eq_right hupd]; simp [PMF.pure_map]
 
-/-- Hop 5e: relate `hideGame P.com b` on `bindHideReduction` to `simBindGame` (dropping
+omit [DecidableEq V.Chal] in
+/-- Hop 5e: relate `hideGame P.com b` on `bindHideReductionWith` to `simBindGame` (dropping
 `plantedOpn`). -/
-private theorem eval_hideGame_bindHideReduction {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+private theorem eval_hideGame_bindHideReductionWith {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
     (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
-    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (k : ℕ) (b : Bool)
-    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
-    ProbComp.eval ((hideGame P.com b).run (bindHideReduction w hw P seSetup E B pol (k + 1) A)) =
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (k : ℕ) (b : Bool) (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    ProbComp.eval ((hideGame P.com b).run
+        (bindHideReductionWith w hw P seSetup E B pol pred (k + 1) A)) =
       ProbComp.eval (P.com.keyGen >>= fun ck => seSetup >>= fun s => P.sig.keyGen >>= fun ks =>
         ProbComp.unifFin k >>= fun j =>
           (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨false, some j.val, some j.val⟩ true
             (if b then some (flipMsg hw) else none)
-            (fun _ ρ => ρ.openAtPlanted w P E ck s.1.1 s.2 B j.val)).run (A (ck, s.1.1))) := by
+            (fun _ ρ => ρ.openAtPlantedWith w P E ck s.1.1 s.2 B pred j.val)).run
+              (A (ck, s.1.1))) := by
   rw [OracleGame.run_of_readOnly (hideGame P.com b)
     (fun ck mm => P.com.openGen >>= fun o => pure (P.com.com ck (if b then mm.2 else mm.1) o))
     (fun _ _ => by simp only [hideGame, StateT.run, map_bind, map_pure])]
-  simp only [hideGame, bindHideReduction, bind_assoc, pure_bind, bind_pure,
+  simp only [hideGame, bindHideReductionWith, bind_assoc, pure_bind, bind_pure,
     ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbOracleComp.run_pure, ProbComp.eval_bind]
   refine congrArg _ (funext fun ck => congrArg _ (funext fun s =>
     congrArg _ (funext fun ks => congrArg _ (funext fun j => ?_))))
@@ -2994,11 +3901,11 @@ private theorem eval_hideGame_bindHideReduction {Out : Type} (w : ℕ) (hw : 1 <
   let G₀ : OracleGame _ (BindState w V SCtx Origin D) V.SPK Out :=
     { init := pure (ks.1, BindState.empty ks.1)
       oracle := O₀
-      finish := fun _ ρ => ρ.openAtPlanted w P E ck s.1.1 s.2 B j.val }
+      finish := fun _ ρ => ρ.openAtPlantedWith w P E ck s.1.1 s.2 B pred j.val }
   have hrep := OracleGame.eval_run_eq_of_represent
     (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨false, some j.val, some j.val⟩ true
       (if b then some (flipMsg hw) else none)
-      (fun _ ρ => ρ.openAtPlanted w P E ck s.1.1 s.2 B j.val))
+      (fun _ ρ => ρ.openAtPlantedWith w P E ck s.1.1 s.2 B pred j.val))
     G₀ dropO
     (by simp [simBindGame, G₀, BindState.empty, dropO, PMF.pure_map])
     (fun q ρ => by
@@ -3055,23 +3962,28 @@ private theorem eval_hideGame_bindHideReduction {Out : Type} (w : ℕ) (hw : 1 <
     (fun _ _ => rfl) (A (ck, s.1.1))
   simpa only [OracleGame.run, G₀, pure_bind, ProbComp.eval_bind] using hrep.symm
 
-/-- Hop 5f: in the flipped world, `openAtPlanted j` produces a valid `BindingCollision`. -/
-private theorem pr_flipped_le_bindOpenColl {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+omit [DecidableEq V.Chal] in
+/-- Hop 5f: in the flipped world, `openAtPlantedWith j` produces a valid `BindingCollision`. -/
+private theorem pr_flipped_le_bindOpenCollWith {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
     (P : VoleActPrims w V) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
-    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin) (k : ℕ)
-    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (k : ℕ) (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
     Pr[P.com.keyGen >>= fun ck => seSetup >>= fun s => P.sig.keyGen >>= fun ks =>
         ProbComp.unifFin k >>= fun j =>
           (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨false, some j.val, some j.val⟩ true
             (some (flipMsg hw))
-            (fun _ ρ => ρ.openAtPlanted w P E ck s.1.1 s.2 B j.val)).run (A (ck, s.1.1))] ≤
+            (fun _ ρ => ρ.openAtPlantedWith w P E ck s.1.1 s.2 B pred j.val)).run
+              (A (ck, s.1.1))] ≤
       bindAdv P.com (comMsg_nontrivial w hw V)
-        (bindOpenCollReduction w hw P seSetup E B pol (k + 1) A) := by
+        (bindOpenCollReductionWith w hw P seSetup E B pol pred (k + 1) A) := by
   let hM := comMsg_nontrivial w hw V
   refine pr_le_of_eval_le ?_
-  simp only [Commitment.Scheme.bindingExperiment, HashCommitment.toScheme, bindOpenCollReduction,
-    bind_assoc, pure_bind, ProbComp.eval_bind, PMF.bind_apply]
+  simp only [Commitment.Scheme.bindingExperiment, HashCommitment.toScheme,
+    bindOpenCollReductionWith, bind_assoc, pure_bind, ProbComp.eval_bind, PMF.bind_apply]
   refine tsum_le_tsum fun ck => mul_le_mul_of_nonneg_left
     (tsum_le_tsum fun s => mul_le_mul_of_nonneg_left
       (tsum_le_tsum fun ks => mul_le_mul_of_nonneg_left
@@ -3153,16 +4065,17 @@ private theorem pr_flipped_le_bindOpenColl {Out : Type} (w : ℕ) (hw : 1 < 2 ^ 
       (A (ck, s.1.1))
   let g : Out → BindState w V SCtx Origin D → Bool := fun _ ρ =>
     (P.com.toScheme hM).isBindingCollision ck
-      (match ρ.planted, ρ.extractFirst w P E ck s.1.1 s.2 B with
+      (match ρ.planted, ρ.extractFirstWith w P E ck s.1.1 s.2 B pred with
         | some (m, c), some p => ⟨c, m, p.val.2.opn, flipMsg hw m, ρ.plantedOpn⟩
         | _, _ => dummyCollision P ck)
   have himp := OracleGame.eval_run_true_le_of_imp G
-    (fun _ ρ => ρ.openAtPlanted w P E ck s.1.1 s.2 B j.val) g (A (ck, s.1.1)) fun z hz hw' => by
-      simp only [BindState.openAtPlanted, Bool.and_eq_true, decide_eq_true_eq] at hw'
+    (fun _ ρ => ρ.openAtPlantedWith w P E ck s.1.1 s.2 B pred j.val) g (A (ck, s.1.1))
+    fun z hz hw' => by
+      simp only [BindState.openAtPlantedWith, Bool.and_eq_true, decide_eq_true_eq] at hw'
       cases hpl : z.2.planted with
       | none => simp [hpl] at hw'
       | some mc =>
-        cases hext : z.2.extractFirst w P E ck s.1.1 s.2 B with
+        cases hext : z.2.extractFirstWith w P E ck s.1.1 s.2 B pred with
         | none => simp [hpl, hext] at hw'
         | some p =>
           simp only [hpl, hext, decide_eq_true_eq] at hw'
@@ -3172,42 +4085,49 @@ private theorem pr_flipped_le_bindOpenColl {Out : Type} (w : ℕ) (hw : 1 < 2 ^ 
   rw [OracleGame.run_eq_exec (G.withFinish g), ProbComp.eval_bind, PMF.bind_apply] at himp
   exact himp
 
-/-- Combine uniform index guessing and Hops 5a–5f to bound the opening event by
-`q * (hideAdv + bindAdv)`. -/
-private theorem pr_openAny_le {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) {P : VoleActPrims w V}
+omit [DecidableEq V.Chal] in
+/-- Combine uniform index guessing and Hops 5a through 5f for any accepted-spend predicate `pred`
+and note-creating-query budget `qNote` to bound the opening event by `qNote * (hideAdv + bindAdv)`.
+-/
+private theorem pr_openAny_le_with {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) {P : VoleActPrims w V}
     (hsig : P.sig.Correct) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
     (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
     (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
-    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
-    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) :
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {qNote : ℕ}
+    (hNote : ∀ pp pk,
+      OracleComp.IsCostBounded (Sum.elim (fun _ => 0) spendNoteCreateCost) (A pp pk) qNote) :
     Pr[P.com.keyGen >>= fun ck => seSetup >>= fun s => P.sig.keyGen >>= fun ks =>
         (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨true, none, none⟩ false none
           (fun _ ρ => decide (∃ j < ρ.nextId,
-            ρ.openAtCert w P E ck s.1.1 s.2 B j = true))).run (A (ck, s.1.1))] ≤
-      (q : ℝ) *
-        ((hideAdv P.com (bindHideReduction w hw P seSetup E B pol q A) : ℝ) +
+            ρ.openAtCertWith w P E ck s.1.1 s.2 B pred j = true))).run (A (ck, s.1.1))] ≤
+      (qNote : ℝ) *
+        ((hideAdv P.com (bindHideReductionWith w hw P seSetup E B pol pred qNote A) : ℝ) +
           bindAdv P.com (comMsg_nontrivial w hw V)
-            (bindOpenCollReduction w hw P seSetup E B pol q A)) := by
+            (bindOpenCollReductionWith w hw P seSetup E B pol pred qNote A)) := by
   have hnext (ck : V.CK) (s : (V.CRS × V.Trap) × ExtTrap) (ks : V.SPK × V.SSK) :
       ∀ z ∈ ((simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨true, none, none⟩ false none
-        (fun (_ : Out) _ => false)).law (A (ck, s.1.1))).support, z.2.nextId ≤ q := by
+        (fun (_ : Out) _ => false)).law (A (ck, s.1.1))).support, z.2.nextId ≤ qNote := by
     intro z hz
-    have hm := OracleGame.measure_le_of_queryBounded
-      (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨true, none, none⟩ false none
-        (fun (_ : Out) _ => false))
-      BindState.nextId 0
-      (fun ps hps => by
-        simp only [simBindGame, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hps
-        subst hps; exact le_rfl)
-      (fun qry ρ => bindOracle_nextId_le w P B pol ck s.1.1 s.1.2 ks.2 _ _ _ qry ρ)
-      (hA (ck, s.1.1)) z hz
-    simpa only [Nat.zero_add] using hm
-  cases q with
+    rw [OracleGame.law, PMF.mem_support_bind_iff] at hz
+    obtain ⟨ps, hps, hzs⟩ := hz
+    simp only [simBindGame, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hps
+    subst hps
+    have hm := ProbOracleComp.measure_runState_le (hNote (ck, s.1.1) ks.1)
+      (bindOracleM w P B pol ck s.1.1 ⟨true, none, none⟩
+        (simOps P ck s.1.1 s.1.2 ks.2 none false none))
+      BindState.nextId
+      (fun qry ρ => bindOracle_nextId_le_cost w P B pol ck s.1.1 s.1.2 ks.2 _ _ _ qry ρ)
+      (BindState.empty ks.1) z (by rw [ProbOracleComp.eval_runState]; exact hzs)
+    simpa only [BindState.empty, Nat.zero_add] using hm
+  cases qNote with
   | zero =>
     have hz : Pr[P.com.keyGen >>= fun ck => seSetup >>= fun s => P.sig.keyGen >>= fun ks =>
         (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨true, none, none⟩ false none
           (fun _ ρ => decide (∃ j < ρ.nextId,
-            ρ.openAtCert w P E ck s.1.1 s.2 B j = true))).run (A (ck, s.1.1))] = 0 := by
+            ρ.openAtCertWith w P E ck s.1.1 s.2 B pred j = true))).run (A (ck, s.1.1))] = 0 := by
       refine pr_eq_zero_of_forall_mem_support fun b hb => ?_
       simp only [ProbComp.eval_bind, PMF.mem_support_bind_iff] at hb
       obtain ⟨ck, -, s, -, ks, -, hb⟩ := hb
@@ -3222,12 +4142,13 @@ private theorem pr_openAny_le {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) {P : VoleA
       P.com.keyGen >>= fun ck => seSetup >>= fun s => P.sig.keyGen >>= fun ks =>
         ProbComp.unifFin k >>= fun j =>
           (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨false, some j.val, some j.val⟩ true none
-            (fun _ ρ => ρ.openAtPlanted w P E ck s.1.1 s.2 B j.val)).run (A (ck, s.1.1))
+            (fun _ ρ => ρ.openAtPlantedWith w P E ck s.1.1 s.2 B pred j.val)).run
+              (A (ck, s.1.1))
     have hmass : ProbComp.eval (P.com.keyGen >>= fun ck => seSetup >>= fun s =>
           P.sig.keyGen >>= fun ks =>
             (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨true, none, none⟩ false none
               (fun _ ρ => decide (∃ j < ρ.nextId,
-                ρ.openAtCert w P E ck s.1.1 s.2 B j = true))).run (A (ck, s.1.1))) true ≤
+                ρ.openAtCertWith w P E ck s.1.1 s.2 B pred j = true))).run (A (ck, s.1.1))) true ≤
         ((k + 1 : ℕ) : ℝ≥0∞) * ProbComp.eval eGuess true := by
       simp only [eGuess, ProbComp.eval_bind, ProbComp.eval_unifFin, PMF.bind_apply]
       conv_rhs => rw [← ENNReal.tsum_mul_left]
@@ -3246,8 +4167,9 @@ private theorem pr_openAny_le {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) {P : VoleA
         let G0 := simBindGame (Out := Out) w P B pol ck s.1.1 s.1.2 ks ⟨true, none, none⟩ false
           none (fun _ _ => false)
         have hsum := OracleGame.eval_run_true_le_sum (Finset.univ : Finset (Fin (k + 1))) G0
-          (fun _ ρ => decide (∃ j < ρ.nextId, ρ.openAtCert w P E ck s.1.1 s.2 B j = true))
-          (fun j _ ρ => ρ.openAtCert w P E ck s.1.1 s.2 B j.val)
+          (fun _ ρ => decide (∃ j < ρ.nextId,
+            ρ.openAtCertWith w P E ck s.1.1 s.2 B pred j = true))
+          (fun j _ ρ => ρ.openAtCertWith w P E ck s.1.1 s.2 B pred j.val)
           (A (ck, s.1.1)) fun z hz hw => by
             obtain ⟨j, hj, ho⟩ := of_decide_eq_true hw
             exact ⟨⟨j, lt_of_lt_of_le hj (hnext ck s ks z hz)⟩, Finset.mem_univ _, ho⟩
@@ -3259,41 +4181,63 @@ private theorem pr_openAny_le {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) {P : VoleA
             (ENNReal.natCast_ne_top _), one_mul]
         have h5a := congrArg (fun p : PMF Bool => p true)
           (eval_drop_checkOpens hsig B pol ck s.1.1 s.1.2 hks
-            (fun (_ : Out) ρ => ρ.openAtCert w P E ck s.1.1 s.2 B j.val) (A (ck, s.1.1)))
-        have h5b := eval_mask_corrupt w P E B pol ck s.1.1 s.1.2 s.2 ks j.val (A (ck, s.1.1))
-        have h5c := eval_track_planted_le w P E B pol ck s.1.1 s.1.2 s.2 ks j.val (A (ck, s.1.1))
+            (fun (_ : Out) ρ => ρ.openAtCertWith w P E ck s.1.1 s.2 B pred j.val) (A (ck, s.1.1)))
+        have h5b := eval_mask_corrupt_with w P E B pol ck s.1.1 s.1.2 s.2 ks pred j.val
+          (A (ck, s.1.1))
+        have h5c := eval_track_planted_le_with w P E B pol ck s.1.1 s.1.2 s.2 ks pred j.val
+          (A (ck, s.1.1))
         have h5d := congrArg (fun p : PMF Bool => p true)
-          (eval_erase_planted_opn w P E B pol ck s.1.1 s.1.2 s.2 ks j.val (A (ck, s.1.1)))
+          (eval_erase_planted_opn_with w P E B pol ck s.1.1 s.1.2 s.2 ks pred j.val
+            (A (ck, s.1.1)))
         exact (le_of_eq (h5a.trans h5b)).trans (h5c.trans (le_of_eq h5d))
       · rw [(PMF.apply_eq_zero_iff _ ks).mpr hks, zero_mul, zero_mul, mul_zero]
     have hreal := ENNReal.toReal_mono
       (ENNReal.mul_ne_top (ENNReal.natCast_ne_top _) (PMF.apply_ne_top _ _)) hmass
     rw [ENNReal.toReal_mul, ENNReal.toReal_natCast] at hreal
-    have hf := eval_hideGame_bindHideReduction w hw P seSetup E B pol k false A
-    have ht := eval_hideGame_bindHideReduction w hw P seSetup E B pol k true A
+    have hf := eval_hideGame_bindHideReductionWith w hw P seSetup E B pol pred k false A
+    have ht := eval_hideGame_bindHideReductionWith w hw P seSetup E B pol pred k true A
     simp only [Bool.false_eq_true, ↓reduceIte] at hf ht
     have hguess : Pr[eGuess] ≤
-        (hideAdv P.com (bindHideReduction w hw P seSetup E B pol (k + 1) A) : ℝ) +
+        (hideAdv P.com (bindHideReductionWith w hw P seSetup E B pol pred (k + 1) A) : ℝ) +
           bindAdv P.com (comMsg_nontrivial w hw V)
-            (bindOpenCollReduction w hw P seSetup E B pol (k + 1) A) := by
+            (bindOpenCollReductionWith w hw P seSetup E B pol pred (k + 1) A) := by
       have hadv := pr_le_adv_add
-        ((hideGame P.com false).run (bindHideReduction w hw P seSetup E B pol (k + 1) A))
-        ((hideGame P.com true).run (bindHideReduction w hw P seSetup E B pol (k + 1) A))
-      have hflip := pr_flipped_le_bindOpenColl w hw P seSetup E B pol k A
+        ((hideGame P.com false).run (bindHideReductionWith w hw P seSetup E B pol pred (k + 1) A))
+        ((hideGame P.com true).run (bindHideReductionWith w hw P seSetup E B pol pred (k + 1) A))
+      have hflip := pr_flipped_le_bindOpenCollWith w hw P seSetup E B pol pred k A
       have hpf : Pr[eGuess] =
-          Pr[(hideGame P.com false).run (bindHideReduction w hw P seSetup E B pol (k + 1) A)] := by
+          Pr[(hideGame P.com false).run
+            (bindHideReductionWith w hw P seSetup E B pol pred (k + 1) A)] := by
         rw [hf]
       have hpt : Pr[(hideGame P.com true).run
-            (bindHideReduction w hw P seSetup E B pol (k + 1) A)] =
+            (bindHideReductionWith w hw P seSetup E B pol pred (k + 1) A)] =
           Pr[P.com.keyGen >>= fun ck => seSetup >>= fun s => P.sig.keyGen >>= fun ks =>
             ProbComp.unifFin k >>= fun j =>
               (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨false, some j.val, some j.val⟩ true
                 (some (flipMsg hw))
-                (fun _ ρ => ρ.openAtPlanted w P E ck s.1.1 s.2 B j.val)).run (A (ck, s.1.1))] := by
+                (fun _ ρ => ρ.openAtPlantedWith w P E ck s.1.1 s.2 B pred j.val)).run
+                  (A (ck, s.1.1))] := by
         rw [ht]
       unfold hideAdv
       linarith
     exact hreal.trans (mul_le_mul_of_nonneg_left hguess (Nat.cast_nonneg _))
+
+private theorem pr_openAny_le {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) {P : VoleActPrims w V}
+    (hsig : P.sig.Correct) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) :
+    Pr[P.com.keyGen >>= fun ck => seSetup >>= fun s => P.sig.keyGen >>= fun ks =>
+        (simBindGame w P B pol ck s.1.1 s.1.2 ks ⟨true, none, none⟩ false none
+          (fun _ ρ => decide (∃ j < ρ.nextId,
+            ρ.openAtCert w P E ck s.1.1 s.2 B j = true))).run (A (ck, s.1.1))] ≤
+      (q : ℝ) *
+        ((hideAdv P.com (bindHideReduction w hw P seSetup E B pol q A) : ℝ) +
+          bindAdv P.com (comMsg_nontrivial w hw V)
+            (bindOpenCollReduction w hw P seSetup E B pol q A)) := by
+  exact pr_openAny_le_with w hw hsig seSetup E B pol (bindChangedPred B)
+    fun pp pk => isCostBounded_spendNoteCreateCost_of_queryBounded (hA pp pk)
 
 end OpenHop
 
@@ -3378,7 +4322,7 @@ theorem actBindAdv_voleAct_le {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleA
     simp only [setup, bindSeSetup, bind_assoc, pure_bind, ProbComp.eval_bind, PMF.bind_const]
   have hsim_eq : ProbComp.eval (P.com.keyGen >>= fun ck => P.nizk.simSetup >>= fun ct =>
         (spendSignGame (voleActSim w P ct.2) B pol .honest (ck, ct.1)
-          (fun _ st => decide (SpendChanged B st))).run (A (ck, ct.1))) =
+          (fun _ st => spendChangedBool B st)).run (A (ck, ct.1))) =
       ProbComp.eval (setup >>= X) := by
     rw [hdrop fun ck ct => P.sig.keyGen >>= fun ks =>
       (simBindGame w P B pol ck ct.1.1 ct.1.2 ks ⟨true, none, none⟩ false none
@@ -3387,7 +4331,7 @@ theorem actBindAdv_voleAct_le {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleA
     simp only [ProbComp.eval_bind, ← hse, ProbComp.eval_map, PMF.bind_map, Function.comp_def]
     refine congrArg _ (funext fun ck => congrArg _ (funext fun ct => ?_))
     have := eval_voleActSim_eq_simBindGame w P B pol ck ct.1.1 ct.1.2 (A (ck, ct.1.1))
-    simpa only [ProbComp.eval_bind] using this
+    simpa only [ProbComp.eval_bind, spendChangedBool] using this
   have hfour : Pr[setup >>= X] ≤
       Pr[setup >>= Y₀] + Pr[setup >>= Y₁] + Pr[setup >>= Y₂] + Pr[setup >>= Y₃] := by
     refine pr_bind_le_four setup fun s => ?_
@@ -3419,7 +4363,8 @@ theorem actBindAdv_voleAct_le {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleA
           (fun ps hps => by
             simp only [G, simBindGame, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hps
             subst hps; exact ⟨rfl, by simp [BindState.empty], by simp [BindState.empty],
-              by simp [BindState.empty], by simp [BindState.empty]⟩)
+              by simp [BindState.empty], by simp [BindState.empty], by simp [BindState.empty],
+              by simp [BindState.empty]⟩)
           (fun qry _ hρ => bindInv_step hsig B pol s.1 s.2.1.1.1 s.2.1.1.2 hks qry hρ)
           (A (s.1, s.2.1.1.1))
         refine OracleGame.eval_run_true_le_sum Finset.univ G _ (fun i => g i ks)
@@ -3527,6 +4472,606 @@ theorem actBindAdv_voleAct_le_hiding {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P 
   have hhide := hideAdv_eq_mul_hidingExperiment P.com (comMsg_nontrivial w hw V) (dummyMsg w V)
     (bindHideReduction w hw P seSetup E B pol q A)
     (fun ck _ => isQueryBounded_bindHideReduction w hw P seSetup E B pol q A ck)
+  rw [Nat.cast_one, one_mul] at hhide
+  dsimp only at h
+  unfold sigUfAdv bindAdv at h
+  rwa [pr_run_sigGame, hhide] at h
+
+omit [DecidableEq V.CK] [DecidableEq V.SPK] [DecidableEq V.Chal] in
+private theorem simBind_four_way_with {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    {P : VoleActPrims w V} (hsig : P.sig.Correct)
+    (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    (pred : List (TrackedNote (voleActTypes V)) → Finset ℕ →
+      List (SignedSpend (voleActTypes V) SCtx Origin D) →
+      AcceptedSpend (voleActTypes V) SCtx Origin D → Bool)
+    (isFresh : V.CK → BindState w V SCtx Origin D → SpendStmt V × V.Pi → Bool)
+    (hunr : ∀ ck crs pk ρ a, BindInv w P B ck crs pk ρ →
+      pred ρ.notes ρ.revealed ρ.signed a = true →
+      bindUnrevealed ρ.notes ρ.revealed a.ctx a.nf)
+    (hfresh : ∀ ck crs pk ρ a, BindInv w P B ck crs pk ρ →
+      a ∈ ρ.accepted → pred ρ.notes ρ.revealed ρ.signed a = true →
+      isFresh ck ρ (acceptedStmt ck ρ.pk B a, a.pres.2.2.2) = true)
+    (A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out) :
+    let hM := comMsg_nontrivial w hw V
+    let setup := bindSeSetup P seSetup
+    Pr[setup >>= fun s => P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => decide (∃ a ∈ ρ.accepted, pred ρ.notes ρ.revealed ρ.signed a = true))).run
+          (A (s.1, s.2.1.1.1))] ≤
+      Pr[setup >>= fun s => P.sig.keyGen >>= fun ks =>
+        (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+          (fun _ ρ => match ρ.seCandidateWith s.1 B pred with
+            | none => false
+            | some xπ => isFresh s.1 ρ xπ &&
+                Escapes P.nizk E (spendRel w .full P) s.2.1.1.1 s.2.1.2 xπ.1 xπ.2)).run
+          (A (s.1, s.2.1.1.1))] +
+      Pr[setup >>= fun s => P.sig.keyGen >>= fun ks =>
+        (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+          (fun _ ρ =>
+            let fg := (ρ.sigCandidateWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred).getD
+              (dummyForgery P s.1 s.2.2)
+            P.sig.verify ks.1 fg.1 fg.2 && decide (fg.1 ∉ ρ.certs.map BindCert.tag))).run
+          (A (s.1, s.2.1.1.1))] +
+      Pr[setup >>= fun s => P.sig.keyGen >>= fun ks =>
+        (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+          (fun _ ρ => (P.com.toScheme hM).isBindingCollision s.1
+            ((ρ.collCandidateWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred).getD
+              (dummyCollision P s.1)))).run (A (s.1, s.2.1.1.1))] +
+      Pr[setup >>= fun s => P.sig.keyGen >>= fun ks =>
+        (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+          (fun _ ρ => decide (∃ j < ρ.nextId,
+            ρ.openAtCertWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred j = true))).run
+          (A (s.1, s.2.1.1.1))] := by
+  dsimp only
+  let hM := comMsg_nontrivial w hw V
+  refine pr_bind_le_four (bindSeSetup P seSetup) fun s => ?_
+  let g : Fin 4 → V.SPK × V.SSK → Out → BindState w V SCtx Origin D → Bool :=
+    fun i ks _ ρ => match i with
+      | 0 => match ρ.seCandidateWith s.1 B pred with
+          | none => false
+          | some xπ => isFresh s.1 ρ xπ &&
+              Escapes P.nizk E (spendRel w .full P) s.2.1.1.1 s.2.1.2 xπ.1 xπ.2
+      | 1 =>
+          let fg := (ρ.sigCandidateWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred).getD
+            (dummyForgery P s.1 s.2.2)
+          P.sig.verify ks.1 fg.1 fg.2 && decide (fg.1 ∉ ρ.certs.map BindCert.tag)
+      | 2 => (P.com.toScheme hM).isBindingCollision s.1
+          ((ρ.collCandidateWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred).getD (dummyCollision P s.1))
+      | 3 => decide (∃ j < ρ.nextId, ρ.openAtCertWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred j = true)
+  have hs := eval_bind_true_le_sum (Finset.univ : Finset (Fin 4)) P.sig.keyGen
+    (X := fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => decide (∃ a ∈ ρ.accepted, pred ρ.notes ρ.revealed ρ.signed a = true))).run
+          (A (s.1, s.2.1.1.1)))
+    (Y := fun i ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (g i ks)).run (A (s.1, s.2.1.1.1)))
+    fun ks hks => by
+      let G := simBindGame (Out := Out) w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks
+        ⟨true, none, none⟩ false none (fun _ _ => false)
+      have hinv := OracleGame.forall_mem_support_law G (BindInv w P B s.1 s.2.1.1.1 ks.1)
+        (fun ps hps => by
+          simp only [G, simBindGame, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hps
+          subst hps; exact ⟨rfl, by simp [BindState.empty], by simp [BindState.empty],
+            by simp [BindState.empty], by simp [BindState.empty], by simp [BindState.empty],
+            by simp [BindState.empty]⟩)
+        (fun qry _ hρ => bindInv_step hsig B pol s.1 s.2.1.1.1 s.2.1.1.2 hks qry hρ)
+        (A (s.1, s.2.1.1.1))
+      refine OracleGame.eval_run_true_le_sum Finset.univ G _ (fun i => g i ks)
+        (A (s.1, s.2.1.1.1)) fun z hz hw' => ?_
+      simp only [decide_eq_true_eq] at hw'
+      have hbi := hinv z hz
+      rcases bindInv_decompose_with hM E B s.2.1.2 s.2.2 pred (isFresh s.1) hbi
+          (fun a _ hch => hunr s.1 s.2.1.1.1 ks.1 z.2 a hbi hch)
+          (fun a ha hch => hfresh s.1 s.2.1.1.1 ks.1 z.2 a hbi ha hch)
+          hw' with h0 | h1 | h2 | h3
+      · exact ⟨0, Finset.mem_univ _, h0⟩
+      · exact ⟨1, Finset.mem_univ _, h1⟩
+      · exact ⟨2, Finset.mem_univ _, h2⟩
+      · exact ⟨3, Finset.mem_univ _, h3⟩
+  simpa only [Fin.sum_univ_four, g] using hs
+
+/-! ### Part 1(a): Weak-SE commitment-aware (`com'`) spend-binding discharges -/
+
+/-- **VOLE-ACT primitive discharge of `actBindComAdv` with note-creating-query guessing factor
+(`mode = .honest`, weak SE).** Any accepted spend carrying an unrevealed honest `(ctx, nf)` that
+alters `challenge_digest`, `s`, or `com'` (`voleActPresCom`) is bounded under the **existing
+fresh-statement (weak) `crsSimExtractAdv`** assumption, with the hiding/open-collision factor
+tightened to the note-creating-query budget `qNote` (`.issue`, `.present`, `.finalize`). -/
+theorem actBindComAdv_voleAct_le_noteQueries {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (hsig : P.sig.Correct)
+    (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (hse : ProbComp.eval (Prod.fst <$> seSetup) = ProbComp.eval P.nizk.simSetup)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {qNote : ℕ}
+    (hNote : ∀ pp pk,
+      OracleComp.IsCostBounded (Sum.elim (fun _ => 0) spendNoteCreateCost) (A pp pk) qNote) :
+    let hM := comMsg_nontrivial w hw V
+    actBindComAdv (voleAct w .full P).toActScheme voleActPresCom B pol .honest A ≤
+      (zkAdv P.nizk (spendRel w .full P) (bindComZkReduction w P B pol A) : ℝ) +
+        crsSimExtractAdv P.nizk seSetup E (spendRel w .full P) (bindComSeReduction w P B pol A) +
+        sigUfAdv P.sig (bindComSigReduction w P seSetup E B pol A) +
+        bindAdv P.com hM (bindComCollReduction w P seSetup E B pol A) +
+        (qNote : ℝ) *
+          ((hideAdv P.com (bindComHideReduction w hw P seSetup E B pol qNote A) : ℝ) +
+            bindAdv P.com hM (bindComOpenCollReduction w hw P seSetup E B pol qNote A)) := by
+  dsimp only
+  let hM := comMsg_nontrivial w hw V
+  let pred := bindChangedComPred B
+  have hzk : actBindComAdv (voleAct w .full P).toActScheme voleActPresCom B pol .honest A ≤
+      (zkAdv P.nizk (spendRel w .full P) (bindComZkReduction w P B pol A) : ℝ) +
+        Pr[P.com.keyGen >>= fun ck => P.nizk.simSetup >>= fun ct =>
+          (spendSignGame (voleActSim w P ct.2) B pol .honest (ck, ct.1)
+            (fun _ st => spendChangedComBool B st)).run (A (ck, ct.1))] :=
+    spendSign_le_zk_add_sim w P B pol (spendChangedComBool B) A
+  let setup := bindSeSetup P seSetup
+  let X (s : V.CK × ((V.CRS × V.Trap) × ExtTrap) × V.Salt) : Experiment :=
+    P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => decide (∃ a ∈ ρ.accepted, pred ρ.notes ρ.revealed ρ.signed a = true))).run
+          (A (s.1, s.2.1.1.1))
+  let Y₀ (s : V.CK × ((V.CRS × V.Trap) × ExtTrap) × V.Salt) : Experiment :=
+    P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => match ρ.seCandidateWith s.1 B pred with
+          | none => false
+          | some xπ => decide (xπ.1 ∉ ρ.simLog) &&
+              Escapes P.nizk E (spendRel w .full P) s.2.1.1.1 s.2.1.2 xπ.1 xπ.2)).run
+        (A (s.1, s.2.1.1.1))
+  let Y₁ (s : V.CK × ((V.CRS × V.Trap) × ExtTrap) × V.Salt) : Experiment :=
+    P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ =>
+          let fg := (ρ.sigCandidateWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred).getD
+            (dummyForgery P s.1 s.2.2)
+          P.sig.verify ks.1 fg.1 fg.2 && decide (fg.1 ∉ ρ.certs.map BindCert.tag))).run
+        (A (s.1, s.2.1.1.1))
+  let Y₂ (s : V.CK × ((V.CRS × V.Trap) × ExtTrap) × V.Salt) : Experiment :=
+    P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => (P.com.toScheme hM).isBindingCollision s.1
+          ((ρ.collCandidateWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred).getD
+            (dummyCollision P s.1)))).run (A (s.1, s.2.1.1.1))
+  let Y₃ (s : V.CK × ((V.CRS × V.Trap) × ExtTrap) × V.Salt) : Experiment :=
+    P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => decide (∃ j < ρ.nextId,
+          ρ.openAtCertWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred j = true))).run (A (s.1, s.2.1.1.1))
+  have hdrop (f : V.CK → (V.CRS × V.Trap) × ExtTrap → Experiment) :
+      ProbComp.eval (setup >>= fun s => f s.1 s.2.1) =
+        ProbComp.eval (P.com.keyGen >>= fun ck => seSetup >>= fun ct => f ck ct) := by
+    simp only [setup, bindSeSetup, bind_assoc, pure_bind, ProbComp.eval_bind, PMF.bind_const]
+  have hsim_eq : ProbComp.eval (P.com.keyGen >>= fun ck => P.nizk.simSetup >>= fun ct =>
+        (spendSignGame (voleActSim w P ct.2) B pol .honest (ck, ct.1)
+          (fun _ st => spendChangedComBool B st)).run (A (ck, ct.1))) =
+      ProbComp.eval (setup >>= X) := by
+    rw [hdrop fun ck ct => P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol ck ct.1.1 ct.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => decide (∃ a ∈ ρ.accepted, pred ρ.notes ρ.revealed ρ.signed a = true))).run
+          (A (ck, ct.1.1))]
+    simp only [ProbComp.eval_bind, ← hse, ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+    refine congrArg _ (funext fun ck => congrArg _ (funext fun ct => ?_))
+    have h := eval_voleActSim_eq_simBindGame_with w P B pol ck ct.1.1 ct.1.2
+      (fun v => decide (∃ a ∈ v.accepted, pred v.notes v.revealed v.signed a = true))
+      (A (ck, ct.1.1))
+    have heq : (fun (_ : Out) (st : SpendSignState (voleActTypes V) SCtx Origin D) =>
+        spendChangedComBool B st) =
+      (fun (_ : Out) (st : SpendSignState (voleActTypes V) SCtx Origin D) =>
+        decide (∃ a ∈ (simViewOfSign st).accepted,
+          pred (simViewOfSign st).notes (simViewOfSign st).revealed (simViewOfSign st).signed a =
+            true)) := by
+      funext _ st
+      refine decide_eq_decide.mpr (exists_congr fun a => and_congr_right fun _ => ?_)
+      simp only [pred, bindChangedComPred, SpendChangedComAt,
+        UnrevealedHonestNf, bindChangedComAt, bindUnrevealed, simViewOfSign]
+      exact decide_eq_true_iff.symm
+    have hfin_eq : (fun (_ : Out) (ρ : BindState w V SCtx Origin D) =>
+        decide (∃ a ∈ (simViewOfBind ρ).accepted,
+          pred (simViewOfBind ρ).notes (simViewOfBind ρ).revealed (simViewOfBind ρ).signed a =
+            true)) =
+      (fun (_ : Out) (ρ : BindState w V SCtx Origin D) =>
+        decide (∃ a ∈ ρ.accepted, pred ρ.notes ρ.revealed ρ.signed a = true)) :=
+      funext fun _ => funext fun ρ => decide_eq_decide.mpr (by simp only [simViewOfBind])
+    rw [heq]
+    rw [hfin_eq] at h
+    simpa only [ProbComp.eval_bind] using h
+  have hfour : Pr[setup >>= X] ≤
+      Pr[setup >>= Y₀] + Pr[setup >>= Y₁] + Pr[setup >>= Y₂] + Pr[setup >>= Y₃] :=
+    simBind_four_way_with w hw hsig seSetup E B pol pred
+      (fun _ ρ xπ => decide (xπ.1 ∉ ρ.simLog))
+      (fun _ _ _ _ _ _ hch => by
+        simp only [pred, bindChangedComPred, decide_eq_true_eq] at hch; exact hch.1)
+      (fun _ _ _ ρ a hbi _ hch => decide_eq_true fun hmem => by
+        simp only [pred, bindChangedComPred, decide_eq_true_eq] at hch
+        obtain ⟨e, he, hc, hn, hchal, hs, hcom⟩ := hbi.simLog_ok _ hmem
+        rcases hch.2 e he hc.symm hn.symm with hne | hne | hne
+        · exact hne hchal.symm
+        · exact hne hs.symm
+        · exact hne hcom.symm)
+      A
+  have hY₀ : ProbComp.eval (setup >>= Y₀) =
+      ProbComp.eval (crsSimExtractExperiment P.nizk seSetup E (spendRel w .full P)
+        (bindComSeReduction w P B pol A)) := by
+    rw [hdrop fun ck ct => P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol ck ct.1.1 ct.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => match ρ.seCandidateWith ck B pred with
+          | none => false
+          | some xπ => decide (xπ.1 ∉ ρ.simLog) &&
+              Escapes P.nizk E (spendRel w .full P) ct.1.1 ct.2 xπ.1 xπ.2)).run (A (ck, ct.1.1))]
+    simp only [crsSimExtractExperiment, ProbComp.eval_bind]
+    rw [PMF.bind_comm]
+    refine congrArg _ (funext fun ct => ?_)
+    unfold bindComSeReduction
+    rw [eval_run_sample_bind]
+    simp only [bind_assoc, pure_bind, ProbComp.eval_bind]
+    refine congrArg _ (funext fun ck => congrArg _ (funext fun ks => ?_))
+    rw [eval_simBind_eq_seRed_with, Reduction.run_game]
+    rfl
+  have hY₁ : ProbComp.eval (setup >>= Y₁) =
+      ProbComp.eval ((sigGame P.sig).run (bindComSigReduction w P seSetup E B pol A)) := by
+    unfold bindComSigReduction
+    rw [eval_run_sample_bind]
+    refine eval_bind_congr_of_support setup fun s _ => ?_
+    rw [← Reduction.run_game]
+    exact eval_simBind_eq_sigRed_with w P B pol s.1 s.2.1.1.1 s.2.1.1.2 s.2.2 _ _
+  have hY₂ : ProbComp.eval (setup >>= Y₂) =
+      ProbComp.eval ((P.com.toScheme hM).bindingExperiment
+        (bindComCollReduction w P seSetup E B pol A)) := by
+    rw [hdrop fun ck ct => P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol ck ct.1.1 ct.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => (P.com.toScheme hM).isBindingCollision ck
+          ((ρ.collCandidateWith w P E ck ct.1.1 ct.2 B pred).getD (dummyCollision P ck)))).run
+        (A (ck, ct.1.1))]
+    simp only [Commitment.Scheme.bindingExperiment, HashCommitment.toScheme, bindComCollReduction,
+      bind_assoc, pure_bind]
+    refine congrArg ProbComp.eval (bind_congr fun ck => bind_congr fun ct =>
+      bind_congr fun ks => OracleGame.run_eq_exec _ _)
+  have hY₃ : ProbComp.eval (setup >>= Y₃) =
+      ProbComp.eval (P.com.keyGen >>= fun ck => seSetup >>= fun ct => P.sig.keyGen >>= fun ks =>
+        (simBindGame w P B pol ck ct.1.1 ct.1.2 ks ⟨true, none, none⟩ false none
+          (fun _ ρ => decide (∃ j < ρ.nextId,
+            ρ.openAtCertWith w P E ck ct.1.1 ct.2 B pred j = true))).run (A (ck, ct.1.1))) :=
+    hdrop fun ck ct => P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol ck ct.1.1 ct.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => decide (∃ j < ρ.nextId,
+          ρ.openAtCertWith w P E ck ct.1.1 ct.2 B pred j = true))).run (A (ck, ct.1.1))
+  have hopen := pr_openAny_le_with w hw hsig seSetup E B pol pred hNote
+  rw [← hsim_eq, hY₀, hY₁, hY₂, hY₃] at hfour
+  unfold bindComHideReduction bindComOpenCollReduction
+  unfold bindAdv at hopen
+  unfold crsSimExtractAdv sigUfAdv bindAdv
+  dsimp only [hM] at hfour
+  linarith
+
+/-- **VOLE-ACT primitive discharge of `actBindComAdv` (`mode = .honest`, weak SE).** Protects
+`(chal, s)` AND the change commitment `com'` (`voleActPresCom`) under the **existing fresh-statement
+(weak) `crsSimExtractAdv`** assumption. -/
+theorem actBindComAdv_voleAct_le {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w) (P : VoleActPrims w V)
+    (hsig : P.sig.Correct) (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (hse : ProbComp.eval (Prod.fst <$> seSetup) = ProbComp.eval P.nizk.simSetup)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) :
+    let hM := comMsg_nontrivial w hw V
+    actBindComAdv (voleAct w .full P).toActScheme voleActPresCom B pol .honest A ≤
+      (zkAdv P.nizk (spendRel w .full P) (bindComZkReduction w P B pol A) : ℝ) +
+        crsSimExtractAdv P.nizk seSetup E (spendRel w .full P) (bindComSeReduction w P B pol A) +
+        sigUfAdv P.sig (bindComSigReduction w P seSetup E B pol A) +
+        bindAdv P.com hM (bindComCollReduction w P seSetup E B pol A) +
+        (q : ℝ) *
+          ((hideAdv P.com (bindComHideReduction w hw P seSetup E B pol q A) : ℝ) +
+            bindAdv P.com hM (bindComOpenCollReduction w hw P seSetup E B pol q A)) :=
+  actBindComAdv_voleAct_le_noteQueries w hw P hsig seSetup hse E B pol
+    fun pp pk => isCostBounded_spendNoteCreateCost_of_queryBounded (hA pp pk)
+
+/-- **VOLE-ACT `actBindComAdv` against single-instance primitive experiments (`mode = .honest`,
+weak SE, note-creating-query budget `qNote`).** Protects Client change and refund (`com'`) under
+fresh-statement (weak) `crsSimExtractAdv` without requiring strong SE. -/
+theorem actBindComAdv_voleAct_le_hiding_noteQueries {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (hsig : P.sig.Correct)
+    (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (hse : ProbComp.eval (Prod.fst <$> seSetup) = ProbComp.eval P.nizk.simSetup)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {qNote : ℕ}
+    (hNote : ∀ pp pk,
+      OracleComp.IsCostBounded (Sum.elim (fun _ => 0) spendNoteCreateCost) (A pp pk) qNote) :
+    let hM := comMsg_nontrivial w hw V
+    let R := hideOneReduction P.com hM (dummyMsg w V) 1
+      (bindComHideReduction w hw P seSetup E B pol qNote A)
+    actBindComAdv (voleAct w .full P).toActScheme voleActPresCom B pol .honest A ≤
+      (zkAdv P.nizk (spendRel w .full P) (bindComZkReduction w P B pol A) : ℝ) +
+        crsSimExtractAdv P.nizk seSetup E (spendRel w .full P) (bindComSeReduction w P B pol A) +
+        Pr[P.sig.eufCmaExperiment (bindComSigReduction w P seSetup E B pol A)] +
+        Pr[(P.com.toScheme hM).bindingExperiment (bindComCollReduction w P seSetup E B pol A)] +
+        (qNote : ℝ) *
+          ((Adv[(P.com.toScheme hM).hidingExperiment R false,
+              (P.com.toScheme hM).hidingExperiment R true] : ℝ) +
+            Pr[(P.com.toScheme hM).bindingExperiment
+              (bindComOpenCollReduction w hw P seSetup E B pol qNote A)]) := by
+  dsimp only
+  have h := actBindComAdv_voleAct_le_noteQueries w hw P hsig seSetup hse E B pol hNote
+  have hhide := hideAdv_eq_mul_hidingExperiment P.com (comMsg_nontrivial w hw V) (dummyMsg w V)
+    (bindComHideReduction w hw P seSetup E B pol qNote A)
+    (fun ck _ => isQueryBounded_bindComHideReduction w hw P seSetup E B pol qNote A ck)
+  rw [Nat.cast_one, one_mul] at hhide
+  dsimp only at h
+  unfold sigUfAdv bindAdv at h
+  rwa [pr_run_sigGame, hhide] at h
+
+/-- **VOLE-ACT `actBindComAdv` against single-instance primitive experiments (`mode = .honest`,
+weak SE).** Protects `(chal, s)` and `com'` (`voleActPresCom`) under fresh-statement (weak)
+`crsSimExtractAdv`. -/
+theorem actBindComAdv_voleAct_le_hiding {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (hsig : P.sig.Correct)
+    (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (hse : ProbComp.eval (Prod.fst <$> seSetup) = ProbComp.eval P.nizk.simSetup)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) :
+    let hM := comMsg_nontrivial w hw V
+    let R := hideOneReduction P.com hM (dummyMsg w V) 1
+      (bindComHideReduction w hw P seSetup E B pol q A)
+    actBindComAdv (voleAct w .full P).toActScheme voleActPresCom B pol .honest A ≤
+      (zkAdv P.nizk (spendRel w .full P) (bindComZkReduction w P B pol A) : ℝ) +
+        crsSimExtractAdv P.nizk seSetup E (spendRel w .full P) (bindComSeReduction w P B pol A) +
+        Pr[P.sig.eufCmaExperiment (bindComSigReduction w P seSetup E B pol A)] +
+        Pr[(P.com.toScheme hM).bindingExperiment (bindComCollReduction w P seSetup E B pol A)] +
+        (q : ℝ) *
+          ((Adv[(P.com.toScheme hM).hidingExperiment R false,
+              (P.com.toScheme hM).hidingExperiment R true] : ℝ) +
+            Pr[(P.com.toScheme hM).bindingExperiment
+              (bindComOpenCollReduction w hw P seSetup E B pol q A)]) :=
+  actBindComAdv_voleAct_le_hiding_noteQueries w hw P hsig seSetup hse E B pol
+    fun pp pk => isCostBounded_spendNoteCreateCost_of_queryBounded (hA pp pk)
+
+/-! ### Part 1(b): Strong-SE full-presentation spend-binding discharges -/
+
+/-- **VOLE-ACT primitive discharge of `actBindPresAdv` with note-creating-query guessing factor
+(`mode = .honest`, strong SE).** Changing ANY part of the accepted presentation (including `com'`
+and proof `π`) counts as a win; discharged under explicit strong simulation-extractability
+`strongCrsSimExtractAdv` (fresh `(x, π)` pair). Strong SE for Fiat-Shamir VOLEitH remains an
+external primitive-bridge obligation. -/
+theorem actBindPresAdv_voleAct_le_noteQueries [DecidableEq V.Pi] {Out : Type} (w : ℕ)
+    (hw : 1 < 2 ^ w) (P : VoleActPrims w V) (hsig : P.sig.Correct)
+    (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (hse : ProbComp.eval (Prod.fst <$> seSetup) = ProbComp.eval P.nizk.simSetup)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {qNote : ℕ}
+    (hNote : ∀ pp pk,
+      OracleComp.IsCostBounded (Sum.elim (fun _ => 0) spendNoteCreateCost) (A pp pk) qNote) :
+    let hM := comMsg_nontrivial w hw V
+    actBindPresAdv (voleAct w .full P).toActScheme B pol .honest A ≤
+      (zkAdv P.nizk (spendRel w .full P) (bindPresZkReduction w P B pol A) : ℝ) +
+        strongCrsSimExtractAdv P.nizk seSetup E (spendRel w .full P)
+          (bindPresStrongSeReduction w P B pol A) +
+        sigUfAdv P.sig (bindPresSigReduction w P seSetup E B pol A) +
+        bindAdv P.com hM (bindPresCollReduction w P seSetup E B pol A) +
+        (qNote : ℝ) *
+          ((hideAdv P.com (bindPresHideReduction w hw P seSetup E B pol qNote A) : ℝ) +
+            bindAdv P.com hM (bindPresOpenCollReduction w hw P seSetup E B pol qNote A)) := by
+  dsimp only
+  let hM := comMsg_nontrivial w hw V
+  let pred := bindChangedPresPred B
+  have hzk : actBindPresAdv (voleAct w .full P).toActScheme B pol .honest A ≤
+      (zkAdv P.nizk (spendRel w .full P) (bindPresZkReduction w P B pol A) : ℝ) +
+        Pr[P.com.keyGen >>= fun ck => P.nizk.simSetup >>= fun ct =>
+          (spendSignGame (voleActSim w P ct.2) B pol .honest (ck, ct.1)
+            (fun _ st => spendChangedPresBool B st)).run (A (ck, ct.1))] :=
+    spendSign_le_zk_add_sim w P B pol (spendChangedPresBool B) A
+  let setup := bindSeSetup P seSetup
+  let X (s : V.CK × ((V.CRS × V.Trap) × ExtTrap) × V.Salt) : Experiment :=
+    P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => decide (∃ a ∈ ρ.accepted, pred ρ.notes ρ.revealed ρ.signed a = true))).run
+          (A (s.1, s.2.1.1.1))
+  let Y₀ (s : V.CK × ((V.CRS × V.Trap) × ExtTrap) × V.Salt) : Experiment :=
+    P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => match ρ.seCandidateWith s.1 B pred with
+          | none => false
+          | some xπ => decide (xπ ∉ signedProofLog s.1 ρ.pk B ρ.signed) &&
+              Escapes P.nizk E (spendRel w .full P) s.2.1.1.1 s.2.1.2 xπ.1 xπ.2)).run
+        (A (s.1, s.2.1.1.1))
+  let Y₁ (s : V.CK × ((V.CRS × V.Trap) × ExtTrap) × V.Salt) : Experiment :=
+    P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ =>
+          let fg := (ρ.sigCandidateWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred).getD
+            (dummyForgery P s.1 s.2.2)
+          P.sig.verify ks.1 fg.1 fg.2 && decide (fg.1 ∉ ρ.certs.map BindCert.tag))).run
+        (A (s.1, s.2.1.1.1))
+  let Y₂ (s : V.CK × ((V.CRS × V.Trap) × ExtTrap) × V.Salt) : Experiment :=
+    P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => (P.com.toScheme hM).isBindingCollision s.1
+          ((ρ.collCandidateWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred).getD
+            (dummyCollision P s.1)))).run (A (s.1, s.2.1.1.1))
+  let Y₃ (s : V.CK × ((V.CRS × V.Trap) × ExtTrap) × V.Salt) : Experiment :=
+    P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol s.1 s.2.1.1.1 s.2.1.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => decide (∃ j < ρ.nextId,
+          ρ.openAtCertWith w P E s.1 s.2.1.1.1 s.2.1.2 B pred j = true))).run (A (s.1, s.2.1.1.1))
+  have hdrop (f : V.CK → (V.CRS × V.Trap) × ExtTrap → Experiment) :
+      ProbComp.eval (setup >>= fun s => f s.1 s.2.1) =
+        ProbComp.eval (P.com.keyGen >>= fun ck => seSetup >>= fun ct => f ck ct) := by
+    simp only [setup, bindSeSetup, bind_assoc, pure_bind, ProbComp.eval_bind, PMF.bind_const]
+  have hsim_eq : ProbComp.eval (P.com.keyGen >>= fun ck => P.nizk.simSetup >>= fun ct =>
+        (spendSignGame (voleActSim w P ct.2) B pol .honest (ck, ct.1)
+          (fun _ st => spendChangedPresBool B st)).run (A (ck, ct.1))) =
+      ProbComp.eval (setup >>= X) := by
+    rw [hdrop fun ck ct => P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol ck ct.1.1 ct.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => decide (∃ a ∈ ρ.accepted, pred ρ.notes ρ.revealed ρ.signed a = true))).run
+          (A (ck, ct.1.1))]
+    simp only [ProbComp.eval_bind, ← hse, ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+    refine congrArg _ (funext fun ck => congrArg _ (funext fun ct => ?_))
+    have h := eval_voleActSim_eq_simBindGame_with w P B pol ck ct.1.1 ct.1.2
+      (fun v => decide (∃ a ∈ v.accepted, pred v.notes v.revealed v.signed a = true))
+      (A (ck, ct.1.1))
+    have heq : (fun (_ : Out) (st : SpendSignState (voleActTypes V) SCtx Origin D) =>
+        spendChangedPresBool B st) =
+      (fun (_ : Out) (st : SpendSignState (voleActTypes V) SCtx Origin D) =>
+        decide (∃ a ∈ (simViewOfSign st).accepted,
+          pred (simViewOfSign st).notes (simViewOfSign st).revealed (simViewOfSign st).signed a =
+            true)) := by
+      funext _ st
+      refine decide_eq_decide.mpr (exists_congr fun a => and_congr_right fun _ => ?_)
+      simp only [pred, bindChangedPresPred, SpendChangedPresAt,
+        UnrevealedHonestNf, bindChangedPresAt, bindUnrevealed, simViewOfSign]
+      exact (@decide_eq_true_iff _
+        (instDecidableBindChangedPresAt B st.notes st.revealed st.signed a)).symm
+    have hfin_eq : (fun (_ : Out) (ρ : BindState w V SCtx Origin D) =>
+        decide (∃ a ∈ (simViewOfBind ρ).accepted,
+          pred (simViewOfBind ρ).notes (simViewOfBind ρ).revealed (simViewOfBind ρ).signed a =
+            true)) =
+      (fun (_ : Out) (ρ : BindState w V SCtx Origin D) =>
+        decide (∃ a ∈ ρ.accepted, pred ρ.notes ρ.revealed ρ.signed a = true)) :=
+      funext fun _ => funext fun ρ => decide_eq_decide.mpr (by simp only [simViewOfBind])
+    rw [heq]
+    rw [hfin_eq] at h
+    simpa only [ProbComp.eval_bind] using h
+  have hfour : Pr[setup >>= X] ≤
+      Pr[setup >>= Y₀] + Pr[setup >>= Y₁] + Pr[setup >>= Y₂] + Pr[setup >>= Y₃] :=
+    simBind_four_way_with w hw hsig seSetup E B pol pred
+      (fun ck ρ xπ => decide (xπ ∉ signedProofLog ck ρ.pk B ρ.signed))
+      (fun _ _ _ _ _ _ hch => by
+        simp only [pred, bindChangedPresPred, decide_eq_true_eq] at hch; exact hch.1)
+      (fun _ _ _ ρ a hbi ha hch => decide_eq_true fun hmem => by
+        simp only [pred, bindChangedPresPred, decide_eq_true_eq] at hch
+        simp only [signedProofLog, List.mem_map, Prod.mk.injEq] at hmem
+        obtain ⟨e, he, hstmt, hpi⟩ := hmem
+        have hctx : e.ctx = a.ctx := congrArg SpendStmt.ctx hstmt
+        have hchal : B.spendDigest e.sctx e.sb = B.spendDigest a.sctx a.sb :=
+          congrArg SpendStmt.chal hstmt
+        have hnf : e.nf = a.nf := congrArg SpendStmt.nf hstmt
+        have hseq : e.s = a.s := congrArg SpendStmt.s hstmt
+        have hcom : e.pres.2.2.1 = a.pres.2.2.1 := congrArg SpendStmt.com' hstmt
+        have ⟨hep1, hep2⟩ := hbi.signed_pres_ok e he
+        have ⟨hap1, hap2⟩ := hbi.acc_pres_ok a ha
+        have hpres : e.pres = a.pres :=
+          Prod.ext (by rw [hep1, hap1, hnf])
+            (Prod.ext (by rw [hep2, hap2, hseq]) (Prod.ext hcom hpi))
+        rcases hch.2 e he hctx hnf with hne | hne | hne
+        · exact hne hchal
+        · exact hne hseq
+        · exact hne hpres)
+      A
+  have hY₀ : ProbComp.eval (setup >>= Y₀) =
+      ProbComp.eval (strongCrsSimExtractExperiment P.nizk seSetup E (spendRel w .full P)
+        (bindPresStrongSeReduction w P B pol A)) := by
+    rw [hdrop fun ck ct => P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol ck ct.1.1 ct.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => match ρ.seCandidateWith ck B pred with
+          | none => false
+          | some xπ => decide (xπ ∉ signedProofLog ck ρ.pk B ρ.signed) &&
+              Escapes P.nizk E (spendRel w .full P) ct.1.1 ct.2 xπ.1 xπ.2)).run (A (ck, ct.1.1))]
+    simp only [strongCrsSimExtractExperiment, ProbComp.eval_bind]
+    rw [PMF.bind_comm]
+    refine congrArg _ (funext fun ct => ?_)
+    unfold bindPresStrongSeReduction
+    rw [eval_run_sample_bind]
+    simp only [bind_assoc, pure_bind, ProbComp.eval_bind]
+    refine congrArg _ (funext fun ck => congrArg _ (funext fun ks => ?_))
+    rw [eval_simBind_eq_strongSeRed_with, Reduction.run_game]
+    rfl
+  have hY₁ : ProbComp.eval (setup >>= Y₁) =
+      ProbComp.eval ((sigGame P.sig).run (bindPresSigReduction w P seSetup E B pol A)) := by
+    unfold bindPresSigReduction
+    rw [eval_run_sample_bind]
+    refine eval_bind_congr_of_support setup fun s _ => ?_
+    rw [← Reduction.run_game]
+    exact eval_simBind_eq_sigRed_with w P B pol s.1 s.2.1.1.1 s.2.1.1.2 s.2.2 _ _
+  have hY₂ : ProbComp.eval (setup >>= Y₂) =
+      ProbComp.eval ((P.com.toScheme hM).bindingExperiment
+        (bindPresCollReduction w P seSetup E B pol A)) := by
+    rw [hdrop fun ck ct => P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol ck ct.1.1 ct.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => (P.com.toScheme hM).isBindingCollision ck
+          ((ρ.collCandidateWith w P E ck ct.1.1 ct.2 B pred).getD (dummyCollision P ck)))).run
+        (A (ck, ct.1.1))]
+    simp only [Commitment.Scheme.bindingExperiment, HashCommitment.toScheme, bindPresCollReduction,
+      bind_assoc, pure_bind]
+    refine congrArg ProbComp.eval (bind_congr fun ck => bind_congr fun ct =>
+      bind_congr fun ks => OracleGame.run_eq_exec _ _)
+  have hY₃ : ProbComp.eval (setup >>= Y₃) =
+      ProbComp.eval (P.com.keyGen >>= fun ck => seSetup >>= fun ct => P.sig.keyGen >>= fun ks =>
+        (simBindGame w P B pol ck ct.1.1 ct.1.2 ks ⟨true, none, none⟩ false none
+          (fun _ ρ => decide (∃ j < ρ.nextId,
+            ρ.openAtCertWith w P E ck ct.1.1 ct.2 B pred j = true))).run (A (ck, ct.1.1))) :=
+    hdrop fun ck ct => P.sig.keyGen >>= fun ks =>
+      (simBindGame w P B pol ck ct.1.1 ct.1.2 ks ⟨true, none, none⟩ false none
+        (fun _ ρ => decide (∃ j < ρ.nextId,
+          ρ.openAtCertWith w P E ck ct.1.1 ct.2 B pred j = true))).run (A (ck, ct.1.1))
+  have hopen := pr_openAny_le_with w hw hsig seSetup E B pol pred hNote
+  rw [← hsim_eq, hY₀, hY₁, hY₂, hY₃] at hfour
+  unfold bindPresHideReduction bindPresOpenCollReduction
+  unfold bindAdv at hopen
+  unfold strongCrsSimExtractAdv sigUfAdv bindAdv
+  dsimp only [hM] at hfour
+  linarith
+
+/-- **VOLE-ACT primitive discharge of `actBindPresAdv` (`mode = .honest`, strong SE).** Changing any
+part of `pres` (including `com'` and proof `π`) counts as a win; discharged under explicit strong
+simulation-extractability `strongCrsSimExtractAdv`. -/
+theorem actBindPresAdv_voleAct_le [DecidableEq V.Pi] {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (hsig : P.sig.Correct)
+    (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (hse : ProbComp.eval (Prod.fst <$> seSetup) = ProbComp.eval P.nizk.simSetup)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) :
+    let hM := comMsg_nontrivial w hw V
+    actBindPresAdv (voleAct w .full P).toActScheme B pol .honest A ≤
+      (zkAdv P.nizk (spendRel w .full P) (bindPresZkReduction w P B pol A) : ℝ) +
+        strongCrsSimExtractAdv P.nizk seSetup E (spendRel w .full P)
+          (bindPresStrongSeReduction w P B pol A) +
+        sigUfAdv P.sig (bindPresSigReduction w P seSetup E B pol A) +
+        bindAdv P.com hM (bindPresCollReduction w P seSetup E B pol A) +
+        (q : ℝ) *
+          ((hideAdv P.com (bindPresHideReduction w hw P seSetup E B pol q A) : ℝ) +
+            bindAdv P.com hM (bindPresOpenCollReduction w hw P seSetup E B pol q A)) :=
+  actBindPresAdv_voleAct_le_noteQueries w hw P hsig seSetup hse E B pol
+    fun pp pk => isCostBounded_spendNoteCreateCost_of_queryBounded (hA pp pk)
+
+/-- **VOLE-ACT `actBindPresAdv` against single-instance primitive experiments (`mode = .honest`,
+strong SE).** Changing any part of `pres` (including `com'` and proof `π`) counts as a win;
+reduced to explicit strong simulation-extractability `strongCrsSimExtractAdv` plus single-instance
+signature, binding, and hiding terms. -/
+theorem actBindPresAdv_voleAct_le_hiding [DecidableEq V.Pi] {Out : Type} (w : ℕ) (hw : 1 < 2 ^ w)
+    (P : VoleActPrims w V) (hsig : P.sig.Correct)
+    (seSetup : ProbComp ((V.CRS × V.Trap) × ExtTrap))
+    (hse : ProbComp.eval (Prod.fst <$> seSetup) = ProbComp.eval P.nizk.simSetup)
+    (E : Extractor V.CRS ExtTrap (SpendStmt V) (SpendWit V) V.Pi)
+    (B : SpendReqBinding SCtx Origin D V.Chal) (pol : VerifyPolicy Origin)
+    {A : SpendSignAdversary w (voleActTypes V) SCtx Origin D Out} {q : ℕ}
+    (hA : ∀ pp pk, (A pp pk).IsQueryBounded q) :
+    let hM := comMsg_nontrivial w hw V
+    let R := hideOneReduction P.com hM (dummyMsg w V) 1
+      (bindPresHideReduction w hw P seSetup E B pol q A)
+    actBindPresAdv (voleAct w .full P).toActScheme B pol .honest A ≤
+      (zkAdv P.nizk (spendRel w .full P) (bindPresZkReduction w P B pol A) : ℝ) +
+        strongCrsSimExtractAdv P.nizk seSetup E (spendRel w .full P)
+          (bindPresStrongSeReduction w P B pol A) +
+        Pr[P.sig.eufCmaExperiment (bindPresSigReduction w P seSetup E B pol A)] +
+        Pr[(P.com.toScheme hM).bindingExperiment (bindPresCollReduction w P seSetup E B pol A)] +
+        (q : ℝ) *
+          ((Adv[(P.com.toScheme hM).hidingExperiment R false,
+              (P.com.toScheme hM).hidingExperiment R true] : ℝ) +
+            Pr[(P.com.toScheme hM).bindingExperiment
+              (bindPresOpenCollReduction w hw P seSetup E B pol q A)]) := by
+  dsimp only
+  have h := actBindPresAdv_voleAct_le w hw P hsig seSetup hse E B pol hA
+  have hhide := hideAdv_eq_mul_hidingExperiment P.com (comMsg_nontrivial w hw V) (dummyMsg w V)
+    (bindPresHideReduction w hw P seSetup E B pol q A)
+    (fun ck _ => isQueryBounded_bindPresHideReduction w hw P seSetup E B pol q A ck)
   rw [Nat.cast_one, one_mul] at hhide
   dsimp only at h
   unfold sigUfAdv bindAdv at h

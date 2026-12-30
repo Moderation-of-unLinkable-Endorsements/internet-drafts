@@ -10,6 +10,10 @@ import MoleSpec.Book.Composed
 import MoleSpec.Book.RequestBinding
 import MoleSpec.Book.Assumptions
 import MoleSpec.Book.Attacks
+import MoleSpec.Book.ReviewEndorsement
+import MoleSpec.Book.ReviewCredential
+import MoleSpec.Book.ReviewModeration
+import MoleSpec.Book.ReviewRequestBinding
 
 open Verso.Genre Manual
 open Verso.Genre.Manual.InlineLean
@@ -115,6 +119,26 @@ table below maps each chapter to its primary drafts and current status:
   * Cross-cutting reference
   * Before/after gap catalog, exact `S10` boundary, and zero-hypothesis witnesses
   * {badge "proved"}[Checked]
+*
+  * {ref "review-endorsement"}[Endorsement Reviewer Guide]
+  * Reviewer guide (`VOLE-IHAT`)
+  * Reading-order games, headline theorems, and assumptions with verified `file:line` pointers
+  * {badge "proved"}[Checked]
+*
+  * {ref "review-credential"}[Credential Reviewer Guide]
+  * Reviewer guide (`VOLE-ACT`)
+  * Reading-order games, headline theorems, and assumptions with verified `file:line` pointers
+  * {badge "proved"}[Checked]
+*
+  * {ref "review-moderation"}[Moderation Reviewer Guide]
+  * Reviewer guide (Moderation & Composed)
+  * Reading-order games, headline theorems, and assumptions with verified `file:line` pointers
+  * {badge "proved"}[Checked]
+*
+  * {ref "review-request-binding"}[Request Binding Reviewer Guide]
+  * Reviewer guide (Mode 1 & Mode 2)
+  * Reading-order games, headline theorems, and assumptions with verified `file:line` pointers
+  * {badge "proved"}[Checked]
 :::
 ::::
 
@@ -162,3 +186,11 @@ diverges from the current draft text.
 {include 0 MoleSpec.Book.Assumptions}
 
 {include 0 MoleSpec.Book.Attacks}
+
+{include 0 MoleSpec.Book.ReviewEndorsement}
+
+{include 0 MoleSpec.Book.ReviewCredential}
+
+{include 0 MoleSpec.Book.ReviewModeration}
+
+{include 0 MoleSpec.Book.ReviewRequestBinding}

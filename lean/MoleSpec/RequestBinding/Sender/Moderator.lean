@@ -2909,4 +2909,1208 @@ theorem malMod_forges_presBind (rp : RpConfig R) (sa : R.SenderAuth J E SK PS Co
 
 end Attacks
 
+/-! ### Random 32-octet nonce malicious-Moderator binding (`+ q * (q - 1) / 2 ^ 257`) -/
+
+section RandNonceMalMod
+
+/-- Authenticated RP-Moderator message for an arbitrary nonce type `Nonce`. -/
+inductive RandMsg (Nonce C Tag : Type) where
+  /-- Spend context carrying `(nonce, com?)`. -/
+  | spend (nonce : Nonce) (com : Option C)
+  /-- Receipt carrying `(nonce, com?, sc, pb)`. -/
+  | receipt (nonce : Nonce) (com : Option C) (sc : Tag) (pb : PresentationBinding)
+  deriving DecidableEq
+
+/-- Receipt body for an arbitrary nonce type `Nonce`. -/
+structure RandBody (Nonce C Tag : Type) where
+  /-- Random challenge nonce. -/
+  nonce : Nonce
+  /-- Optional sender commitment. -/
+  com : Option C
+  /-- Spend-context authenticator tag. -/
+  sc : Tag
+  /-- Presentation binding hash. -/
+  pb : PresentationBinding
+  /-- Receipt authenticator tag. -/
+  rc : Tag
+  deriving DecidableEq
+
+/-- Request carrying a header and receipt body for nonce type `Nonce`. -/
+structure RandReq (Hdr Nonce C Tag : Type) where
+  /-- Request header. -/
+  hdr : Hdr
+  /-- Receipt body. -/
+  body : RandBody Nonce C Tag
+  deriving DecidableEq
+
+/-- Accepted request record in `RandRpState`. -/
+structure RandAccepted (Hdr Nonce C Tag J E : Type) where
+  /-- Sender principal on the accepted POST (`none` for unauthenticated). -/
+  sender : Option (Principal J E)
+  /-- Accepted request. -/
+  req : RandReq Hdr Nonce C Tag
+
+/-- Relying Party bookkeeping in the random-nonce malicious-Moderator game. -/
+structure RandRpState (R : RpTypes) (Nonce J E : Type) where
+  /-- Most recent challenged sender per nonce (`none` if unissued). -/
+  chal : Nonce → Option (Option (Principal J E))
+  /-- All nonces sampled by `challenge` so far. -/
+  issuedNonces : List Nonce := []
+  /-- Whether `challenge` ever sampled a repeated nonce. -/
+  coll : Bool := false
+  /-- Nonces already accepted by `post`. -/
+  used : List Nonce := []
+  /-- Accepted POST requests. -/
+  log : List (RandAccepted R.Hdr Nonce R.Com R.Tag J E) := []
+  /-- Moderated tuples. -/
+  moderated : List (Nonce × Option R.Com × R.Tag × PresentationBinding) := []
+  /-- Honest sender-authenticated requests. -/
+  sent : List (J × RandReq R.Hdr Nonce R.Com R.Tag) := []
+
+/-- Initial `RandRpState`. -/
+def RandRpState.init (R : RpTypes) (Nonce J E : Type) : RandRpState R Nonce J E :=
+  ⟨fun _ => none, [], false, [], [], [], []⟩
+
+/-- Identifier-level sender binding in `RandRpState`. -/
+def RandBoundId {R : RpTypes} {Nonce J E : Type} (ident : Principal J E → R.SenderId)
+    (st : RandRpState R Nonce J E) : Prop :=
+  ∀ e ∈ st.log, (st.chal e.req.body.nonce).map (Option.map ident) = some (e.sender.map ident)
+
+/-- Principal-level sender binding in `RandRpState`. -/
+def RandBound {R : RpTypes} {Nonce J E : Type} (st : RandRpState R Nonce J E) : Prop :=
+  ∀ e ∈ st.log, st.chal e.req.body.nonce = some e.sender
+
+instance {R : RpTypes} {Nonce J E : Type} [DecidableEq J] [DecidableEq E]
+    (st : RandRpState R Nonce J E) : Decidable (RandBound st) :=
+  inferInstanceAs (Decidable (∀ e ∈ st.log, _))
+
+/-- Lift identifier-level binding to principal-level binding when `ident` is injective. -/
+theorem RandBoundId.bound {R : RpTypes} {Nonce J E : Type} {ident : Principal J E → R.SenderId}
+    {st : RandRpState R Nonce J E} (h : RandBoundId ident st)
+    (hid : Function.Injective ident) : RandBound st := by
+  intro e he
+  have hi := h e he
+  cases hc : st.chal e.req.body.nonce with
+  | none => simp [hc] at hi
+  | some orig =>
+    simp only [hc, Option.map_some, Option.some.injEq] at hi
+    exact congrArg some (Option.map_injective hid hi)
+
+/-- Relying Party configuration parameterized by an arbitrary nonce type `Nonce`. -/
+structure RandRpConfig (R : RpTypes) (Nonce : Type) where
+  /-- Operational mode (`Mode.commit`, etc.). -/
+  mode : Mode
+  /-- Whether unauthenticated POST requests are permitted. -/
+  allowUnauth : Bool := true
+  /-- Whether `post` checks `presentation_binding`. -/
+  checkPresBind : Bool := false
+  /-- Deterministic `presentation_binding` function on headers. -/
+  computePresBind : R.Hdr → PresentationBinding
+  /-- Sender commitment scheme over `Option R.SenderId`. -/
+  commit : Credential.HashCommitment R.CK (Option R.SenderId) R.Com R.Salt
+  /-- Salt source indexed by `Nonce`. -/
+  salts : SaltSource Nonce R.SaltSt R.Salt
+  /-- RP-Moderator authenticator over `RandMsg Nonce R.Com R.Tag`. -/
+  msch : AuthScheme Unit R.AuthKey R.AuthPub (RandMsg Nonce R.Com R.Tag) R.Tag
+
+/-- Sender authentication parameters for `RandReq`. -/
+structure RandSenderAuth (R : RpTypes) (Nonce J E SK PS Covered Ev : Type) where
+  /-- Sender identifier extracted from a principal. -/
+  ident : Principal J E → R.SenderId
+  /-- Request coverage function for sender authentication. -/
+  covers : RandReq R.Hdr Nonce R.Com R.Tag → Covered
+  /-- Sender authentication scheme. -/
+  scheme : AuthScheme J SK PS Covered Ev
+
+/-- Queries of the random-nonce malicious-Moderator game. -/
+inductive RandMalModQuery (R : RpTypes) (Nonce J E Ev : Type) where
+  /-- Have the RP sample a fresh random `nonce ← ProbComp.uniform Nonce` for sender `who`. -/
+  | challenge (who : Option (Principal J E))
+  /-- Honest Moderator step. -/
+  | moderate (nonce : Nonce) (com : Option R.Com) (sc : R.Tag) (pb : PresentationBinding)
+  /-- Malicious Moderator forgery using the shared key `k`. -/
+  | forge (m : RandMsg Nonce R.Com R.Tag)
+  /-- Have honest sender `j` authenticate request `req`. -/
+  | authn (j : J) (req : RandReq R.Hdr Nonce R.Com R.Tag)
+  /-- Submit a request to the RP's POST endpoint. -/
+  | post (who : Option (Principal J E)) (req : RandReq R.Hdr Nonce R.Com R.Tag) (ev : Option Ev)
+
+/-- Reply specification of `RandMalModQuery`. -/
+@[reducible] def RandMalModSpec (R : RpTypes) (Nonce J E Ev : Type) :
+    RandMalModQuery R Nonce J E Ev → Type
+  | .challenge _ => Nonce × Option R.Com × R.Tag
+  | .moderate _ _ _ _ => Option R.Tag
+  | .forge _ => R.Tag
+  | .authn _ _ => Ev
+  | .post _ _ _ => Bool
+
+/-- Challenger state of `randMalModGame`. -/
+structure RandMalModState (R : RpTypes) (Nonce J E SK Covered Ev : Type) where
+  /-- Commitment public key. -/
+  ck : R.CK
+  /-- Secret salt-source state. -/
+  saltSt : R.SaltSt
+  /-- RP bookkeeping. -/
+  rp : RandRpState R Nonce J E
+  /-- RP-Moderator authenticator state. -/
+  auth : Auth.State Unit R.AuthKey (RandMsg Nonce R.Com R.Tag) R.Tag
+  /-- Sender authenticator state. -/
+  senderAuth : Auth.State J SK Covered Ev
+
+/-- Adversary type for `randMalModGame`. -/
+abbrev RandMalModAdversary (R : RpTypes) (Nonce J E PS Ev β : Type) : Type :=
+  MalModPub R PS → ProbOracleComp (RandMalModSpec R Nonce J E Ev) β
+
+/-- Compute the commitment under `RandRpConfig` for a given `nonce` and sender `who`. -/
+def randComputeCom {R : RpTypes} {Nonce J E : Type} (rp : RandRpConfig R Nonce)
+    (ident : Principal J E → R.SenderId) (ck : R.CK) (nonce : Nonce)
+    (who : Option (Principal J E)) (ss : R.SaltSt) : ProbComp (Option R.Com × R.SaltSt) :=
+  match rp.mode with
+  | .commit => do
+    let (r, ss') ← rp.salts.get nonce ss
+    pure (some (rp.commit.com ck (who.map ident) r), ss')
+  | .commitOmitUnauth =>
+    match who with
+    | none => pure (none, ss)
+    | some p => do
+      let (r, ss') ← rp.salts.get nonce ss
+      pure (some (rp.commit.com ck (some (ident p)) r), ss')
+  | .keep | .unbound => pure (none, ss)
+
+/-- Early deterministic rejection checks for `post` in `randMalModGame`. -/
+def randPostEarlyReject {R : RpTypes} {Nonce J E : Type}
+    [DecidableEq Nonce] [DecidableEq R.SenderId]
+    (rp : RandRpConfig R Nonce) (ident : Principal J E → R.SenderId)
+    (st : RandRpState R Nonce J E) (who : Option (Principal J E))
+    (req : RandReq R.Hdr Nonce R.Com R.Tag) : Bool :=
+  let b := req.body
+  decide (b.nonce ∈ st.used) ||
+  (who.isNone && !rp.allowUnauth) ||
+  (match rp.mode with
+    | .keep =>
+      match st.chal b.nonce with
+      | none => true
+      | some orig => !decide (orig.map ident = who.map ident)
+    | _ => false) ||
+  (decide (rp.mode = .commit) && b.com.isNone) ||
+  (rp.checkPresBind && !decide (b.pb = rp.computePresBind req.hdr))
+
+/-- Oracle of `randMalModGame`: samples `nonce ← ProbComp.uniform Nonce` on `.challenge`. -/
+noncomputable def randMalModOracle {R : RpTypes} {Nonce J E SK PS Covered Ev : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
+    [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
+    (rp : RandRpConfig R Nonce) (sa : RandSenderAuth R Nonce J E SK PS Covered Ev) :
+    (q : RandMalModQuery R Nonce J E Ev) →
+      StateT (RandMalModState R Nonce J E SK Covered Ev) ProbComp
+        (RandMalModSpec R Nonce J E Ev q)
+  | .challenge who => fun st => do
+    let nonce ← ProbComp.uniform Nonce
+    let (c?, ss') ← randComputeCom rp sa.ident st.ck nonce who st.saltSt
+    let (sc, auth') ← Auth.issueOracle rp.msch () (.spend nonce c?) st.auth
+    pure ((nonce, c?, sc), { st with
+      saltSt := ss'
+      rp := { st.rp with
+        chal := Function.update st.rp.chal nonce (some who)
+        issuedNonces := nonce :: st.rp.issuedNonces
+        coll := st.rp.coll || decide (nonce ∈ st.rp.issuedNonces) }
+      auth := auth' })
+  | .moderate n c? sc pb => fun st => do
+    let (ok, auth₁) ← Auth.verifyOracle rp.msch () (.spend n c?) sc st.auth
+    if ok then do
+      let (rc, auth₂) ← Auth.issueOracle rp.msch () (.receipt n c? sc pb) auth₁
+      pure (some rc, { st with
+        rp := { st.rp with moderated := (n, c?, sc, pb) :: st.rp.moderated }
+        auth := auth₂ })
+    else pure (none, { st with auth := auth₁ })
+  | .forge m => fun st => do
+    let (t, auth') ← Auth.issueOracle rp.msch () m st.auth
+    pure (t, { st with auth := auth' })
+  | .authn j req => fun st => do
+    let (σ, sAuth') ← Auth.issueOracle sa.scheme j (sa.covers req) st.senderAuth
+    pure (σ, { st with rp := { st.rp with sent := (j, req) :: st.rp.sent }, senderAuth := sAuth' })
+  | .post who req ev => fun st =>
+    let b := req.body
+    if randPostEarlyReject rp sa.ident st.rp who req then pure (false, st)
+    else do
+      let (c?, ss') ← randComputeCom rp sa.ident st.ck b.nonce who st.saltSt
+      if b.com = c? then do
+        let (ok1, auth₁) ← Auth.verifyOracle rp.msch () (.spend b.nonce b.com) b.sc st.auth
+        let (ok2, auth₂) ← Auth.verifyOracle rp.msch ()
+          (.receipt b.nonce b.com b.sc b.pb) b.rc auth₁
+        let (ok3, sAuth') ← verifySender sa.scheme who (sa.covers req) ev st.senderAuth
+        if ok1 && ok2 && ok3 then
+          pure (true, { st with
+            saltSt := ss'
+            rp := { st.rp with used := b.nonce :: st.rp.used, log := ⟨who, req⟩ :: st.rp.log }
+            auth := auth₂
+            senderAuth := sAuth' })
+        else pure (false, { st with saltSt := ss', auth := auth₂, senderAuth := sAuth' })
+      else pure (false, { st with saltSt := ss' })
+
+/-- Random-nonce malicious-Moderator game with configurable winning predicate `win`. -/
+noncomputable def randMalModGame {R : RpTypes} {Nonce J E SK PS Covered Ev β : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
+    [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
+    (rp : RandRpConfig R Nonce) (sa : RandSenderAuth R Nonce J E SK PS Covered Ev)
+    (win : β → RandMalModState R Nonce J E SK Covered Ev → Bool) :
+    OracleGame (RandMalModSpec R Nonce J E Ev) (RandMalModState R Nonce J E SK Covered Ev)
+      (MalModPub R PS) β where
+  init := do
+    let ck ← rp.commit.keyGen
+    let ak ← rp.msch.keyGen
+    let sk ← sa.scheme.keyGen
+    let ss ← rp.salts.init
+    pure ((ck, ak.1, ak.2 (), sk.1),
+      ⟨ck, ss, RandRpState.init R Nonce J E, Auth.State.init ak.2, Auth.State.init sk.2⟩)
+  oracle := randMalModOracle rp sa
+  finish := win
+
+/-- Sender-binding violation experiment in `randMalModGame`. -/
+noncomputable def randMalModBindingExp {R : RpTypes} {Nonce J E SK PS Covered Ev β : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
+    [DecidableEq J] [DecidableEq E] [DecidableEq Covered] [DecidableEq Ev]
+    (rp : RandRpConfig R Nonce) (sa : RandSenderAuth R Nonce J E SK PS Covered Ev)
+    (A : RandMalModAdversary R Nonce J E PS Ev β) : Experiment :=
+  (randMalModGame rp sa fun _ st => decide (¬ RandBound st.rp)).run A
+
+/-- Nonce-indexed salt-keyed MAC oracle interface for an arbitrary `Nonce` type. -/
+inductive NonceSaltMacQuery (Nonce M C : Type) where
+  /-- Issue commitment to `m` under `nonce`'s salt. -/
+  | issue (nonce : Nonce) (m : M)
+  /-- Verify commitment `c` to `m` under `nonce`'s salt. -/
+  | verify (nonce : Nonce) (m : M) (c : C)
+
+/-- Reply specification of `NonceSaltMacQuery`. -/
+@[reducible] def NonceSaltMacSpec (Nonce M C : Type) : NonceSaltMacQuery Nonce M C → Type
+  | .issue _ _ => C
+  | .verify _ _ _ => Bool
+
+/-- Challenger state of `nonceSaltMacGame`. -/
+structure NonceSaltMacState (CK SaltSt Nonce M : Type) where
+  /-- Commitment key. -/
+  ck : CK
+  /-- Salt source state. -/
+  saltSt : SaltSt
+  /-- Issued `(nonce, m)` log. -/
+  log : List (Nonce × M) := []
+  /-- Whether a fresh forgery verified. -/
+  forged : Bool := false
+
+/-- Nonce-indexed salt-keyed MAC game. -/
+def nonceSaltMacGame {CK Nonce M C Salt SaltSt : Type}
+    [DecidableEq Nonce] [DecidableEq M] [DecidableEq C]
+    (com : CK → M → Salt → C) (ckGen : ProbComp CK) (salts : SaltSource Nonce SaltSt Salt) :
+    OracleGame (NonceSaltMacSpec Nonce M C) (NonceSaltMacState CK SaltSt Nonce M) CK Unit where
+  init := do
+    let ck ← ckGen
+    let ss ← salts.init
+    pure (ck, ⟨ck, ss, [], false⟩)
+  oracle
+    | .issue n m => fun st => do
+      let (r, ss') ← salts.get n st.saltSt
+      pure (com st.ck m r, { st with saltSt := ss', log := (n, m) :: st.log })
+    | .verify n m c => fun st => do
+      let (r, ss') ← salts.get n st.saltSt
+      let ok := decide (com st.ck m r = c)
+      pure (ok, { st with
+        saltSt := ss'
+        forged := st.forged || (ok && !decide ((n, m) ∈ st.log)) })
+  finish _ st := st.forged
+
+/-- Local simulation state of `randMalModMacRed`. -/
+structure RandMalModSimState (R : RpTypes) (Nonce J E SK Covered Ev : Type) where
+  /-- RP bookkeeping. -/
+  rp : RandRpState R Nonce J E
+  /-- RP-Moderator authenticator state. -/
+  auth : Auth.State Unit R.AuthKey (RandMsg Nonce R.Com R.Tag) R.Tag
+  /-- Sender authenticator state. -/
+  senderAuth : Auth.State J SK Covered Ev
+
+/-- Reduction from `randMalModGame` (`Mode.commit`) to `nonceSaltMacGame`. -/
+noncomputable def randMalModMacRed {R : RpTypes} {Nonce J E SK PS Covered Ev β : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
+    [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
+    (rp : RandRpConfig R Nonce) (sa : RandSenderAuth R Nonce J E SK PS Covered Ev) :
+    Credential.Reduction (RandMalModSpec R Nonce J E Ev)
+      (NonceSaltMacSpec Nonce (Option R.SenderId) R.Com)
+      (RandMalModSimState R Nonce J E SK Covered Ev) (MalModPub R PS) R.CK β Unit where
+  init ck := do
+    let ak ← rp.msch.keyGen
+    let sk ← sa.scheme.keyGen
+    pure ((ck, ak.1, ak.2 (), sk.1),
+      ⟨RandRpState.init R Nonce J E, Auth.State.init ak.2, Auth.State.init sk.2⟩)
+  handler
+    | .challenge who => fun ρ => do
+      let n ← ProbOracleComp.sample (ProbComp.uniform Nonce)
+      let c ← ProbOracleComp.query
+        (spec := NonceSaltMacSpec Nonce (Option R.SenderId) R.Com) (.issue n (who.map sa.ident))
+      let (sc, auth') ← ProbOracleComp.sample
+        (Auth.issueOracle rp.msch () (.spend n (some c)) ρ.auth)
+      pure ((n, some c, sc), { ρ with
+        rp := { ρ.rp with
+          chal := Function.update ρ.rp.chal n (some who)
+          issuedNonces := n :: ρ.rp.issuedNonces
+          coll := ρ.rp.coll || decide (n ∈ ρ.rp.issuedNonces) }
+        auth := auth' })
+    | .moderate n c? sc pb => fun ρ => do
+      let (ok, auth₁) ← ProbOracleComp.sample
+        (Auth.verifyOracle rp.msch () (.spend n c?) sc ρ.auth)
+      if ok then do
+        let (rc, auth₂) ← ProbOracleComp.sample
+          (Auth.issueOracle rp.msch () (.receipt n c? sc pb) auth₁)
+        pure (some rc, { ρ with
+          rp := { ρ.rp with moderated := (n, c?, sc, pb) :: ρ.rp.moderated }
+          auth := auth₂ })
+      else pure (none, { ρ with auth := auth₁ })
+    | .forge m => fun ρ => do
+      let (t, auth') ← ProbOracleComp.sample (Auth.issueOracle rp.msch () m ρ.auth)
+      pure (t, { ρ with auth := auth' })
+    | .authn j req => fun ρ => do
+      let (σ, sAuth') ← ProbOracleComp.sample
+        (Auth.issueOracle sa.scheme j (sa.covers req) ρ.senderAuth)
+      pure (σ, { ρ with rp := { ρ.rp with sent := (j, req) :: ρ.rp.sent }, senderAuth := sAuth' })
+    | .post who req ev => fun ρ =>
+      let b := req.body
+      if randPostEarlyReject rp sa.ident ρ.rp who req then pure (false, ρ)
+      else
+        match b.com with
+        | none => pure (false, ρ)
+        | some c => do
+          let okC ← ProbOracleComp.query
+            (spec := NonceSaltMacSpec Nonce (Option R.SenderId) R.Com)
+            (.verify b.nonce (who.map sa.ident) c)
+          if okC then do
+            let (ok1, auth₁) ← ProbOracleComp.sample
+              (Auth.verifyOracle rp.msch () (.spend b.nonce b.com) b.sc ρ.auth)
+            let (ok2, auth₂) ← ProbOracleComp.sample
+              (Auth.verifyOracle rp.msch () (.receipt b.nonce b.com b.sc b.pb) b.rc auth₁)
+            let (ok3, sAuth') ← ProbOracleComp.sample
+              (verifySender sa.scheme who (sa.covers req) ev ρ.senderAuth)
+            if ok1 && ok2 && ok3 then
+              pure (true, { ρ with
+                rp := { ρ.rp with used := b.nonce :: ρ.rp.used, log := ⟨who, req⟩ :: ρ.rp.log }
+                auth := auth₂
+                senderAuth := sAuth' })
+            else pure (false, { ρ with auth := auth₂, senderAuth := sAuth' })
+          else pure (false, ρ)
+  out _ _ := ()
+
+/-- `nonceSaltMacGame` adversary produced by `randMalModMacRed`. -/
+noncomputable def randMalModMacAdv {R : RpTypes} {Nonce J E SK PS Covered Ev β : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
+    [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
+    (rp : RandRpConfig R Nonce) (sa : RandSenderAuth R Nonce J E SK PS Covered Ev)
+    (A : RandMalModAdversary R Nonce J E PS Ev β) :
+    R.CK → ProbOracleComp (NonceSaltMacSpec Nonce (Option R.SenderId) R.Com) Unit :=
+  (randMalModMacRed rp sa).adv A
+
+/-- `randMalModMacAdv` makes at most `q` queries when `A` makes at most `q` queries. -/
+theorem isQueryBounded_randMalModMacAdv {R : RpTypes} {Nonce J E SK PS Covered Ev β : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
+    [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
+    (rp : RandRpConfig R Nonce) (sa : RandSenderAuth R Nonce J E SK PS Covered Ev)
+    {A : RandMalModAdversary R Nonce J E PS Ev β} {q : ℕ}
+    (hA : ∀ pub, (A pub).IsQueryBounded q) (ck : R.CK) :
+    (randMalModMacAdv rp sa A ck).IsQueryBounded q := by
+  unfold randMalModMacAdv
+  simpa only [Nat.one_mul] using
+    (randMalModMacRed rp sa).isQueryBounded_adv (k := 1) (fun qr ρ => by
+      cases qr with
+      | challenge _ =>
+        exact ProbOracleComp.isCostBounded_sample_bind fun _ =>
+          (ProbOracleComp.IsQueryBounded.query _).bind (m := 0) fun _ =>
+            ProbOracleComp.isCostBounded_sample_bind fun ⟨_, _⟩ => .pure _ 0
+      | moderate _ _ _ _ =>
+        refine ProbOracleComp.isCostBounded_sample_bind fun ⟨ok, _⟩ => ?_
+        cases ok with
+        | false => exact .pure _ 1
+        | true => exact ProbOracleComp.isCostBounded_sample_bind fun ⟨_, _⟩ => .pure _ 1
+      | forge _ => exact ProbOracleComp.isCostBounded_sample_bind fun ⟨_, _⟩ => .pure _ 1
+      | authn _ _ => exact ProbOracleComp.isCostBounded_sample_bind fun ⟨_, _⟩ => .pure _ 1
+      | post who req ev =>
+        dsimp only [randMalModMacRed]
+        split_ifs
+        · exact .pure _ 1
+        · cases req.body.com with
+          | none => exact .pure _ 1
+          | some _ =>
+            refine (ProbOracleComp.IsQueryBounded.query _).bind (m := 0) fun okC => ?_
+            cases okC with
+            | false => exact .pure _ 0
+            | true =>
+              refine ProbOracleComp.isCostBounded_sample_bind fun ⟨_, _⟩ =>
+                ProbOracleComp.isCostBounded_sample_bind fun ⟨_, _⟩ =>
+                  ProbOracleComp.isCostBounded_sample_bind fun ⟨_, _⟩ => ?_
+              split_ifs <;> exact .pure _ 0) hA ck
+
+/-- Reduction from `nonceSaltMacGame` to the PRF oracle `In → Salt`. -/
+def nonceSaltMacPrfRed {CK Nonce M C Salt In : Type}
+    [DecidableEq Nonce] [DecidableEq M] [DecidableEq C]
+    (com : CK → M → Salt → C) (ckGen : ProbComp CK) (enc : Nonce → In) :
+    Credential.Reduction (NonceSaltMacSpec Nonce M C) (fun _ : In => Salt)
+      (CK × List (Nonce × M) × Bool) CK Unit Unit Bool where
+  init _ := ckGen >>= fun ck => pure (ck, (ck, [], false))
+  handler
+    | .issue n m => fun ⟨ck, log, fg⟩ => do
+      let r ← ProbOracleComp.query (spec := fun _ : In => Salt) (enc n)
+      pure (com ck m r, (ck, (n, m) :: log, fg))
+    | .verify n m c => fun ⟨ck, log, fg⟩ => do
+      let r ← ProbOracleComp.query (spec := fun _ : In => Salt) (enc n)
+      let ok := decide (com ck m r = c)
+      pure (ok, (ck, log, fg || (ok && !decide ((n, m) ∈ log))))
+  out _ ρ := ρ.2.2
+
+/-- PRF distinguisher produced by `nonceSaltMacPrfRed`. -/
+def nonceSaltMacPrfDist {CK Nonce M C Salt In : Type}
+    [DecidableEq Nonce] [DecidableEq M] [DecidableEq C]
+    (com : CK → M → Salt → C) (ckGen : ProbComp CK) (enc : Nonce → In)
+    (B : CK → ProbOracleComp (NonceSaltMacSpec Nonce M C) Unit) : PRF.Adversary In Salt :=
+  (nonceSaltMacPrfRed com ckGen enc).adv B ()
+
+/-- `nonceSaltMacPrfDist` makes at most `q` PRF queries when `B` makes at most `q` queries. -/
+theorem isQueryBounded_nonceSaltMacPrfDist {CK Nonce M C Salt In : Type}
+    [DecidableEq Nonce] [DecidableEq M] [DecidableEq C]
+    (com : CK → M → Salt → C) (ckGen : ProbComp CK) (enc : Nonce → In)
+    {B : CK → ProbOracleComp (NonceSaltMacSpec Nonce M C) Unit} {q : ℕ}
+    (hB : ∀ ck, (B ck).IsQueryBounded q) :
+    (nonceSaltMacPrfDist com ckGen enc B).IsQueryBounded q := by
+  unfold nonceSaltMacPrfDist
+  simpa only [Nat.one_mul] using
+    (nonceSaltMacPrfRed com ckGen enc).isQueryBounded_adv (k := 1) (fun qr _ => by
+      cases qr <;> exact (ProbOracleComp.IsQueryBounded.query _).bind_pure) hB ()
+
+/-- Translate a `NonceSaltMacSpec` adversary into a `ℕ`-indexed `SaltMacSpec` adversary via the
+canonical injective map `n ↦ (Fintype.equivFin Nonce n).val`. -/
+noncomputable def nonceSaltMacToNatAdv {CK Nonce M C : Type} [Fintype Nonce]
+    (B : CK → ProbOracleComp (NonceSaltMacSpec Nonce M C) Unit) :
+    CK → ProbOracleComp (SaltMacSpec M C) Unit :=
+  fun ck => ProbOracleComp.simulate
+    (fun q => match q with
+      | .issue n m =>
+        ProbOracleComp.query (spec := SaltMacSpec M C) (.issue (Fintype.equivFin Nonce n).val m)
+      | .verify n m c =>
+        ProbOracleComp.query (spec := SaltMacSpec M C)
+          (.verify (Fintype.equivFin Nonce n).val m c))
+    (B ck)
+
+/-- `nonceSaltMacToNatAdv` preserves any query bound `q`. -/
+theorem isQueryBounded_nonceSaltMacToNatAdv {CK Nonce M C : Type} [Fintype Nonce]
+    {B : CK → ProbOracleComp (NonceSaltMacSpec Nonce M C) Unit} {q : ℕ}
+    (hB : ∀ ck, (B ck).IsQueryBounded q) (ck : CK) :
+    (nonceSaltMacToNatAdv B ck).IsQueryBounded q :=
+  ProbOracleComp.IsQueryBounded.simulate
+    (fun qr => by cases qr <;> exact ProbOracleComp.IsQueryBounded.query _) (hB ck)
+
+/-- Single-key `vqForgeExperiment` adversary for the random-nonce malicious-Moderator game. -/
+noncomputable def randMalModVqForger {R : RpTypes} {Nonce J E SK PS Covered Ev β : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag] [Inhabited R.Com]
+    [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
+    (rp : RandRpConfig R Nonce) (sa : RandSenderAuth R Nonce J E SK PS Covered Ev)
+    (ck : R.CK) (saltGen : ProbComp R.Salt) (q : ℕ)
+    (A : RandMalModAdversary R Nonce J E PS Ev β) :
+    Unit → ProbOracleComp (forgeVqSpec (Option R.SenderId) R.Com) Unit :=
+  (commitMacAt rp.commit ck).toVqForger saltGen q
+    (slotMacAdv R.Salt q (nonceSaltMacToNatAdv (randMalModMacAdv rp sa A) ck))
+
+/-- `randMalModVqForger` makes at most `q` queries to `forgeVqSpec` when `A` makes at most `q`
+queries. -/
+theorem isQueryBounded_randMalModVqForger {R : RpTypes} {Nonce J E SK PS Covered Ev β : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag] [Inhabited R.Com]
+    [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
+    (rp : RandRpConfig R Nonce) (sa : RandSenderAuth R Nonce J E SK PS Covered Ev)
+    (ck : R.CK) (saltGen : ProbComp R.Salt) {q : ℕ}
+    {A : RandMalModAdversary R Nonce J E PS Ev β} (hA : ∀ pub, (A pub).IsQueryBounded q)
+    (pk : Unit) :
+    (randMalModVqForger rp sa ck saltGen q A pk).IsQueryBounded q :=
+  (commitMacAt rp.commit ck).isQueryBounded_toVqForger saltGen q
+    (isQueryBounded_slotMacAdv R.Salt q
+      (isQueryBounded_nonceSaltMacToNatAdv (isQueryBounded_randMalModMacAdv rp sa hA) ck)) pk
+
+private theorem pr_nonceSaltMac_prf_le_fresh {CK Nonce M C Salt Krp In : Type}
+    [DecidableEq Nonce] [DecidableEq M] [DecidableEq C] [DecidableEq In]
+    [Fintype Salt] [Nonempty Salt]
+    (com : CK → M → Salt → C) (ckGen : ProbComp CK)
+    (keyGenRp : ProbComp Krp) (F : Krp → In → Salt) {enc : Nonce → In}
+    (henc : Function.Injective enc)
+    (B : CK → ProbOracleComp (NonceSaltMacSpec Nonce M C) Unit) :
+    Pr[(nonceSaltMacGame com ckGen (SaltSource.prf keyGenRp F enc)).run B] ≤
+      (PRF.prfAdvantage keyGenRp F (nonceSaltMacPrfDist com ckGen enc B) : ℝ) +
+        Pr[(nonceSaltMacGame com ckGen (SaltSource.fresh (ProbComp.uniform Salt))).run B] := by
+  let red := nonceSaltMacPrfRed com ckGen enc
+  let gReal : OracleGame (fun _ : In => Salt) Krp Unit Bool :=
+    ⟨keyGenRp >>= fun k => pure ((), k), fun x k => pure (F k x, k), fun b _ => b⟩
+  let gIdeal : OracleGame (fun _ : In => Salt) (List (In × Salt)) Unit Bool :=
+    ⟨pure ((), []), memoize fun _ => ProbComp.uniform Salt, fun b _ => b⟩
+  have hreal : ProbComp.eval ((nonceSaltMacGame com ckGen (SaltSource.prf keyGenRp F enc)).run B) =
+      ProbComp.eval (PRF.prfExperiment keyGenRp F (nonceSaltMacPrfDist com ckGen enc B) false) := by
+    have hr : gReal.run (red.adv B) =
+        PRF.prfExperiment keyGenRp F (nonceSaltMacPrfDist com ckGen enc B) false := by
+      rw [OracleGame.run_of_readOnly gReal (fun k x => pure (F k x))
+        (fun _ _ => by simp [gReal, StateT.run])]
+      simp only [gReal, PRF.prfExperiment, Bool.false_eq_true, ↓reduceIte, nonceSaltMacPrfDist, red,
+        bind_assoc, pure_bind, bind_pure]
+    rw [← hr, ← Credential.Reduction.run_game]
+    refine OracleGame.eval_run_eq_of_represent _ _
+      (fun st => ((st.ck, st.log, st.forged), st.saltSt)) ?_ ?_ (fun _ _ => rfl) B
+    · simp only [nonceSaltMacGame, SaltSource.prf, Credential.Reduction.game, red,
+        nonceSaltMacPrfRed, gReal, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind,
+        PMF.pure_map, PMF.bind_bind, PMF.pure_bind, Prod.map_apply, id_eq]
+      exact PMF.bind_comm _ _ _
+    · intro q st
+      rw [red_oracleLaw_eq]
+      cases q <;>
+        simp only [OracleGame.oracleLaw, nonceSaltMacGame, SaltSource.prf, red, nonceSaltMacPrfRed,
+          gReal, runState_query_bind_eq, runState_pure_eq, pure_bind, map_pure, ProbComp.eval_pure,
+          PMF.pure_map, Prod.map_apply, id_eq]
+  have hideal :
+      ProbComp.eval ((nonceSaltMacGame com ckGen
+          (SaltSource.fresh (ProbComp.uniform Salt))).run B) =
+        ProbComp.eval
+          (PRF.prfExperiment keyGenRp F (nonceSaltMacPrfDist com ckGen enc B) true) := by
+    have hi : PRF.prfExperiment keyGenRp F (nonceSaltMacPrfDist com ckGen enc B) true =
+        gIdeal.run (red.adv B) := by
+      simp only [PRF.prfExperiment, ↓reduceIte, OracleGame.run, gIdeal, nonceSaltMacPrfDist, red,
+        pure_bind, ← bind_pure_comp]
+    rw [hi, ← Credential.Reduction.run_game]
+    refine OracleGame.eval_run_eq_of_represent _ _
+      (fun st => ((st.ck, st.log, st.forged), st.saltSt.map fun p => (enc p.1, p.2))) ?_ ?_
+      (fun _ _ => rfl) B
+    · simp only [nonceSaltMacGame, SaltSource.fresh, Credential.Reduction.game, red,
+        nonceSaltMacPrfRed, gIdeal, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind,
+        PMF.pure_map, PMF.bind_bind, PMF.pure_bind, Prod.map_apply, id_eq, List.map_nil]
+    · intro q st
+      rw [red_oracleLaw_eq]
+      cases q with
+      | issue n m =>
+        simp only [OracleGame.oracleLaw, nonceSaltMacGame, SaltSource.fresh, red,
+          nonceSaltMacPrfRed, gIdeal, memoize, lookup_map_fst_inj henc, runState_query_bind_eq,
+          runState_pure_eq]
+        cases st.saltSt.lookup n <;> simp [PMF.pure_map, PMF.map_comp, Function.comp_def]
+      | verify n m c =>
+        simp only [OracleGame.oracleLaw, nonceSaltMacGame, SaltSource.fresh, red,
+          nonceSaltMacPrfRed, gIdeal, memoize, lookup_map_fst_inj henc, runState_query_bind_eq,
+          runState_pure_eq]
+        cases st.saltSt.lookup n <;> simp [PMF.pure_map, PMF.map_comp, Function.comp_def]
+  have hadv : (PRF.prfAdvantage keyGenRp F (nonceSaltMacPrfDist com ckGen enc B) : ℝ) =
+      |Pr[PRF.prfExperiment keyGenRp F (nonceSaltMacPrfDist com ckGen enc B) false] -
+        Pr[PRF.prfExperiment keyGenRp F (nonceSaltMacPrfDist com ckGen enc B) true]| :=
+    coe_advantage _ _
+  have hle := le_abs_self
+    (Pr[PRF.prfExperiment keyGenRp F (nonceSaltMacPrfDist com ckGen enc B) false] -
+      Pr[PRF.prfExperiment keyGenRp F (nonceSaltMacPrfDist com ckGen enc B) true])
+  rw [hreal, hideal, hadv]
+  linarith
+
+private theorem eval_nonceSaltMac_fresh_eq_nat {CK Nonce M C Salt : Type}
+    [Fintype Nonce] [DecidableEq Nonce] [DecidableEq M] [DecidableEq C]
+    (com : CK → M → Salt → C) (ckGen : ProbComp CK) (saltGen : ProbComp Salt)
+    (B : CK → ProbOracleComp (NonceSaltMacSpec Nonce M C) Unit) :
+    ProbComp.eval ((nonceSaltMacGame com ckGen (SaltSource.fresh saltGen)).run B) =
+      ProbComp.eval ((saltMacGame com ckGen (SaltSource.fresh saltGen)).run
+        (nonceSaltMacToNatAdv B)) := by
+  let toNat : Nonce → ℕ := fun n => (Fintype.equivFin Nonce n).val
+  have hinj : Function.Injective toNat := fun a b h =>
+    (Fintype.equivFin Nonce).injective (Fin.ext h)
+  let hsim : (q : NonceSaltMacQuery Nonce M C) →
+      ProbOracleComp (SaltMacSpec M C) (NonceSaltMacSpec Nonce M C q) := fun q => match q with
+    | .issue n m => ProbOracleComp.query (spec := SaltMacSpec M C) (.issue (toNat n) m)
+    | .verify n m c => ProbOracleComp.query (spec := SaltMacSpec M C) (.verify (toNat n) m c)
+  have hcomap : ProbComp.eval ((saltMacGame com ckGen (SaltSource.fresh saltGen)).run
+        (nonceSaltMacToNatAdv B)) =
+      ProbComp.eval (((saltMacGame com ckGen (SaltSource.fresh saltGen)).comap hsim).run B) :=
+    (OracleGame.eval_run_comap _ hsim B).symm
+  rw [hcomap]
+  refine OracleGame.eval_run_eq_of_represent _ _
+    (fun st => ⟨st.ck, st.saltSt.map fun p => (toNat p.1, p.2),
+      st.log.map fun p => (toNat p.1, p.2), st.forged⟩) ?_ ?_ (fun _ _ => rfl) B
+  · simp only [nonceSaltMacGame, saltMacGame, SaltSource.fresh, OracleGame.comap,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, PMF.pure_bind,
+      Prod.map_apply, id_eq, List.map_nil]
+  · intro q st
+    cases q with
+    | issue n m =>
+      simp only [OracleGame.oracleLaw, nonceSaltMacGame, saltMacGame, OracleGame.comap, hsim,
+        SaltSource.fresh, memoize, ProbOracleComp.runState_query, lookup_map_fst_inj hinj]
+      cases st.saltSt.lookup n <;> simp [PMF.pure_map, PMF.map_comp, Function.comp_def]
+    | verify n m c =>
+      have hmem : ((toNat n, m) ∈ st.log.map fun p => (toNat p.1, p.2)) ↔ (n, m) ∈ st.log := by
+        simp only [List.mem_map, Prod.exists, Prod.mk.injEq]
+        exact ⟨fun ⟨n', m', h, hn, hm⟩ => hinj hn ▸ hm ▸ h, fun h => ⟨n, m, h, rfl, rfl⟩⟩
+      simp only [OracleGame.oracleLaw, nonceSaltMacGame, saltMacGame, OracleGame.comap, hsim,
+        SaltSource.fresh, memoize, ProbOracleComp.runState_query, lookup_map_fst_inj hinj,
+        decide_eq_decide.mpr hmem]
+      cases st.saltSt.lookup n <;> simp [PMF.pure_map, PMF.map_comp, Function.comp_def]
+
+private structure RandMalModCommitInv {R : RpTypes} {Nonce J E SK Covered Ev : Type}
+    (ident : Principal J E → R.SenderId)
+    (rs : RandMalModSimState R Nonce J E SK Covered Ev ×
+      NonceSaltMacState R.CK R.SaltSt Nonce (Option R.SenderId)) : Prop where
+  issued : ∀ n, rs.1.rp.chal n ≠ none → n ∈ rs.1.rp.issuedNonces
+  tagged : rs.1.rp.coll = false → ∀ p ∈ rs.2.log,
+    (rs.1.rp.chal p.1).map (Option.map ident) = some p.2
+  bound : rs.1.rp.coll = true ∨ rs.2.forged = true ∨ RandBoundId ident rs.1.rp
+
+private theorem randMalModCommitInv_of_mem {R : RpTypes} {Nonce J E SK PS Covered Ev β : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
+    [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
+    (rp : RandRpConfig R Nonce) (sa : RandSenderAuth R Nonce J E SK PS Covered Ev)
+    (A : RandMalModAdversary R Nonce J E PS Ev β) :
+    ∀ z ∈ (((randMalModMacRed rp sa).game
+      (nonceSaltMacGame rp.commit.com rp.commit.keyGen rp.salts)).law A).support,
+      RandMalModCommitInv sa.ident z.2 := by
+  refine OracleGame.forall_mem_support_law _ (RandMalModCommitInv sa.ident) ?_ ?_ A
+  · intro ps hps
+    simp only [Credential.Reduction.game, randMalModMacRed, nonceSaltMacGame, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hps
+    obtain ⟨_, ⟨_, -, _, -, rfl⟩, _, ⟨_, -, _, -, rfl⟩, rfl⟩ := hps
+    exact ⟨fun _ h => absurd rfl h, (fun _ _ h => by cases h),
+      Or.inr (Or.inr fun _ h => by simp [RandRpState.init] at h)⟩
+  · intro q ⟨ρ, sm⟩ h z hz
+    rw [red_oracleLaw_eq] at hz
+    cases q with
+    | challenge who =>
+      simp only [randMalModMacRed, nonceSaltMacGame, runState_sample_bind_eq,
+        runState_query_bind_eq, runState_pure_eq, bind_assoc, pure_bind, map_bind, map_pure,
+        ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+        PMF.mem_support_pure_iff] at hz
+      obtain ⟨n, -, ⟨_, _⟩, -, ⟨_, _⟩, -, rfl⟩ := hz
+      refine ⟨fun m hm => ?_, fun hcf p hp => ?_, ?_⟩
+      · dsimp only at hm
+        by_cases hmn : m = n
+        · exact hmn ▸ List.mem_cons_self
+        · rw [Function.update_of_ne hmn] at hm
+          exact List.mem_cons_of_mem _ (h.issued m hm)
+      · dsimp only at hcf ⊢
+        have hcf' : ρ.rp.coll = false ∧ n ∉ ρ.rp.issuedNonces := by
+          simpa [Bool.or_eq_false_iff] using hcf
+        rcases List.mem_cons.mp hp with rfl | hp
+        · simp
+        · have ht := h.tagged hcf'.1 p hp
+          have hne : p.1 ≠ n := fun heq => hcf'.2 (heq ▸ h.issued p.1 (by
+            intro hc; rw [hc] at ht; simp at ht))
+          rwa [Function.update_of_ne hne]
+      · dsimp only
+        by_cases hcoll : (ρ.rp.coll || decide (n ∈ ρ.rp.issuedNonces)) = true
+        · exact Or.inl hcoll
+        · have hcf' : ρ.rp.coll = false ∧ n ∉ ρ.rp.issuedNonces := by
+            simpa [Bool.or_eq_false_iff] using Bool.eq_false_iff.mpr hcoll
+          rcases h.bound with hc | hf | hb
+          · exact absurd hc (by simp [hcf'.1])
+          · exact Or.inr (Or.inl hf)
+          · refine Or.inr (Or.inr fun e he => ?_)
+            dsimp only
+            have he' := hb e he
+            have hne : e.req.body.nonce ≠ n := fun heq => hcf'.2 (heq ▸ h.issued _ (by
+              intro hc; rw [hc] at he'; simp at he'))
+            rwa [Function.update_of_ne hne]
+    | moderate _ _ _ _ =>
+      simp only [randMalModMacRed, runState_sample_bind_eq, map_bind, ProbComp.eval_bind,
+        PMF.mem_support_bind_iff] at hz
+      obtain ⟨⟨ok, _⟩, -, hz⟩ := hz
+      cases ok with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte, runState_pure_eq, map_pure, ProbComp.eval_pure,
+          PMF.mem_support_pure_iff] at hz
+        subst hz; exact ⟨h.issued, h.tagged, h.bound⟩
+      | true =>
+        simp only [↓reduceIte, runState_sample_bind_eq, runState_pure_eq, map_bind, map_pure,
+          ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+          PMF.mem_support_pure_iff] at hz
+        obtain ⟨⟨_, _⟩, -, rfl⟩ := hz
+        exact ⟨h.issued, h.tagged, h.bound⟩
+    | forge _ =>
+      simp only [randMalModMacRed, runState_sample_bind_eq, runState_pure_eq, map_bind, map_pure,
+        ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+        PMF.mem_support_pure_iff] at hz
+      obtain ⟨⟨_, _⟩, -, rfl⟩ := hz; exact ⟨h.issued, h.tagged, h.bound⟩
+    | authn _ _ =>
+      simp only [randMalModMacRed, runState_sample_bind_eq, runState_pure_eq, map_bind, map_pure,
+        ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+        PMF.mem_support_pure_iff] at hz
+      obtain ⟨⟨_, _⟩, -, rfl⟩ := hz; exact ⟨h.issued, h.tagged, h.bound⟩
+    | post who req ev =>
+      dsimp only [randMalModMacRed] at hz
+      split_ifs at hz
+      · simp only [runState_pure_eq, map_pure, ProbComp.eval_pure,
+          PMF.mem_support_pure_iff] at hz
+        subst hz; exact h
+      · cases hbc : req.body.com with
+        | none =>
+          simp only [hbc, runState_pure_eq, map_pure, ProbComp.eval_pure,
+            PMF.mem_support_pure_iff] at hz
+          subst hz; exact h
+        | some c =>
+          simp only [hbc, nonceSaltMacGame, runState_query_bind_eq, bind_assoc, pure_bind,
+            map_bind, ProbComp.eval_bind, PMF.mem_support_bind_iff] at hz
+          obtain ⟨⟨r, ss'⟩, -, hz⟩ := hz
+          dsimp only at hz
+          by_cases hceq : rp.commit.com sm.ck (who.map sa.ident) r = c
+          · simp only [hceq, decide_true, ↓reduceIte, Bool.true_and, runState_sample_bind_eq,
+              map_bind, ProbComp.eval_bind, PMF.mem_support_bind_iff] at hz
+            obtain ⟨⟨ok1, _⟩, -, ⟨ok2, _⟩, -, ⟨ok3, _⟩, -, hz⟩ := hz
+            dsimp only at hz
+            split_ifs at hz
+            · simp only [runState_pure_eq, map_pure, ProbComp.eval_pure,
+                PMF.mem_support_pure_iff] at hz
+              subst hz
+              refine ⟨h.issued, h.tagged, ?_⟩
+              dsimp only
+              by_cases hc : ρ.rp.coll = true
+              · exact Or.inl hc
+              · have hcf : ρ.rp.coll = false := Bool.eq_false_iff.mpr hc
+                by_cases hmem : (req.body.nonce, who.map sa.ident) ∈ sm.log
+                · rcases h.bound with hct | hf | hb
+                  · exact Or.inl hct
+                  · exact Or.inr (Or.inl (by dsimp only at hf; simp [hf]))
+                  · refine Or.inr (Or.inr fun e he => ?_)
+                    rcases List.mem_cons.mp he with rfl | he
+                    · exact h.tagged hcf _ hmem
+                    · exact hb e he
+                · exact Or.inr (Or.inl (by simp [hmem]))
+            · simp only [runState_pure_eq, map_pure, ProbComp.eval_pure,
+                PMF.mem_support_pure_iff] at hz
+              subst hz
+              exact ⟨h.issued, h.tagged, h.bound.imp_right fun h' =>
+                h'.imp_left fun hf => by dsimp only at hf; simp [hf]⟩
+          · simp only [hceq, decide_false, Bool.false_eq_true, ↓reduceIte, Bool.false_and,
+              Bool.or_false, runState_pure_eq, map_pure, ProbComp.eval_pure,
+              PMF.mem_support_pure_iff] at hz
+            subst hz; exact ⟨h.issued, h.tagged, h.bound⟩
+
+private theorem randMalMod_law_eq_mac {R : RpTypes} {Nonce J E SK PS Covered Ev β : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
+    [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
+    (rp : RandRpConfig R Nonce) (sa : RandSenderAuth R Nonce J E SK PS Covered Ev)
+    (hmode : rp.mode = .commit) (A : RandMalModAdversary R Nonce J E PS Ev β) :
+    ((((randMalModMacRed rp sa).game
+      (nonceSaltMacGame rp.commit.com rp.commit.keyGen rp.salts)).law A).map
+      fun z => (z.1, (⟨z.2.2.ck, z.2.2.saltSt, z.2.1.rp, z.2.1.auth, z.2.1.senderAuth⟩ :
+        RandMalModState R Nonce J E SK Covered Ev))) =
+      (randMalModGame rp sa fun _ _ => false).law A := by
+  let rep : RandMalModSimState R Nonce J E SK Covered Ev ×
+      NonceSaltMacState R.CK R.SaltSt Nonce (Option R.SenderId) →
+      RandMalModState R Nonce J E SK Covered Ev :=
+    fun ⟨ρ, sm⟩ => ⟨sm.ck, sm.saltSt, ρ.rp, ρ.auth, ρ.senderAuth⟩
+  refine OracleGame.law_map_of_represent _ _ rep ?_ ?_ A
+  · simp only [Credential.Reduction.game, randMalModMacRed, nonceSaltMacGame, randMalModGame,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, PMF.bind_bind,
+      PMF.pure_bind, Prod.map_apply, id_eq, rep]
+    refine congrArg _ (funext fun ck => ?_)
+    rw [PMF.bind_comm]
+    refine congrArg _ (funext fun ak => ?_)
+    exact PMF.bind_comm _ _ _
+  · intro q ⟨ρ, sm⟩
+    rw [red_oracleLaw_eq]
+    cases q with
+    | challenge who =>
+      simp only [OracleGame.oracleLaw, randMalModMacRed, nonceSaltMacGame, randMalModGame,
+        randMalModOracle, randComputeCom, hmode, runState_sample_bind_eq, runState_query_bind_eq,
+        runState_pure_eq, bind_assoc, pure_bind, map_bind, map_pure, ProbComp.eval_bind,
+        ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, Prod.map_apply, id_eq, rep]
+    | moderate _ _ _ _ =>
+      simp only [OracleGame.oracleLaw, randMalModMacRed, randMalModGame, randMalModOracle,
+        runState_sample_bind_eq, map_bind, ProbComp.eval_bind, PMF.map_bind, rep]
+      refine congrArg _ (funext fun ⟨ok, _⟩ => ?_)
+      cases ok <;>
+        simp only [Bool.false_eq_true, ↓reduceIte, runState_sample_bind_eq, runState_pure_eq,
+          map_bind, map_pure, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.pure_map,
+          Prod.map_apply, id_eq]
+    | forge _ =>
+      simp only [OracleGame.oracleLaw, randMalModMacRed, randMalModGame, randMalModOracle,
+        runState_sample_bind_eq, runState_pure_eq, map_bind, map_pure, ProbComp.eval_bind,
+        ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, Prod.map_apply, id_eq, rep]
+    | authn _ _ =>
+      simp only [OracleGame.oracleLaw, randMalModMacRed, randMalModGame, randMalModOracle,
+        runState_sample_bind_eq, runState_pure_eq, map_bind, map_pure, ProbComp.eval_bind,
+        ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, Prod.map_apply, id_eq, rep]
+    | post who req ev =>
+      simp only [OracleGame.oracleLaw, randMalModMacRed, randMalModGame, randMalModOracle]
+      by_cases hguard : randPostEarlyReject rp sa.ident ρ.rp who req = true
+      · simp only [hguard, ↓reduceIte, runState_pure_eq, map_pure, ProbComp.eval_pure,
+          PMF.pure_map, Prod.map_apply, id_eq, rep]
+      · simp only [rep, hguard, Bool.false_eq_true, ↓reduceIte]
+        have hcomSome : req.body.com.isSome = true := by
+          by_contra hnone
+          have hn : req.body.com.isNone = true := by
+            cases hbc : req.body.com with
+            | none => rfl
+            | some _ => simp [hbc] at hnone
+          exact hguard (by simp [randPostEarlyReject, hmode, hn])
+        cases hbc : req.body.com with
+        | none => simp [hbc] at hcomSome
+        | some c =>
+          simp only [nonceSaltMacGame, randComputeCom, hmode, runState_query_bind_eq,
+            bind_assoc, pure_bind, map_bind, ProbComp.eval_bind, PMF.map_bind, Option.some.injEq]
+          refine congrArg _ (funext fun ⟨r, ss'⟩ => ?_)
+          dsimp only
+          by_cases hceq : c = rp.commit.com sm.ck (who.map sa.ident) r
+          · have hceq' : rp.commit.com sm.ck (who.map sa.ident) r = c := hceq.symm
+            simp only [hceq', decide_true, ↓reduceIte, runState_sample_bind_eq, map_bind,
+              ProbComp.eval_bind, PMF.map_bind]
+            refine congrArg _ (funext fun ⟨ok1, _⟩ => congrArg _ (funext fun ⟨ok2, _⟩ =>
+              congrArg _ (funext fun ⟨ok3, _⟩ => ?_)))
+            dsimp only
+            split_ifs <;>
+              simp only [runState_pure_eq, map_pure, ProbComp.eval_pure, PMF.pure_map,
+                Prod.map_apply, id_eq]
+          · have hceq' : rp.commit.com sm.ck (who.map sa.ident) r ≠ c := Ne.symm hceq
+            simp only [hceq, hceq', decide_false, Bool.false_eq_true, ↓reduceIte, runState_pure_eq,
+              map_pure, ProbComp.eval_pure, PMF.pure_map, Prod.map_apply, id_eq]
+
+private theorem pr_randMalMod_coll_le {R : RpTypes} {Nonce J E SK PS Covered Ev β : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag]
+    [DecidableEq J] [DecidableEq Covered] [DecidableEq Ev]
+    (rp : RandRpConfig R Nonce) (sa : RandSenderAuth R Nonce J E SK PS Covered Ev) {q : ℕ}
+    (A : RandMalModAdversary R Nonce J E PS Ev β) (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    Pr[(randMalModGame rp sa fun _ st => st.rp.coll).run A] ≤
+      ((q * (q - 1) : ℕ) : ℝ) / ((2 * Fintype.card Nonce : ℕ) : ℝ) := by
+  have hstep : ∀ (qry : RandMalModQuery R Nonce J E Ev)
+      (st : RandMalModState R Nonce J E SK Covered Ev),
+      (∀ z ∈ (ProbComp.eval ((randMalModOracle rp sa qry).run st)).support,
+        z.2.rp.issuedNonces.length ≤ st.rp.issuedNonces.length + 1) ∧
+      (st.rp.coll = false →
+        ((ProbComp.eval ((randMalModOracle rp sa qry).run st)).map fun z => z.2.rp.coll) true ≤
+          (st.rp.issuedNonces.length : ENNReal) / (Fintype.card Nonce : ENNReal)) := by
+    intro qry st
+    have hzero_of_false : ∀ {α : Type}
+        (p : PMF (α × RandMalModState R Nonce J E SK Covered Ev)),
+        (∀ z ∈ p.support, z.2.rp.coll = false) →
+        (p.map fun z => z.2.rp.coll) true ≤
+          (st.rp.issuedNonces.length : ENNReal) / (Fintype.card Nonce : ENNReal) := by
+      intro α p hfalse
+      have h0 : (p.map fun z => z.2.rp.coll) true = 0 := by
+        rw [PMF.map_apply, tsum_eq_zero_iff]
+        intro z
+        by_cases hz : z ∈ p.support
+        · simp [hfalse z hz]
+        · simp [(PMF.apply_eq_zero_iff _ z).mpr hz]
+      rw [h0]; exact zero_le
+    cases qry with
+    | challenge who =>
+      refine ⟨fun z hz => ?_, fun hcf => ?_⟩
+      · simp only [StateT.run, randMalModOracle, ProbComp.eval_bind, ProbComp.eval_pure,
+          PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hz
+        obtain ⟨_, -, _, -, _, -, rfl⟩ := hz; simp
+      · simp only [StateT.run, randMalModOracle, hcf, Bool.false_or, ProbComp.eval_bind,
+          ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, PMF.bind_const]
+        exact eval_uniform_mem_le st.rp.issuedNonces
+    | moderate n c? sc pb =>
+      refine ⟨fun z hz => ?_, fun hcf => hzero_of_false _ fun z hz => ?_⟩
+      · simp only [StateT.run, randMalModOracle, ProbComp.eval_bind,
+          PMF.mem_support_bind_iff] at hz
+        obtain ⟨⟨ok, _⟩, -, hz⟩ := hz
+        cases ok with
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure,
+            PMF.mem_support_pure_iff] at hz
+          subst hz; dsimp only; omega
+        | true =>
+          simp only [↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
+            PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hz
+          obtain ⟨_, -, rfl⟩ := hz; dsimp only; omega
+      · simp only [StateT.run, randMalModOracle, ProbComp.eval_bind,
+          PMF.mem_support_bind_iff] at hz
+        obtain ⟨⟨ok, _⟩, -, hz⟩ := hz
+        cases ok with
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure,
+            PMF.mem_support_pure_iff] at hz
+          subst hz; exact hcf
+        | true =>
+          simp only [↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
+            PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hz
+          obtain ⟨_, -, rfl⟩ := hz; exact hcf
+    | forge _ =>
+      refine ⟨fun z hz => ?_, fun hcf => hzero_of_false _ fun z hz => ?_⟩
+      · simp only [StateT.run, randMalModOracle, ProbComp.eval_bind, ProbComp.eval_pure,
+          PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hz
+        obtain ⟨_, -, rfl⟩ := hz; dsimp only; omega
+      · simp only [StateT.run, randMalModOracle, ProbComp.eval_bind, ProbComp.eval_pure,
+          PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hz
+        obtain ⟨_, -, rfl⟩ := hz; exact hcf
+    | authn _ _ =>
+      refine ⟨fun z hz => ?_, fun hcf => hzero_of_false _ fun z hz => ?_⟩
+      · simp only [StateT.run, randMalModOracle, ProbComp.eval_bind, ProbComp.eval_pure,
+          PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hz
+        obtain ⟨_, -, rfl⟩ := hz; dsimp only; omega
+      · simp only [StateT.run, randMalModOracle, ProbComp.eval_bind, ProbComp.eval_pure,
+          PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hz
+        obtain ⟨_, -, rfl⟩ := hz; exact hcf
+    | post who req ev =>
+      refine ⟨fun z hz => ?_, fun hcf => hzero_of_false _ fun z hz => ?_⟩
+      · simp only [StateT.run, randMalModOracle] at hz
+        split_ifs at hz
+        · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hz; subst hz; dsimp only; omega
+        · simp only [ProbComp.eval_bind, PMF.mem_support_bind_iff] at hz
+          obtain ⟨_, -, hz⟩ := hz
+          split_ifs at hz
+          · simp only [ProbComp.eval_bind, PMF.mem_support_bind_iff] at hz
+            obtain ⟨_, -, _, -, _, -, hz⟩ := hz
+            split_ifs at hz <;>
+            · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hz; subst hz; dsimp only; omega
+          · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hz; subst hz; dsimp only; omega
+      · simp only [StateT.run, randMalModOracle] at hz
+        split_ifs at hz
+        · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hz; subst hz; exact hcf
+        · simp only [ProbComp.eval_bind, PMF.mem_support_bind_iff] at hz
+          obtain ⟨_, -, hz⟩ := hz
+          split_ifs at hz
+          · simp only [ProbComp.eval_bind, PMF.mem_support_bind_iff] at hz
+            obtain ⟨_, -, _, -, _, -, hz⟩ := hz
+            split_ifs at hz <;>
+            · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hz; subst hz; exact hcf
+          · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hz; subst hz; exact hcf
+  have hmass : ProbComp.eval ((randMalModGame rp sa fun _ st => st.rp.coll).run A) true ≤
+      ((q * (q - 1) : ℕ) : ENNReal) / ((2 * Fintype.card Nonce : ℕ) : ENNReal) := by
+    simp only [OracleGame.run, randMalModGame, bind_assoc, pure_bind, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.bind_apply]
+    calc _ ≤ ∑' ck, (ProbComp.eval rp.commit.keyGen) ck *
+            (∑' ak, (ProbComp.eval rp.msch.keyGen) ak *
+              (∑' sk, (ProbComp.eval sa.scheme.keyGen) sk *
+                (∑' ss, (ProbComp.eval rp.salts.init) ss *
+                  (((q * (q - 1) : ℕ) : ENNReal) / ((2 * Fintype.card Nonce : ℕ) : ENNReal))))) :=
+          tsum_le_tsum fun ck => mul_le_mul_of_nonneg_left
+            (tsum_le_tsum fun ak => mul_le_mul_of_nonneg_left
+              (tsum_le_tsum fun sk => mul_le_mul_of_nonneg_left
+                (tsum_le_tsum fun ss => mul_le_mul_of_nonneg_left
+                  (by
+                    simpa only [PMF.map, Function.comp_def, PMF.bind_apply] using
+                      eval_bad_le_birthday (Fintype.card Nonce) (randMalModOracle rp sa)
+                        (fun st => st.rp.coll) (fun st => st.rp.issuedNonces.length) hstep
+                        (hA (ck, ak.1, ak.2 (), sk.1)) rfl rfl) zero_le) zero_le) zero_le) zero_le
+      _ = ((q * (q - 1) : ℕ) : ENNReal) / ((2 * Fintype.card Nonce : ℕ) : ENNReal) := by
+          simp only [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
+  have hpos : (2 * Fintype.card Nonce : ℕ) ≠ 0 := by
+    have := Fintype.card_pos (α := Nonce); omega
+  have hne : (((q * (q - 1) : ℕ) : ENNReal) / ((2 * Fintype.card Nonce : ℕ) : ENNReal)) ≠ ⊤ :=
+    ENNReal.div_ne_top (ENNReal.natCast_ne_top _) (Nat.cast_ne_zero.mpr hpos)
+  have hto := ENNReal.toReal_mono hne hmass
+  rw [ENNReal.toReal_div, ENNReal.toReal_natCast, ENNReal.toReal_natCast] at hto
+  exact hto
+
+/-- **Random-nonce malicious-Moderator binding in `Mode.commit` (PRF-derived salts + birthday
+term).** For any `q`-query malicious Moderator `A` holding the shared key `k`, breaks `RandBound`
+with probability at most `PRF.prfAdvantage + q * vqForgeExperiment + q * (q - 1) / (2 * |Nonce|)`.
+-/
+theorem malMod_binding_commit_randNonce_le {R : RpTypes} {Nonce J E SK PS Covered Ev In β : Type}
+    [Fintype Nonce] [Nonempty Nonce] [DecidableEq Nonce]
+    [DecidableEq R.SenderId] [DecidableEq R.Com] [DecidableEq R.Tag] [Inhabited R.Com]
+    [DecidableEq J] [DecidableEq E] [DecidableEq Covered] [DecidableEq Ev]
+    [DecidableEq In] [Fintype R.Salt] [Nonempty R.Salt]
+    (rp : RandRpConfig { R with CK := Unit } Nonce)
+    (sa : RandSenderAuth { R with CK := Unit } Nonce J E SK PS Covered Ev)
+    (keyGenRp : ProbComp R.SaltSt) (F : R.SaltSt → In → R.Salt)
+    {enc : Nonce → In} (henc : Function.Injective enc)
+    (hmode : rp.mode = .commit) (hsalts : rp.salts = SaltSource.prf keyGenRp F enc)
+    (hid : Function.Injective sa.ident) {q : ℕ}
+    (A : RandMalModAdversary { R with CK := Unit } Nonce J E PS Ev β)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    Pr[randMalModBindingExp rp sa A] ≤
+      (PRF.prfAdvantage keyGenRp F
+        (nonceSaltMacPrfDist rp.commit.com rp.commit.keyGen enc
+          (randMalModMacAdv rp sa A)) : ℝ) +
+      (q : ℝ) * Pr[vqForgeExperiment (((), ·) <$> ProbComp.uniform R.Salt)
+        (Signer.ofSign (commitMacAt rp.commit ()).tag)
+        (fun () => (commitMacAt rp.commit ()).verify)
+        (randMalModVqForger rp sa () (ProbComp.uniform R.Salt) q A)] +
+      ((q * (q - 1) : ℕ) : ℝ) / ((2 * Fintype.card Nonce : ℕ) : ℝ) := by
+  let G := (randMalModMacRed (β := β) rp sa).game
+    (nonceSaltMacGame rp.commit.com rp.commit.keyGen rp.salts)
+  have hlaw := randMalMod_law_eq_mac rp sa hmode A
+  have hsplit : Pr[randMalModBindingExp rp sa A] ≤
+      Pr[(nonceSaltMacGame rp.commit.com rp.commit.keyGen rp.salts).run
+        (randMalModMacAdv rp sa A)] +
+      Pr[(randMalModGame rp sa fun _ st => st.rp.coll).run A] := by
+    have hlaw_f (f : β → RandMalModState { R with CK := Unit } Nonce J E SK Covered Ev → Bool) :
+        (randMalModGame rp sa f).law A = (randMalModGame rp sa fun _ _ => false).law A := rfl
+    have h1 : ProbComp.eval (randMalModBindingExp rp sa A) true =
+        ((G.law A).map fun z => decide (¬ RandBound z.2.1.rp)) true := by
+      rw [randMalModBindingExp, OracleGame.eval_run, hlaw_f, ← hlaw, PMF.map_comp]
+      rfl
+    have h2 : ProbComp.eval ((nonceSaltMacGame rp.commit.com rp.commit.keyGen rp.salts).run
+          (randMalModMacAdv rp sa A)) true =
+        ((G.law A).map fun z => z.2.2.forged) true := by
+      rw [randMalModMacAdv, ← Credential.Reduction.run_game, OracleGame.eval_run]
+      rfl
+    have h3 : ProbComp.eval ((randMalModGame rp sa fun _ st => st.rp.coll).run A) true =
+        ((G.law A).map fun z => z.2.1.rp.coll) true := by
+      rw [OracleGame.eval_run, hlaw_f, ← hlaw, PMF.map_comp]
+      rfl
+    have hmass : ProbComp.eval (randMalModBindingExp rp sa A) true ≤
+        ProbComp.eval ((nonceSaltMacGame rp.commit.com rp.commit.keyGen rp.salts).run
+          (randMalModMacAdv rp sa A)) true +
+        ProbComp.eval ((randMalModGame rp sa fun _ st => st.rp.coll).run A) true := by
+      rw [h1, h2, h3]
+      simp only [PMF.map_apply,
+        ← Summable.tsum_add CompleteLattice.summable CompleteLattice.summable]
+      refine tsum_le_tsum fun z => ?_
+      by_cases hz : z ∈ (G.law A).support
+      · have hinv := randMalModCommitInv_of_mem rp sa A z hz
+        by_cases hw : ¬ RandBound z.2.1.rp
+        · rcases hinv.bound with hc | hf | hb
+          · simp [hw, hc]
+          · simp [hw, hf]
+          · exact absurd (hb.bound hid) hw
+        · simp [hw]
+      · rw [(PMF.apply_eq_zero_iff _ z).mpr hz]; simp
+    have hto := ENNReal.toReal_mono
+      (ENNReal.add_ne_top.mpr ⟨ne_of_lt (lt_of_le_of_lt (PMF.coe_le_one _ _) ENNReal.one_lt_top),
+        ne_of_lt (lt_of_le_of_lt (PMF.coe_le_one _ _) ENNReal.one_lt_top)⟩) hmass
+    simpa [ENNReal.toReal_add (ne_of_lt (lt_of_le_of_lt (PMF.coe_le_one _ _) ENNReal.one_lt_top))
+      (ne_of_lt (lt_of_le_of_lt (PMF.coe_le_one _ _) ENNReal.one_lt_top))] using hto
+  have hcoll := pr_randMalMod_coll_le rp sa A hA
+  have hmac : Pr[(nonceSaltMacGame rp.commit.com rp.commit.keyGen rp.salts).run
+        (randMalModMacAdv rp sa A)] ≤
+      (PRF.prfAdvantage keyGenRp F
+        (nonceSaltMacPrfDist rp.commit.com rp.commit.keyGen enc
+          (randMalModMacAdv rp sa A)) : ℝ) +
+      (q : ℝ) * Pr[vqForgeExperiment (((), ·) <$> ProbComp.uniform R.Salt)
+        (Signer.ofSign (commitMacAt rp.commit ()).tag)
+        (fun () => (commitMacAt rp.commit ()).verify)
+        (randMalModVqForger rp sa () (ProbComp.uniform R.Salt) q A)] := by
+    rw [hsalts]
+    refine (pr_nonceSaltMac_prf_le_fresh rp.commit.com rp.commit.keyGen keyGenRp F henc _).trans
+      (add_le_add le_rfl ?_)
+    have hkg : ProbComp.eval ((nonceSaltMacGame rp.commit.com rp.commit.keyGen
+        (SaltSource.fresh (ProbComp.uniform R.Salt))).run (randMalModMacAdv rp sa A)) =
+        ProbComp.eval ((nonceSaltMacGame rp.commit.com (pure ())
+          (SaltSource.fresh (ProbComp.uniform R.Salt))).run (randMalModMacAdv rp sa A)) := by
+      simp only [OracleGame.run, nonceSaltMacGame, bind_assoc, pure_bind, ProbComp.eval_bind]
+      have hunit : ∀ (p : PMF Unit) (f : Unit → PMF Bool), p.bind f = f () := fun p f => by
+        rw [show f = fun _ => f () from funext fun ⟨⟩ => rfl, PMF.bind_const]
+      exact hunit _ _
+    rw [hkg, eval_nonceSaltMac_fresh_eq_nat]
+    exact pr_saltMac_fresh_le_vqForge rp.commit () (ProbComp.uniform R.Salt)
+      (nonceSaltMacToNatAdv (randMalModMacAdv rp sa A))
+      (isQueryBounded_nonceSaltMacToNatAdv (isQueryBounded_randMalModMacAdv rp sa hA) ())
+  linarith
+
+/-- **Malicious-Moderator binding for the 32-octet SHA-256 `draftOptHashCommitment32` with random
+32-octet nonces (`+ q * (q - 1) / 2 ^ 257`).** -/
+theorem malMod_binding_commit_draft32_randNonce
+    {Hdr Krp AuthKey AuthPub Tag J E SK PS Covered Ev β : Type}
+    [DecidableEq Tag] [DecidableEq J] [DecidableEq E] [DecidableEq Covered] [DecidableEq Ev]
+    (sha256 : OctetString → SenderCommitment)
+    (keyGenRp : ProbComp Krp) (hmacSha256 : Krp → OctetString → SenderSalt)
+    (rp : RandRpConfig ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ SenderNonce)
+    (sa : RandSenderAuth ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ SenderNonce J E SK PS Covered Ev)
+    (hmode : rp.mode = .commit)
+    (hcom : rp.commit = draftOptHashCommitment32 (pure ()) (fun _ => sha256)
+      (ProbComp.uniform SenderSalt))
+    (hsalts : rp.salts = SaltSource.prf keyGenRp hmacSha256 fun n => (senderSaltInput32 n).toList)
+    (hid : Function.Injective sa.ident) {q : ℕ}
+    (A : RandMalModAdversary ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ SenderNonce J E PS Ev β)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let H := draftOptHashCommitment32 (pure ()) (fun _ => sha256) (ProbComp.uniform SenderSalt)
+    let encSalt : SenderNonce → OctetString := fun n => (senderSaltInput32 n).toList
+    Pr[randMalModBindingExp rp sa A] ≤
+      (PRF.prfAdvantage keyGenRp hmacSha256
+        (nonceSaltMacPrfDist H.com H.keyGen encSalt (randMalModMacAdv rp sa A)) : ℝ) +
+      (q : ℝ) * Pr[vqForgeExperiment (((), ·) <$> ProbComp.uniform SenderSalt)
+        (Signer.ofSign (commitMacAt H ()).tag)
+        (fun () => (commitMacAt H ()).verify)
+        (randMalModVqForger rp sa () (ProbComp.uniform SenderSalt) q A)] +
+      ((q * (q - 1) : ℕ) : ℝ) / (2 ^ 257 : ℝ) := by
+  dsimp only
+  have henc : Function.Injective fun n : SenderNonce => (senderSaltInput32 n).toList :=
+    fun _ _ h => senderSaltInput32_injective (List.ofFn_injective h)
+  have h := malMod_binding_commit_randNonce_le
+    (R := ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment, AuthKey, AuthPub, Tag⟩)
+    rp sa keyGenRp hmacSha256 henc hmode hsalts hid A hA
+  rw [two_mul_card_senderNonce, Nat.cast_pow, Nat.cast_ofNat] at h
+  simpa only [hcom] using h
+
+/-- **Malicious-Moderator binding for the 32-octet HMAC-SHA-256 `draftOptHmacCommitment32` with
+random 32-octet nonces (`+ q * (q - 1) / 2 ^ 257`).** -/
+theorem malMod_binding_commit_hmac32_randNonce
+    {Hdr Krp AuthKey AuthPub Tag J E SK PS Covered Ev β : Type}
+    [DecidableEq Tag] [DecidableEq J] [DecidableEq E] [DecidableEq Covered] [DecidableEq Ev]
+    (keyGenRp : ProbComp Krp) (saltHmac : Krp → OctetString → SenderSalt)
+    (commitHmac : SenderSalt → OctetString → SenderCommitment)
+    (rp : RandRpConfig ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ SenderNonce)
+    (sa : RandSenderAuth ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ SenderNonce J E SK PS Covered Ev)
+    (hmode : rp.mode = .commit)
+    (hcom : rp.commit = draftOptHmacCommitment32 commitHmac (ProbComp.uniform SenderSalt))
+    (hsalts : rp.salts = SaltSource.prf keyGenRp saltHmac fun n => (senderSaltInput32 n).toList)
+    (hid : Function.Injective sa.ident) {q : ℕ}
+    (A : RandMalModAdversary ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ SenderNonce J E PS Ev β)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let H := draftOptHmacCommitment32 commitHmac (ProbComp.uniform SenderSalt)
+    let encSalt : SenderNonce → OctetString := fun n => (senderSaltInput32 n).toList
+    Pr[randMalModBindingExp rp sa A] ≤
+      (PRF.prfAdvantage keyGenRp saltHmac
+        (nonceSaltMacPrfDist H.com H.keyGen encSalt (randMalModMacAdv rp sa A)) : ℝ) +
+      (q : ℝ) * Pr[vqForgeExperiment (((), ·) <$> ProbComp.uniform SenderSalt)
+        (Signer.ofSign (commitMacAt H ()).tag)
+        (fun () => (commitMacAt H ()).verify)
+        (randMalModVqForger rp sa () (ProbComp.uniform SenderSalt) q A)] +
+      ((q * (q - 1) : ℕ) : ℝ) / (2 ^ 257 : ℝ) := by
+  dsimp only
+  have henc : Function.Injective fun n : SenderNonce => (senderSaltInput32 n).toList :=
+    fun _ _ h => senderSaltInput32_injective (List.ofFn_injective h)
+  have h := malMod_binding_commit_randNonce_le
+    (R := ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment, AuthKey, AuthPub, Tag⟩)
+    rp sa keyGenRp saltHmac henc hmode hsalts hid A hA
+  rw [two_mul_card_senderNonce, Nat.cast_pow, Nat.cast_ofNat] at h
+  simpa only [hcom] using h
+
+/-- **Malicious-Moderator binding for `draftOptHmacCommitment32` with random 32-octet nonces,
+reduced directly to raw `OctetString` HMAC-SHA-256 `vqForgeExperiment`
+(`+ q * (q - 1) / 2 ^ 257`).** -/
+theorem malMod_binding_commit_hmac32_raw_randNonce
+    {Hdr Krp AuthKey AuthPub Tag J E SK PS Covered Ev β : Type}
+    [DecidableEq Tag] [DecidableEq J] [DecidableEq E] [DecidableEq Covered] [DecidableEq Ev]
+    (keyGenRp : ProbComp Krp) (saltHmac : Krp → OctetString → SenderSalt)
+    (commitHmac : SenderSalt → OctetString → SenderCommitment)
+    (rp : RandRpConfig ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ SenderNonce)
+    (sa : RandSenderAuth ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ SenderNonce J E SK PS Covered Ev)
+    (hmode : rp.mode = .commit)
+    (hcom : rp.commit = draftOptHmacCommitment32 commitHmac (ProbComp.uniform SenderSalt))
+    (hsalts : rp.salts = SaltSource.prf keyGenRp saltHmac fun n => (senderSaltInput32 n).toList)
+    (hid : Function.Injective sa.ident) {q : ℕ}
+    (A : RandMalModAdversary ⟨AuthSenderId, Hdr, Unit, SenderSalt, Krp, SenderCommitment,
+      AuthKey, AuthPub, Tag⟩ SenderNonce J E PS Ev β)
+    (hA : ∀ pub, (A pub).IsQueryBounded q) :
+    let H := draftOptHmacCommitment32 commitHmac (ProbComp.uniform SenderSalt)
+    let encSalt : SenderNonce → OctetString := fun n => (senderSaltInput32 n).toList
+    let encCom : Option AuthSenderId → OctetString :=
+      fun w => senderHmacCommitInput (encodeOptSenderId w).val
+    Pr[randMalModBindingExp rp sa A] ≤
+      (PRF.prfAdvantage keyGenRp saltHmac
+        (nonceSaltMacPrfDist H.com H.keyGen encSalt (randMalModMacAdv rp sa A)) : ℝ) +
+      (q : ℝ) * Pr[vqForgeExperiment (((), ·) <$> ProbComp.uniform SenderSalt)
+        (Signer.ofSign (Deploy.Mac.ofDet commitHmac).tag)
+        (fun () => (Deploy.Mac.ofDet commitHmac).verify)
+        (vqForgerComap encCom (randMalModVqForger rp sa () (ProbComp.uniform SenderSalt) q A))] +
+      ((q * (q - 1) : ℕ) : ℝ) / (2 ^ 257 : ℝ) := by
+  dsimp only
+  have h := malMod_binding_commit_hmac32_randNonce keyGenRp saltHmac commitHmac rp sa hmode hcom
+    hsalts hid A hA
+  dsimp only at h
+  have hraw := pr_vqForge_ofDet_comap_eq (ProbComp.uniform SenderSalt) commitHmac
+    senderHmacCommitInput_opt_injective
+    (randMalModVqForger rp sa () (ProbComp.uniform SenderSalt) q A)
+  exact h.trans_eq (by rw [← hraw]; rfl)
+
+end RandNonceMalMod
+
 end MoleSpec.RequestBinding.Sender

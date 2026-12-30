@@ -65,6 +65,20 @@ BUILTIN_BOOK_PAGES: frozenset[str] = frozenset(
     {"index.html", "find/index.html", "search/index.html"}
 )
 
+REVIEWER_GUIDE_FILES: tuple[str, ...] = (
+    "lean/MoleSpec/Book/ReviewEndorsement.lean",
+    "lean/MoleSpec/Book/ReviewCredential.lean",
+    "lean/MoleSpec/Book/ReviewModeration.lean",
+    "lean/MoleSpec/Book/ReviewRequestBinding.lean",
+)
+
+REVIEW_FILE_LINE_RE = re.compile(r"`((?:lean/)?MoleSpec/[A-Za-z0-9_./-]+\.lean):(\d+)`")
+VERSO_NAME_RE = re.compile(r"\{name\s+([A-Za-z0-9_.'?]+)\}")
+DECL_LINE_RE = re.compile(
+    r"^(?:@\[[^\]]*\]\s*)*(?:protected\s+|noncomputable\s+|public\s+)*"
+    r"(?:theorem|lemma|def|abbrev|structure|inductive|class)\s+([A-Za-z0-9_.'?]+)"
+)
+
 SUMMARY_ANCHOR = "formal-verification-summary"
 
 ANCHOR_RE = re.compile(r"\{#([A-Za-z0-9_.:-]+)\}")
@@ -1130,6 +1144,100 @@ def check_draft_summaries(
     return total_entries, total_thms, total_mods, total_pages, deduped
 
 
+def check_reviewer_guide_refs(repo_root: Path) -> tuple[int, list[str]]:
+    """Verify every ``file:line`` reference in the four Verso Reviewer Guide pages.
+
+    Checks that each guide page exists, each ``MoleSpec/...:<line>`` target file exists
+    under ``lean/``, the 1-based line number is in range, and the declaration named in the
+    immediately preceding ``{name ...}`` cell actually starts on that exact line.
+    """
+    errors: list[str] = []
+    ref_count = 0
+    file_cache: dict[Path, list[str]] = {}
+
+    for rel_guide in REVIEWER_GUIDE_FILES:
+        guide_path = repo_root / rel_guide
+        if not guide_path.is_file():
+            errors.append(f"missing Reviewer Guide page: {rel_guide}")
+            continue
+        lines = guide_path.read_text(encoding="utf-8").splitlines()
+        guide_refs = 0
+        for idx, line in enumerate(lines):
+            lineno = idx + 1
+            for match in REVIEW_FILE_LINE_RE.finditer(line):
+                raw_target, line_str = match.group(1), match.group(2)
+                guide_refs += 1
+                ref_count += 1
+                rel_under_lean = (
+                    raw_target[len("lean/") :]
+                    if raw_target.startswith("lean/")
+                    else raw_target
+                )
+                if _has_traversal(rel_under_lean):
+                    errors.append(
+                        f"{rel_guide}:{lineno}: disallowed path {raw_target!r}"
+                    )
+                    continue
+                target_path = repo_root / "lean" / rel_under_lean
+                if not target_path.is_file():
+                    errors.append(
+                        f"{rel_guide}:{lineno}: target file does not exist: "
+                        f"lean/{rel_under_lean}"
+                    )
+                    continue
+                if target_path not in file_cache:
+                    file_cache[target_path] = target_path.read_text(
+                        encoding="utf-8"
+                    ).splitlines()
+                target_lines = file_cache[target_path]
+                target_lineno = int(line_str)
+                if target_lineno < 1 or target_lineno > len(target_lines):
+                    errors.append(
+                        f"{rel_guide}:{lineno}: line {target_lineno} out of range "
+                        f"for lean/{rel_under_lean} (1..{len(target_lines)})"
+                    )
+                    continue
+                # Find associated {name ...} on the same line or immediately preceding row cell.
+                named: str | None = None
+                for lookback in range(0, min(4, idx + 1)):
+                    m_name = VERSO_NAME_RE.search(lines[idx - lookback])
+                    if m_name is not None:
+                        named = m_name.group(1)
+                        break
+                    if lookback > 0 and lines[idx - lookback].strip() == "*":
+                        break
+                if named is None:
+                    errors.append(
+                        f"{rel_guide}:{lineno}: file:line ref {raw_target}:{target_lineno} "
+                        "has no associated {name ...} declaration"
+                    )
+                    continue
+                target_line = target_lines[target_lineno - 1].strip()
+                decl_match = DECL_LINE_RE.match(target_line)
+                if decl_match is None:
+                    errors.append(
+                        f"{rel_guide}:{lineno}: lean/{rel_under_lean}:{target_lineno} "
+                        f"does not start a Lean declaration for {named!r} "
+                        f"(got {target_line!r})"
+                    )
+                    continue
+                declared = decl_match.group(1)
+                named_short = named.rsplit(".", 1)[-1]
+                declared_short = declared.rsplit(".", 1)[-1]
+                if not (
+                    declared == named
+                    or named.endswith("." + declared)
+                    or declared_short == named_short
+                ):
+                    errors.append(
+                        f"{rel_guide}:{lineno}: lean/{rel_under_lean}:{target_lineno} "
+                        f"declares {declared!r}, expected {named!r}"
+                    )
+        if guide_refs == 0:
+            errors.append(f"{rel_guide}: found no MoleSpec/...:<line> references")
+    return ref_count, errors
+
+
 def main(argv: list[str] | None = None) -> int:
     default_root = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -1172,6 +1280,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     errors.extend(draft_errs)
 
+    review_ref_count, review_errs = check_reviewer_guide_refs(repo_root)
+    errors.extend(review_errs)
+
     if errors:
         print(
             f"draft reference check failed ({len(errors)} error(s)):",
@@ -1188,8 +1299,9 @@ def main(argv: list[str] | None = None) -> int:
         f"SectionRef literals, {len(CORE_DRAFTS)} core drafts ({entry_count} "
         f"entries, {thm_count} MoleSpec theorem refs against {len(headlines)} "
         f"headlines and {len(lean_idx.theorems)} declared theorems, "
-        f"{mod_count} module-path refs, {page_count} book-page refs "
-        f"verified against {book.source_label})."
+        f"{mod_count} module-path refs, {page_count} book-page refs, "
+        f"{review_ref_count} Reviewer Guide file:line refs across "
+        f"{len(REVIEWER_GUIDE_FILES)} layer guides verified against {book.source_label})."
     )
     return 0
 

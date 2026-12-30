@@ -9,6 +9,7 @@ public import MoleSpec.Moderation.Trace
 public import MoleSpec.Moderation.Necessity
 public import MoleSpec.Moderation.Bridge
 public import MoleSpec.Moderation.PresentationBinding
+public import MoleSpec.Moderation.WideBalance
 
 /-!
 # The moderation protocol
@@ -55,6 +56,13 @@ platform keys `keyOf`), adaptive Relying Party corruption, 16-bit amounts, 32-oc
   wrapper `presHandler` / `presToModAdv` / `presExp` (`≤ 2 * n` auth queries), missing/bad-length/
   mismatch rejection, `pres_nf_single_use_eq_zero`, `pres_deliver_bound_*`, honest acceptance, and
   unchecked/unauthenticated `pb` transplant counterexamples.
+* `MoleSpec.Moderation.WideBalance`: additive parameterized balance-width extension
+  (`ValidBalanceWidth w`, `1 <= w <= 64`) with 4-octet `Deploy.U32` wire amounts (leaving `Msg`,
+  `Deploy.WireMsg`, and existing 16-bit interfaces untouched), proving explicit `t' + r < 2 ^ w`
+  refund/finalize overflow handling (`finalizeBalanceW_eq_some_iff`,
+  `finalizeBalanceW_eq_none_of_overflow`), wide `S5`, spend context, `S7`, `S8`, `S9`, `S10`,
+  `S10b`, refund caps/conservation, injective wire encoding `toWireW`, and exact `w = 16`
+  specialization (`CapOk_iff_CapOkW_16`, `toWireW_toWide_eq_toWire`).
 
 ## Headline results
 
@@ -306,6 +314,35 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Moderation.isQueryBounded_presTraceAdv,
 `MoleSpec.Moderation.pres_honest_accept_eq_one,
 `MoleSpec.Moderation.pres_unchecked_pb_transplant_eq_one,
-`MoleSpec.Moderation.pres_unauth_pb_transplant_eq_one
+`MoleSpec.Moderation.pres_unauth_pb_transplant_eq_one,
+-- MoleSpec.Moderation: additive parameterized balance width (1..64 bits, U32 wire amounts)
+`MoleSpec.Moderation.finalizeBalanceW_eq_some_iff,
+`MoleSpec.Moderation.finalizeBalanceW_eq_none_of_overflow,
+`MoleSpec.Moderation.finalizeBalanceW_eq_none_of_insufficient,
+`MoleSpec.Moderation.Deployment.capOkW_defaultRefundW,
+`MoleSpec.Moderation.Deployment.CapOkW.exists_finalizeBalanceW_of_overflowOk,
+`MoleSpec.Moderation.Deployment.CapOkW.exists_finalizeBalanceW_of_headroom,
+`MoleSpec.Moderation.Deployment.CapOkW.exists_finalizeBalanceW_of_noTopUp,
+`MoleSpec.Moderation.Deployment.isQueryBounded_reductionW,
+`MoleSpec.Moderation.invW_of_mem_support,
+`MoleSpec.Moderation.S5_wide_eq_zero,
+`MoleSpec.Moderation.spend_context_wide_le,
+`MoleSpec.Moderation.S7_wide_le,
+`MoleSpec.Moderation.S7_payload_wide_le,
+`MoleSpec.Moderation.S8_wide_eq_zero,
+`MoleSpec.Moderation.S9_wide_eq_zero,
+`MoleSpec.Moderation.S9_wide_le,
+`MoleSpec.Moderation.S10_wide_le,
+`MoleSpec.Moderation.S10b_wide_le,
+`MoleSpec.Moderation.refund_cap_wide_eq_zero,
+`MoleSpec.Moderation.refund_conservation_wide_eq_zero,
+`MoleSpec.Moderation.refund_conservation_noTopUp_wide_eq_zero,
+`MoleSpec.Moderation.WireCodec.encSpendCtxW_inj,
+`MoleSpec.Moderation.WireCodec.encReceiptW_injective,
+`MoleSpec.Moderation.WireCodec.toWireW_injective,
+`MoleSpec.Moderation.WireCodec.taggedEnc_comp_toWireW_injective,
+`MoleSpec.Moderation.Msg.toWide_injective,
+`MoleSpec.Moderation.CapOk_iff_CapOkW_16,
+`MoleSpec.Moderation.WireCodec.toWireW_toWide_eq_toWire
 ```
 -/

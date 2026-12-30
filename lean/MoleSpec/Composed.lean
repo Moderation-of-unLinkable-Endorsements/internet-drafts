@@ -8,6 +8,7 @@ public import MoleSpec.Composed.Security
 public import MoleSpec.Composed.Discharge
 public import MoleSpec.Composed.Privacy
 public import MoleSpec.Composed.Witness
+public import MoleSpec.Composed.WideBalance
 
 /-!
 # The composed three-layer MOLE protocol
@@ -72,6 +73,14 @@ bounds, and polymorphic primitive-level discharge for `VOLE-IHAT` and `VOLE-ACT`
   sanity check (`pkCfg`, `constBind_replay_S3a_eq_one`, `constBind_replay_S3b_eq_one`), and
   zero-advantage privacy witnesses including nontrivial `IssueReq = Bool` dynamic binding
   (`dynPrivIhat`/`dynPrivAct`, `dynIssueBatchAdv`).
+* `MoleSpec.Composed.WideBalance`: additive parameterized balance-width (`ValidBalanceWidth w`,
+  `1 <= w <= 64`) composed model with `Deploy.U32` wire amounts (`ConfigW`, `jointGameW`, `JInvW`),
+  capturing explicit `t' + r < 2 ^ w` refund/finalize overflow
+  (`voleAct_finalizeUpdate_eq_some_iff`, `voleAct_finalizeUpdate_matches_finalizeBalanceW`),
+  single-layer reductions (`ihatAdvW`,
+  `actAdvW`, `authAdvW`), end-to-end wide rate limiting (`e2e_rate_limit_wide`,
+  `e2e_rate_limit_wide_noTopUp`, `e2e_rate_limit_wide_16`), and wide `S5`, `S7`, `S10`, and refund
+  cap bounds without changing existing `Config` signatures.
 
 ## Headline results
 
@@ -278,6 +287,30 @@ exists, is a theorem, and depends on the standard axioms only.
 `MoleSpec.Composed.Witness.dynPriv_e2e_unlinkability_eq_zero,
 `MoleSpec.Composed.Witness.isQueryBounded_dynIssueBatchAdv_prepare,
 `MoleSpec.Composed.Witness.isQueryBounded_dynIssueBatchAdv_spend,
-`MoleSpec.Composed.Witness.dynPriv_issueBatch_P_CROSS_eq_zero
+`MoleSpec.Composed.Witness.dynPriv_issueBatch_P_CROSS_eq_zero,
+-- MoleSpec.Composed: additive parameterized balance width (1..64 bits, U32 wire amounts)
+`MoleSpec.Composed.voleAct_update_eq_none_of_ge_two_pow,
+`MoleSpec.Composed.voleAct_finalizeUpdate_eq_some_iff,
+`MoleSpec.Composed.voleAct_finalizeUpdate_eq_none_of_overflow,
+`MoleSpec.Composed.voleAct_finalizeUpdate_balance_of_some,
+`MoleSpec.Composed.voleAct_finalizeUpdate_matches_finalizeBalanceW,
+`MoleSpec.Composed.jinvW_of_mem_support,
+`MoleSpec.Composed.JInvW.corrupt_refund_le_spend_add_topUp,
+`MoleSpec.Composed.JInvW.honest_rp_spend_le,
+`MoleSpec.Composed.ConfigW.isQueryBounded_ihatAdvW,
+`MoleSpec.Composed.ConfigW.pr_ihatOverflowW_le,
+`MoleSpec.Composed.ConfigW.isQueryBounded_actAdvW,
+`MoleSpec.Composed.ConfigW.pr_actBadW_le_consAdv,
+`MoleSpec.Composed.ConfigW.isQueryBounded_authAdvW,
+`MoleSpec.Composed.ConfigW.pr_authForgedW_eq_ufAdv,
+`MoleSpec.Composed.ConfigW.pr_authEufForgedW_eq_eufAdv,
+`MoleSpec.Composed.e2e_wide_S5,
+`MoleSpec.Composed.e2e_wide_S7,
+`MoleSpec.Composed.e2e_wide_S7_payload,
+`MoleSpec.Composed.e2e_wide_S10,
+`MoleSpec.Composed.e2e_wide_refund_cap,
+`MoleSpec.Composed.e2e_rate_limit_wide,
+`MoleSpec.Composed.e2e_rate_limit_wide_noTopUp,
+`MoleSpec.Composed.e2e_rate_limit_wide_16
 ```
 -/

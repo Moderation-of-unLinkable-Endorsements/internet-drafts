@@ -614,6 +614,60 @@ adversaries.
 
 {docstring MoleSpec.Credential.pCredAdv_le_two_mul}
 
+## Adaptive unlinkability over continuing Credential chains
+%%%
+tag := "credential-adaptive-privacy"
+%%%
+
+{module}`MoleSpec.Credential.AdaptivePrivacy` adds an adaptive unlinkability game over continuing
+Credential chains ({name}`adaptivePrivRealGame`, {name}`adaptivePrivIdealGame`,
+{name}`pCredAdaptiveAdv`) alongside {module}`MoleSpec.Credential.Privacy` without altering any
+existing privacy definition or theorem. In this game, the adversary adaptively interleaves
+`issue`, single-client `present` / `update`, paired `presentPair` / `updatePair`, and chain
+continuation across multiple slots under `PairRule.joint` or `PairRule.retire` (enforcing the
+non-triviality and distinctness guard on paired slots), rather than restricting to a non-adaptive
+or single-step schedule. {name}`pCredAdaptiveAdv_le` bounds adaptive unlinkability by the sum of
+two {name}`actAdaptiveSimAdv` terms (via {name}`adaptiveLrAdv`, bounded by
+{name}`isQueryBounded_adaptiveLrAdv`), and {name}`actAdaptiveSimAdv_voleAct_le` /
+{name}`pCredAdaptiveAdv_voleAct_le` / {name}`pCredAdaptiveAdv_voleAct_le_hiding` /
+{name}`pCredAdaptiveAdv_voleAct_u16_le` discharge it for VOLE-ACT via
+{name}`adaptiveToPrivAdv` ({name}`isQueryBounded_adaptiveToPrivAdv`) to the multi-query ZK and
+single-message commitment-hiding bounds.
+
+{docstring MoleSpec.Credential.AdaptivePrivQuery}
+
+{docstring MoleSpec.Credential.adaptivePrivRealGame}
+
+{docstring MoleSpec.Credential.adaptivePrivIdealGame}
+
+{docstring MoleSpec.Credential.actAdaptiveSimAdv}
+
+{docstring MoleSpec.Credential.pCredAdaptiveAdv}
+
+{docstring MoleSpec.Credential.isQueryBounded_adaptiveLrAdv}
+
+{docstring MoleSpec.Credential.eval_adaptivePrivIdealExperiment_lrAdv}
+
+{docstring MoleSpec.Credential.pCredAdaptiveAdv_le}
+
+{docstring MoleSpec.Credential.pCredAdaptiveAdv_le_two_mul_of_class}
+
+{docstring MoleSpec.Credential.pCredAdaptiveAdv_le_two_mul}
+
+{docstring MoleSpec.Credential.isQueryBounded_adaptiveToPrivAdv}
+
+{docstring MoleSpec.Credential.actAdaptiveSimAdv_voleAct_eq}
+
+{docstring MoleSpec.Credential.actAdaptiveSimAdv_voleAct_le}
+
+{docstring MoleSpec.Credential.actAdaptiveSimAdv_voleAct_le_hiding}
+
+{docstring MoleSpec.Credential.pCredAdaptiveAdv_voleAct_le}
+
+{docstring MoleSpec.Credential.pCredAdaptiveAdv_voleAct_le_hiding}
+
+{docstring MoleSpec.Credential.pCredAdaptiveAdv_voleAct_u16_le}
+
 ## Selective-failure linking under the individual rule
 %%%
 tag := "credential-selective-failure"
@@ -1164,6 +1218,64 @@ terms over `Fin n`.
 {docstring MoleSpec.Credential.isQueryBounded_s6_sigReduction}
 
 {docstring MoleSpec.Credential.length_le_of_mem_support_s6_ksReduction}
+
+## Challenge binding without constraining `spendRel`
+%%%
+tag := "credential-challenge-bind"
+%%%
+
+:::callout (kind := "note") (title := "Why spendRel leaves chal unconstrained while VOLE-ACT still binds challenges")
+In {module}`MoleSpec.Credential.VoleAct`, {name}`spendRel` intentionally leaves `st.chal`
+unconstrained so that the relation stays faithful to the VOLE-ACT spend circuit in
+`draft-authors-mole-vole-act` (`{#spending}`), as recorded by {name}`spendRel_indep_chal`. Even
+without an artificial circuit constraint on `chal`, the challenge digest is still a public input
+inside `SpendStmt = (pk, nf, ctx, chal, s, com')`. Under fresh-statement (weak)
+simulation-extractability ({name}`weakSimExtractAdv`, bridged to `cslib-frontier`'s
+`MintPresent.simExtractFailExperiment` by
+{name}`eval_weakSimExtractExperiment_eq_simExtractFail`), any accepted spend presentation for a
+distinct `challenge_digest` defines a fresh NIZK statement `(pk, nf, ctx, chal', s, com'')` not
+queried to the honest simulation oracle, so the extractor recovers a valid witness and the proof
+reduces to signature unforgeability, commitment hiding, and commitment binding.
+:::
+
+{module}`MoleSpec.Credential.ChallengeBind` formalizes this S3-style challenge-binding and
+non-malleability property for VOLE-ACT ({name}`chalBindExperiment`, {name}`chalBindAdv`). Given an
+honest spend proof on one challenge, an adversary producing an accepted spend presentation for a
+distinct `challenge_digest` under the same unrevealed `(ctx, nf)` wins.
+{name}`chalBindAdv_voleAct_le`, {name}`chalBindAdv_voleAct_le_hiding`, and
+{name}`chalBindAdv_voleAct_u16_le` reduce this advantage to multi-query `zkAdv`, weak
+fresh-statement {name}`weakSimExtractAdv`, signature `eufCmaExperiment`, and commitment hiding and
+binding, with explicit query bounds on every oracle reduction
+({name}`isQueryBounded_chalBindZkReduction`, {name}`isQueryBounded_chalBindSeReduction`,
+{name}`isQueryBounded_chalBindSigReduction`, {name}`isQueryBounded_chalBindHideReduction`).
+
+{docstring MoleSpec.Credential.spendRel_indep_chal}
+
+{docstring MoleSpec.Credential.weakSimExtractGame}
+
+{docstring MoleSpec.Credential.weakSimExtractAdv}
+
+{docstring MoleSpec.Credential.eval_weakSimExtractExperiment_eq_simExtractFail}
+
+{docstring MoleSpec.Credential.weakSimExtractAdv_eq_zero_of_sound}
+
+{docstring MoleSpec.Credential.chalBindExperiment}
+
+{docstring MoleSpec.Credential.chalBindAdv}
+
+{docstring MoleSpec.Credential.isQueryBounded_chalBindZkReduction}
+
+{docstring MoleSpec.Credential.isQueryBounded_chalBindSeReduction}
+
+{docstring MoleSpec.Credential.isQueryBounded_chalBindSigReduction}
+
+{docstring MoleSpec.Credential.isQueryBounded_chalBindHideReduction}
+
+{docstring MoleSpec.Credential.chalBindAdv_voleAct_le}
+
+{docstring MoleSpec.Credential.chalBindAdv_voleAct_le_hiding}
+
+{docstring MoleSpec.Credential.chalBindAdv_voleAct_u16_le}
 
 # Why each binding is necessary
 %%%
